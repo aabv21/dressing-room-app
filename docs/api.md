@@ -18,8 +18,9 @@ server starts by itself, and the providers the functions call. Algorithms, promp
 | --- | --- | --- |
 | User JWT | `apikey: <anon key>`, `Authorization: Bearer <session token>` | The app, for every table, RPC, Storage and function call; the user-called functions re-use it to read the caller's rows under RLS |
 | Webhook secret | `x-webhook-secret: <EXTRACT_WEBHOOK_SECRET>` or `<WEEKLY_SUMMARY_SECRET>` | The garments insert trigger calling `extract-attributes`, and the `weekly-summary` cron job (both `verify_jwt = false`) |
-| Anon key | `apikey` and `Authorization: Bearer <anon key>` | `.github/workflows/keepalive.yml` calling `rpc/keep_alive`; the app before sign-in (Auth only); the app's pending-list flush calling `push-unregister` (`verify_jwt = false`) |
+| Anon key | `apikey` and `Authorization: Bearer <anon key>` | `.github/workflows/keepalive.yml` calling `rpc/keep_alive`; the app before sign-in (Auth, `rpc/report_client_error` and `rpc/min_app_version`); the app's pending-list flush calling `push-unregister` (`verify_jwt = false`) |
 | Service role | `apikey` and `Authorization: Bearer <service-role key>` | Inside the functions only (quota, caches, `apple_tokens`, Storage, the Auth admin API), and the owner's scripts (`pnpm backup`, `pnpm calibrate export`). Never in `src/` |
+| Database URL | `BACKUP_DB_URL`, its password in `PGPASSWORD` | The owner's `pnpm backup` and `pnpm errors`, through `supabase db dump` / `supabase db query`; no API involved |
 
 Every user-called function has `verify_jwt = true` in `supabase/config.toml`, so the gateway checks
 the token's signature first; the anon key passes the gateway but has no `sub`, and the function
@@ -113,6 +114,8 @@ A daily `pg_cron` job prunes the caches ([Server-started work](#server-started-w
 | `POST /rest/v1/rpc/save_outfit` | `outfitRepository.ts` `saveOutfit` | User JWT | garment ids, score? | the outfit id | `22023`, `42501` |
 | `POST /rest/v1/rpc/plan_outfit` | `src/planner/plannedOutfits.ts` `planOutfit` | User JWT | day, garment ids, occasion? | the plan id | `22023`, `42501` |
 | `POST /rest/v1/rpc/keep_alive` | `.github/workflows/keepalive.yml` | Anon key | `{}` | the server time | none |
+| `POST /rest/v1/rpc/report_client_error` | `src/lib/errorReport.ts` (the root `ErrorBoundary`, the global error handler, the launch flush) | Anon key or user JWT | message, stack?, route?, app version?, update id?, platform? | 204, nothing (stored or dropped alike) | none for any input |
+| `POST /rest/v1/rpc/min_app_version` | `src/lib/minVersion.ts` (at launch) | Anon key or user JWT | `{}` | the minimum version, `"X.Y.Z"` | — |
 | `POST /rest/v1/rpc/consume_quota` | The functions | Service role | user, kind, limit, day? | `true` / `false` | — |
 | `POST /rest/v1/rpc/register_push_token` | `src/push/pushRegistration.ts` `setPushPreferences` | User JWT | token, platform, both choices, device secret | — | `22023`, `42501` |
 | `POST /rest/v1/rpc/claim_review_push`, `weekly_summary_targets` | `extract-attributes`, `weekly-summary` | Service role | user / `{}` | rows | — |
@@ -404,7 +407,9 @@ never waits for it.
 | `log_wear` | `(p_wear_id uuid, p_garment_ids uuid[], p_worn_on date, p_occasion occasion default null, p_score smallint default null) returns uuid` | `authenticated` | `security invoker`. Idempotent on `p_wear_id`. `22023` for fewer than 2 or duplicate ids, `42501` for a garment that isn't the caller's, `23505` for another user's wear id |
 | `save_outfit` | `(p_garment_ids uuid[], p_score smallint default null) returns uuid` | `authenticated` | Same validation; stamps `saved_at` and stores `p_score` (0–100), logs no wear. A call with `p_garment_ids` alone (older builds) still resolves to it |
 | `plan_outfit` | `(p_planned_on date, p_garment_ids uuid[], p_occasion occasion default null) returns uuid` | `authenticated` | `security invoker`. Plans the day, replacing its plan (same id). `22023` for fewer than 2, more than 6 or duplicate ids, or a day outside the UTC date − 1 to + 14; `42501` for a garment that isn't the caller's |
-| `keep_alive` | `() returns timestamptz` | `anon` (the only anon grant) | Answers `now()`, reads no table |
+| `keep_alive` | `() returns timestamptz` | `anon` | Answers `now()`, reads no table |
+| `report_client_error` | `(p_message text, p_stack text default null, p_route text default null, p_app_version text default null, p_update_id text default null, p_platform text default null) returns void` | `anon`, `authenticated` | `security definer`. Stores a crash report for `auth.uid()` (null signed out), each field cut to its limit (message 500, stack 4000, route 200, version and platform 40, update id 64); a blank message stores nothing. Two pools, each advisory-locked before it's counted: signed-out callers share 30 an hour; signed-in users get 20 an hour each under 2,000 an hour together. A full pool adds 1 to `client_error_drops` for the hour and reason. Void either way ([`database.md`](database.md#crash-reports)) |
+| `min_app_version` | `() returns text` | `anon`, `authenticated` | `security definer`, `stable`. The oldest supported app version, `app_config.min_app_version` ([`database.md`](database.md#minimum-app-version)) |
 | `consume_quota` | `(p_user_id uuid, p_kind quota_kind, p_limit integer) returns boolean` | `service_role` | The UTC day; extraction only |
 | `consume_quota` | `(p_user_id uuid, p_kind quota_kind, p_limit integer, p_day date) returns boolean` | `service_role` | `p_day` when within one day of the UTC date, else the UTC day (`20261120120000_quota_local_day.sql`) |
 | `start_push_claim`, `push_claim_attempt`, `finish_push_claim` | `(user, token, code hash, nonce hash) returns boolean`, `(user, token, nonce hash) returns text`, `(user, token, platform, review_ready, weekly, device secret) returns boolean` | `service_role` | `security definer`. The reclaim steps ([`push-claim`](#push-claim)) |
@@ -470,7 +475,7 @@ admin API with the service role (`GET` and `DELETE /auth/v1/admin/users/{uid}`, 
 | Job | Schedule | What it calls |
 | --- | --- | --- |
 | Extraction trigger | After each garment insert | `garments_request_extraction` → `net.http_post` (5 s) to `extract-attributes`, URL and secret from the Vault; nothing when either is missing |
-| `prune-expired-caches` | `pg_cron`, daily at 04:00 UTC | `public.prune_expired_caches()`, which deletes cache rows past their lifetime ([`database.md`](database.md)) |
+| `prune-expired-caches` | `pg_cron`, daily at 04:00 UTC | `public.prune_expired_caches()`, which deletes cache rows past their lifetime, and crash reports and drop counts over 30 days old ([`database.md`](database.md)) |
 | `weekly-summary` | `pg_cron`, Sundays at 13:00 UTC (`0 13 * * 0`) | `public.request_weekly_summary()` → `net.http_post` (30 s) to `weekly-summary`, URL and secret from the Vault (`weekly_summary_url`, `weekly_summary_secret`); nothing when either is missing |
 | Keep-alive | GitHub Actions, daily at 14:23 UTC (`23 14 * * *`), and by hand | `POST rpc/keep_alive` with the anon key, from the repository variables `SUPABASE_URL` and `SUPABASE_ANON_KEY`; GitHub stops it after 60 days without repo activity |
 | Backup | launchd on the owner's Mac, daily at 03:30 local time | `pnpm backup`: two `supabase db dump` runs and every Storage object ([`owner-runbook.md`](owner-runbook.md#7-backups)) |
@@ -492,6 +497,13 @@ hosted, the URLs stay unset and default to the real hosts.
 | Brevo (Auth's SMTP) | SMTP `smtp-relay.brevo.com:587` | hosted Auth only | Mailpit, port 54424 |
 
 How to run the mocks: [`local-stack.md`](local-stack.md#mocks).
+
+The app itself calls one outside service besides Supabase: **EAS Update**
+(`https://u.expo.dev/<extra.eas.projectId>`), through `expo-updates` in a release build only (off in
+dev builds, so it has no local mock). It asks for the newest update on its build's channel and
+runtime version, at launch and back in the foreground at most every 30 minutes
+([`app.md`](app.md#updates-and-the-minimum-version)); updates are published with `eas update`
+([`owner-runbook.md`](owner-runbook.md#shipping-a-js-only-fix)).
 
 ## How the app maps errors
 

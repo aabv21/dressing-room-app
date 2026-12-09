@@ -69,6 +69,27 @@ create or edit them by hand. Native behavior lives in `app.json` and its config 
   prebuild (`pnpm expo prebuild --clean`): a `tools:node="remove"` already in an old
   `AndroidManifest.xml` survives a plain `expo run:android`.
 
+## Updates
+
+- `expo-updates` needs no `plugins` entry: prebuild applies its config plugin on its own, from
+  `app.json`'s `updates` and `runtimeVersion`.
+- `updates.url` is `https://u.expo.dev/<extra.eas.projectId>`; each build gets its channel from its
+  `eas.json` profile (`preview` or `production`), so an update published to one channel never reaches
+  the other's builds.
+- `runtimeVersion` uses `{ "policy": "fingerprint" }` (supported on SDK 58): a hash of everything
+  that affects the native side (native modules, config plugins, native `app.json` fields), so an update
+  only reaches builds with the same native code, and any native change needs a new build.
+- `checkAutomatically: "ON_ERROR_RECOVERY"` and `fallbackToCacheTimeout: 0`: the native side checks
+  only after a crash on launch and never makes launch wait; the app's own check handles the normal
+  flow ([`app.md`](app.md#updates-and-the-minimum-version)).
+- **Verified** with `expo config --type introspect` in a copy without `ios/` and `android/`: the
+  Android manifest gains `expo.modules.updates.EXPO_UPDATE_URL`, `EXPO_RUNTIME_VERSION`,
+  `EXPO_UPDATES_CHECK_ON_LAUNCH` (`ERROR_RECOVERY_ONLY`) and `EXPO_UPDATES_LAUNCH_WAIT_MS` (`0`), and
+  iOS's `Expo.plist` the same (`EXUpdatesURL`, `EXUpdatesRuntimeVersion` `file:fingerprint`,
+  `EXUpdatesCheckOnLaunch`, `EXUpdatesLaunchWaitMs`).
+- `expo-application` (the binary's version for the minimum-version check and About) has no config
+  plugin.
+
 ## Text to speech
 
 `expo-speech` (Listen) has no config plugin and asks for no permission: it uses the voices

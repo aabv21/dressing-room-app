@@ -5,7 +5,7 @@ Guidance for anyone, human or AI, working in this repository.
 ## Project
 
 Dressing Room is a digital closet and AI outfit rater for iPhone and Android, built as a portfolio demo with Expo (SDK 58) and Supabase.
-The app talks only to one Supabase project (Auth, Postgres with RLS, a private photo bucket, thirteen Edge Functions); only the functions call Claude, Jev (TypeSafe), Open-Meteo, Apple and Expo's push service. Auth sends email through Brevo.
+The app talks to one Supabase project (Auth, Postgres with RLS, a private photo bucket, thirteen Edge Functions), and in a release build to EAS Update for JavaScript-only updates; only the functions call Claude, Jev (TypeSafe), Open-Meteo, Apple and Expo's push service. Auth sends email through Brevo.
 What it does and what works now: [`README.md`](README.md). How it works: [`docs/architecture.md`](docs/architecture.md).
 
 ## Expo has changed — do not trust your training data
@@ -32,7 +32,7 @@ Docs for agents: `https://docs.expo.dev/llms.txt`
 - `node integration/mockAnthropic.ts --serve <fixture>` and `node integration/mockServices.ts --serve […]`: keep the mocks running for a manual check ([`docs/local-stack.md`](docs/local-stack.md#mocks)).
 - `pnpm perf:generate`, `pnpm perf:serve` and `EXPO_PUBLIC_PERF_FIXTURES_URL=<url>`: the closet-grid fixture mode ([`docs/performance-gate.md`](docs/performance-gate.md)).
 - `pnpm check:supply-chain`, `pnpm check:expo`, `EXPO_DOCTOR_SKIP_DEPENDENCY_VERSION_CHECK=1 pnpm exec expo-doctor`: supply-chain checks ([`CONTRIBUTING.md`](CONTRIBUTING.md#supply-chain-hardening)).
-- `pnpm calibrate export|collect|eval` and `pnpm backup`: owner tools for the hosted project ([`docs/owner-runbook.md`](docs/owner-runbook.md)).
+- `pnpm calibrate export|collect|eval`, `pnpm backup` and `pnpm errors` (the newest crash reports and the drop counts): owner tools for the hosted project ([`docs/owner-runbook.md`](docs/owner-runbook.md)).
 - Diagrams: edit a `docs/diagrams/*.json` source, then regenerate its page and SVG with archify ([`docs/architecture.md`](docs/architecture.md#regenerating-the-diagrams)).
 
 ## Where things live
@@ -53,18 +53,20 @@ Docs for agents: `https://docs.expo.dev/llms.txt`
 - Add a native dependency with `pnpm expo install`, then rebuild with `pnpm expo run:ios` / `pnpm expo run:android`. Prefer Expo modules over third-party libraries, and check the available skills before adding a dependency.
 - pnpm only (never npm, yarn or bun), and never weaken `pnpm-workspace.yaml`'s supply-chain settings ([`CONTRIBUTING.md`](CONTRIBUTING.md#supply-chain-hardening)).
 - Change `pnpm-lock.yaml` only through a local `pnpm install` or `pnpm update`, never by hand.
-- `EXPO_PUBLIC_*` is inlined into the bundle, so no secrets: the Supabase URL and anon key, the two Google OAuth client ids, and the dev-only `EXPO_PUBLIC_PERF_FIXTURES_URL`. The service-role key never goes in `src/`.
+- `EXPO_PUBLIC_*` is inlined into the bundle, so no secrets: the Supabase URL and anon key, the two Google OAuth client ids, the optional `EXPO_PUBLIC_UPDATE_URL` (where an unsupported build is sent) and the dev-only `EXPO_PUBLIC_PERF_FIXTURES_URL`. The service-role key never goes in `src/`.
 - `app.json` never gains `ios.buildNumber` or `android.versionCode` (EAS owns them), and after `eas init` keeps only `owner` and `extra.eas.projectId` ([`docs/owner-runbook.md`](docs/owner-runbook.md#4-eas-project-and-builds)).
 - Run `supabase secrets set` for the hosted project only from an empty directory, never from this repo ([`docs/owner-runbook.md`](docs/owner-runbook.md#setting-a-hosted-secret)).
 - Edge Functions: no third-party imports, logic in `handler.ts` with `index.ts` Deno-only, and Storage only through `_shared/photoStore.ts` (a test enforces it).
 - A schema change is a new migration (never edit a merged one), `pnpm db:types` and pgTAP ([`docs/database.md`](docs/database.md#new-table-checklist)).
 - A cache lifetime change (`DEGRADED_TTL_MS`, `FOR_YOU_TTL_MS`, `TRIP_TTL_MS`) needs a new migration for `prune_expired_caches()`.
-- Per-user kv keys follow `<name>.<id>[.<more>]`, so account deletion clears and refuses them ([`docs/app.md`](docs/app.md#account-privacy-srcaccount)). The device-wide `push.deviceSecret`, `push.pendingUnregister` and `push.pendingClaim` deliberately don't.
+- Per-user kv keys follow `<name>.<id>[.<more>]`, so account deletion clears and refuses them ([`docs/app.md`](docs/app.md#account-privacy-srcaccount)). The device-wide `push.deviceSecret`, `push.pendingUnregister`, `push.pendingClaim` and `errorReports.pending` deliberately don't.
 - Push tokens are written only through `register_push_token` with the phone's device secret, never by a direct table write, and a function that touches a token without a session checks that secret ([`docs/database.md`](docs/database.md#push-notifications)).
 - `app.json`'s `android.googleServicesFile` is added only together with `google-services.json`, and `expo-notifications`' `enableRemoteNotifications` stays `false` until the Apple account exists ([`docs/native-config.md`](docs/native-config.md#notifications)); the FCM service-account key is never committed.
 - In `app.json`, `expo-image-picker` stays before `expo-camera`, `cameraPermission: false` is never set, and neither plugin sets `microphonePermission: false`: dictation needs the microphone ([`docs/native-config.md`](docs/native-config.md#permissions)).
 - Google's `skip_nonce_check` stays `true` in `supabase/config.toml` and on the hosted project ([`docs/red-team.md`](docs/red-team.md#parked)).
-- Nothing is deployed to the hosted project before the owner merges.
+- `runtimeVersion` stays `{ "policy": "fingerprint" }`: an EAS Update only reaches builds with the same native code. A JavaScript-only change can ship with `eas update` after merge; a new native module or a native `app.json` change needs a new build ([`docs/owner-runbook.md`](docs/owner-runbook.md#shipping-a-js-only-fix)).
+- Crash reports reach the server only through `report_client_error`; a suite that renders the root layout mocks `src/lib/errorReport.ts` and `src/lib/minVersion.ts` (`src/test/`), so it never loads the Supabase client.
+- Nothing is deployed to the hosted project before the owner merges, and no `eas update` is published from an unmerged branch.
 
 ## Conventions
 

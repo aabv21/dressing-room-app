@@ -1,9 +1,10 @@
 # Database: schema, RLS and storage
 
 The local backend is Supabase (Postgres 17) run via `pnpm db:*` scripts (see [`local-stack.md`](local-stack.md)). This
-document covers the `public.profiles`, `public.garments` and `public.usage_counters` tables, their
-enums, the signup trigger, row level security, the `garments` storage bucket, and what account
-deletion and data export do to them. See
+document covers every table in `public` (profiles, garments, outfits and wears, the planner, push
+tokens, the server-only caches and counters, crash reports and the app config), their enums,
+triggers and RPCs, row level security, the `garments` storage bucket, and what account deletion and
+data export do to them. See
 `docs/testing.md` for how these are exercised by pgTAP and the integration Jest project.
 
 ## Tables and enums
@@ -261,6 +262,7 @@ below. Each limit carries a margin, since the functions write `created_at` with 
 | `for_you_cache` | 7 days (`FOR_YOU_TTL_MS`), degraded for 1 hour; on a spent quota the same key's expired entry, else the user's newest entry under any key | Over 8 days old and not the user's newest row (each user's newest row stays, whatever its age; an older row for a key that comes back after 8 days is gone, so a spent quota then gets the newest row instead, as `cachePrune` already does) |
 | `trip_cache` | 6 hours (`TRIP_TTL_MS`), degraded for 1 hour | Over 7 hours old (`20261122120000_planner_trips.sql`) |
 | `planned_outfits` (not a cache) | Today's plan and the 13 days after it | `planned_on` over 30 days before the UTC date, as the privacy policies say |
+| `client_errors`, `client_error_drops` (not caches) | Read only by the owner's `pnpm errors` | `created_at` / `hour` over 30 days old (`20261209120000_client_errors.sql`), as the privacy policies say |
 | `cron.job_run_details` (this job's rows) | pg_cron never deletes run history | `end_time` over 30 days old |
 
 A rating or lucky list older than 30 days is simply recomputed (one quota use) the next time its
@@ -322,6 +324,37 @@ time zone is) and on the UTC day otherwise, so a phone with a wrong date can't o
 will. NOTE: changing the device date can spread one user's calls over up to 3 day counters in 24 h,
 acceptable at these limits; upgrade path: a time zone stored on the profile. The 3-argument version
 stays for extraction, which runs from a trigger with no client day.
+
+### `public.client_errors`, `public.client_error_drops`
+
+Crash reports from the app, kept in this project instead of a third-party service
+(`20261209120000_client_errors.sql`). `client_errors`: `(id bigint identity primary key, user_id uuid
+references auth.users on delete cascade, message text not null, stack text, route text, app_version
+text, update_id text, platform text, created_at timestamptz not null default now())`, with length
+checks matching the RPC's truncation (`message` 1–500, `stack` ≤4000, `route` ≤200, `app_version` and
+`platform` ≤40, `update_id` ≤64). `user_id` is null for a signed-out caller. Indexes:
+`(user_id, created_at)` for the per-user and anon counts (a btree serves `user_id is null`) and
+`(created_at)` for the signed-in ceiling and the cleanup.
+
+`client_error_drops`: `(hour timestamptz, reason text, count integer)`, primary key `(hour, reason)`,
+`reason` one of `anon_cap`, `user_cap`, `global_cap` and `count > 0`: how many reports each limit
+turned away in each UTC hour, so a full pool shows up in `pnpm errors` instead of looking like a quiet
+day. It has no `user_id`.
+
+Both have RLS with no policies and `revoke all` from `anon` and `authenticated`: no client reads or
+writes them. Rows arrive only through `report_client_error()` ([Crash reports](#crash-reports)); the
+owner reads them with `pnpm errors` ([`owner-runbook.md`](owner-runbook.md#crash-reports)), and
+`prune_expired_caches()` deletes both after 30 days. Account deletion cascades a user's reports.
+
+### `public.app_config`
+
+One row of app-wide settings (`20261209130000_app_config.sql`): `(id boolean primary key default true
+check (id), min_app_version text not null check (min_app_version ~ '^[0-9]+\.[0-9]+\.[0-9]+$'))`. The
+always-true key allows exactly one row. `min_app_version` is the oldest app version the server still
+supports, seeded `1.0.0` (every build before 1.2.0 reports it), so no installed app is blocked until
+the owner raises it ([`owner-runbook.md`](owner-runbook.md#raising-the-minimum-version)). RLS with no
+policies and `revoke all` from `anon` and `authenticated`; clients read it only through
+`min_app_version()`.
 
 ## RLS and storage rules
 
@@ -490,6 +523,12 @@ nothing reads or writes them through a `security definer` function either: only 
 `delete-account` for `apple_tokens`) ever touches them, bypassing RLS entirely as that role. A
 direct `select`/`insert`/`update`/`delete` from `authenticated` or `anon` is rejected by the table
 grant revoke before RLS is even consulted.
+
+### `public.client_errors`, `public.client_error_drops`, `public.app_config`
+
+RLS is enabled with **zero policies** on all three, and `revoke all` from `anon` and `authenticated`.
+Clients reach them only through `security definer` functions: `report_client_error()` writes the first
+two, `min_app_version()` reads the third. pgTAP: `client_errors.test.sql`, `app_config.test.sql`.
 
 ### `public.usage_counters`
 
@@ -839,11 +878,50 @@ transaction as the `update` (as the table owner).
 ### Keep-alive
 
 Supabase pauses a free project after 7 days without activity. `public.keep_alive()` returns
-`now()` and reads no table. It's the one function `anon` may execute, granted explicitly so that
+`now()` and reads no table. `anon` may execute it (granted explicitly, like `report_client_error()` and
+`min_app_version()` below, the only other two) so that
 `.github/workflows/keepalive.yml` can call it daily with the public anon key. Without users for a
 week, the hosted project still sees activity. The workflow reads the repository variables
 `SUPABASE_URL` and `SUPABASE_ANON_KEY` ([`owner-runbook.md`](owner-runbook.md#2-hosted-project)). pgTAP:
 `supabase/tests/keep_alive.test.sql`.
+
+### Crash reports
+
+`public.report_client_error(p_message text, p_stack text default null, p_route text default null,
+p_app_version text default null, p_update_id text default null, p_platform text default null) returns
+void` (`20261209120000_client_errors.sql`) is `security definer`, owned by `postgres`, with
+`search_path = ''`; `execute` is revoked from `public` and granted to `anon` and `authenticated`, since a
+crash on Welcome is worth knowing about too. The app calls it from `src/lib/errorReport.ts`
+([`app.md`](app.md#crash-reports-srcliberrorreportts)). It:
+
+1. returns at once for a null or blank message;
+2. counts the caller's pool for the last hour, holding a transaction advisory lock on that pool first
+   so concurrent calls can't pass a cap:
+   - **signed out** (`auth.uid()` null): one pool shared by every anon caller (lock
+     `client_errors:anon`), 30 an hour. Nothing a signed-out client sends (a device id, a forwarded
+     IP) tells callers apart without letting an attacker rotate it, and only Welcome, sign-in and the
+     reset code are signed out, so a shared pool bounds anon spam exactly;
+   - **signed in**: 20 an hour per user (lock `client_errors:user:<uid>`), then a ceiling of 2,000 an
+     hour for every signed-in user together (lock `client_errors:signed_in`), which counts signed-in
+     rows only. The locks are always taken in that order, so two calls never wait on each other;
+   - so anon spam can never use up signed-in capacity, and one user at the limit never blocks another;
+3. on a full pool, upserts `client_error_drops` for the UTC hour and the reason (`anon_cap`,
+   `user_cap` or `global_cap`, adding 1 to an existing row) and returns;
+4. otherwise inserts the report with `user_id = auth.uid()`, every field cut to its column limit;
+5. answers void either way: the app has nothing to do with a refusal, and a spammer learns nothing. A
+   deleted account's still-valid token hits the foreign key, which the function catches and answers
+   void too.
+
+45 concurrent anon calls against an empty pool stored exactly 30 and counted 15 drops locally.
+pgTAP: `supabase/tests/client_errors.test.sql`; integration: `integration/clientErrors.int.test.ts`.
+
+### Minimum app version
+
+`public.min_app_version() returns text` (`20261209130000_app_config.sql`) is a `stable`,
+`security definer` SQL function with `search_path = ''` that answers `app_config.min_app_version`.
+`anon` and `authenticated` may execute it: the app checks it at launch, signed in or not
+([`app.md`](app.md#updates-and-the-minimum-version)), and it answers one public version string.
+pgTAP: `supabase/tests/app_config.test.sql`; integration: `integration/appConfig.int.test.ts`.
 
 ### Account deletion and data export (Plan 5)
 
@@ -874,7 +952,7 @@ inside them, never in `src/`.
      failed read of the row) is logged as `revoke_failed` and never blocks the deletion;
   3. with the service role, `DELETE /auth/v1/admin/users/{uid}`, after which every public table cascades away:
      `profiles`, `garments` (and through them `outfit_items`), `outfits`, `wears`,
-     `dismissed_outfits`, `planned_outfits`, `saved_trips`, `push_tokens`, `push_claims`, `push_claim_starts`, `usage_counters`, `rating_cache`,
+     `dismissed_outfits`, `planned_outfits`, `saved_trips`, `push_tokens`, `push_claims`, `push_claim_starts`, `client_errors`, `usage_counters`, `rating_cache`,
      `lucky_cache`, `for_you_cache`, `trip_cache` and `apple_tokens` all
      reference `auth.users` with `on delete cascade` (pinned by `insights_account.test.sql`).
   4. once this call has deleted the user, sweeps `garments/{uid}/` one last time, best effort:
@@ -900,7 +978,8 @@ inside them, never in `src/`.
   reads every row. Photo URLs are signed with the service role for 7 days,
   only for `{uid}/{garmentId}/{full,thumb}.webp` paths built from the caller's own garments (a
   missing variant is `null`, and a garment with no photo at all is left out of `photos`). The answer's
-  shape is in [`api.md`](api.md#export-data).
+  shape is in [`api.md`](api.md#export-data). It leaves out `client_errors`: crash reports hold no
+  closet data, are scrubbed on the phone and go after 30 days, as the privacy policies say.
 
 NOTE: locally the signed export URLs start with the Edge Runtime's internal `SUPABASE_URL`
 (`http://kong:8000`), so they only open after swapping in `http://127.0.0.1:54421`; hosted, it's the

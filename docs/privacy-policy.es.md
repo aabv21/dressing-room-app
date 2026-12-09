@@ -2,7 +2,7 @@
 
 [English](privacy-policy.md)
 
-Última actualización: 21 de noviembre de 2026
+Última actualización: 9 de diciembre de 2026
 
 Dressing Room es una app de clóset digital: fotografías tu ropa y la app te sugiere outfits,
 califica los outfits que armas y lleva la cuenta de lo que usas. Esta página explica qué datos
@@ -75,6 +75,17 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   como notificación silenciosa; para esa comprobación el servidor guarda el token, el id de tu cuenta
   y huellas del código hasta por una hora.
 
+- **Reportes de errores.** Cuando la app tiene un error, envía un reporte al propio proyecto de
+  Supabase de la app, y a ningún servicio de reportes de errores: el mensaje del error y en qué parte
+  del código de la app ocurrió (un registro de llamadas), la pantalla en que estabas, la versión y la
+  actualización de la app, el tipo de teléfono y su versión del sistema, la hora y el id de tu cuenta
+  si tienes la sesión iniciada. Antes de que un reporte salga de tu teléfono, la app quita las
+  direcciones de correo y todo lo que parezca una contraseña, un token o una clave. Un reporte que no
+  se puede enviar en el momento (sin conexión, o porque la app se cerró) espera en tu teléfono, los
+  10 más recientes como máximo, y se envía la próxima vez que abres la app, solo si sigue iniciada la
+  misma cuenta. El servidor también cuenta, por hora, los reportes que sus límites rechazaron, sin
+  ningún otro detalle.
+
 La app no tiene publicidad, ni analítica, ni rastreo, y tus datos nunca se venden.
 
 ## Dónde se guardan
@@ -93,7 +104,8 @@ fotos en caché, para que la app funcione sin conexión. Una foto que espera par
 subirse se guarda en la carpeta propia de la app hasta que se sube. Si activas el recordatorio
 diario, su hora se queda en tu teléfono y el propio teléfono programa la notificación (un día que
 planeaste, nombra las prendas planeadas): nada de eso
-llega a un servidor ni a un servicio de notificaciones push. "Escuchar" lee el texto de la
+llega a un servidor ni a un servicio de notificaciones push. Los reportes de errores que aún no se
+enviaron también esperan en tu teléfono. "Escuchar" lee el texto de la
 pantalla con las voces de texto a voz de tu propio teléfono.
 
 ## Quién los procesa
@@ -107,7 +119,11 @@ pantalla con las voces de texto a voz de tu propio teléfono.
 | Apple | Tu identidad de Iniciar sesión con Apple y, cuando eliminas tu cuenta, una solicitud para revocar el acceso de la app | El inicio de sesión, y cortar ese vínculo cuando te vas |
 | Google | Tu identidad de Iniciar sesión con Google | El inicio de sesión |
 | Brevo | Tu correo electrónico y el código de confirmación o para restablecer la contraseña | Enviar los correos de tu cuenta |
+| Expo (actualizaciones de la app) | Cuando la app busca una actualización de sí misma: el tipo de teléfono (iPhone o Android), la versión y el canal de actualizaciones de la compilación de la app, qué actualizaciones tiene y cuáles fallaron, un id de instalación aleatorio que la biblioteca de actualizaciones crea en tu teléfono y, después de un cierre inesperado mientras la app abría, la primera parte del mensaje de ese error. Nada de tu cuenta, tu clóset ni tu perfil | Llevar correcciones a la app sin instalarla de nuevo |
 | Expo (notificaciones push) | Solo si activas un aviso: el token push de tu teléfono y el texto de cada aviso ("3 prendas listas para revisar", o el conteo semanal de outfits registrados y prendas que esperan a que las uses), que Expo entrega al servicio push de Apple o de Google para mostrarlo en tu teléfono | Entregar los avisos que activaste |
+
+Los reportes de errores van solo a Supabase, con todo lo demás de arriba; ningún servicio de
+reportes de errores ni de analítica los recibe.
 
 Los servicios de IA reciben estas solicitudes desde el servidor de la app, nunca directamente desde
 tu teléfono, y el servidor nunca les envía tus fotos salvo para el reconocimiento de prendas y la
@@ -119,7 +135,9 @@ la tienda.
 ## Cuánto tiempo se guardan
 
 Tus datos se guardan hasta que los eliminas o eliminas tu cuenta, salvo los planes, que se borran
-30 días después de su día, y el token push de tu teléfono, que se borra cuando desactivas ambos
+30 días después de su día, los reportes de errores y los conteos por hora de reportes rechazados, que
+se borran solos después de 30 días (y un reporte se borra junto con tu cuenta), y el token push de tu
+teléfono, que se borra cuando desactivas ambos
 avisos, cuando cierras sesión en ese teléfono, cuando Apple o Google informan que el teléfono ya no lo
 acepta, o junto con tu cuenta. Puedes eliminar cualquier prenda
 (sus fotos también se borran), cualquier uso registrado, outfit guardado, plan o viaje guardado cuando quieras,
@@ -137,7 +155,8 @@ Cada proveedor de arriba aplica sus propias reglas de conservación a lo que rec
 - **Exportar.** Perfil → Privacidad → "Exportar mis datos" te da un archivo con tu perfil, tus
   prendas (con los precios que hayas escrito), tus outfits, tus usos, tus outfits planeados, tus viajes guardados, las combinaciones que marcaste con "No es para mí"
   y tus preferencias de avisos (sin el token push), más enlaces a tus fotos que funcionan durante 7
-  días.
+  días. Los reportes de errores no van en el archivo: no tienen datos de tu clóset ni de tu perfil y
+  se borran a los 30 días; para pedir los tuyos, escribe a la dirección de abajo.
 - **Eliminar tu cuenta.** Perfil → Privacidad → "Eliminar cuenta", confirmado dos veces, borra tus
   fotos, revoca Iniciar sesión con Apple si lo usaste, y elimina tu cuenta y cada fila que le
   pertenece. Después la app borra su copia de tus datos en ese teléfono y cierra tu sesión.

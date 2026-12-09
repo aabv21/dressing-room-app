@@ -64,7 +64,11 @@ The screenshots come from the local stack with the mock Jev and Open-Meteo (ever
 - Accessibility: tab labels, charts and the score ring read with meaningful labels in VoiceOver and TalkBack; content text follows the system text size with no cap, while fixed chrome, such as the tab bar, anchored buttons, the score ring and calendar cells, stops between 1.2× and 1.5×; and with Reduce Motion on, the bars and the score ring show their final state without animating.
 - Jev calibration: `pnpm calibrate export|collect|eval` turns hand-labeled saved outfits into an agreement report (Spearman's ρ, band accuracy, a confusion matrix) with suggested weights, bands and confidence aggregate. Real labels stay in gitignored files.
 - Nightly hosted backup: `pnpm backup` dumps the database and downloads every photo with a sha256 manifest to the owner's Mac, keeping the newest 14, with a tested restore.
-- Release config: `eas.json` profiles for internal preview and store builds, each reading the app's public `EXPO_PUBLIC_*` values from its EAS environment, and EAS Submit to TestFlight and the Play internal track.
+- Crash reports without a third-party service: a screen that throws shows a calm "Something went wrong" with Try again, and that error and any other uncaught JavaScript error go to the app's own Supabase project, scrubbed of emails and tokens, queued on the phone when offline, rate-limited per account (signed-out callers share their own pool), and deleted after 30 days. `pnpm errors` prints the newest 50 and how many the limits dropped.
+- Updates without a new APK: JavaScript-only fixes ship with EAS Update to the build's channel (`preview` or `production`); the app checks at launch and back in the foreground, downloads in the background and offers a Restart banner, and never waits for it at launch. A fingerprint runtime keeps an update off builds with different native code.
+- A minimum supported version: when the server raises it, an older build shows "Update Dressing Room" with a link to the latest build instead of failing; a check that can't run never blocks.
+- About (Profile): the app version and the running update, the privacy policy in your language and the contact address; Welcome links the policy too.
+- Release config: `eas.json` profiles for internal preview and store builds, each reading the app's public `EXPO_PUBLIC_*` values from its EAS environment and listening to its own update channel, and EAS Submit to TestFlight and the Play internal track.
 - Fixture mode for performance testing: with `EXPO_PUBLIC_PERF_FIXTURES_URL` set, the Closet grid shows 500 generated thumbnails served from your computer, a disabled upload CTA, and a frame-stats HUD (frames, dropped frames, p95 and median frame time, inferred refresh rate). Tap the HUD to reset it; long-press it to also clear the image caches for a cold pass.
 
 ## Architecture
@@ -125,7 +129,7 @@ On a physical iPhone, use the LAN URL `perf:serve` prints for the Wi-Fi the phon
 ```bash
 pnpm typecheck && pnpm lint && pnpm test   # strict TypeScript, ESLint, and the app, scripts and functions Jest projects
 pnpm db:test                               # pgTAP: RLS, grants, constraints, triggers, quotas and the deletion cascade
-pnpm test:int                              # integration against the local stack: auth, RLS across users, uploads, extraction, the outfit, trip, buy-check, stylist and account functions
+pnpm test:int                              # integration against the local stack: auth, RLS across users, uploads, extraction, the outfit, trip, buy-check, stylist and account functions, crash reports and the minimum version
 pnpm e2e                                   # Maestro flows on the iOS simulator: sign-up to Stats, build → rate → swap, account deletion
 ```
 

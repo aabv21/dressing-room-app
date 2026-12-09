@@ -28,6 +28,9 @@ environment. `jest.setup.ts` mocks:
 - `expo-sqlite/kv-store` — replaced with an in-memory `Map` behind the same synchronous
   `getItemSync`/`setItemSync`/`removeItemSync`/`getAllKeysSync` API `src/lib/kv.ts` calls, since
   there is no native SQLite module under Jest.
+- `expo-updates` and `expo-application` — updates off (as in a dev build) with no update id or
+  channel, every check answering "nothing new", and no native version; the suites that test them
+  mock the module themselves.
 - `Dimensions` — the window and the screen report `fontScale` 1, since React Native's Jest preset
   reports 2, which would render every large-text layout. A suite that tests large text mocks it.
 
@@ -233,10 +236,23 @@ Accounts, onboarding and the profile:
   session loads, signed out to Welcome (a deep link too), and signed in to onboarding or the tabs.
 - `src/__tests__/root-layout-loading.test.tsx` — a later loading state keeps the auth screens
   mounted instead of unmounting the navigator.
+- `src/__tests__/error-boundary.test.tsx` — the root `ErrorBoundary`: "Something went wrong" with Try
+  again calling `retry`, the error reported once across re-renders, and the chosen language (it sits
+  outside the layout's providers).
+- `src/__tests__/min-version.test.tsx` — the launch check through the real root layout: a build
+  below `min_app_version()` shows only "Update Dressing Room" (the splash hidden), whose button opens
+  the update page; the same version or a failed check opens the app as usual.
+- The suites that render the root layout mock `src/lib/errorReport.ts` and `src/lib/minVersion.ts`
+  with `src/test/errorReportMock.ts` and `src/test/minVersionMock.ts`, so they never load the
+  Supabase client.
 - `src/__tests__/auth-screens.test.tsx` — Welcome, Sign in and Forgot password: field validation
   before any call, the social buttons (no Apple on Android, cancel shows nothing, disabled while one
-  runs), service errors (an email in use under the email field), and the reset code's two steps
-  (format, invalid code, resend, change email).
+  runs), service errors (an email in use under the email field), the reset code's two steps
+  (format, invalid code, resend, change email), and Welcome's privacy policy link in the app's
+  language.
+- `src/profile/__tests__/AboutSection.test.tsx` — Profile's About: the version alone, the channel and
+  a short update id once an update runs, an unknown version, the policy per language, the contact
+  `mailto:`, and 44 pt link rows whose text isn't clamped.
 - `src/auth/__tests__/AuthProvider.test.tsx` — the session, an offline launch, the language sync,
   and the shared profile: read at sign-in (no row as `{}`), an error until a retry succeeds (loading
   while it runs), a failed refresh keeping the last good profile, a foreground or reconnect after an
@@ -435,6 +451,25 @@ Shared UI, the app shell and helpers:
   POSTs, 60 s for uploads), `storedSession.test.ts`, `kv.test.ts` (`kvGetJson` is null for a
   missing key, invalid JSON or a guard miss), `localDate.test.ts` (the local `YYYY-MM-DD`) and `useOnResume.test.tsx` (foreground and
   reconnect, the first network report only a baseline, the latest callback without resubscribing).
+- `src/lib/__tests__/errorReport.test.ts` — crash reports: the scrubbing (emails, bearer tokens, JWTs,
+  push tokens, secret query values, long hex or base64url runs; stack frames and ids kept); the sent
+  fields cut to 500 and 4000 with the route, version, update id and platform; a thrown non-`Error`
+  (string, object, `undefined`, symbol); a failed send kept in kv and sent once by the next flush;
+  the newest 10 kept; another account's entry dropped, never sent; two overlapping flushes sending
+  each report once; a throwing client or kv write never rejecting; the global handler queuing before
+  it calls React Native's handler with the same arguments, wrapping once.
+- `src/lib/__tests__/appVersion.test.ts` — `installedVersion` (the config's in a dev build, the
+  binary's in a release build, the fallbacks), `runningUpdate`, `compareVersions` numerically
+  (`1.10.0` > `1.9.0`; `1.2`, `1.2.0-beta`, `v1.2.0` and blanks not compared) and `isBelowMinimum`
+  (only a clean lower version blocks).
+- `src/lib/__tests__/appUpdates.test.tsx` — `updatesSupported` (release builds with updates on, not
+  dev or Expo Go); `useUpdateReady`: disabled touches nothing, an update or a rollback is fetched and
+  offered, nothing new or a failed check or fetch offers nothing, the foreground check waits 30
+  minutes and stops once ready, `restart` reloads; the banner's Restart and Later.
+- `src/lib/__tests__/minVersion.test.tsx` — `fetchMinAppVersion` (null on an error, a throw or a
+  non-string), `useMinVersionGate` (ok while pending, blocked only for a lower version, never for a
+  failed check or an unknown installed version) and `updatePageUrl` (the default, an https
+  `EXPO_PUBLIC_UPDATE_URL`, anything else ignored).
 - `src/perf/__tests__/` — `frameStats.test.ts` (dropped frames at 60 and 120 Hz, the inferred
   refresh rate) and `PerfHud.test.tsx` (tap to reset, long-press to clear the image caches).
 - `src/__tests__/smoke.test.tsx` — the Today screen renders.
@@ -476,6 +511,15 @@ installs lazy globals (`fetch`, `structuredClone`, …) that conflict with a `sc
   `TYPESAFE_API_KEY` and `TYPESAFE_BASE_URL` when every call failed) and the owner-only (0600)
   mode of a rewritten local file. The CLI runs with the Supabase and TypeSafe keys blanked, so it
   can't reach either; nothing calls a real service.
+- `scripts/__tests__/errors.test.ts` — `pnpm errors`: `BACKUP_DB_URL` split from its password (a
+  missing or malformed one refused without echoing it); both queries run through
+  `pnpm exec supabase db query --agent no -o json` with the password only in `PGPASSWORD`; the reports
+  newest first (time, version, update, platform, route, short user id, message, the first 5 stack
+  lines) and the drop counts for the last 24 hours with each reason explained; control characters and
+  bidi overrides replaced; either query failing exits 1 with the URL and password redacted.
+- `scripts/__tests__/update-config.test.ts` — `app.json`'s version `1.2.0`, no build numbers, the
+  fingerprint runtime, the EAS Update URL from `extra.eas.projectId`, `ON_ERROR_RECOVERY` with no
+  launch wait, and `eas.json`'s `preview` and `production` channels.
 - `scripts/__tests__/backup.test.ts` — the hosted backup. The helpers come first: the UTC folder
   name, rotation (the newest 14 kept, never a `.partial` or a foreign name), `stalePartials` (only
   `.partial` folders more than 7 days old by their embedded time, the exact boundary kept, an
@@ -715,6 +759,11 @@ Supabase stack:
   `bumpPhotoVersion` moves 1 → 2, `confirmReview` stamps `reviewed_at`, and `deleteGarment` leaves
   no row and no photos (and succeeds again on a retry). Uploads use `uploadGarmentPhotoBytes`, the
   storage half of `uploadGarmentPhoto`; its expo-file-system read is covered by the unit test.
+- `clientErrors.int.test.ts` — `report_client_error` through the API: anon and a signed-in user
+  report (nothing answered), the rows carry the caller's id or none, no client reads
+  `client_errors` or `client_error_drops`, and a 21st report in an hour adds only a `user_cap` drop.
+- `appConfig.int.test.ts` — `min_app_version` answers `1.0.0` to anon and a signed-in user, who can
+  neither read nor change `app_config`.
 - `push.int.test.ts` — server push with the Expo mock in `mockServices.ts`: `push_tokens` through the
   API (own rows only, no direct writes, the hash unreadable); another phone's secret refused and the
   same phone's new account taking the token over; `push-unregister` with the anon key (a wrong secret
@@ -864,8 +913,16 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   pg_net request it queues, and that an insert still succeeds with the Vault secrets missing or when
   queueing the request fails.
 - `cache_cleanup.test.sql` — `prune_expired_caches()` deletes cache rows past each lifetime and
-  keeps fresh ones and each user's newest For you row (`trip_cache` after 7 hours, a plan 30 days after its day); the daily `pg_cron` job exists once; no
+  keeps fresh ones and each user's newest For you row (`trip_cache` after 7 hours, a plan 30 days after its day, crash reports and drop counts after 30 days); the daily `pg_cron` job exists once; no
   client role can call the function.
+- `client_errors.test.sql` — `client_errors` and `client_error_drops`: no client privilege on either,
+  the RPC's grants, definer settings and per-pool locks; truncation, blank messages, a deleted
+  account; A's 21st report in an hour dropped while B still reports; reports over an hour old not
+  counted; a full signed-in pool (2,000) not blocking anon, and a full anon pool (30) not blocking a
+  signed-in user; each drop counted under its hour and reason; the cascade. It empties both tables
+  inside its transaction first, so rows a manual check left can't skew the counts.
+- `app_config.test.sql` — one row seeded `1.0.0`, a second refused, only `X.Y.Z`; no client access;
+  `min_app_version()` answers anon and signed-in callers and follows the owner's update.
 - `schema_hygiene.test.sql` — rules checked across the whole `public` schema: no trigger function
   is executable by a client role, and no index is made redundant by another that starts with the
   same columns.

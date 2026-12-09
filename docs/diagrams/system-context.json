@@ -369,7 +369,8 @@
       "items": [
         "Background removal, resize and WebP before any upload",
         "A SQLite queue resumes uploads after a restart or offline",
-        "Stats and Diary are computed on the device"
+        "Stats and Diary are computed on the device",
+        "Crash reports to Supabase; JavaScript-only updates from EAS Update"
       ]
     },
     {

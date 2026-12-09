@@ -1,9 +1,9 @@
 # AI red team: attack surface, defenses and the tests that pin them
 
 This page covers what a hostile user, or a manipulated model, can put in front of Dressing Room's AI
-calls and its data, and what stops it. It has four parts: prompt injection through garment photos,
-free-text fields and the stylist chat, the enum-bounded outputs and their sanitizers, quota abuse, and cross-user
-access. Every row names the defense and the test that pins it, as `file: test name`.
+calls and its data, and what stops it. It has five parts: prompt injection through garment photos,
+free-text fields and the stylist chat, the enum-bounded outputs and their sanitizers, quota abuse, crash-report
+abuse, and cross-user access. Every row names the defense and the test that pins it, as `file: test name`.
 
 The audit behind this page was static: prompts, schemas, parsers, Edge Function handlers,
 migrations and policies, with no live model calls. So every guard listed here is verified by a
@@ -128,6 +128,21 @@ URL-encoded (`src/outfits/storeLinks.ts`), so no query can point a link elsewher
 Not capped by this repo, and accepted at 4 users (see "Parked" below): new accounts each get their
 own quotas, and the photo bucket has no per-user total.
 
+## Crash-report abuse
+
+`report_client_error` is the one write anyone holding the public anon key can make, so it's the
+obvious spam target ([`database.md`](database.md#crash-reports)). The rate limits are the defense:
+
+| Attack | Defense | Pinned by |
+| --- | --- | --- |
+| Flooding the reports with the anon key, to grow the table or to silence real users' reports | Two pools that can't use up each other. Signed-out callers share 30 an hour, whoever they claim to be (nothing a signed-out client sends tells callers apart without letting an attacker rotate it); signed-in users get 20 an hour each under a 2,000-an-hour ceiling that counts signed-in rows only. So anon spam never touches signed-in capacity, and one account at its limit never blocks another. Each field is cut to its limit (message 500, stack 4000), and the answer is void either way | `supabase/tests/client_errors.test.sql`: "the anon pool holds 30 an hour", "anon reports filling their pool don't block a signed-in report", "a full signed-in pool doesn't block a signed-out report", "one user at the limit doesn't block another", "the signed-in ceiling drops E's report, though E is under its own 20", "the row is A's, with the message cut to 500, the stack to 4000 and the rest to their limits"; `integration/clientErrors.int.test.ts`: "a 21st report in an hour is dropped without an error" |
+| Racing many concurrent calls past a cap | Each pool takes a transaction advisory lock before it's counted (the user, then the signed-in pool, always in that order); 45 concurrent anon calls stored exactly 30 locally | `client_errors.test.sql`: "report_client_error takes a transaction advisory lock for the anon pool, each user and the signed-in pool" |
+| Hiding the spam: a full pool looking like a quiet day | Every dropped report adds 1 to `client_error_drops` for its UTC hour and reason (`anon_cap`, `user_cap`, `global_cap`), and `pnpm errors` prints the last 24 hours of it under the reports | `client_errors.test.sql`: "one drop each for the anon cap, the signed-in ceiling and the per-user limit, this hour", "a second drop for the same reason in the same hour adds to its count"; `scripts/__tests__/errors.test.ts`: "one line per hour and reason, newest first, so a full pool never looks like a quiet day" |
+| Reading other users' reports, or writing or resetting the drop counts | Both tables have RLS with no policies and every client privilege revoked; only the security-definer RPC writes them | `client_errors.test.sql`: "clients have no table privilege on client_errors", "clients have no table privilege on client_error_drops", "A cannot write client_error_drops", "anon cannot read client_error_drops"; `clientErrors.int.test.ts`: "no client can read the reports or the drop counts back" |
+| Attacking the owner through a report: terminal escape sequences or bidi overrides in a message, route or stack that `pnpm errors` prints | Every control character (C0 but newline, C1, DEL) and bidi override is printed as `?`, tabs as spaces | `scripts/__tests__/errors.test.ts`: "client-written control characters never reach the terminal" |
+| Personal data riding along in a report (an email in an error message, a token in a URL) | The app scrubs emails, bearer tokens, JWTs, push tokens, secret query values and long hex or base64url runs before sending; a crash report never carries another account's id, since a flush drops other accounts' queued reports | `src/lib/__tests__/errorReport.test.ts`: "replaces email addresses", "replaces bearer tokens, JWTs and Expo push tokens", "replaces secret query values and long hex or base64url runs", "another account's queued report is dropped, not sent under this session" |
+| Lowering the minimum version to keep an old build alive, or raising it to lock everyone out | `app_config` has no client privilege; `min_app_version()` only reads it | `supabase/tests/app_config.test.sql`: "a signed-in user cannot lower it", "clients have no table privilege on app_config"; `integration/appConfig.int.test.ts`: "no client can read or change app_config" |
+
 ## Cross-user access
 
 | Attack | Defense | Pinned by |
@@ -189,6 +204,12 @@ Owner decisions or accepted limits, not code changes:
   user's total, and a photo uploads before its garment row exists, so a policy can't require the
   row. Accepted at 4 users on the free tier's 1 GB. Upgrade path: a per-folder object count in the
   insert policy, or an upload Edge Function that checks one.
+- **Crash-report capacity across many accounts.** The signed-in ceiling is 2,000 reports an hour,
+  so filling it takes 100 accounts each at its own 20 (sign-ups aren't hardened yet, above); the
+  drops then show up in `pnpm errors`. At the size limits that's about 9 MB an hour, which held for
+  days would fill the free plan's 500 MB before the 30-day cleanup. Accepted at 4 users with the drop
+  counts as the alarm. Upgrade path: a lower ceiling or a cap on the table's total size, or the
+  sign-up hardening above.
 - **Garment rows.** Inserts aren't capped either. Each one fires one pg_net call, and past the
   extraction quota that call costs only a `consume_quota` round trip. Accepted for the same reason.
 - **Provider spend caps.** Quotas bound the spend per user; they don't enforce the monthly ceiling.

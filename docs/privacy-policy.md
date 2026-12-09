@@ -2,7 +2,7 @@
 
 [Español](privacy-policy.es.md)
 
-Last updated: November 21, 2026
+Last updated: December 9, 2026
 
 Dressing Room is a digital closet app: you photograph your clothes, and it suggests outfits, rates
 the outfits you build and keeps track of what you wear. This page explains what the app collects,
@@ -70,6 +70,16 @@ where it is kept, who processes it and how you can export or delete it. Question
   with a one-time code sent as a silent notification; for that check the server keeps the token, your
   account id and fingerprints of the code for up to an hour.
 
+- **Crash reports.** When the app runs into an error, it sends a report to the app's own Supabase
+  project, and to no crash-reporting service: the error message and where in the app's code it
+  happened (a stack trace), the screen you were on, the app's version and update, your phone type
+  and its system version, the time, and your account id if you're signed in. Before a report leaves
+  your phone, the app removes email addresses and anything that looks like a password, a token or a
+  key. A report that can't be sent right away (offline, or the app closed) waits on your phone, at
+  most the 10 newest, and is sent the next time you open the app, only while the same account is
+  signed in. The server also counts, per hour, the reports its limits turned away, with no other
+  detail.
+
 The app has no ads, no analytics and no tracking, and your data is never sold.
 
 ## Where it is kept
@@ -86,7 +96,8 @@ planned outfits, the packing items you checked off for each trip, the combinatio
 for me", your last "For you" ideas and cached photos, so the app works offline. A photo waiting to upload is kept in the app's own
 folder until it is uploaded. If you turn on the daily reminder, its time stays on your phone and
 the phone itself schedules the notification (on a day you planned, it names the planned pieces):
-nothing about it reaches a server or a push service.
+nothing about it reaches a server or a push service. Crash reports that haven't been sent yet wait
+on your phone too.
 "Listen" reads the screen's text with your phone's own text-to-speech voices.
 
 ## Who processes it
@@ -100,7 +111,11 @@ nothing about it reaches a server or a push service.
 | Apple | Your Sign in with Apple identity, and, when you delete your account, a request to revoke the app's access | Sign-in, and ending that link when you leave |
 | Google | Your Sign in with Google identity | Sign-in |
 | Brevo | Your email address and the confirmation or reset code | Sending your account's emails |
+| Expo (app updates) | When the app checks for an update of itself: your phone type (iPhone or Android), the app build's version and update channel, which updates it has and which failed, a random installation id the update library creates on your phone, and, after a crash while the app was opening, the first part of that error's message. Nothing about your account, closet or profile | Delivering fixes to the app without a new install |
 | Expo (push notifications) | Only if you turn on a notice: your phone's push token and each notice's text ("3 garments are ready to review", or your week's count of logged outfits and pieces waiting to be worn), which Expo hands to Apple's or Google's push service to show on your phone | Delivering the notifications you turned on |
+
+Crash reports go only to Supabase, with everything else above; no crash-reporting or analytics
+service receives them.
 
 The AI services receive these requests from the app's server, never directly from your phone, and
 the app's server never sends them your photos except for the garment recognition and the "Should I
@@ -112,7 +127,8 @@ generic words such as "camel blazer women"; the store's own privacy policy appli
 ## How long it is kept
 
 Your data stays until you delete it or delete your account, except plans, which go 30 days after
-their day, and your phone's push token, which is deleted when you turn both notices off, when you
+their day, crash reports and the hourly counts of turned-away reports, which are deleted
+automatically after 30 days (and a report goes with your account), and your phone's push token, which is deleted when you turn both notices off, when you
 sign out on that phone, when Apple or Google report the phone no longer accepts it, or with your
 account. You can delete any garment (its photos
 are removed too), any logged wear, saved outfit, plan or saved trip at any time, put a piece back into
@@ -128,7 +144,8 @@ Each processor above applies its own retention rules to what it receives from th
 - **Export.** Profile → Privacy → "Export my data" gives you a file with your profile, garments
   (with any prices you entered), outfits, wears, planned outfits, saved trips, the combinations you marked "Not for me"
   and your notification choices (not the push token itself), plus links to your photos that work
-  for 7 days.
+  for 7 days. Crash reports aren't in it: they hold no closet or profile data and go after 30 days;
+  to ask for yours, write to the address below.
 - **Delete your account.** Profile → Privacy → "Delete account", confirmed twice, removes your
   photos, revokes Sign in with Apple if you used it, and deletes your account and every row that
   belongs to it. The app then clears its copy of your data on that phone and signs you out.
