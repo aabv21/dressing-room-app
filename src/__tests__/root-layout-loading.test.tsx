@@ -10,6 +10,9 @@ jest.mock('../closet/ClosetProvider', () => require('../test/closetProvidersMock
 // The push syncs would load the Supabase client.
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
 jest.mock('../push/pushRegistration', () => require('../test/pushClientsMock'));
+// The root layout reports crashes through the Supabase client.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../lib/errorReport', () => require('../test/errorReportMock'));
 // The signed-in layout mounts it; it would load the Supabase client through logWear.
 jest.mock('../outfits/WearQueueFlusher', () => ({ WearQueueFlusher: () => null }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
@@ -47,7 +50,7 @@ jest.mock('expo-router', () => {
   }
   Stack.Screen = StackScreen;
   Stack.Protected = StackProtected;
-  return { Stack };
+  return { Stack, usePathname: () => '/' };
 });
 
 import { render, screen } from '@testing-library/react-native';

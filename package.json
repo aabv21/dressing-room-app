@@ -88,6 +88,7 @@
     "check:supply-chain": "node scripts/check-supply-chain.ts",
     "calibrate": "node scripts/calibrate.ts",
     "backup": "node scripts/backup.ts",
+    "errors": "node scripts/errors.ts",
     "e2e": "node scripts/e2e.ts"
   }
 }

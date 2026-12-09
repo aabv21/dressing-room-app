@@ -887,4 +887,8 @@ export const en = {
   'stylist.error.network': "Couldn't reach your stylist. Check your internet and try again.",
   'stylist.error.unavailable': "Your stylist couldn't answer right now. Try again in a moment.",
   'stylist.error.unknown': 'Something went wrong. Try again.',
+
+  'crash.title': 'Something went wrong',
+  'crash.body': 'The app ran into a problem. Try again, and if it keeps happening, close and reopen the app.',
+  'crash.retry': 'Try again',
 } as const;

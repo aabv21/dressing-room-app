@@ -37,6 +37,34 @@ export type Database = {
                   Relationships: [
                     
                   ]
+                },"client_error_drops": {
+                  Row: {
+                    "count": number,"hour": string,"reason": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "count": number,"hour": string,"reason": string
+                  }
+                  Update: {
+                    "count"?: number,"hour"?: string,"reason"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"client_errors": {
+                  Row: {
+                    "app_version": string | null,"created_at": string,"id": number,"message": string,"platform": string | null,"route": string | null,"stack": string | null,"update_id": string | null,"user_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "app_version"?: string | null,"created_at"?: string,"id"?: never,"message": string,"platform"?: string | null,"route"?: string | null,"stack"?: string | null,"update_id"?: string | null,"user_id"?: string | null
+                  }
+                  Update: {
+                    "app_version"?: string | null,"created_at"?: string,"id"?: never,"message"?: string,"platform"?: string | null,"route"?: string | null,"stack"?: string | null,"update_id"?: string | null,"user_id"?: string | null
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"dismissed_outfits": {
                   Row: {
                     "created_at": string,"outfit_key": string,"user_id": string
@@ -332,6 +360,9 @@ isOneToOne: false
                            },
 "register_push_token":
 { Args: { "p_device_secret": string,"p_platform": string,"p_review_ready": boolean,"p_token": string,"p_weekly": boolean }; Returns: undefined
+                           },
+"report_client_error":
+{ Args: { "p_app_version"?: string,"p_message": string,"p_platform"?: string,"p_route"?: string,"p_stack"?: string,"p_update_id"?: string }; Returns: undefined
                            },
 "request_weekly_summary":
 { Args: Record<PropertyKey, never>; Returns: undefined

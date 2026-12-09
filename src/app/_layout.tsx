@@ -1,4 +1,5 @@
-import { Stack } from 'expo-router';
+import { Stack, usePathname } from 'expo-router';
+import type { ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -10,10 +11,12 @@ import { UploadQueueProvider } from '../closet/UploadQueueProvider';
 import { WearQueueFlusher } from '../outfits/WearQueueFlusher';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { quietDevToastsForE2e } from '../lib/e2eLaunch';
+import { flushErrorReports, installGlobalErrorHandler, reportError, setReportRoute } from '../lib/errorReport';
 import { presentRemindersInForeground } from '../reminder/dailyReminder';
 import { PushClaimSync } from '../push/PushClaimSync';
 import { PushTapSync } from '../push/PushTapSync';
 import { DailyReminderSync } from '../reminder/DailyReminderSync';
+import { ErrorScreen } from '../ui/ErrorScreen';
 import { OnboardingArrivalContext } from '../ui/onboardingArrival';
 import { colors } from '../ui/theme';
 
@@ -22,6 +25,35 @@ import { colors } from '../ui/theme';
 void SplashScreen.preventAutoHideAsync();
 quietDevToastsForE2e();
 presentRemindersInForeground();
+installGlobalErrorHandler();
+
+/**
+ * Any screen that throws while rendering lands here (expo-router wraps this layout in it), so the
+ * providers above are gone: it brings its own `I18nProvider` for the chosen language.
+ */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps): React.JSX.Element {
+  useEffect(() => {
+    void reportError(error);
+  }, [error]);
+  return (
+    <I18nProvider>
+      <ErrorScreen
+        onRetry={() => {
+          void retry();
+        }}
+      />
+    </I18nProvider>
+  );
+}
+
+/** Keeps the crash reports' route in step with the router. */
+function ReportRouteSync(): null {
+  const pathname = usePathname();
+  useEffect(() => {
+    setReportRoute(pathname);
+  }, [pathname]);
+  return null;
+}
 
 type Settled = { status: 'signedOut' | 'signedIn'; onboardingComplete: boolean; userId: string | null };
 
@@ -144,9 +176,14 @@ const styles = StyleSheet.create({
 });
 
 export default function RootLayout() {
+  // Reports a crash left queued: by a fatal error last time, or while offline.
+  useEffect(() => {
+    void flushErrorReports();
+  }, []);
   return (
     <I18nProvider>
       <AuthProvider>
+        <ReportRouteSync />
         <Guards />
       </AuthProvider>
     </I18nProvider>

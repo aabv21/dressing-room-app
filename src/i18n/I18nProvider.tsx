@@ -12,8 +12,14 @@ function isLocalePreference(value: string): value is LocalePreference {
   return value === 'system' || value === 'en' || value === 'es';
 }
 
+/** `'system'` when kv can't be read, so the root `ErrorBoundary`, which mounts this provider, can't throw here. */
 function readStoredPreference(): LocalePreference {
-  const stored = kvGet(LOCALE_PREFERENCE_KEY);
+  let stored: string | null;
+  try {
+    stored = kvGet(LOCALE_PREFERENCE_KEY);
+  } catch {
+    return 'system';
+  }
   if (stored !== null && isLocalePreference(stored)) {
     return stored;
   }

@@ -5,7 +5,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(18);
+select plan(20);
 
 insert into auth.users (id, instance_id, aud, role, email, encrypted_password, raw_app_meta_data, raw_user_meta_data)
 values
@@ -30,8 +30,8 @@ insert into public.lucky_cache (user_id, cache_key, result, created_at) values
 
 -- weather_cache is only read for the current UTC hour.
 insert into public.weather_cache (location_key, hour, payload) values
-  ('fresh', date_trunc('hour', now()) - interval '1 day', '{}'),
-  ('old', date_trunc('hour', now()) - interval '3 days', '{}');
+  ('fresh', date_trunc('hour', now(), 'UTC') - interval '1 day', '{}'),
+  ('old', date_trunc('hour', now(), 'UTC') - interval '3 days', '{}');
 
 -- for_you_cache: an entry is a hit for 7 days. A spent quota serves the same key's expired entry,
 -- else the user's newest entry under any key, so each user's newest row stays whatever its age.
@@ -51,6 +51,18 @@ insert into public.planned_outfits (user_id, planned_on, garment_ids) values
   ('11111111-1111-1111-1111-111111111111', current_date - 29, array[gen_random_uuid(), gen_random_uuid()]),
   ('11111111-1111-1111-1111-111111111111', current_date - 31, array[gen_random_uuid(), gen_random_uuid()]),
   ('11111111-1111-1111-1111-111111111111', current_date + 3, array[gen_random_uuid(), gen_random_uuid()]);
+
+-- client_errors: a crash report is kept for 30 days. (Rows a manual check left are set aside until
+-- the rollback.)
+delete from public.client_errors;
+insert into public.client_errors (user_id, message, created_at) values
+  ('11111111-1111-1111-1111-111111111111', 'fresh', now() - interval '29 days'),
+  (null, 'old', now() - interval '31 days');
+-- client_error_drops: an hour's drop counts are kept for 30 days too.
+delete from public.client_error_drops;
+insert into public.client_error_drops (hour, reason, count) values
+  (date_trunc('hour', now(), 'UTC') - interval '29 days', 'anon_cap', 3),
+  (date_trunc('hour', now(), 'UTC') - interval '31 days', 'user_cap', 5);
 
 -- The job's own run history: kept for 30 days. (`runid` is given: only pg_cron itself may draw from
 -- its sequence.)
@@ -144,6 +156,18 @@ select is(
   array(select cache_key from public.trip_cache order by 1),
   array['fresh'],
   'trip_cache drops rows over 7 hours'
+);
+
+select is(
+  array(select message from public.client_errors order by 1),
+  array['fresh'],
+  'client_errors drops reports over 30 days old'
+);
+
+select is(
+  array(select reason from public.client_error_drops order by 1),
+  array['anon_cap'],
+  'client_error_drops drops hours over 30 days old'
 );
 
 select ok(
