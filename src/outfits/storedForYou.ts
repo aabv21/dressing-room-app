@@ -1,5 +1,5 @@
-// The last good `for-you` answer per language, for a cold start, offline, and a spent quota.
-// NOTE: a stored idea bought since stays until the next answer; upgrade path: drop owned ones as `ownsArchetype` does.
+// The last good `for-you` answer per language, for a cold start, offline, and a spent quota;
+// `useForYou` hides the ideas bought since.
 import { isRecord } from '../../supabase/functions/_shared/guards.ts';
 import { GARMENT_CATEGORIES, GARMENT_COLORS } from '../closet/catalog';
 import type { Locale } from '../i18n';

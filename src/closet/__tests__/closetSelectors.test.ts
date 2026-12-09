@@ -3,6 +3,7 @@ import { translate, type MessageKey } from '../../i18n';
 import type { Garment } from '../garmentRepository';
 import {
   categoryCounts,
+  donatedGarments,
   fieldsToAsk,
   sureGarments,
   firstOutfitProgress,
@@ -306,5 +307,17 @@ describe('firstOutfitProgress', () => {
   test('donated and uncategorized pieces do not count', () => {
     const progress = firstOutfitProgress([piece('t_shirt'), piece('jeans', { status: 'donated' }), garment({ category: null })]);
     expect(progress).toMatchObject({ top: true, bottom: false, complete: false });
+  });
+});
+
+describe('donatedGarments', () => {
+  test('keeps only donated garments, in closet order', () => {
+    const closet = [
+      garment({ id: 'a', status: 'donated' }),
+      garment({ id: 'b', status: 'available' }),
+      garment({ id: 'c', status: 'laundry' }),
+      garment({ id: 'd', status: 'donated' }),
+    ];
+    expect(donatedGarments(closet).map((g) => g.id)).toEqual(['a', 'd']);
   });
 });

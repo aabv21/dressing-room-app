@@ -241,11 +241,24 @@ export async function loadGarments(
   return rows.map(garmentFrom);
 }
 
-// NOTE: reads one page (PostgREST's max_rows, 1000 here), so later dismissals past it are ignored; upgrade: page like export-data.
-/** The caller's dismissed outfit keys (sorted garment ids joined by commas), read under RLS. */
+/** PostgREST's `max_rows` (1000 here); paging by the rows received reads all under a smaller hosted cap too. */
+export const DISMISSED_PAGE = 1000;
+
+/**
+ * The caller's dismissed outfit keys (sorted garment ids joined by commas), read under RLS page by
+ * page until an empty one, as export-data reads its tables; a failed page throws.
+ */
 export async function loadDismissed(env: SupabaseEnv, fetchFn: FetchFn, auth: string): Promise<Set<string>> {
-  const rows = await restRows(fetchFn, `${env.supabaseUrl}/rest/v1/dismissed_outfits?select=outfit_key`, userHeaders(env, auth));
-  return new Set(rows.flatMap((row) => (isRecord(row) && typeof row.outfit_key === 'string' ? [row.outfit_key] : [])));
+  const keys = new Set<string>();
+  const base = `${env.supabaseUrl}/rest/v1/dismissed_outfits?select=outfit_key&order=outfit_key&limit=${String(DISMISSED_PAGE)}`;
+  for (let offset = 0; ; ) {
+    const page = await restRows(fetchFn, `${base}&offset=${String(offset)}`, userHeaders(env, auth));
+    if (page.length === 0) return keys;
+    for (const row of page) {
+      if (isRecord(row) && typeof row.outfit_key === 'string') keys.add(row.outfit_key);
+    }
+    offset += page.length;
+  }
 }
 
 // --- Weather -----------------------------------------------------------------------------------
@@ -342,21 +355,22 @@ export async function geocodePlace(
 /**
  * Today's weather plus the season's latitude (the profile's, else geocoded), via `weather_cache`
  * for the UTC hour (a failed cache write still returns the weather). No city, no geocode or any
- * Open-Meteo failure gives `weather: null`, never a throw.
+ * Open-Meteo failure gives `weather: null`, never a throw; `failed` says a call errored, timed out
+ * or answered unreadably (worth retrying soon), not that the city is unknown or unset.
  */
 export async function getLocalWeather(
   env: ServiceEnv & WeatherEnv,
   fetchFn: FetchFn,
   profile: WeatherProfile,
   now: Date = new Date(),
-): Promise<{ weather: WeatherSummary | null; lat: number | null }> {
+): Promise<{ weather: WeatherSummary | null; lat: number | null; failed: boolean }> {
   let lat = profile.city_lat;
   const key = locationKey({ name: profile.city_name, lat: profile.city_lat, lon: profile.city_lon });
-  if (key === null) return { weather: null, lat };
+  if (key === null) return { weather: null, lat, failed: false };
   try {
     const hour = utcHour(now);
     const cached = await readWeatherCache(env, fetchFn, key, hour);
-    if (cached !== null) return { weather: cached.weather, lat: lat ?? cached.lat };
+    if (cached !== null) return { weather: cached.weather, lat: lat ?? cached.lat, failed: false };
 
     let coords = profile.city_lat !== null && profile.city_lon !== null ? { lat: profile.city_lat, lon: profile.city_lon } : null;
     if (coords === null && profile.city_name !== null) {
@@ -366,9 +380,10 @@ export async function getLocalWeather(
         {},
         WEATHER_TIMEOUT_MS,
       );
+      if (body === null) return { weather: null, lat, failed: true };
       coords = parseGeocode(body);
     }
-    if (coords === null) return { weather: null, lat };
+    if (coords === null) return { weather: null, lat, failed: false };
     lat = coords.lat;
 
     const forecast = await fetchJson(
@@ -378,16 +393,16 @@ export async function getLocalWeather(
       WEATHER_TIMEOUT_MS,
     );
     const weather = parseForecast(forecast);
-    if (weather === null) return { weather: null, lat };
+    if (weather === null) return { weather: null, lat, failed: true };
 
     await upsert(env, fetchFn, 'weather_cache', {
       location_key: key,
       hour,
       payload: { weather, lat: coords.lat, lon: coords.lon },
     });
-    return { weather, lat };
+    return { weather, lat, failed: false };
   } catch {
-    return { weather: null, lat };
+    return { weather: null, lat, failed: true };
   }
 }
 

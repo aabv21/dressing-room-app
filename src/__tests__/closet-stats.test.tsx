@@ -8,7 +8,7 @@ import { Alert } from 'react-native';
 
 import BuildScreen from '../app/(tabs)/build';
 import ClosetScreen from '../app/(tabs)/closet';
-import { updateGarment, type Garment } from '../closet/garmentRepository';
+import { deleteGarment, updateGarment, type Garment } from '../closet/garmentRepository';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { kvRemove, kvSet } from '../lib/kv';
 import { enqueueWear, wearQueueKey } from '../outfits/wearQueue';
@@ -41,7 +41,7 @@ jest.mock('../outfits/savedOutfits', () => require('../test/savedClientsMock'));
 jest.mock('../outfits/outfitRepository', () => require('../test/outfitClientsMock'));
 // The Diary segment reads the signed-in user (its deletes clear Today's worn record).
 jest.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ userId: 'user-1' }) }));
-jest.mock('../closet/garmentRepository', () => ({ updateGarment: jest.fn() }));
+jest.mock('../closet/garmentRepository', () => ({ updateGarment: jest.fn(), deleteGarment: jest.fn() }));
 
 const mockStore: { garments: Garment[]; listeners: Set<() => void> } = { garments: [], listeners: new Set() };
 function mockSetGarments(next: Garment[]): void {
@@ -68,7 +68,9 @@ jest.mock('../closet/ClosetProvider', () => {
         replaceLocal: (g: Garment) => {
           mockSetGarments(mockStore.garments.map((entry) => (entry.id === g.id ? g : entry)));
         },
-        removeLocal: () => undefined,
+        removeLocal: (id: string) => {
+          mockSetGarments(mockStore.garments.filter((entry) => entry.id !== id));
+        },
       };
     },
     usePendingPolling: jest.fn(),
@@ -140,6 +142,7 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
 
 const mockedListWears = jest.mocked(listWears);
 const mockedUpdate = jest.mocked(updateGarment);
+const mockedDelete = jest.mocked(deleteGarment);
 const mockedPush = jest.mocked(router.push);
 const mockedLocalDate = jest.mocked(localDate);
 
@@ -149,6 +152,7 @@ beforeEach(() => {
   mockSetGarments(CLOSET);
   mockedListWears.mockResolvedValue(history());
   mockedUpdate.mockResolvedValue({ ok: true });
+  mockedDelete.mockResolvedValue({ ok: true });
   mockedLocalDate.mockReturnValue('2026-11-08');
   kvRemove(storedWearsKey('user-1'));
   kvRemove(wearQueueKey('user-1'));
@@ -312,7 +316,8 @@ describe('stats', () => {
     await openStats();
     expect(screen.getByText('Unused for 6 months')).toBeOnTheScreen();
     expect(screen.getByText('Coat · Green')).toBeOnTheScreen();
-    expect(screen.queryByText('T-shirt · Black')).not.toBeOnTheScreen();
+    // The donated tee is listed under Donated, never as unused.
+    expect(screen.queryByTestId(`unused-row-${DONATED_TEE}`)).not.toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Suggest tomorrow, Coat · Green' }));
 
@@ -396,7 +401,7 @@ describe('stats', () => {
 
     expect(mockedUpdate).toHaveBeenCalledWith(OLD_COAT, { status: 'donated' });
     await waitFor(() => {
-      expect(screen.queryByText('Coat · Green')).not.toBeOnTheScreen();
+      expect(screen.queryByTestId(`unused-row-${OLD_COAT}`)).not.toBeOnTheScreen();
     });
     expect(screen.queryByText('Unused for 6 months')).not.toBeOnTheScreen();
   });
@@ -512,6 +517,149 @@ describe('donated garments', () => {
 
     expect(screen.getByRole('button', { name: 'Blouse, 7 wears' })).toBeOnTheScreen();
     expect(screen.queryByLabelText(/^T-shirt/)).not.toBeOnTheScreen();
+  });
+});
+
+describe('undoing a donation, and the Donated list', () => {
+  const garmentNamed = (id: string): Garment | undefined => mockStore.garments.find((g) => g.id === id);
+
+  async function donateCoat(): Promise<void> {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await fireEvent.press(screen.getByRole('button', { name: 'Donate, Coat · Green' }));
+    const buttons = alert.mock.calls[0]?.[2] ?? [];
+    await act(async () => {
+      buttons.find((button) => button.text === 'Donate')?.onPress?.();
+      await Promise.resolve();
+    });
+    alert.mockRestore();
+    await screen.findByText('Donated: Coat · Green.');
+  }
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test('Undo right after Donate puts the coat back where it was', async () => {
+    await openStats();
+    await donateCoat();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+
+    expect(mockedUpdate).toHaveBeenLastCalledWith(OLD_COAT, { status: 'available' });
+    expect(await screen.findByTestId(`unused-row-${OLD_COAT}`)).toBeOnTheScreen();
+    expect(garmentNamed(OLD_COAT)?.status).toBe('available');
+    expect(screen.queryByText('Donated: Coat · Green.')).not.toBeOnTheScreen();
+  });
+
+  test('a lent coat comes back lent', async () => {
+    mockSetGarments(CLOSET.map((g) => (g.id === OLD_COAT ? { ...g, status: 'lent' } : g)));
+    await openStats();
+    await donateCoat();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+
+    expect(mockedUpdate).toHaveBeenLastCalledWith(OLD_COAT, { status: 'lent' });
+    await waitFor(() => {
+      expect(garmentNamed(OLD_COAT)?.status).toBe('lent');
+    });
+  });
+
+  test('Undo goes after 5 seconds', async () => {
+    jest.useFakeTimers();
+    await openStats();
+    await donateCoat();
+
+    await act(async () => {
+      jest.advanceTimersByTime(5000);
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeOnTheScreen();
+    expect(garmentNamed(OLD_COAT)?.status).toBe('donated');
+  });
+
+  test('a failed undo says so and leaves the coat donated', async () => {
+    await openStats();
+    await donateCoat();
+    mockedUpdate.mockResolvedValueOnce({ ok: false, error: 'network' });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+
+    expect(await screen.findByText("Couldn't save. Check your internet and try again.")).toBeOnTheScreen();
+    expect(garmentNamed(OLD_COAT)?.status).toBe('donated');
+  });
+
+  test('the Donated card lists donated garments, the newest donation too', async () => {
+    await openStats();
+    const card = (): ReturnType<typeof screen.getByTestId> => screen.getByTestId('donated-card');
+
+    expect(within(card()).getByRole('header', { name: 'Donated' })).toBeOnTheScreen();
+    expect(within(card()).getByRole('button', { name: 'Restore, T-shirt · Black' })).toBeOnTheScreen();
+    expect(within(card()).getByRole('button', { name: 'Delete for good, T-shirt · Black' })).toBeOnTheScreen();
+    await donateCoat();
+    expect(within(card()).getByRole('button', { name: 'Restore, Coat · Green' })).toBeOnTheScreen();
+  });
+
+  test('Restore puts the garment back in the closet and in suggestions', async () => {
+    await openStats();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Restore, T-shirt · Black' }));
+
+    expect(mockedUpdate).toHaveBeenCalledWith(DONATED_TEE, { status: 'available' });
+    await waitFor(() => {
+      expect(screen.queryByTestId('donated-card')).not.toBeOnTheScreen();
+    });
+    // What Today's list keeps: available and in suggestions.
+    expect(garmentNamed(DONATED_TEE)).toMatchObject({ status: 'available', suggest: true });
+  });
+
+  test('a failed restore says so and keeps the row', async () => {
+    mockedUpdate.mockResolvedValueOnce({ ok: false, error: 'network' });
+    await openStats();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Restore, T-shirt · Black' }));
+
+    expect(await screen.findByText("Couldn't save. Check your internet and try again.")).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Restore, T-shirt · Black' })).toBeOnTheScreen();
+  });
+
+  test('Delete for good confirms, deletes it with its photo and drops the row', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await openStats();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete for good, T-shirt · Black' }));
+    expect(alert).toHaveBeenCalledWith('Delete this garment?', "Its photo is deleted too. This can't be undone.", expect.any(Array));
+    expect(mockedDelete).not.toHaveBeenCalled();
+    const buttons = alert.mock.calls[0]?.[2] ?? [];
+    expect(buttons.map((button) => button.text)).toEqual(['Cancel', 'Delete']);
+    await act(async () => {
+      buttons.find((button) => button.text === 'Delete')?.onPress?.();
+      await Promise.resolve();
+    });
+
+    expect(mockedDelete).toHaveBeenCalledWith('user-1', DONATED_TEE);
+    await waitFor(() => {
+      expect(garmentNamed(DONATED_TEE)).toBeUndefined();
+    });
+    expect(screen.queryByTestId('donated-card')).not.toBeOnTheScreen();
+    alert.mockRestore();
+  });
+
+  test('a failed delete keeps the row and says why', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    mockedDelete.mockResolvedValueOnce({ ok: false, error: 'network' });
+    await openStats();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete for good, T-shirt · Black' }));
+    const buttons = alert.mock.calls[0]?.[2] ?? [];
+    await act(async () => {
+      buttons.find((button) => button.text === 'Delete')?.onPress?.();
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByText("Couldn't delete. Check your internet and try again.")).toBeOnTheScreen();
+    expect(garmentNamed(DONATED_TEE)).toBeDefined();
+    alert.mockRestore();
   });
 });
 

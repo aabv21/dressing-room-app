@@ -1,8 +1,10 @@
 // For you's ideas in the app's language, with the last good answer kept on the device (`storedForYou.ts`).
 import { useIsFocused } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 
+import { ownsArchetype } from '../../supabase/functions/_shared/forYou.ts';
 import { useAuth } from '../auth/AuthProvider';
+import { useCloset } from '../closet/ClosetProvider';
 import { useI18n } from '../i18n';
 import { localDate } from '../lib/localDate';
 import { fetchForYou, type AiError } from './aiClient';
@@ -32,6 +34,7 @@ export function useForYou(): ForYouIdeas {
   const { userId } = useAuth();
   const { locale } = useI18n();
   const focused = useIsFocused();
+  const { garments } = useCloset();
 
   const readStored = useCallback(() => (userId === null ? null : readStoredForYou(userId, locale)), [userId, locale]);
   const { data, status, error, reload } = useStoredQuery<ForYouResponse>({
@@ -48,9 +51,15 @@ export function useForYou(): ForYouIdeas {
   if (data !== null) state = data.kind === 'too_small' ? 'too_small' : 'ready';
   else state = status === 'loading' ? 'loading' : 'error';
 
+  // A stored answer (offline, quota spent) may predate a purchase: the server's own ownership rule hides it.
+  const ideas = useMemo(
+    () => (data?.kind === 'ok' ? data.ideas.filter((idea) => !ownsArchetype(garments, idea)) : []),
+    [data, garments],
+  );
+
   return {
     state,
-    ideas: data?.kind === 'ok' ? data.ideas : [],
+    ideas,
     error: data === null ? error : null,
     failed: data === null ? null : error,
     reload,

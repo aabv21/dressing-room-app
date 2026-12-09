@@ -16,6 +16,11 @@ export function isActive(g: Garment): boolean {
   return g.status !== 'donated';
 }
 
+/** Stats' Donated card: the garments `isActive` leaves out, in closet order. */
+export function donatedGarments(garments: readonly Garment[]): Garment[] {
+  return garments.filter((g) => !isActive(g));
+}
+
 /** How many colors of a garment count (Stats' color shares and the Items color filter agree). */
 export const COUNTED_COLORS = 3;
 

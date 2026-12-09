@@ -37,6 +37,11 @@ function useScreenReader(): boolean {
   return enabled;
 }
 
+/** The app's undo window right now (a wear here, a donation in Stats), so every undo lasts the same. */
+export function useUndoWindowMs(): number {
+  return useScreenReader() ? SCREEN_READER_UNDO_WINDOW_MS : UNDO_WINDOW_MS;
+}
+
 /** `ignored`: a wear was already sending, so this tap did nothing. */
 export type WearLogStatus = 'logged' | 'queued' | 'failed' | 'ignored';
 /** `ignored`: nothing to undo for that outfit (the window closed), or a wear or undo was running. */
@@ -73,8 +78,7 @@ export function useWearLog(day: string): WearLog {
   const [queued, setQueued] = useState<{ key: string; wearId: string } | null>(null);
   const [undoable, setUndoable] = useState<{ key: string; wearId: string } | null>(null);
   const [undoFailed, setUndoFailed] = useState<string | null>(null);
-  const screenReader = useScreenReader();
-  const undoWindow = screenReader ? SCREEN_READER_UNDO_WINDOW_MS : UNDO_WINDOW_MS;
+  const undoWindow = useUndoWindowMs();
   const wearIds = useRef(new Map<string, string>());
   const mounted = useRef(true);
   useEffect(() => {

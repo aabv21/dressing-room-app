@@ -249,7 +249,33 @@ describe('requestPasswordReset', () => {
     expect(result).toEqual({ ok: true });
   });
 
-  test('resolves ok on an email rate limit: a code was already sent', async () => {
+  test("resolves ok inside the address's resend window: a code went out moments ago", async () => {
+    const client = fakeClient();
+    client.auth.resetPasswordForEmail.mockResolvedValue({
+      data: {},
+      // GoTrue's wording for the per-address window (`[auth.email].max_frequency`).
+      error: new AuthError('For security purposes, you can only request this after 42 seconds.', 429, 'over_email_send_rate_limit'),
+    });
+
+    const result = await requestPasswordReset('user@example.com', asClient(client));
+
+    expect(result).toEqual({ ok: true });
+  });
+
+  test('says too many codes at the hourly email cap, which sends nothing', async () => {
+    const client = fakeClient();
+    client.auth.resetPasswordForEmail.mockResolvedValue({
+      data: {},
+      // GoTrue's wording for the project-wide cap (`[auth.rate_limit].email_sent`), same code.
+      error: new AuthError('email rate limit exceeded', 429, 'over_email_send_rate_limit'),
+    });
+
+    const result = await requestPasswordReset('user@example.com', asClient(client));
+
+    expect(result).toEqual({ ok: false, error: 'auth.error.tooManyCodes' });
+  });
+
+  test('an email rate limit worded some other way says too many codes rather than "sent"', async () => {
     const client = fakeClient();
     client.auth.resetPasswordForEmail.mockResolvedValue({
       data: {},
@@ -258,7 +284,7 @@ describe('requestPasswordReset', () => {
 
     const result = await requestPasswordReset('user@example.com', asClient(client));
 
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: false, error: 'auth.error.tooManyCodes' });
   });
 
   test('still surfaces a real failure, e.g. a request rate limit', async () => {

@@ -84,6 +84,13 @@ function routeOf(method: string, url: URL): RouteName {
   return 'other';
 }
 
+/** The `limit`/`offset` slice of `rows` a PostgREST read asks for. */
+function pageOf<T>(rows: readonly T[], url: URL): T[] {
+  const offset = Number(url.searchParams.get('offset') ?? '0');
+  const limit = Number(url.searchParams.get('limit') ?? String(rows.length));
+  return rows.slice(offset, offset + limit);
+}
+
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -126,7 +133,8 @@ function fakeFetch(w: World) {
       case 'profile':
         return Promise.resolve(json(200, [{ city_name: 'Madrid', city_lat: 40.4, city_lon: -3.7, styles: [] }]));
       case 'dismissed':
-        return Promise.resolve(json(200, w.dismissed.map((outfit_key) => ({ outfit_key }))));
+        // Paged like PostgREST, so `loadDismissed` stops at the empty page.
+        return Promise.resolve(json(200, pageOf(w.dismissed, url).map((outfit_key) => ({ outfit_key }))));
       case 'geocode':
         return Promise.resolve(w.geocode());
       case 'forecast':

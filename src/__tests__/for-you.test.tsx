@@ -6,11 +6,13 @@ import * as Speech from 'expo-speech';
 import { Alert, Linking } from 'react-native';
 
 import ForYouScreen from '../app/(tabs)/for-you';
+import type { Garment } from '../closet/garmentRepository';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { kvGet, kvRemove, kvSet } from '../lib/kv';
 import { fetchForYou, type AiOutcome } from '../outfits/aiClient';
 import { storedForYouKey, storeForYou } from '../outfits/storedForYou';
 import type { ForYouCard, ForYouResponse } from '../outfits/types';
+import { garment } from '../test/garmentFixture';
 
 const mockFocus = { focused: true };
 jest.mock('expo-router', () => ({
@@ -24,6 +26,10 @@ jest.mock('../auth/AuthProvider', () => ({
 
 jest.mock('../outfits/aiClient', () => ({
   fetchForYou: jest.fn(),
+}));
+const mockCloset: { garments: Garment[] } = { garments: [] };
+jest.mock('../closet/ClosetProvider', () => ({
+  useCloset: () => ({ garments: mockCloset.garments }),
 }));
 jest.mock('../lib/localDate', () => ({ localDate: () => '2026-11-20' }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- the share and store sheets read Reduce Motion; see src/test/reanimatedMock.ts's module doc
@@ -87,6 +93,7 @@ beforeEach(() => {
   mockedFetch.mockReset();
   mockedPush.mockClear();
   kvRemove(storedForYouKey('user-1'));
+  mockCloset.garments = [];
   openURL = jest.spyOn(Linking, 'openURL').mockImplementation(() => Promise.resolve());
   // A spy restored in afterEach is the same function next time: start each test with no calls.
   openURL.mockClear();
@@ -299,6 +306,37 @@ describe('the other states', () => {
     expect(await screen.findByText('Offline — showing your last ideas')).toBeOnTheScreen();
     expect(screen.getByText('Blazer · Camel')).toBeOnTheScreen();
     expect(screen.getByText('Sneakers · White')).toBeOnTheScreen();
+  });
+
+  describe('an idea bought since the ideas were stored', () => {
+    const pair = (overrides: Partial<Garment>): Garment =>
+      garment({ id: 'new-pair', category: 'sneakers', colors: ['white', 'gray'], extraction_status: 'done', ...overrides });
+
+    test('leaves the stored ideas once a matching garment is in the closet', async () => {
+      storeForYou('user-1', 'en', IDEAS);
+      mockedFetch.mockReturnValue(failed('network'));
+      const view = await render(<ForYouScreen />);
+      expect(await screen.findByText('Sneakers · White')).toBeOnTheScreen();
+
+      mockCloset.garments = [pair({})];
+      await view.rerender(<ForYouScreen />);
+
+      expect(screen.queryByText('Sneakers · White')).toBeNull();
+      expect(screen.getByText('Blazer · Camel')).toBeOnTheScreen();
+    });
+
+    test.each<[string, Partial<Garment>]>([
+      ['a donated pair', { status: 'donated' }],
+      ['a pair of another first color', { colors: ['gray', 'white'] }],
+      ['white boots', { category: 'boots' }],
+    ])("%s doesn't count as owning it", async (_label, overrides) => {
+      mockCloset.garments = [pair(overrides)];
+      storeForYou('user-1', 'en', IDEAS);
+      mockedFetch.mockReturnValue(failed('network'));
+      await render(<ForYouScreen />);
+
+      expect(await screen.findByText('Sneakers · White')).toBeOnTheScreen();
+    });
   });
 
   test("ideas stored in another language aren't shown offline", async () => {

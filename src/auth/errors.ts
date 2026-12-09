@@ -6,6 +6,7 @@ export type AuthErrorKey =
   | 'auth.error.weakPassword'
   | 'auth.error.invalidCode'
   | 'auth.error.rateLimited'
+  | 'auth.error.tooManyCodes'
   | 'auth.error.network'
   | 'auth.error.cancelled'
   | 'auth.error.unknown';

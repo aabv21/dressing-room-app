@@ -5,10 +5,12 @@ import { RotateCw } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { useAuth } from '../auth/AuthProvider';
 import { formatWearCount, pluralKey, useI18n } from '../i18n';
 import type { RequestError } from '../lib/requestResult';
 import { localDate } from '../lib/localDate';
 import { pieceLabel } from '../outfits/outfitDisplay';
+import { useUndoWindowMs } from '../outfits/useWearLog';
 import { addDays, daysBetween, periodRange, STREAK_HISTORY_DAYS, type Period } from '../stats/periods';
 import {
   colorShares,
@@ -21,6 +23,8 @@ import {
 } from '../stats/statsModel';
 import { useWears } from '../stats/useWears';
 import type { WearWithItems } from '../stats/wearsRepository';
+import { announceForAccessibility } from '../ui/a11y';
+import { UndoNotice } from '../ui/ActionNotice';
 import { HorizontalBars } from '../ui/charts/HorizontalBars';
 import { KpiTile } from '../ui/charts/KpiTile';
 import { ProportionBar } from '../ui/charts/ProportionBar';
@@ -30,8 +34,8 @@ import { colors, fontSizes, layout, radii, shadows, spacing } from '../ui/theme'
 import type { GarmentColor } from './catalog';
 import { useCloset } from './ClosetProvider';
 import { formatMonthDay } from './DiarySegment';
-import { COUNTED_COLORS, isActive, type ColorFilter } from './closetSelectors';
-import { updateGarment, type Garment } from './garmentRepository';
+import { COUNTED_COLORS, donatedGarments, isActive, type ColorFilter } from './closetSelectors';
+import { deleteGarment, updateGarment, type Garment } from './garmentRepository';
 import { formatMoney } from './price';
 
 const PERIODS: readonly Period[] = ['week', 'month', 'sixMonths'];
@@ -142,6 +146,65 @@ function CurrencyBlock({ value, labeled }: { value: CurrencyValue; labeled: bool
   );
 }
 
+function MiniButton({ label, piece, busy, onPress }: { label: string; piece: string; busy: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label}, ${piece}`}
+      accessibilityState={{ disabled: busy }}
+      disabled={busy}
+      hitSlop={{ top: MINI_SLOP, bottom: MINI_SLOP, left: 2, right: 2 }}
+      onPress={onPress}
+      style={[styles.mini, busy ? styles.dimmed : null]}
+    >
+      <Text style={styles.miniText}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** A garment's thumbnail and label with its small buttons (`kind` names the testIDs). */
+function PieceRow({
+  garment,
+  thumbUri,
+  kind,
+  children,
+}: {
+  garment: Garment;
+  thumbUri: string | undefined;
+  kind: 'unused' | 'donated';
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const { t } = useI18n();
+  // At the largest text sizes the label gets its own line and the buttons wrap under it, so none
+  // of them is pushed off the card.
+  const largeText = useLargeText();
+  const head = (
+    <>
+      <View style={styles.thumb}>
+        {thumbUri === undefined ? null : (
+          <Image
+            source={{ uri: thumbUri, cacheKey: `${garment.id}:thumb:${String(garment.photo_version)}` }}
+            style={styles.thumbImage}
+            contentFit="cover"
+            accessibilityIgnoresInvertColors
+          />
+        )}
+      </View>
+      <Text style={styles.unusedLabel} {...(largeText ? {} : { numberOfLines: 1 })}>
+        {pieceLabel(garment, t)}
+      </Text>
+    </>
+  );
+  return (
+    <View style={largeText ? styles.unusedRowStacked : styles.unusedRow} testID={`${kind}-row-${garment.id}`}>
+      {largeText ? <View style={styles.unusedHead}>{head}</View> : head}
+      <View style={[styles.minis, largeText ? styles.minisWrap : null]} testID={`${kind}-minis-${garment.id}`}>
+        {children}
+      </View>
+    </View>
+  );
+}
+
 function UnusedRow({
   garment,
   thumbUri,
@@ -159,77 +222,80 @@ function UnusedRow({
 }): React.JSX.Element {
   const { t } = useI18n();
   const label = pieceLabel(garment, t);
-  const wearLabel = t('stats.unused.wear');
-  const donateLabel = t('stats.unused.donate');
   const away = garment.status === 'laundry' || garment.status === 'lent' ? garment.status : null;
-  // At the largest text sizes the label gets its own line and the buttons wrap under it, so none
-  // of them is pushed off the card.
-  const largeText = useLargeText();
-  const head = (
-    <>
-      <View style={styles.thumb}>
-        {thumbUri === undefined ? null : (
-          <Image
-            source={{ uri: thumbUri, cacheKey: `${garment.id}:thumb:${String(garment.photo_version)}` }}
-            style={styles.thumbImage}
-            contentFit="cover"
-            accessibilityIgnoresInvertColors
-          />
-        )}
-      </View>
-      <Text style={styles.unusedLabel} {...(largeText ? {} : { numberOfLines: 1 })}>
-        {label}
-      </Text>
-    </>
-  );
   return (
-    <View style={largeText ? styles.unusedRowStacked : styles.unusedRow} testID={`unused-row-${garment.id}`}>
-      {largeText ? <View style={styles.unusedHead}>{head}</View> : head}
-      <View style={[styles.minis, largeText ? styles.minisWrap : null]} testID={`unused-minis-${garment.id}`}>
-        {/* "Wear it" only where lucky-list will use the pin; a laundry or lent piece shows why not. */}
-        {!canPin(garment) ? (
-          away === null ? null : (
-            <Text style={styles.statusNote}>{t(`garment.status.${away}`)}</Text>
-          )
-        ) : pinned ? (
-          <Text style={styles.pinned}>{t('stats.unused.pinned')}</Text>
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${wearLabel}, ${label}`}
-            accessibilityState={{ disabled: busy }}
-            disabled={busy}
-            hitSlop={{ top: MINI_SLOP, bottom: MINI_SLOP, left: 2, right: 2 }}
-            onPress={() => {
-              onWear(garment);
-            }}
-            style={[styles.mini, busy ? styles.dimmed : null]}
-          >
-            <Text style={styles.miniText}>{wearLabel}</Text>
-          </Pressable>
-        )}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${donateLabel}, ${label}`}
-          accessibilityState={{ disabled: busy }}
-          disabled={busy}
-          hitSlop={{ top: MINI_SLOP, bottom: MINI_SLOP, left: 2, right: 2 }}
+    <PieceRow garment={garment} thumbUri={thumbUri} kind="unused">
+      {/* "Wear it" only where lucky-list will use the pin; a laundry or lent piece shows why not. */}
+      {!canPin(garment) ? (
+        away === null ? null : (
+          <Text style={styles.statusNote}>{t(`garment.status.${away}`)}</Text>
+        )
+      ) : pinned ? (
+        <Text style={styles.pinned}>{t('stats.unused.pinned')}</Text>
+      ) : (
+        <MiniButton
+          label={t('stats.unused.wear')}
+          piece={label}
+          busy={busy}
           onPress={() => {
-            onDonate(garment);
+            onWear(garment);
           }}
-          style={[styles.mini, busy ? styles.dimmed : null]}
-        >
-          <Text style={styles.miniText}>{donateLabel}</Text>
-        </Pressable>
-      </View>
-    </View>
+        />
+      )}
+      <MiniButton
+        label={t('stats.unused.donate')}
+        piece={label}
+        busy={busy}
+        onPress={() => {
+          onDonate(garment);
+        }}
+      />
+    </PieceRow>
+  );
+}
+
+function DonatedRow({
+  garment,
+  thumbUri,
+  busy,
+  onRestore,
+  onDelete,
+}: {
+  garment: Garment;
+  thumbUri: string | undefined;
+  busy: boolean;
+  onRestore: (g: Garment) => void;
+  onDelete: (g: Garment) => void;
+}): React.JSX.Element {
+  const { t } = useI18n();
+  const label = pieceLabel(garment, t);
+  return (
+    <PieceRow garment={garment} thumbUri={thumbUri} kind="donated">
+      <MiniButton
+        label={t('stats.donated.restore')}
+        piece={label}
+        busy={busy}
+        onPress={() => {
+          onRestore(garment);
+        }}
+      />
+      <MiniButton
+        label={t('stats.donated.delete')}
+        piece={label}
+        busy={busy}
+        onPress={() => {
+          onDelete(garment);
+        }}
+      />
+    </PieceRow>
   );
 }
 
 /** A color tap hands `onColorSelect` the colors to filter Items by ("Other": every color not shown). */
 export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorFilter) => void }): React.JSX.Element {
   const { t, locale } = useI18n();
-  const { garments, thumbUrls, replaceLocal } = useCloset();
+  const { garments, thumbUrls, replaceLocal, removeLocal } = useCloset();
+  const { userId } = useAuth();
   const focused = useIsFocused();
   const [period, setPeriod] = useState<Period>('month');
   // Fetched on focus: the streak needs a year back, which covers every period's range too, so a
@@ -376,20 +442,98 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
     [latest, replaceLocal],
   );
 
+  // The last donation, which Undo takes back to the status it had for the app's undo window.
+  const [donatedUndo, setDonatedUndo] = useState<{ garment: Garment; previous: Garment['status'] } | null>(null);
+  const undoWindow = useUndoWindowMs();
+  useEffect(() => {
+    if (donatedUndo === null) return undefined;
+    const timer = setTimeout(() => {
+      setDonatedUndo(null);
+    }, undoWindow);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [donatedUndo, undoWindow]);
+  const [donatedError, setDonatedError] = useState<{ action: 'save' | 'delete'; error: RequestError } | null>(null);
+
   const donate = useCallback(
     async (g: Garment) => {
+      const previous = latest(g).status;
       setSaving(true);
       setSaveError(null);
+      setDonatedError(null);
       const result = await updateGarment(g.id, { status: 'donated' });
       setSaving(false);
       if (result.ok) {
         replaceLocal({ ...latest(g), status: 'donated' });
+        setDonatedUndo({ garment: g, previous });
+        announceForAccessibility(t('stats.donated.done', { piece: pieceLabel(g, t) }));
       } else {
         setSaveError(result.error);
       }
     },
+    [latest, replaceLocal, t],
+  );
+
+  /** Undo (back to `status`) and Restore (`available`) share the write; both leave Donated. */
+  const setStatus = useCallback(
+    async (g: Garment, status: Garment['status'], announcement: string) => {
+      setDonatedUndo((current) => (current?.garment.id === g.id ? null : current));
+      setSaving(true);
+      setDonatedError(null);
+      const result = await updateGarment(g.id, { status });
+      setSaving(false);
+      if (result.ok) {
+        replaceLocal({ ...latest(g), status });
+        announceForAccessibility(announcement);
+      } else {
+        setDonatedError({ action: 'save', error: result.error });
+      }
+    },
     [latest, replaceLocal],
   );
+  const undoDonate = useCallback(() => {
+    if (donatedUndo !== null) void setStatus(donatedUndo.garment, donatedUndo.previous, t('stats.donated.undone'));
+  }, [donatedUndo, setStatus, t]);
+  const restore = useCallback(
+    (g: Garment) => {
+      void setStatus(g, 'available', t('stats.donated.restored', { piece: pieceLabel(g, t) }));
+    },
+    [setStatus, t],
+  );
+
+  const removeForGood = useCallback(
+    async (g: Garment) => {
+      if (userId === null) return;
+      setSaving(true);
+      setDonatedError(null);
+      // The shared delete path: photos first, then the row.
+      const result = await deleteGarment(userId, g.id);
+      setSaving(false);
+      if (result.ok) {
+        removeLocal(g.id);
+      } else {
+        setDonatedError({ action: 'delete', error: result.error });
+      }
+    },
+    [userId, removeLocal],
+  );
+  const confirmDelete = useCallback(
+    (g: Garment) => {
+      Alert.alert(t('garment.delete.title'), t('garment.delete.message'), [
+        { text: t('garment.delete.cancel'), style: 'cancel' },
+        {
+          text: t('garment.delete.confirm'),
+          style: 'destructive',
+          onPress: () => {
+            void removeForGood(g);
+          },
+        },
+      ]);
+    },
+    [t, removeForGood],
+  );
+  const donated = useMemo(() => donatedGarments(garments), [garments]);
 
   const confirmDonate = useCallback(
     (g: Garment) => {
@@ -541,6 +685,39 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
           ))}
           {saveError === null ? null : <Text style={styles.error}>{t(`closet.error.${saveError}`)}</Text>}
         </Card>
+      )}
+
+      {donatedUndo === null ? null : (
+        <View style={styles.undoRow}>
+          <Text style={styles.undoText} accessibilityLiveRegion="polite">
+            {t('stats.donated.done', { piece: pieceLabel(donatedUndo.garment, t) })}
+          </Text>
+          <UndoNotice label={t('outfit.undo')} hint={t('stats.donated.undoHint')} onPress={undoDonate} />
+        </View>
+      )}
+
+      {donated.length === 0 ? null : (
+        <View testID="donated-card">
+          <Card title={t('stats.donated.title')} aside={String(donated.length)}>
+            {donated.map((g) => (
+              <DonatedRow
+                key={g.id}
+                garment={g}
+                thumbUri={thumbUrls.get(g.id)}
+                busy={saving}
+                onRestore={restore}
+                onDelete={confirmDelete}
+              />
+            ))}
+            {donatedError === null ? null : (
+              <Text style={styles.error} accessibilityRole="alert">
+                {donatedError.action === 'delete'
+                  ? t(`garment.deleteError.${donatedError.error}`)
+                  : t(`closet.error.${donatedError.error}`)}
+              </Text>
+            )}
+          </Card>
+        </View>
       )}
     </View>
   );
@@ -736,5 +913,14 @@ const styles = StyleSheet.create({
   },
   dimmed: {
     opacity: 0.4,
+  },
+  undoRow: {
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  undoText: {
+    fontSize: fontSizes.bodySmall,
+    color: colors.ink,
+    textAlign: 'center',
   },
 });

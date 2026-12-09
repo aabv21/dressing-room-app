@@ -158,6 +158,13 @@ function routeOf(method: string, url: URL): RouteName {
   throw new Error(`unexpected request ${method} ${url.href}`);
 }
 
+/** The `limit`/`offset` slice of `rows` a PostgREST read asks for. */
+function pageOf<T>(rows: readonly T[], url: URL): T[] {
+  const offset = Number(url.searchParams.get('offset') ?? '0');
+  const limit = Number(url.searchParams.get('limit') ?? String(rows.length));
+  return rows.slice(offset, offset + limit);
+}
+
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -215,7 +222,8 @@ function fakeFetch(w: World) {
       case 'profile':
         return json(200, w.profile === null ? [] : [w.profile]);
       case 'dismissed':
-        return json(200, w.dismissed.map((outfit_key) => ({ outfit_key })));
+        // Paged like PostgREST, so `loadDismissed` stops at the empty page.
+        return json(200, pageOf(w.dismissed, url).map((outfit_key) => ({ outfit_key })));
       case 'weatherGet':
         return json(200, w.weather === null ? [] : [{ payload: { weather: w.weather, lat: 40.42, lon: -3.7 } }]);
       case 'forecast':
@@ -391,7 +399,8 @@ describe('the lucky list', () => {
     expect(JSON.parse(quota?.body ?? '{}')).toEqual({ p_user_id: USER_ID, p_kind: 'lucky', p_limit: 10, p_day: DATE });
 
     expect(body).not.toHaveProperty('degraded');
-    expect(cachedResults(w)).toEqual([{ ...(body as OkBody), degraded: false }]);
+    expect(body).not.toHaveProperty('weatherFailed');
+    expect(cachedResults(w)).toEqual([{ ...(body as OkBody), degraded: false, weatherFailed: false }]);
     expect(outcomes()).toEqual([{ outcome: 'ranked' }]);
   });
 
@@ -688,7 +697,8 @@ describe('the lucky list', () => {
     expect(outfits.every((outfit) => outfit.score === null)).toBe(true);
     expect(nonIncreasing(outfits.map((outfit) => preScore(piecesOf(w, outfit), DATE)))).toBe(true);
     expect(body).not.toHaveProperty('degraded');
-    expect(cachedResults(w)).toEqual([{ ...(body as OkBody), degraded: true }]);
+    expect(body).not.toHaveProperty('weatherFailed');
+    expect(cachedResults(w)).toEqual([{ ...(body as OkBody), degraded: true, weatherFailed: false }]);
     expect(outcomes()).toEqual([{ outcome: 'degraded' }]);
   });
 
@@ -742,7 +752,7 @@ describe('the lucky list', () => {
     expect(body).toEqual({ kind: 'ok', weather: COOL, outfits: [] });
     expect(count(calls, 'jev')).toBe(0);
     expect(count(calls, 'quota')).toBe(1);
-    expect(cachedResults(w)).toEqual([{ kind: 'ok', weather: COOL, outfits: [], degraded: false }]);
+    expect(cachedResults(w)).toEqual([{ kind: 'ok', weather: COOL, outfits: [], degraded: false, weatherFailed: false }]);
     expect(outcomes()).toEqual([{ outcome: 'empty' }]);
   });
 
@@ -789,6 +799,51 @@ describe('weather', () => {
     expect(cachedResults(w)).toEqual([expect.objectContaining({ degraded: true })]);
     // Every rating succeeded; the degradation is the weather's alone.
     expect(outcomes()).toEqual([{ outcome: 'degraded' }]);
+  });
+
+  describe('a list ranked without weather', () => {
+    const TYPED: Row = { ...PROFILE, city_lat: null, city_lon: null };
+    const age = (w: World, minutes: number): void => {
+      for (const row of w.luckyCache.values()) row.created_at = new Date(Date.now() - minutes * 60_000).toISOString();
+    };
+
+    test('a geocoder that times out: kept for 15 minutes, then ranked again', async () => {
+      const w = world({ profile: TYPED, weather: null, fail: { geocode: json(504, {}) } });
+      const first = await lucky(w);
+      expect((first.body as OkBody).weather).toBeNull();
+      expect(cachedResults(w)).toEqual([expect.objectContaining({ weatherFailed: true, degraded: true })]);
+
+      age(w, 14);
+      const within = await lucky(w);
+      expect(count(within.calls, 'quota')).toBe(0);
+      expect(count(within.calls, 'jev')).toBe(0);
+
+      age(w, 16);
+      const later = await lucky(w);
+      expect(count(later.calls, 'quota')).toBe(1);
+      expect(count(later.calls, 'jev')).toBeGreaterThan(0);
+    });
+
+    test('a forecast failure for a located city is ranked again after 15 minutes too', async () => {
+      const w = world({ weather: null, forecast: () => json(502, {}) });
+      await lucky(w);
+      expect(cachedResults(w)).toEqual([expect.objectContaining({ weatherFailed: true })]);
+
+      age(w, 16);
+      const later = await lucky(w);
+      expect(count(later.calls, 'quota')).toBe(1);
+    });
+
+    test("a city the geocoder doesn't know keeps its list for the day: retrying only spends quota", async () => {
+      const w = world({ profile: TYPED, weather: null });
+      await lucky(w);
+      expect(cachedResults(w)).toEqual([expect.objectContaining({ weatherFailed: false, degraded: false })]);
+
+      age(w, 16 * 60);
+      const later = await lucky(w);
+      expect(count(later.calls, 'quota')).toBe(0);
+      expect(count(later.calls, 'jev')).toBe(0);
+    });
   });
 
   test('hot weather → no outerwear in any outfit', async () => {
