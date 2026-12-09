@@ -46,7 +46,7 @@ init`, the OAuth clients and the store records.
 
 ## 2. Hosted project
 
-**Status (2026-12-09): Done through wave 5b-4 (2026-11-22); wave 6a Pending (after merge).**
+**Status (2026-12-09): Done through wave 5b-4 (2026-11-22); waves 6a and 6b Pending (after merge).**
 
 - **Done.** Create the project, then `pnpm exec supabase login`,
   `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
@@ -93,6 +93,19 @@ init`, the OAuth clients and the store records.
     migration lands, the minimum-version check fails and so never blocks, and everything else works.
   - An old app on the new schema works: nothing it calls changed. Old builds never report crashes or
     check the minimum version.
+- **Pending (after merge, after wave 6a).** Wave 6b (first use and dead ends): no migration and no
+  new secret.
+  1. `pnpm exec supabase functions deploy lucky-list trip-plan`: their shared `userContext.ts` now
+     reads every page of the dismissed outfits, and `lucky-list` keeps a list ranked without weather
+     (a failed geocode or forecast) for 15 minutes instead of the day. `rate-outfit`, `stylist` and
+     `for-you` bundle the same `_shared` files but nothing they use changed, so they can wait for
+     their next deploy.
+  2. The app side is JavaScript only: once the wave 6a APK (the first with `expo-updates`) is
+     installed, ship it with an EAS Update ([Shipping a JS-only fix](#shipping-a-js-only-fix));
+     before that, it rides in that APK. No privacy-policy change: nothing new leaves the phone.
+
+  The app and the functions don't depend on each other's version: an older `lucky-list` only keeps
+  a weather-less list for the day, as before.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub

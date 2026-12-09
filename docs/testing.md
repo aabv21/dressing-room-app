@@ -43,7 +43,7 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
 - `src/closet/__tests__/` — `catalog.test.ts` (the enums match `database.types.ts`, slots and the
   per-clothing-type categories, every label translated), `closetSelectors.test.ts` (stale and live
   pending, a reviewed garment never live pending, the review queue, the fields review asks about,
-  slot counts, grid cells), `ClosetGrid.test.tsx`, `GarmentFields.test.tsx` (each field's chips and
+  slot counts, grid cells, the donated garments in closet order), `ClosetGrid.test.tsx`, `GarmentFields.test.tsx` (each field's chips and
   what they store, a disabled editor, `changedFields`), `garmentRepository.test.ts` (the queries and
   storage calls against a fake client, error mapping, delete order), `ClosetProvider.test.tsx`
   (refresh, the kv offline copy, re-signing, a bumped `photo_version` re-signed at once, a poll that
@@ -56,7 +56,9 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   and an unconfirmed deletion marker blocking every run and only verified on mount, foreground and
   reconnect, never deleted and with no Alert; on mount, each other account's `queue.purge.<id>`
   request clears that queue and is dropped, the provider's own user's is dropped without a clear,
-  and a request whose clear failed stays), `ClosetScreen.test.tsx` (the goal card, slot chips,
+  and a request whose clear failed stays), `ClosetScreen.test.tsx` (the goal card and the one-time
+  note to Today that replaces it, never for a closet complete at its first render or still loading;
+  Today's `?slot=` and `?show=excluded` links, cleared once read; slot chips,
   the review banner, the processing and failed tiles, opening a garment, and the gallery through
   `useGalleryImport`: a multi-select picker of up to 30 photos whose picks are enqueued, a cancelled
   picker enqueuing nothing, and a picker that fails to open showing its error),
@@ -79,7 +81,9 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   (`useGalleryImport`: the picks are enqueued and the screen goes back; a cancelled picker stays).
 - `src/__tests__/review.test.tsx` — the review queue: only the doubted fields are asked, Skip and
   Confirm, the card stays pinned while polling reorders the queue, a save error by the buttons, and
-  the caught-up button goes back (or to the closet with no history).
+  the caught-up button goes back (or to the closet with no history); with a closet that makes an
+  outfit, "See today's outfit" comes first and marks the closet's note seen, and a donated pair of
+  shoes doesn't count.
 - `src/__tests__/garment-detail.test.tsx` — the garment detail: a save sends only the changed field
   and is disabled until something changed, a network error keeps the edit, the status and the "Use
   in suggestions" switch save at once and revert on error (a row without `suggest` shows it on), delete confirms first and goes back (or to the closet with no history), a
@@ -249,7 +253,7 @@ Accounts, onboarding and the profile:
 - `src/__tests__/auth-screens.test.tsx` — Welcome, Sign in and Forgot password: field validation
   before any call, the social buttons (no Apple on Android, cancel shows nothing, disabled while one
   runs), service errors (an email in use under the email field), the reset code's two steps
-  (format, invalid code, resend, change email), and Welcome's privacy policy link in the app's
+  (format, invalid code, resend, change email, "Too many codes sent" under the email field), and Welcome's privacy policy link in the app's
   language.
 - `src/profile/__tests__/AboutSection.test.tsx` — Profile's About: the version alone, "built-in" on
   the build's own bundle, the channel and a short update id once an update runs, an unknown version, the policy per language, the contact
@@ -263,8 +267,8 @@ Accounts, onboarding and the profile:
   its time. Screen suites stand it in with
   `src/test/authMock.ts`, a store that re-renders on `setAuth`.
 - `src/auth/__tests__/authService.test.ts` — sign-up, sign-in, sign-out (offline falls back to a
-  local sign-out), the password-reset request (no account and the email rate limit both answer
-  ok) and its confirmation, against a fake client. `errors.test.ts` maps Auth and native errors to
+  local sign-out), the password-reset request (no account and GoTrue's resend window answer ok; its
+  hourly cap and any other `over_email_send_rate_limit` wording answer `tooManyCodes`) and its confirmation, against a fake client. `errors.test.ts` maps Auth and native errors to
   message keys, `nonce.test.ts` checks the Apple nonce and its SHA-256, and
   `signOutOffline.test.ts` signs out offline with an expired session and clears only the session's
   storage keys. `useSignOut.test.tsx`: an explicit sign-out drops the display caches but keeps the
@@ -292,11 +296,20 @@ Accounts, onboarding and the profile:
 
 Outfits, Stats and Diary:
 
+- `src/outfits/__tests__/noOutfitCause.test.ts` — each cause of an empty Today and their order, a
+  dress as a base, donated and uncategorized garments never counting, a laundry or lent shoe not
+  usable, and no cause for a closet that can make an outfit.
+- `src/reminder/__tests__/ReminderPromptCard.test.tsx` — Today's reminder offer: hidden until due,
+  "Yes" storing the answer before the permission prompt and turning the reminder on at the stored
+  time, a denial with Profile's message and "Open settings" until closed, a scheduling failure, "Not
+  now" asking nothing and never again, hidden with the reminder on, and one flag per account.
 - `src/__tests__/today.test.tsx` — Today's lucky list: the occasion chips, debounced refetches on
   closet changes (a piece taken out of suggestions too), one fetch at a time, "I'll wear it" with a
   reused wear id and its Undo, "Not for me" (the combination dismissed or one piece turned off, the
   next outfit shown, a refetch only with fewer than 3 left, a dismissal surviving a restart, the
   5-second Undo, a failure keeping the outfit), a closet row cached without `suggest` still shown,
+  an empty list's cause with its action and "Build your own", the reminder card after the first wear
+  (never with the reminder on, never again once answered),
   the too-small, weather,
   quota and error states (over quota opens Build, a missing piece the closet), the staged loading
   copy, the stored list offline (its note wraps at a large text size), and Share (the outfit's card
@@ -360,7 +373,8 @@ Outfits, Stats and Diary:
   every write; account deletion and an explicit sign-out clearing the key.
 - `src/__tests__/rate.test.tsx` — the rating screen: the score, label, confidence and reasons,
   the confidence line only when low or estimated, the success haptic, the swap (hidden when its target is out of suggestions), Save with its score and its link to the Closet's Saved segment, "I'll wear it" and its Undo, the quota (opening Build) and error states, the staged loading copy, and the ring named in Spanish too. Share: the card with the pieces, score and footer, the captured PNG shared, a failed capture shown in the sheet, no Share while loading, and the Spanish copy.
-- `src/__tests__/for-you.test.tsx` — For you's cards, the stored ideas per language, the too-small,
+- `src/__tests__/for-you.test.tsx` — For you's cards, the stored ideas per language (one bought
+  since hidden; a donated pair, another first color or another category not counting), the too-small,
   quota and offline states, one request at a time, and "Search in stores": the region's stores in a
   sheet (Colombia's three, the fallback's two), a pick opening its search, Cancel, a browser
   that won't open, and the header's "Should I buy it?" and "Ask your stylist" opening `/buy-check`
@@ -393,7 +407,8 @@ Outfits, Stats and Diary:
   reusing the wear id; the offline queue and its note; a late answer after unmount still
   marking the outfit worn; and the undo (a sent wear deleted, a queued one dequeued, offered for
   5 seconds or 15 with a screen reader, a failure keeping the wear and offering Undo again, and a
-  wear a flush is sending found on the retry).
+  wear a flush is sending found on the retry); a logged or queued wear making the reminder prompt
+  due, never a failed one, one with the reminder on, or one already answered.
 - `src/outfits/__tests__/` — `aiClient.test.ts` (the function wrappers' error mapping), `buildSelection.test.ts`, `outfitDisplay.test.ts` (slot order, piece labels, the
   weather line), `outfitRepository.test.ts` (`log_wear` and `save_outfit` with its score),
   `savedOutfits.test.ts` (the Saved list's query and its delete), `suggestionFeedback.test.ts`
@@ -404,9 +419,11 @@ Outfits, Stats and Diary:
   growing with them).
 - `src/__tests__/closet-stats.test.tsx` — the segments, a failed history read and its retry, the KPIs per period ("1 outfit logged",
   "2 outfits logged"), most worn, a color opening the filtered closet, the balance, the unused list
-  (Suggest tomorrow and Donate, its row at the largest text sizes), the cost per wear card (best value
-  and forgotten piece, one block per currency, hidden with nothing priced, in Spanish) and donated
-  garments left out of Items and Build.
+  (Suggest tomorrow and Donate, its row at the largest text sizes), Donate's Undo (the previous
+  status back, gone after 5 s, a failure leaving it donated), the Donated card (Restore back to
+  available and in suggestions, Delete for good after a confirm, each failure kept with its message),
+  the cost per wear card (best value and forgotten piece, one block per currency, hidden with nothing
+  priced, in Spanish) and donated garments left out of Items and Build.
 - `src/__tests__/closet-diary.test.tsx` — the month calendar (worn days, month navigation, day
   numbers that stay inside their cells at a large text size, where the thumbnail shrinks), a day's
   wears, deleting a wear (today's too), and the empty and Spanish months.
@@ -614,7 +631,9 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   conditions, and the forecast and geocoding parsers.
 - `supabase/functions/_shared/__tests__/userContext.test.ts` — the JWT's `sub`, `isIsoDate` (no year
   0000), `mapLimit`, the profile and garments read with the user's token (enums checked, non-uuid
-  ids refused before any request), and the cached weather.
+  ids refused before any request), `loadDismissed` reading every page (also under a smaller server
+  cap; a failed page throws), and the cached weather with `failed` (a geocoder or forecast error or
+  timeout, never an unknown or unset city).
 - `supabase/functions/_shared/__tests__/env.test.ts` — `readEnv`: only the asked capabilities'
   variables, a throw naming a missing one, the real API hosts as fallbacks for unset or empty base
   URLs, trailing slashes trimmed, and `appleEnvFrom`'s trimmed base URL.
@@ -701,7 +720,8 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   and "Not for me": no dismissed combination or unsuggested garment in the list, unsuggested shoes
   still counting as owned, a dismissal or a piece turned off answered from the cache minus those
   outfits with no quota, a re-rank only when fewer than 3 are left, and a list short to begin
-  with staying a hit.
+  with staying a hit; a list ranked without weather after a failed geocode or forecast is a hit for
+  15 minutes only, one for a city the geocoder doesn't know for the day.
 - `supabase/functions/for-you/__tests__/handler.test.ts` — too small, the 3–5 ideas in gain × fit
   order with Claude lines and store queries (Spanish too), what Jev and Claude see, each model
   failing (template lines or gain-only order, cached degraded), laundry or donated garments, and
@@ -740,7 +760,9 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
 Supabase stack:
 
 - `auth.int.test.ts` — email/password sign-up and sign-in, the server's 8-character password
-  minimum, and the password-reset code flow (via Mailpit; see below).
+  minimum, the password-reset code flow (via Mailpit; see below), and a second request inside
+  GoTrue's resend window still reading as sent (pins GoTrue's wording; the hourly cap never applies
+  locally).
 - `account.int.test.ts` — the account functions end to end through the gateway: `apple-token`
   exchanges a code with the mock Apple and stores the refresh token (and stores nothing for a code
   whose Apple user isn't the caller's); `export-data` returns the
@@ -1069,11 +1091,10 @@ block). `integration/helpers.ts`'s `latestEmailCode(email)`:
 2. Fetches that message's body with `GET /api/v1/message/{ID}`.
 3. Extracts the 6-digit code from the body with `/\b\d{6}\b/`.
 
-NOTE: the local stack allows `[auth.rate_limit].email_sent = 2` emails per hour. `requestPasswordReset`
-reports `over_email_send_rate_limit` as success (a code was already sent), and GoTrue returns the
-same code when that project-wide cap is reached, so past it a user is told a code is on its way
-when none is. The hosted email rate limit is set generously (30 an hour, within Brevo's free 300 a
-day; see [`owner-runbook.md`](owner-runbook.md)).
+The local stack sets `[auth.rate_limit].email_sent = 2` an hour, but GoTrue skips that cap while
+email confirmations are off, so these suites never hit it; the cap's "Too many codes sent" is
+covered by `authService.test.ts` with GoTrue's wording. The hosted email rate limit is set
+generously (30 an hour, within Brevo's free 300 a day; see [`owner-runbook.md`](owner-runbook.md)).
 
 To check a code by hand during manual testing, open `http://127.0.0.1:54424` in a browser while
 `pnpm db:start` is running and read the message body directly — the reset email template

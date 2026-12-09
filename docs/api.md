@@ -84,7 +84,7 @@ trigger with no client day, counts the UTC day.
 | --- | --- | --- |
 | `extract-attributes` | 100 (`extraction`, UTC day) | none |
 | `rate-outfit` | 50 (`rating`) | `rating_cache`; no age limit, a degraded result 1 hour |
-| `lucky-list` | 10 (`lucky`) | `lucky_cache`; no age limit, a degraded list 1 hour |
+| `lucky-list` | 10 (`lucky`) | `lucky_cache`; no age limit, a degraded list 1 hour, one ranked without weather after a failed weather call 15 minutes |
 | `for-you` | 1 (`for_you`) | `for_you_cache`; 7 days, a degraded answer 1 hour; one entry per user |
 | `trip-plan` | 5 (`trip`) | `trip_cache`; 6 hours, a degraded answer 1 hour |
 | `buy-check` | 5 (`buy_check`) | none |
@@ -244,8 +244,8 @@ couldn't delete, with or without a session.
 - Response: `LuckyResponse` (`lucky-list/handler.ts`): `{ kind: 'too_small', missing, weather }` or
   `{ kind: 'ok', weather, outfits: { garmentIds, score, freshThisWeek }[] }`, where `score` is null
   for an outfit whose rating failed or was skipped.
-- Reads the caller's garments, profile and `dismissed_outfits` with the user's token. No outfit is a
-  dismissed combination or holds a garment with `suggest = false`. Neither is in the cache key: a
+- Reads the caller's garments, profile and `dismissed_outfits` (every page, 1,000 rows each) with the
+  user's token. No outfit is a dismissed combination or holds a garment with `suggest = false`. Neither is in the cache key: a
   hit drops those outfits (logged `cached`, no quota), and only a hit left with fewer than 3 of
   more is ranked again ([`ai.md`](ai.md#the-lucky-list-function)). `rate-outfit` never proposes a
   swap to a garment with `suggest = false`.
@@ -256,7 +256,7 @@ couldn't delete, with or without a session.
 | 200 | `too_small` | `too_small` | A required slot has no available garment; no cache, quota or Jev |
 | 200 | cached list | `cached` | Cache hit, with this hour's weather |
 | 429 | `{ error: 'over_quota' }` | `over_quota` | 10 misses already today |
-| 200 | list | `ranked` / `degraded` / `empty` | Ranked; a rating or the forecast failed; no candidate passes the rules (`outfits: []`) |
+| 200 | list | `ranked` / `degraded` / `empty` | Ranked; a rating, the geocoder or the forecast failed; no candidate passes the rules (`outfits: []`) |
 | 500 | `{ error: 'internal' }` | `error` | Loading garments, the profile or the dismissed outfits, or the quota RPC, failed |
 
 ### `for-you`
@@ -458,7 +458,7 @@ All through supabase-js against `/auth/v1/`; the session is stored in SQLite (`s
 | --- | --- | --- |
 | `signUp({ email, password })` | `emailAuth.ts` | 8 characters minimum on the server too; email confirmation is off locally and a hosted decision ([`owner-runbook.md`](owner-runbook.md)) |
 | `signInWithPassword` | `emailAuth.ts` | |
-| `resetPasswordForEmail(email)` | `emailAuth.ts` | Sends the 6-digit recovery code (`supabase/templates/recovery.html`); `over_email_send_rate_limit` is reported as sent. Mailpit catches it locally (`http://127.0.0.1:54424`); hosted, Brevo sends it from `hello.aabv21@gmail.com` |
+| `resetPasswordForEmail(email)` | `emailAuth.ts` | Sends the 6-digit recovery code (`supabase/templates/recovery.html`); `over_email_send_rate_limit` inside the address's resend window is reported as sent, any other (the hourly cap) as `auth.error.tooManyCodes`. Mailpit catches it locally (`http://127.0.0.1:54424`); hosted, Brevo sends it from `hello.aabv21@gmail.com` |
 | `verifyOtp({ email, token, type: 'recovery' })`, then `updateUser({ password })` | `emailAuth.ts` | The reset's second step; a failed update signs out locally |
 | `signOut()` / `signOut({ scope: 'local' })` | `emailAuth.ts` (through `authService.ts`, used by `useSignOut.ts`) | Offline falls back to a local sign-out |
 | `signInWithIdToken({ provider: 'apple', token, nonce })` | `socialAuth.ts` | iOS only; the raw nonce is sent, its SHA-256 went to Apple |

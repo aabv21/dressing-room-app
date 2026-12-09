@@ -70,9 +70,10 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   review queue, the fields review asks about, slot and category counts, and the grid cells with the
   slot, category and color filters (a category chip row appears when the slot holds more than one
   category).
-- **The Closet tab's segments** (`SegmentTabs.tsx`): Items (the grid, with `GoalCard`'s first-10
-  goal), Stats (`StatsSegment.tsx`: period chips, KPI tiles, most worn, colors, balance, cost per wear and the
-  unused-for-6-months list with Suggest tomorrow and Donate, computed by `src/stats/`) and Diary
+- **The Closet tab's segments** (`SegmentTabs.tsx`): Items (the grid, with `GoalCard`'s first-outfit
+  goal), Stats (`StatsSegment.tsx`: period chips, KPI tiles, most worn, colors, balance, cost per wear,
+  the unused-for-6-months list with Suggest tomorrow and Donate, computed by `src/stats/`, and the
+  Donated card) and Diary
   (`DiarySegment.tsx`: a Monday-first month calendar with each worn day's thumbnail; a tapped day's
   wears with their pieces, occasion and score, and Delete) and Saved (`SavedSegment.tsx`: the saved
   outfits newest first with the saved date and score; Rate opens `/rate?ids=…`, "I'll wear it" goes
@@ -80,6 +81,23 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   disabled with "Some pieces aren't available" when those no longer make a complete outfit; Delete
   asks first; offline, the stored list with a note).
   `/closet?segment=saved` opens Saved (the rating's "See it in Saved") and then clears the param.
+  Today's ways out of an empty list open Items the same way: `/closet?slot=<slot>` on that slot's
+  chip, and `/closet?show=excluded` on the garments out of suggestions under an "Out of suggestions"
+  chip that clears it; either clears the other filters.
+- **The first-outfit note** (`firstOutfitNote.ts`): when the goal card goes because the closet now
+  makes an outfit, a one-time note in its place links to Today ("Your first outfit is ready. See it
+  on Today."), with a dismiss. kv `firstOutfitNote.<userId>` is `pending` once a loaded, incomplete
+  closet was seen and `done` once the note is tapped or dismissed (or Review's "See today's outfit"
+  was), so a closet already complete at its first render, an existing user's, never shows it.
+  Review's caught-up state offers "See today's outfit" first whenever the closet makes an outfit
+  (`firstOutfitProgress`), with "Back to closet" second.
+- **Donations** (Stats): Donate confirms, sets `status = 'donated'` and offers Undo for the app's
+  undo window (`useUndoWindowMs`: 5 s, 15 s with a screen reader), which puts back the status the
+  garment had (a lent one comes back lent). The Donated card lists the donated garments in closet
+  order with Restore (`status = 'available'`, back in the grid and in suggestions unless its
+  `suggest` is off) and Delete for good (the garment detail's confirmation, then `deleteGarment`:
+  photos first, then the row). The card lives in Stats, where donating starts, because every other
+  closet view leaves donated garments out on purpose (`isActive`).
 - **`GarmentFields.tsx`**: the per-field chip editors (`FieldEditor`, which can be disabled), the
   read-only `ConfirmedRow` and `changedFields` (the save patch: only the fields that differ), used by
   the review queue (`src/app/review.tsx`) and the garment detail (`src/app/garment/[id].tsx`).
@@ -145,6 +163,10 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
 - `useSignOut`: sign-out with a visible failure message; offline it falls back to a local sign-out;
   a successful one drops the display caches (`forgetDisplayCaches`), keeping the upload and wear
   queues and Logged ✓.
+- `emailAuth.ts`'s `requestPasswordReset` answers ok for an unknown email and inside the address's
+  resend window (GoTrue's "you can only request this after N seconds"), and
+  `auth.error.tooManyCodes` ("Too many codes sent. Try again in a while.") for any other
+  `over_email_send_rate_limit`, such as the project's hourly email cap, when no code goes out.
 - `emailAuth.ts`'s `signOutLocally` is the sign-out after an account deletion: local scope, never
   failing, clearing the stored session directly when supabase-js can't finish;
   `storedSessionUserId` (no request) lets the deletion check it is still that user's session.
@@ -235,7 +257,18 @@ sign-in options.
   `restoreDismissed`, after a confirm with the count) deletes every dismissed combination.
   `outfitIdentity.ts` is the shared outfit key.
 - `useForYou.ts` and `storedForYou.ts`: For you's ideas in the app's language, fetched on focus one
-  request at a time, with the last good answer per language in kv `forYou.ideas.<userId>`.
+  request at a time, with the last good answer per language in kv `forYou.ideas.<userId>`. An idea
+  the closet now owns is hidden with the function's own rule (`ownsArchetype`: a garment that isn't
+  donated, of the same category and first color), so a stored answer shown offline or after the
+  day's quota never offers what was just bought.
+- `noOutfitCause.ts`: why Today's list is empty, from the closet with lucky-list's slot rules
+  (`isCompleteOutfit`), donated and uncategorized garments never counting. The first that applies:
+  no shoes (Today offers "Add a garment", the camera); no shoe available and in suggestions ("See
+  your shoes"); no top-and-bottom pair and no dress at all ("Add a garment"); the pair or the dress
+  in the laundry or lent ("See your tops", "See your bottoms" or "See your dresses"); what's
+  available out of suggestions ("See excluded pieces"). "Build your own" is the second button. With
+  none of these the closet could make an outfit, so the day's rules or "Not for me" emptied the
+  list: the usual message stays, with "Build your own" alone.
 - `storeLinks.ts` and `StoreSheet.tsx`: For you's "Search in stores" opens a sheet of the stores
   for the device's region (expo-localization's `regionCode`). `storeLinksFor(region, query,
   language)` is pure: CO Falabella, Mercado Libre and Google Shopping; MX and AR Mercado Libre and
@@ -256,7 +289,8 @@ sign-in options.
   seconds after (15 with a screen reader on) `undo` takes it back: out of the queue if it's still
   there, else `deleteWear` (the trigger lowers the counts), then `unmarkWornToday` and a closet
   refresh. A failed undo, including one whose wear a flush is still sending (no row to delete yet),
-  says "Couldn't undo" and offers Undo again for a new window.
+  says "Couldn't undo" and offers Undo again for a new window. A logged or queued wear also makes the
+  reminder prompt due ([the daily reminder](#the-daily-reminder-srcreminder)).
 - `wornToday.ts`: `useWornToday`, the outfits logged today in kv `outfit.worn.<userId>`, shared by
   Today and the rating screen; Diary's Delete and the undo call `unmarkWornToday`.
 - `ShareCard.tsx`, `ShareOutfitSheet.tsx` and `shareOutfit.ts`: "Share" on the rating result (the
@@ -426,6 +460,12 @@ user travels.
   `7:30 a. m.`) opening a sheet of hour and 5-minute chips with Done, and on a denial the reason with
   an "Open settings" link (`src/ui/OpenSettingsLink.tsx`, `Linking.openSettings`). A time picked
   while off is only stored.
+- `reminderPrompt.ts` and `ReminderPromptCard.tsx`: Today's one-time "Want a daily reminder?".
+  The first logged or queued wear stores kv `reminderPrompt.<userId> = due`, only while the reminder
+  is off and the key is absent; Today shows the card while it's `due` and the reminder still off.
+  "Yes" and "Not now" store `asked` at the tap, before the permission prompt, so a kill during it
+  never asks again. "Yes" is Profile's `turnOnReminder` at the stored time (07:30 unless changed);
+  a denial or a failure shows Profile's message, with "Open settings" for a denial, until closed.
 - `DailyReminderSync.tsx`, mounted in the signed-in, onboarded tree: a tap on the reminder (the
   launch tap from `getLastNotificationResponse`, or one while the app runs) navigates to Today and
   clears the response; it hands `setReminderPlans` each planned day's pieces still in the closet,

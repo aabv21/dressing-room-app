@@ -47,9 +47,11 @@ function directory is only found at start: until `pnpm db:stop && pnpm db:start`
   link.
 - Passwords need at least 8 characters on the server too (`minimum_password_length`); the hosted
   project mirrors it.
-- NOTE: `requestPasswordReset` reports `over_email_send_rate_limit` as sent, and GoTrue uses that
-  code for the project-wide hourly email cap too (`[auth.rate_limit].email_sent`, 2 locally); the
-  hosted limit is 30 an hour ([`owner-runbook.md`](owner-runbook.md#3-secrets-keys-and-spend-caps)).
+- GoTrue answers `over_email_send_rate_limit` both inside an address's resend window and at the
+  project-wide hourly cap (`[auth.rate_limit].email_sent`, 2 locally; 30 an hour hosted,
+  [`owner-runbook.md`](owner-runbook.md#3-secrets-keys-and-spend-caps)); `requestPasswordReset`
+  reads the window as sent and the cap as "Too many codes sent". Locally the cap never applies:
+  GoTrue skips it while email confirmations are off.
 
 ## Function secrets
 
