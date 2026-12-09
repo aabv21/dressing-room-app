@@ -242,6 +242,54 @@ test('replaceLocal and removeLocal update the list and the cache', async () => {
   expect(parsed.garments).toEqual([expect.objectContaining({ id: 'a', status: 'laundry' })]);
 });
 
+test('patchLocal and removeManyLocal change many garments in one write each', async () => {
+  mockedList.mockResolvedValue(['a', 'b', 'c'].map((id) => garment({ id, extraction_status: 'done' })));
+  mockedSign.mockResolvedValue(
+    new Map(['a', 'b', 'c'].map((id) => [`user-1/${id}/thumb.webp`, `https://signed/${id}`] as const)),
+  );
+  let closet: ReturnType<typeof useCloset> | undefined;
+  function Grab(): React.JSX.Element {
+    const value = useCloset();
+    useEffect(() => {
+      closet = value;
+    });
+    return (
+      <>
+        <Text testID="ids">{value.garments.map((g) => `${g.id}:${g.status}:${String(g.suggest)}`).join(',')}</Text>
+        <Text testID="thumbs">{[...value.thumbUrls.keys()].join(',')}</Text>
+      </>
+    );
+  }
+  await render(
+    <ClosetProvider>
+      <Grab />
+    </ClosetProvider>,
+  );
+  expect(await screen.findByText('a:available:true,b:available:true,c:available:true')).toBeOnTheScreen();
+  await waitFor(() => {
+    expect(screen.getByTestId('thumbs')).toHaveTextContent('a,b,c');
+  });
+  mockedKvSet.mockClear();
+
+  await act(async () => {
+    closet?.patchLocal(['a', 'c'], { status: 'laundry', suggest: false });
+    await Promise.resolve();
+  });
+  expect(screen.getByTestId('ids')).toHaveTextContent('a:laundry:false,b:available:true,c:laundry:false');
+  expect(mockedKvSet).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    closet?.removeManyLocal(['a', 'b']);
+    await Promise.resolve();
+  });
+  expect(screen.getByTestId('ids')).toHaveTextContent('c:laundry:false');
+  expect(screen.getByTestId('thumbs')).toHaveTextContent('c');
+  expect(mockedKvSet).toHaveBeenCalledTimes(2);
+  const parsed = JSON.parse(kvGet(CACHE_KEY) ?? '{}') as { garments: { id: string }[]; thumbs: Record<string, unknown> };
+  expect(parsed.garments.map((g) => g.id)).toEqual(['c']);
+  expect(Object.keys(parsed.thumbs)).toEqual(['c']);
+});
+
 /** Renders the provider and hands back its live context value, for calling `refresh` directly. */
 async function renderWithHandle(): Promise<{ current: () => ReturnType<typeof useCloset> }> {
   let closet: ReturnType<typeof useCloset> | undefined;

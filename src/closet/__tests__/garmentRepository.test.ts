@@ -13,14 +13,17 @@ import { File } from 'expo-file-system';
 
 import { PermanentUploadError } from '../upload/permanentUploadError';
 import {
+  BULK_CHUNK,
   bumpPhotoVersion,
   confirmReview,
   deleteGarment,
+  deleteGarments,
   garmentPhotoPath,
   insertGarment,
   listGarments,
   signedPhotoUrls,
   updateGarment,
+  updateGarments,
   uploadGarmentPhoto,
 } from '../garmentRepository';
 
@@ -310,5 +313,137 @@ describe('deleteGarment', () => {
     const { client } = fakeClient({ rows: { data: null, error: { code: '', message: 'offline' }, status: 0 } });
 
     expect(await deleteGarment('user-1', 'g-1', client)).toEqual({ ok: false, error: 'network' });
+  });
+});
+
+/** A client whose `update().in('id', ids)` answers with the ids `reach` keeps, or fails as `answer` says. */
+function bulkClient(options: {
+  reach?: (ids: readonly string[]) => readonly string[];
+  answer?: (call: number) => { error: unknown; status: number } | null;
+}) {
+  const chunks: string[][] = [];
+  const patches: unknown[] = [];
+  const from = jest.fn(() => ({
+    update: (patch: unknown) => {
+      patches.push(patch);
+      return {
+        in: (_column: string, ids: string[]) => {
+          chunks.push(ids);
+          return {
+            select: () => {
+              const failure = options.answer?.(chunks.length);
+              if (failure !== null && failure !== undefined) return Promise.resolve({ data: null, ...failure });
+              const reached = (options.reach ?? ((all) => all))(ids);
+              return Promise.resolve({ data: reached.map((id) => ({ id })), error: null, status: 200 });
+            },
+          };
+        },
+      };
+    },
+  }));
+  return { client: { from } as unknown as Client, chunks, patches };
+}
+
+const idsOf = (count: number): string[] => Array.from({ length: count }, (_, index) => `g-${String(index)}`);
+
+describe('updateGarments', () => {
+  test('sends the ids in chunks of 100, one update each', async () => {
+    const { client, chunks, patches } = bulkClient({});
+    const ids = idsOf(250);
+
+    const result = await updateGarments(ids, { status: 'laundry' }, client);
+
+    expect(BULK_CHUNK).toBe(100);
+    expect(chunks.map((chunk) => chunk.length)).toEqual([100, 100, 50]);
+    expect(patches).toEqual([{ status: 'laundry' }, { status: 'laundry' }, { status: 'laundry' }]);
+    expect(result).toEqual({ done: ids, failed: [], error: null });
+  });
+
+  test('an id the update never reached (deleted, or not the caller’s) is failed', async () => {
+    const { client } = bulkClient({ reach: (ids) => ids.filter((id) => id !== 'g-1') });
+
+    expect(await updateGarments(['g-0', 'g-1', 'g-2'], { suggest: false }, client)).toEqual({
+      done: ['g-0', 'g-2'],
+      failed: ['g-1'],
+      error: 'unknown',
+    });
+  });
+
+  test('offline, nothing after the failed chunk is sent and every remaining id is failed', async () => {
+    const { client, chunks } = bulkClient({
+      answer: (call) => (call === 2 ? { error: { code: '', message: 'TypeError' }, status: 0 } : null),
+    });
+    const ids = idsOf(250);
+
+    const result = await updateGarments(ids, { status: 'available' }, client);
+
+    expect(chunks).toHaveLength(2);
+    expect(result.done).toEqual(ids.slice(0, 100));
+    expect(result.failed).toEqual(ids.slice(100));
+    expect(result.error).toBe('network');
+  });
+
+  test('a rejected chunk fails its ids and the next chunk still goes', async () => {
+    const { client, chunks } = bulkClient({
+      answer: (call) => (call === 1 ? { error: { code: '23514', message: 'check' }, status: 400 } : null),
+    });
+    const ids = idsOf(150);
+
+    const result = await updateGarments(ids, { status: 'lent' }, client);
+
+    expect(chunks).toHaveLength(2);
+    expect(result).toEqual({ done: ids.slice(100), failed: ids.slice(0, 100), error: 'invalid' });
+  });
+
+  test('no ids sends nothing', async () => {
+    const { client, chunks } = bulkClient({});
+
+    expect(await updateGarments([], { status: 'lent' }, client)).toEqual({ done: [], failed: [], error: null });
+    expect(chunks).toHaveLength(0);
+  });
+});
+
+describe('deleteGarments', () => {
+  test('deletes each garment through the shared path, photos first', async () => {
+    const { client, remove } = fakeClient();
+
+    expect(await deleteGarments('user-1', ['g-1', 'g-2'], client)).toEqual({ done: ['g-1', 'g-2'], failed: [], error: null });
+    expect(remove).toHaveBeenCalledWith(['user-1/g-1/full.webp', 'user-1/g-1/thumb.webp']);
+    expect(remove).toHaveBeenCalledWith(['user-1/g-2/full.webp', 'user-1/g-2/thumb.webp']);
+  });
+
+  test('reports the garments that failed, in order', async () => {
+    const { client, remove } = fakeClient();
+    remove.mockImplementation((...args: unknown[]) =>
+      Promise.resolve(
+        JSON.stringify(args).includes('/g-2/')
+          ? { data: null, error: Object.assign(new Error('offline'), { status: undefined }) }
+          : { data: [], error: null },
+      ),
+    );
+
+    expect(await deleteGarments('user-1', ['g-1', 'g-2', 'g-3'], client)).toEqual({
+      done: ['g-1', 'g-3'],
+      failed: ['g-2'],
+      error: 'network',
+    });
+  });
+
+  test('runs at most three deletes at once', async () => {
+    const { client, remove } = fakeClient();
+    let running = 0;
+    let peak = 0;
+    remove.mockImplementation(async () => {
+      running += 1;
+      peak = Math.max(peak, running);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      running -= 1;
+      return { data: [], error: null };
+    });
+
+    const result = await deleteGarments('user-1', idsOf(7), client);
+
+    expect(result.done).toHaveLength(7);
+    expect(peak).toBe(3);
   });
 });

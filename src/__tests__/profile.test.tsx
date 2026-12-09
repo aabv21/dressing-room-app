@@ -79,6 +79,7 @@ import { countDismissed, restoreDismissed } from '../outfits/suggestionFeedback'
 import { addDismissed, readDismissed } from '../outfits/storedDismissed';
 import type { Profile } from '../profile/profileRepository';
 import { currentAuth, resetAuth, setAuth } from '../test/authMock';
+import { LAUNDRY_DEFAULTS } from '../test/profileFixture';
 
 const mockedSaveProfile = jest.mocked(saveProfile);
 
@@ -106,6 +107,7 @@ function profileRow(overrides: Partial<Profile> = {}): Profile {
     city_lon: -74.0721,
     language: null,
     onboarding_completed_at: '2026-11-01T00:00:00Z',
+    ...LAUNDRY_DEFAULTS,
     created_at: '2026-11-01T00:00:00Z',
     updated_at: '2026-11-01T00:00:00Z',
     ...overrides,
