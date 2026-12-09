@@ -292,7 +292,7 @@ describe('caught up with a closet that makes an outfit', () => {
     mockCloset.garments = outfitCloset();
     await render(<ReviewScreen />);
 
-    expect(screen.getByText('Your closet can make an outfit now. Today has one ready.')).toBeOnTheScreen();
+    expect(screen.getByText('Today has an outfit ready for you.')).toBeOnTheScreen();
     await fireEvent.press(screen.getByRole('button', { name: "See today's outfit" }));
     expect(router.dismissTo).toHaveBeenCalledWith('/');
     expect(kvGet(firstOutfitNoteKey('user-1'))).toBe('done');

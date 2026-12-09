@@ -84,7 +84,7 @@ trigger with no client day, counts the UTC day.
 | --- | --- | --- |
 | `extract-attributes` | 100 (`extraction`, UTC day) | none |
 | `rate-outfit` | 50 (`rating`) | `rating_cache`; no age limit, a degraded result 1 hour |
-| `lucky-list` | 10 (`lucky`) | `lucky_cache`; no age limit, a degraded list 1 hour, one ranked without weather after a failed weather call 15 minutes |
+| `lucky-list` | 10 (`lucky`) | `lucky_cache`; no age limit, a degraded list 1 hour; one ranked without weather after a failed weather call is ranked again once a request has the weather and it's 15 minutes old |
 | `for-you` | 1 (`for_you`) | `for_you_cache`; 7 days, a degraded answer 1 hour; one entry per user |
 | `trip-plan` | 5 (`trip`) | `trip_cache`; 6 hours, a degraded answer 1 hour |
 | `buy-check` | 5 (`buy_check`) | none |

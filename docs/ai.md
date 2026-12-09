@@ -462,9 +462,11 @@ Each case's status and logged outcome: [`api.md`](api.md#lucky-list).
 `degraded` marker (stripped from responses), and a degraded entry is served for an hour only. A
 list is degraded when any Jev rating failed or was skipped, or when a weather call failed: the
 geocoder or the forecast answered an error, nothing readable, or nothing within 5 s
-(`getLocalWeather`'s `failed`). Such a list also carries `weatherFailed` and is a hit for 15 minutes
-only (`WEATHER_RETRY_TTL_MS`), so the day's list is ranked with the weather once it's back. No city,
-or a city the geocoder answers with no match, is neither: retrying it would only spend the quota.
+(`getLocalWeather`'s `failed`). Such a list also carries `weatherFailed`: a request that has the
+weather again ranks it anew once it's 15 minutes old (`WEATHER_RETRY_TTL_MS`), while a request whose
+weather still fails keeps serving it for the degraded hour, since ranking it again without weather
+would only spend the quota. No city, or a city the geocoder answers with no match, is neither, for
+the same reason.
 The dismissed combinations are read page by page (`order=outfit_key`, 1,000 a page, until an empty
 page), so none past PostgREST's `max_rows` comes back. No Jev ranking call starts once 15 s have passed
 since the request arrived: worst case about 10 s of weather, then rating waves until 15 s, the last

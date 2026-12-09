@@ -96,8 +96,10 @@ init`, the OAuth clients and the store records.
 - **Pending (after merge, after wave 6a).** Wave 6b (first use and dead ends): no migration and no
   new secret.
   1. `pnpm exec supabase functions deploy lucky-list trip-plan`: their shared `userContext.ts` now
-     reads every page of the dismissed outfits, and `lucky-list` keeps a list ranked without weather
-     (a failed geocode or forecast) for 15 minutes instead of the day. `rate-outfit`, `stylist` and
+     reads every page of the dismissed outfits, and `lucky-list` ranks a list it made without weather
+     again once the weather is back (15 minutes or more later). Before, a geocode timeout kept that
+     list for the whole day; a located city's failed forecast was already kept for the degraded hour
+     only, and while the weather still fails it still is. `rate-outfit`, `stylist` and
      `for-you` bundle the same `_shared` files but nothing they use changed, so they can wait for
      their next deploy.
   2. The app side is JavaScript only: once the wave 6a APK (the first with `expo-updates`) is
@@ -105,7 +107,7 @@ init`, the OAuth clients and the store records.
      before that, it rides in that APK. No privacy-policy change: nothing new leaves the phone.
 
   The app and the functions don't depend on each other's version: an older `lucky-list` only keeps
-  a weather-less list for the day, as before.
+  a list ranked after a geocode timeout for the day, as before.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub

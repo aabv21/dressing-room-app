@@ -57,8 +57,9 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   reconnect, never deleted and with no Alert; on mount, each other account's `queue.purge.<id>`
   request clears that queue and is dropped, the provider's own user's is dropped without a clear,
   and a request whose clear failed stays), `ClosetScreen.test.tsx` (the goal card and the one-time
-  note to Today that replaces it, never for a closet complete at its first render or still loading;
-  Today's `?slot=` and `?show=excluded` links, cleared once read; slot chips,
+  note to Today that replaces it; a closet complete at its first read opted out for good, and
+  nothing recorded while loading or offline with no saved copy; Today's `?slot=` and
+  `?show=excluded` links, cleared once read and clearing a category picked before; slot chips,
   the review banner, the processing and failed tiles, opening a garment, and the gallery through
   `useGalleryImport`: a multi-select picker of up to 30 photos whose picks are enqueued, a cancelled
   picker enqueuing nothing, and a picker that fails to open showing its error),
@@ -174,8 +175,9 @@ The Profile tab's Privacy section (data export and account deletion):
 - `src/reminder/__tests__/ReminderSection.test.tsx` — Profile's section: off at 7:30 by default,
   the switch asks and schedules, a new time from the sheet re-schedules (the old id cancelled), a
   time picked while off is kept without scheduling, off cancels, denied stays off with the
-  explanation and "Open settings", a scheduling failure says so, the Spanish labels, and a
-  re-schedule that fails elsewhere turns the switch off.
+  explanation and "Open settings", a scheduling failure says so, the Spanish labels, a
+  re-schedule that fails elsewhere turns the switch off, and the switch, on or off, answering
+  Today's reminder offer for good.
 - `src/reminder/__tests__/DailyReminderSync.test.tsx` — a reminder tap that launched the app or
   arrives while it runs opens Today and is cleared, another notification's doesn't, the listener is
   removed on unmount, a language change re-schedules an enabled reminder (never an off one), an
@@ -408,7 +410,10 @@ Outfits, Stats and Diary:
   marking the outfit worn; and the undo (a sent wear deleted, a queued one dequeued, offered for
   5 seconds or 15 with a screen reader, a failure keeping the wear and offering Undo again, and a
   wear a flush is sending found on the retry); a logged or queued wear making the reminder prompt
-  due, never a failed one, one with the reminder on, or one already answered.
+  due, never a failed one, one with the reminder on or with stored reminder settings, or one already
+  answered.
+- `src/outfits/__tests__/forYouBundle.test.ts` — `useForYou` loads without the server's extraction
+  prompt module (a throwing mock stands in for it), so the shared ownership rule stays a leaf.
 - `src/outfits/__tests__/` — `aiClient.test.ts` (the function wrappers' error mapping), `buildSelection.test.ts`, `outfitDisplay.test.ts` (slot order, piece labels, the
   weather line), `outfitRepository.test.ts` (`log_wear` and `save_outfit` with its score),
   `savedOutfits.test.ts` (the Saved list's query and its delete), `suggestionFeedback.test.ts`
@@ -420,8 +425,9 @@ Outfits, Stats and Diary:
 - `src/__tests__/closet-stats.test.tsx` — the segments, a failed history read and its retry, the KPIs per period ("1 outfit logged",
   "2 outfits logged"), most worn, a color opening the filtered closet, the balance, the unused list
   (Suggest tomorrow and Donate, its row at the largest text sizes), Donate's Undo (the previous
-  status back, gone after 5 s, a failure leaving it donated), the Donated card (Restore back to
-  available and in suggestions, Delete for good after a confirm, each failure kept with its message),
+  status back, gone after 5 s, a failure leaving it donated, announced and offering Undo again,
+  whose retry puts a lent garment back lent), the Donated card (Restore back to available and in
+  suggestions, Delete for good after a confirm, each failure kept with its message and announced),
   the cost per wear card (best value and forgotten piece, one block per currency, hidden with nothing
   priced, in Spanish) and donated garments left out of Items and Build.
 - `src/__tests__/closet-diary.test.tsx` — the month calendar (worn days, month navigation, day
@@ -720,8 +726,10 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   and "Not for me": no dismissed combination or unsuggested garment in the list, unsuggested shoes
   still counting as owned, a dismissal or a piece turned off answered from the cache minus those
   outfits with no quota, a re-rank only when fewer than 3 are left, and a list short to begin
-  with staying a hit; a list ranked without weather after a failed geocode or forecast is a hit for
-  15 minutes only, one for a city the geocoder doesn't know for the day.
+  with staying a hit; a list ranked without weather after a failed geocode or forecast is ranked
+  again once a request has the weather and it's 15 minutes old (not at 14 minutes), a visit whose
+  weather still fails spends no quota until the degraded hour ends, and one for a city the geocoder
+  doesn't know stays for the day.
 - `supabase/functions/for-you/__tests__/handler.test.ts` — too small, the 3–5 ideas in gain × fit
   order with Claude lines and store queries (Spanish too), what Jev and Claude see, each model
   failing (template lines or gain-only order, cached degraded), laundry or donated garments, and

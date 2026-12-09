@@ -83,20 +83,23 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   `/closet?segment=saved` opens Saved (the rating's "See it in Saved") and then clears the param.
   Today's ways out of an empty list open Items the same way: `/closet?slot=<slot>` on that slot's
   chip, and `/closet?show=excluded` on the garments out of suggestions under an "Out of suggestions"
-  chip that clears it; either clears the other filters.
+  chip that clears it; either clears the other filters and the category chip, every time it's opened.
 - **The first-outfit note** (`firstOutfitNote.ts`): when the goal card goes because the closet now
   makes an outfit, a one-time note in its place links to Today ("Your first outfit is ready. See it
-  on Today."), with a dismiss. kv `firstOutfitNote.<userId>` is `pending` once a loaded, incomplete
-  closet was seen and `done` once the note is tapped or dismissed (or Review's "See today's outfit"
-  was), so a closet already complete at its first render, an existing user's, never shows it.
+  on Today."), with a dismiss. kv `firstOutfitNote.<userId>` is written at the account's first
+  closet read that answered (`status === 'ready'`; an offline closet with no saved copy shows nothing
+  yet but isn't empty): `pending` when that closet can't make an outfit, `done` when it already can
+  (an existing user's, opted out for good). The note shows once a `pending` closet makes an outfit,
+  and tapping it, dismissing it or Review's "See today's outfit" stores `done`.
   Review's caught-up state offers "See today's outfit" first whenever the closet makes an outfit
   (`firstOutfitProgress`), with "Back to closet" second.
 - **Donations** (Stats): Donate confirms, sets `status = 'donated'` and offers Undo for the app's
   undo window (`useUndoWindowMs`: 5 s, 15 s with a screen reader), which puts back the status the
-  garment had (a lent one comes back lent). The Donated card lists the donated garments in closet
+  garment had (a lent one comes back lent); a failed undo says so (announced too) and offers Undo
+  again with the same status. The Donated card lists the donated garments in closet
   order with Restore (`status = 'available'`, back in the grid and in suggestions unless its
   `suggest` is off) and Delete for good (the garment detail's confirmation, then `deleteGarment`:
-  photos first, then the row). The card lives in Stats, where donating starts, because every other
+  photos first, then the row); each failure is shown in the card and announced. The card lives in Stats, where donating starts, because every other
   closet view leaves donated garments out on purpose (`isActive`).
 - **`GarmentFields.tsx`**: the per-field chip editors (`FieldEditor`, which can be disabled), the
   read-only `ConfirmedRow` and `changedFields` (the save patch: only the fields that differ), used by
@@ -266,7 +269,7 @@ sign-in options.
   no shoes (Today offers "Add a garment", the camera); no shoe available and in suggestions ("See
   your shoes"); no top-and-bottom pair and no dress at all ("Add a garment"); the pair or the dress
   in the laundry or lent ("See your tops", "See your bottoms" or "See your dresses"); what's
-  available out of suggestions ("See excluded pieces"). "Build your own" is the second button. With
+  available out of suggestions ("See pieces out of suggestions"). "Build your own" is the second button. With
   none of these the closet could make an outfit, so the day's rules or "Not for me" emptied the
   list: the usual message stays, with "Build your own" alone.
 - `storeLinks.ts` and `StoreSheet.tsx`: For you's "Search in stores" opens a sheet of the stores
@@ -461,8 +464,10 @@ user travels.
   an "Open settings" link (`src/ui/OpenSettingsLink.tsx`, `Linking.openSettings`). A time picked
   while off is only stored.
 - `reminderPrompt.ts` and `ReminderPromptCard.tsx`: Today's one-time "Want a daily reminder?".
-  The first logged or queued wear stores kv `reminderPrompt.<userId> = due`, only while the reminder
-  is off and the key is absent; Today shows the card while it's `due` and the reminder still off.
+  The first logged or queued wear stores kv `reminderPrompt.<userId> = due`, only when neither that
+  key nor the reminder's own settings (`reminder.<userId>`) exist: stored settings mean Profile's
+  switch or time was used, so the choice was already seen. Profile's switch, on or off, also stores
+  `asked`. Today shows the card while it's `due` and the reminder still off.
   "Yes" and "Not now" store `asked` at the tap, before the permission prompt, so a kill during it
   never asks again. "Yes" is Profile's `turnOnReminder` at the stored time (07:30 unless changed);
   a denial or a failure shows Profile's message, with "Open settings" for a denial, until closed.

@@ -270,6 +270,32 @@ describe('real mode', () => {
       expect(screen.getAllByTestId(/^grid-cell-/)).toHaveLength(7);
     });
 
+    test('?slot= clears a category picked before: "See your tops" shows every top', async () => {
+      setCloset(closetOf(SEVEN));
+      const view = await render(<ClosetScreen />);
+      await fireEvent.press(screen.getByRole('radio', { name: 'Tops 3' }));
+      await fireEvent.press(screen.getByRole('radio', { name: 'Blouse' }));
+      expect(screen.getAllByTestId(/^grid-cell-/)).toHaveLength(1);
+
+      mockParams.current = { slot: 'top' };
+      await view.rerender(<ClosetScreen />);
+
+      expect(screen.getAllByTestId(/^grid-cell-/)).toHaveLength(3);
+      expect(within(screen.getByLabelText('Filter by category')).getByRole('radio', { name: 'All' })).toBeChecked();
+    });
+
+    test('?show=excluded clears a category picked before', async () => {
+      setCloset(closetOf(SEVEN).map((g) => (g.category === 'blouse' || g.category === 't_shirt' ? { ...g, suggest: false } : g)));
+      const view = await render(<ClosetScreen />);
+      await fireEvent.press(screen.getByRole('radio', { name: 'Tops 3' }));
+      await fireEvent.press(screen.getByRole('radio', { name: 'Sweater' }));
+
+      mockParams.current = { show: 'excluded' };
+      await view.rerender(<ClosetScreen />);
+
+      expect(screen.getAllByTestId(/^grid-cell-/)).toHaveLength(2);
+    });
+
     test('?slot= from another segment switches to Items', async () => {
       setCloset(closetOf(SEVEN));
       const view = await render(<ClosetScreen />);
@@ -293,7 +319,7 @@ describe('real mode', () => {
       expect(screen.getByText('Out of suggestions')).toBeOnTheScreen();
       expect(router.setParams).toHaveBeenCalledWith({ slot: undefined, show: undefined });
 
-      await fireEvent.press(screen.getByRole('button', { name: 'Show the whole closet' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Clear the "Out of suggestions" filter' }));
       expect(screen.getAllByTestId(/^grid-cell-/)).toHaveLength(7);
       expect(screen.queryByText('Out of suggestions')).not.toBeOnTheScreen();
     });
@@ -340,22 +366,40 @@ describe('real mode', () => {
       expect(kvGet(firstOutfitNoteKey('user-1'))).toBe('done');
     });
 
-    test('a closet that already makes an outfit never shows it', async () => {
+    test('a closet that already makes an outfit opts the account out for good', async () => {
       setCloset(closetOf(SEVEN));
-      await render(<ClosetScreen />);
+      const view = await render(<ClosetScreen />);
 
       expect(screen.queryByText(NOTE)).not.toBeOnTheScreen();
-      expect(kvGet(firstOutfitNoteKey('user-1'))).toBeNull();
-    });
-
-    test('a closet still loading records nothing', async () => {
-      setCloset([], 'loading');
-      const view = await render(<ClosetScreen />);
+      expect(kvGet(firstOutfitNoteKey('user-1'))).toBe('done');
+      // Even if a garment goes and comes back later, an existing closet never gets the note.
+      setCloset(closetOf(['t_shirt', 'jeans']));
+      await view.rerender(<ClosetScreen />);
       setCloset(closetOf(SEVEN));
       await view.rerender(<ClosetScreen />);
-
       expect(screen.queryByText(NOTE)).not.toBeOnTheScreen();
+    });
+
+    test('a closet still loading records nothing until its first read', async () => {
+      setCloset([], 'loading');
+      const view = await render(<ClosetScreen />);
       expect(kvGet(firstOutfitNoteKey('user-1'))).toBeNull();
+
+      setCloset(closetOf(SEVEN));
+      await view.rerender(<ClosetScreen />);
+      expect(screen.queryByText(NOTE)).not.toBeOnTheScreen();
+      expect(kvGet(firstOutfitNoteKey('user-1'))).toBe('done');
+    });
+
+    test('an offline closet with no saved copy is not an empty closet: no note once it loads', async () => {
+      // The first read failed and there is no kv copy (e.g. a sign-out removed it).
+      setCloset([], 'offline');
+      const view = await render(<ClosetScreen />);
+      expect(kvGet(firstOutfitNoteKey('user-1'))).toBeNull();
+
+      setCloset(closetOf(SEVEN));
+      await view.rerender(<ClosetScreen />);
+      expect(screen.queryByText(NOTE)).not.toBeOnTheScreen();
     });
   });
 

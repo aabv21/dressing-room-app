@@ -477,7 +477,7 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
 
   /** Undo (back to `status`) and Restore (`available`) share the write; both leave Donated. */
   const setStatus = useCallback(
-    async (g: Garment, status: Garment['status'], announcement: string) => {
+    async (g: Garment, status: Garment['status'], announcement: string): Promise<boolean> => {
       setDonatedUndo((current) => (current?.garment.id === g.id ? null : current));
       setSaving(true);
       setDonatedError(null);
@@ -486,14 +486,19 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
       if (result.ok) {
         replaceLocal({ ...latest(g), status });
         announceForAccessibility(announcement);
-      } else {
-        setDonatedError({ action: 'save', error: result.error });
+        return true;
       }
+      setDonatedError({ action: 'save', error: result.error });
+      announceForAccessibility(t(`closet.error.${result.error}`));
+      return false;
     },
-    [latest, replaceLocal],
+    [latest, replaceLocal, t],
   );
-  const undoDonate = useCallback(() => {
-    if (donatedUndo !== null) void setStatus(donatedUndo.garment, donatedUndo.previous, t('stats.donated.undone'));
+  const undoDonate = useCallback(async () => {
+    const target = donatedUndo;
+    if (target === null) return;
+    // A fresh object restarts the window, so the retry keeps the status the garment had.
+    if (!(await setStatus(target.garment, target.previous, t('stats.donated.undone')))) setDonatedUndo({ ...target });
   }, [donatedUndo, setStatus, t]);
   const restore = useCallback(
     (g: Garment) => {
@@ -514,9 +519,10 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
         removeLocal(g.id);
       } else {
         setDonatedError({ action: 'delete', error: result.error });
+        announceForAccessibility(t(`garment.deleteError.${result.error}`));
       }
     },
-    [userId, removeLocal],
+    [userId, removeLocal, t],
   );
   const confirmDelete = useCallback(
     (g: Garment) => {
@@ -692,7 +698,13 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
           <Text style={styles.undoText} accessibilityLiveRegion="polite">
             {t('stats.donated.done', { piece: pieceLabel(donatedUndo.garment, t) })}
           </Text>
-          <UndoNotice label={t('outfit.undo')} hint={t('stats.donated.undoHint')} onPress={undoDonate} />
+          <UndoNotice
+            label={t('outfit.undo')}
+            hint={t('stats.donated.undoHint')}
+            onPress={() => {
+              void undoDonate();
+            }}
+          />
         </View>
       )}
 

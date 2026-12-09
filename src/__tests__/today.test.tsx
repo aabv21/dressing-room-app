@@ -901,7 +901,7 @@ describe('other states', () => {
       [
         'no shoes',
         withCloset((g) => (g.id === SNEAKERS ? null : g)),
-        'Today needs shoes to make an outfit.',
+        'An outfit needs shoes.',
         'Add a garment',
         '/camera',
       ],
@@ -930,7 +930,7 @@ describe('other states', () => {
         'the only top out of suggestions',
         withCloset((g) => (g.id === TOP ? { ...g, suggest: false } : g)),
         'What you could wear today is out of suggestions.',
-        'See excluded pieces',
+        'See pieces out of suggestions',
         { pathname: '/closet', params: { show: 'excluded' } },
       ],
     ] as const)('%s', async (_label, closet, message, action, route) => {

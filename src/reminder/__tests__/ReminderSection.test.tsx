@@ -6,8 +6,9 @@ import * as Notifications from 'expo-notifications';
 import { Linking } from 'react-native';
 
 import { I18nProvider } from '../../i18n/I18nProvider';
-import { allowUserKeys, kvKeys, kvRemove, kvSet } from '../../lib/kv';
+import { allowUserKeys, kvGet, kvKeys, kvRemove, kvSet } from '../../lib/kv';
 import { scheduleReminder } from '../dailyReminder';
+import { reminderPromptKey } from '../reminderPrompt';
 import { ReminderSection } from '../ReminderSection';
 import { readReminder, writeReminder } from '../reminderStore';
 
@@ -53,6 +54,21 @@ test('off by default at 7:30; turning it on asks for permission and schedules th
     expect.objectContaining({ trigger: expect.objectContaining({ type: 'daily', hour: 7, minute: 30 }) as unknown }),
   );
   expect(readReminder(USER_ID)).toMatchObject({ enabled: true, notificationId: 'reminder-1' });
+});
+
+test.each([
+  ['on', false, true],
+  ['off', true, false],
+] as const)('turning the switch %s answers Today\'s reminder offer for good', async (_label, from, to) => {
+  if (from) writeReminder(USER_ID, { enabled: true, hour: 7, minute: 30, notificationId: 'reminder-1', language: 'en' });
+  kvSet(reminderPromptKey(USER_ID), 'due');
+  await renderSection();
+
+  await fireEvent(reminderSwitch(), 'valueChange', to);
+
+  await waitFor(() => {
+    expect(kvGet(reminderPromptKey(USER_ID))).toBe('asked');
+  });
 });
 
 test('a new time re-schedules: the previous notification is cancelled first', async () => {

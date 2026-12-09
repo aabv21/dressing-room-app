@@ -209,7 +209,8 @@ function ItemsSegment({
   const activeCount = useMemo(() => garments.filter(isActive).length, [garments]);
   const firstOutfit = useMemo(() => firstOutfitProgress(garments), [garments]);
   const { userId } = useAuth();
-  const note = useFirstOutfitNote(userId, firstOutfit.complete, status !== 'loading');
+  // Only a read that answered: an offline closet with no saved copy shows [] but isn't empty.
+  const note = useFirstOutfitNote(userId, firstOutfit.complete, status === 'ready');
   const { dismiss: dismissNote } = note;
   const openToday = useCallback(() => {
     dismissNote();
@@ -405,19 +406,23 @@ function RealCloset(): React.JSX.Element {
   const [colorFilter, setColorFilter] = useState<ColorFilter | null>(null);
   const [excludedOnly, setExcludedOnly] = useState(false);
   // Today's way out of an empty list: Items on one slot (`?slot=`) or on the pieces out of
-  // suggestions (`?show=excluded`), each with the other filters cleared.
+  // suggestions (`?show=excluded`), each with the other filters cleared; a new `itemsKey` remounts
+  // Items, so its own category chip starts over too.
+  const [itemsKey, setItemsKey] = useState(0);
   const openedSlot = SLOTS.find((value) => value === slot);
   const openedExcluded = show === 'excluded';
-  if (openedSlot !== undefined && (segment !== 'items' || filter !== openedSlot || excludedOnly || colorFilter !== null)) {
-    setSegment('items');
-    setFilter(openedSlot);
-    setExcludedOnly(false);
-    setColorFilter(null);
-  } else if (openedExcluded && (segment !== 'items' || filter !== 'all' || !excludedOnly || colorFilter !== null)) {
-    setSegment('items');
-    setFilter('all');
-    setExcludedOnly(true);
-    setColorFilter(null);
+  // Each link applies once, even onto the same filter; the effect below then clears the param.
+  const request = openedSlot !== undefined ? `slot:${openedSlot}` : openedExcluded ? 'excluded' : null;
+  const [applied, setApplied] = useState<string | null>(null);
+  if (request !== applied) {
+    setApplied(request);
+    if (request !== null) {
+      setSegment('items');
+      setFilter(openedSlot ?? 'all');
+      setExcludedOnly(openedExcluded);
+      setColorFilter(null);
+      setItemsKey((current) => current + 1);
+    }
   }
   useEffect(() => {
     if (openedSlot !== undefined || openedExcluded) router.setParams({ slot: undefined, show: undefined });
@@ -441,6 +446,7 @@ function RealCloset(): React.JSX.Element {
   if (segment === 'items') {
     return (
       <ItemsSegment
+        key={itemsKey}
         tabs={tabs}
         filter={filter}
         onFilterChange={setFilter}

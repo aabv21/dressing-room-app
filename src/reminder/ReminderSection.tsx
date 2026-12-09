@@ -11,6 +11,7 @@ import { ChipGroup } from '../ui/ChipGroup';
 import { OpenSettingsLink } from '../ui/OpenSettingsLink';
 import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { scheduleReminder, turnOffReminder, turnOnReminder } from './dailyReminder';
+import { markReminderPromptAsked } from './reminderPrompt';
 import { formatReminderTime, useReminderSettings, writeReminder, type ReminderTime } from './reminderStore';
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
@@ -85,6 +86,8 @@ export function ReminderSection({ userId }: { userId: string }): React.JSX.Eleme
   }
 
   async function toggle(next: boolean): Promise<void> {
+    // Either answer here is the one Today's one-time offer would ask for.
+    markReminderPromptAsked(userId);
     setProblem(null);
     setPending(next);
     if (!next) {

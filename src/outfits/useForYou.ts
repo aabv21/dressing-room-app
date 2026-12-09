@@ -2,7 +2,7 @@
 import { useIsFocused } from 'expo-router';
 import { useCallback, useMemo } from 'react';
 
-import { ownsArchetype } from '../../supabase/functions/_shared/forYou.ts';
+import { ownsArchetype } from '../../supabase/functions/_shared/ownership.ts';
 import { useAuth } from '../auth/AuthProvider';
 import { useCloset } from '../closet/ClosetProvider';
 import { useI18n } from '../i18n';

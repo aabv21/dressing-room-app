@@ -807,12 +807,15 @@ describe('weather', () => {
       for (const row of w.luckyCache.values()) row.created_at = new Date(Date.now() - minutes * 60_000).toISOString();
     };
 
-    test('a geocoder that times out: kept for 15 minutes, then ranked again', async () => {
+    test('a geocoder that times out: re-ranked once the weather is back, not before 15 minutes', async () => {
       const w = world({ profile: TYPED, weather: null, fail: { geocode: json(504, {}) } });
       const first = await lucky(w);
       expect((first.body as OkBody).weather).toBeNull();
       expect(cachedResults(w)).toEqual([expect.objectContaining({ weatherFailed: true, degraded: true })]);
 
+      // The weather is back, but within 15 minutes the list stays.
+      w.fail = {};
+      w.weather = COOL;
       age(w, 14);
       const within = await lucky(w);
       expect(count(within.calls, 'quota')).toBe(0);
@@ -822,16 +825,34 @@ describe('weather', () => {
       const later = await lucky(w);
       expect(count(later.calls, 'quota')).toBe(1);
       expect(count(later.calls, 'jev')).toBeGreaterThan(0);
+      expect((later.body as OkBody).weather).toEqual(COOL);
+      expect(cachedResults(w)).toEqual([expect.objectContaining({ weatherFailed: false })]);
     });
 
-    test('a forecast failure for a located city is ranked again after 15 minutes too', async () => {
+    test('while the weather keeps failing, a visit after 15 minutes spends no quota: the degraded hour holds', async () => {
+      const w = world({ profile: TYPED, weather: null, fail: { geocode: json(504, {}) } });
+      await lucky(w);
+
+      age(w, 16);
+      const again = await lucky(w);
+      expect(count(again.calls, 'quota')).toBe(0);
+      expect(count(again.calls, 'jev')).toBe(0);
+
+      age(w, 61);
+      const hourLater = await lucky(w);
+      expect(count(hourLater.calls, 'quota')).toBe(1);
+    });
+
+    test('a forecast failure for a located city: the same, still failing is a hit, the weather back re-ranks', async () => {
       const w = world({ weather: null, forecast: () => json(502, {}) });
       await lucky(w);
       expect(cachedResults(w)).toEqual([expect.objectContaining({ weatherFailed: true })]);
 
       age(w, 16);
-      const later = await lucky(w);
-      expect(count(later.calls, 'quota')).toBe(1);
+      expect(count((await lucky(w)).calls, 'quota')).toBe(0);
+
+      w.weather = COOL;
+      expect(count((await lucky(w)).calls, 'quota')).toBe(1);
     });
 
     test("a city the geocoder doesn't know keeps its list for the day: retrying only spends quota", async () => {

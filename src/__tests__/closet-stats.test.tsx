@@ -4,7 +4,7 @@
 // the screen as the real provider does.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
-import { Alert } from 'react-native';
+import { AccessibilityInfo, Alert } from 'react-native';
 
 import BuildScreen from '../app/(tabs)/build';
 import ClosetScreen from '../app/(tabs)/closet';
@@ -578,7 +578,9 @@ describe('undoing a donation, and the Donated list', () => {
     expect(garmentNamed(OLD_COAT)?.status).toBe('donated');
   });
 
-  test('a failed undo says so and leaves the coat donated', async () => {
+  test('a failed undo says so, also to a screen reader, and offers Undo again; the retry puts it back lent', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+    mockSetGarments(CLOSET.map((g) => (g.id === OLD_COAT ? { ...g, status: 'lent' } : g)));
     await openStats();
     await donateCoat();
     mockedUpdate.mockResolvedValueOnce({ ok: false, error: 'network' });
@@ -586,7 +588,15 @@ describe('undoing a donation, and the Donated list', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
 
     expect(await screen.findByText("Couldn't save. Check your internet and try again.")).toBeOnTheScreen();
+    expect(announce).toHaveBeenCalledWith("Couldn't save. Check your internet and try again.");
     expect(garmentNamed(OLD_COAT)?.status).toBe('donated');
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Undo' }));
+    expect(mockedUpdate).toHaveBeenLastCalledWith(OLD_COAT, { status: 'lent' });
+    await waitFor(() => {
+      expect(garmentNamed(OLD_COAT)?.status).toBe('lent');
+    });
+    announce.mockRestore();
   });
 
   test('the Donated card lists donated garments, the newest donation too', async () => {
@@ -613,13 +623,16 @@ describe('undoing a donation, and the Donated list', () => {
     expect(garmentNamed(DONATED_TEE)).toMatchObject({ status: 'available', suggest: true });
   });
 
-  test('a failed restore says so and keeps the row', async () => {
+  test('a failed restore says so, also to a screen reader, and keeps the row', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
     mockedUpdate.mockResolvedValueOnce({ ok: false, error: 'network' });
     await openStats();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Restore, T-shirt · Black' }));
 
     expect(await screen.findByText("Couldn't save. Check your internet and try again.")).toBeOnTheScreen();
+    expect(announce).toHaveBeenCalledWith("Couldn't save. Check your internet and try again.");
+    announce.mockRestore();
     expect(screen.getByRole('button', { name: 'Restore, T-shirt · Black' })).toBeOnTheScreen();
   });
 
@@ -645,7 +658,8 @@ describe('undoing a donation, and the Donated list', () => {
     alert.mockRestore();
   });
 
-  test('a failed delete keeps the row and says why', async () => {
+  test('a failed delete keeps the row and says why, also to a screen reader', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     mockedDelete.mockResolvedValueOnce({ ok: false, error: 'network' });
     await openStats();
@@ -658,8 +672,10 @@ describe('undoing a donation, and the Donated list', () => {
     });
 
     expect(await screen.findByText("Couldn't delete. Check your internet and try again.")).toBeOnTheScreen();
+    expect(announce).toHaveBeenCalledWith("Couldn't delete. Check your internet and try again.");
     expect(garmentNamed(DONATED_TEE)).toBeDefined();
     alert.mockRestore();
+    announce.mockRestore();
   });
 });
 

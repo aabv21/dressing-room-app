@@ -53,8 +53,9 @@ test('hidden until a wear makes it due, then it asks', async () => {
 });
 
 test('"Yes" records the answer before the permission prompt, then turns the reminder on at the stored time', async () => {
-  writeReminder(USER_ID, { enabled: false, hour: 8, minute: 15, notificationId: null, language: null });
   markReminderPromptDue(USER_ID);
+  // The time picked in Profile while the reminder was off.
+  writeReminder(USER_ID, { enabled: false, hour: 8, minute: 15, notificationId: null, language: null });
   let grant: () => void = () => undefined;
   mocked.getPermissionsAsync.mockReturnValueOnce(
     new Promise((resolve) => {

@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from 'react';
 
 import { kvGet, kvSet } from '../lib/kv';
-import { readReminder, useReminderSettings } from './reminderStore';
+import { reminderKey, useReminderSettings } from './reminderStore';
 
 export function reminderPromptKey(userId: string): string {
   return `reminderPrompt.${userId}`;
@@ -23,9 +23,12 @@ function write(userId: string, value: 'due' | 'asked'): void {
   for (const listener of listeners) listener();
 }
 
-/** After a logged wear: only the first one, and only while the reminder is off. */
+/**
+ * After a logged wear: only the first one, and never once the reminder has stored settings (Profile's
+ * switch or time was used, so the choice was already seen).
+ */
 export function markReminderPromptDue(userId: string): void {
-  if (kvGet(reminderPromptKey(userId)) !== null || readReminder(userId).enabled) return;
+  if (kvGet(reminderPromptKey(userId)) !== null || kvGet(reminderKey(userId)) !== null) return;
   write(userId, 'due');
 }
 

@@ -76,8 +76,8 @@ const RANK_BUDGET_MS = 15_000;
 const MIN_FILTERED_OUTFITS = 3;
 const CACHE_VERSION = 3;
 /**
- * How long a list ranked without weather (a geocode or forecast call failed) stays a hit: the next
- * visit after it ranks with the weather. Under `prune_expired_caches()`' 2-hour degraded line.
+ * A list ranked without weather (a geocode or forecast call failed) is ranked again once a request
+ * has the weather and the list is this old; while the weather still fails it keeps the degraded hour.
  */
 export const WEATHER_RETRY_TTL_MS = 15 * 60 * 1000;
 
@@ -267,7 +267,7 @@ function selectForRanking(candidates: readonly Outfit[], date: string): Outfit[]
   return sorted.filter(({ index }) => chosen.has(index)).map(({ outfit }) => outfit);
 }
 
-/** The cached list without the internal `degraded` marker. */
+/** The cached list without the internal `degraded` and `weatherFailed` markers. */
 function withoutMarker(result: CachedLucky): OkResponse {
   return { kind: result.kind, weather: result.weather, outfits: result.outfits };
 }
@@ -301,7 +301,9 @@ export async function handleLucky(request: Request, deps: LuckyDeps): Promise<Re
     const key = await cacheKey(garments, profile, input);
     const closet = new Map(garments.map((garment) => [garment.id, garment]));
     const row = await cacheRead(env, fetchFn, 'lucky_cache', userId, key);
-    const maxAge = isRecord(row?.result) && row.result.weatherFailed === true ? WEATHER_RETRY_TTL_MS : Number.POSITIVE_INFINITY;
+    // Re-ranking without weather again would only spend quota, so only this request's weather makes it stale.
+    const retry = isRecord(row?.result) && row.result.weatherFailed === true && weather !== null;
+    const maxAge = retry ? WEATHER_RETRY_TTL_MS : Number.POSITIVE_INFINITY;
     const hit = row !== null && cacheFresh(row, Date.now(), maxAge) ? fromCache(row.result, closet, input.date, weather) : null;
     if (hit !== null) {
       const filtered = filterFeedback(hit, closet, dismissed);

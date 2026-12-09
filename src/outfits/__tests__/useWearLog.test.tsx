@@ -363,6 +363,17 @@ describe('the daily reminder prompt', () => {
     expect(kvGet(reminderPromptKey(USER))).toBe('due');
   });
 
+  test('a reminder setting already stored (Profile was used, on or off) means the choice was seen', async () => {
+    send.mockResolvedValue({ ok: true });
+    writeReminder(USER, { enabled: false, hour: 6, minute: 30, notificationId: null, language: null });
+    const { result } = await setup();
+    await act(async () => {
+      await result.current.log(OUTFIT, null);
+    });
+
+    expect(kvGet(reminderPromptKey(USER))).toBeNull();
+  });
+
   test('a failed wear leaves it alone', async () => {
     send.mockResolvedValue({ ok: false, error: 'unknown' });
     const { result } = await setup();
