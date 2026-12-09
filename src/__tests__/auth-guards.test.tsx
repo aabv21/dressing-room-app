@@ -20,6 +20,8 @@ jest.mock('../lib/errorReport', () => require('../test/errorReportMock'));
 jest.mock('../lib/minVersion', () => require('../test/minVersionMock'));
 // The signed-in layout mounts it; it would load the Supabase client through logWear.
 jest.mock('../outfits/WearQueueFlusher', () => ({ WearQueueFlusher: () => null }));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/garmentRepositoryMock.ts
+jest.mock('../closet/garmentRepository', () => require('../test/garmentRepositoryMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
 jest.mock('../closet/UploadQueueProvider', () => require('../test/closetProvidersMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above

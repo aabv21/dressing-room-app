@@ -147,6 +147,20 @@ test("I'll wear it logs the outfit with its score, then offers Undo", async () =
   expect(within(card('o-1')).getByRole('button', { name: "I'll wear it" })).toBeEnabled();
 });
 
+test("a saved outfit worn today keeps Logged ✓ after the wear sends a piece to the laundry", async () => {
+  const view = await render(<ClosetScreen />);
+  await fireEvent.press(screen.getByRole('tab', { name: 'Saved' }));
+  await screen.findByTestId('saved-outfit-o-2');
+  await fireEvent.press(within(card('o-2')).getByRole('button', { name: "I'll wear it" }));
+  expect(await within(card('o-2')).findByRole('button', { name: 'Logged ✓' })).toBeDisabled();
+
+  mockCloset.garments = CLOSET.map((g) => (g.id === BLOUSE ? { ...g, status: 'laundry', laundry_wear_id: 'wear-1' } : g));
+  await view.rerender(<ClosetScreen />);
+
+  expect(within(card('o-2')).getByRole('button', { name: 'Logged ✓' })).toBeDisabled();
+  expect(within(card('o-2')).queryByText("Some pieces aren't available")).toBeNull();
+});
+
 test("I'll wear it logs only the pieces still there and available", async () => {
   const withGone: SavedOutfit = { ...NEWEST, garmentIds: [...NEWEST.garmentIds, BAG, '00000000-0000-4000-8000-0000000000ff'] };
   mockedList.mockResolvedValue([withGone, OLDER]);

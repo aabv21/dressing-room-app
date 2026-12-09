@@ -135,6 +135,8 @@ function Guards() {
         <Stack.Screen name="camera" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="review" />
         <Stack.Screen name="garment/[id]" />
+        {/* Laundry day, pushed from the closet and from Today's empty list. */}
+        <Stack.Screen name="laundry" />
         {/* The rating, pushed from Today and Build with the outfit's garment ids. */}
         <Stack.Screen name="rate" />
         {/* The planner and trip packing, pushed from Today. */}

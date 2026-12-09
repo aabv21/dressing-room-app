@@ -18,7 +18,8 @@ code (components, hooks, utils) stays outside `src/app/`.
   sheet), `plan` (the planner, pushed from Today as `/plan`, and from Build as
   `/plan?day=<YYYY-MM-DD>&ids=<garment ids>`), `trip` ("Pack for a trip", pushed from Today),
   `buy-check` ("Should I buy it?", pushed from For you's header) and `stylist` ("Ask your stylist",
-  pushed from For you's header).
+  pushed from For you's header) and `laundry` (Laundry day, pushed from the closet's banner and from
+  Today's laundry cause).
 - The root `_layout.tsx` also exports the `ErrorBoundary` expo-router wraps it in ([Crash
   reports](#crash-reports-srcliberrorreportts)), mounts the update banner and checks the minimum version
   at launch ([Updates](#updates-and-the-minimum-version)).
@@ -93,6 +94,41 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   and tapping it, dismissing it or Review's "See today's outfit" stores `done`.
   Review's caught-up state offers "See today's outfit" first whenever the closet makes an outfit
   (`firstOutfitProgress`), with "Back to closet" second.
+- **Search and sort** (`closetSearch.ts`, `closetSort.ts`, `ClosetToolbar.tsx`): Items' search
+  field keeps a garment when every word of the query is in one of the labels the closet shows for it,
+  in the app's language (its category, or "New garment" without one, its slot, colors, pattern,
+  material, formality, seasons, warmth, fit, occasions and status; `GarmentFields`' own
+  `displayValue`), ignoring case and accents (`foldText`: NFD without marks). It applies before the
+  slot and category chips, which count what it leaves; no match says so. The sort pill opens a sheet
+  of six orders: newest (the default), oldest, most worn (ties: worn more recently), longest unworn
+  (by the last wear, or the day it was added when never worn, oldest first; ties: fewer wears), by
+  color (the first color in palette order) and by category (catalog order); colorless and
+  uncategorized garments go last and every other tie is newest first. The choice is kept per user in
+  kv `closetSort.<userId>`. `ClosetGrid` keeps one FlashList (its empty text is `ListEmptyComponent`),
+  so a search that empties the grid never remounts the header and the field keeps its focus.
+- **Selecting and bulk actions** (`useBulkActions.ts`, `BulkActionsSheet.tsx`, `bulkOutcome.ts`): a
+  long press on a cell, or the header's "Select" (the way in for a screen reader), starts selecting;
+  a tap then toggles (`accessibilityState.selected`), the header shows "N selected" with "Select all"
+  (the cells shown) and Cancel, and the anchored button becomes "Actions". The sheet offers in the
+  laundry, available, lent out, out of or back in suggestions, Donate and Delete; the last two ask in
+  the sheet itself (an alert raised while a modal closes can be lost on iOS). Statuses and
+  suggestions are one `updateGarments` write ([`api.md`](api.md#tables-the-app-reads-and-writes)),
+  patched into the closet's copy at once (`patchLocal`) and followed by a refresh; Delete is
+  `deleteGarments` (the shared delete path) and `removeManyLocal`. Donate offers Undo for the app's
+  undo window, putting back each garment's own status. Like the single status change, nothing is
+  queued offline: the network message shows and the selection stays; a partial failure says "1 of 2
+  couldn't be saved" and keeps the failed ones selected. Only cells still shown count.
+- **The laundry** (`laundry.ts`, `src/app/laundry.tsx`, `LaundryNote.tsx`, `laundryNoteFlag.ts`): a
+  wear sends a garment to the laundry on the server once it reaches its slot's threshold
+  ([`database.md`](database.md#laundry)). While anything is in the laundry, Items shows "Laundry day ·
+  N in the laundry", which opens Laundry day: the garments in the laundry (and the ones washed since
+  arriving, so a switch can be turned back off), each with a "Washed" switch (an `updateGarments` of
+  one, back to `available` or `laundry`), and "All washed", which puts the rest back in one write,
+  announces it and leaves. Back to available resets a garment's count on the server. The first
+  automatic move explains itself once, on Today under the outfit and in Items: "Worn enough to wash:
+  … went to the laundry. You can change this in Profile.", with "Undo the move" (sets the moved
+  garments available) and "Got it"; either stores kv `laundryNote.<userId> = done`. It shows to every
+  account, existing ones included, since nobody chose the automatic move (on by default).
 - **Donations** (Stats): Donate confirms, sets `status = 'donated'` and offers Undo for the app's
   undo window (`useUndoWindowMs`: 5 s, 15 s with a screen reader), which puts back the status the
   garment had (a lent one comes back lent); a failed undo says so (announced too) and offers Undo
@@ -189,7 +225,11 @@ failed launch read can't overwrite a finished profile with defaults), and the sh
 state, its mapping to columns and the changed-fields diff) plus `ProfileForm.tsx` (`ClothingSection`,
 `BodySection`, `StyleSection`), used by onboarding and the Profile tab. The tab shows "Save changes"
 only while there's a change (or a save, its error, or "Saved" for 2 seconds), with a failed save in
-the button's notice slot until the next edit, holds the daily reminder's section
+the button's notice slot until the next edit, holds Laundry (`LaundrySection.tsx`: the switch
+"Move worn clothes to the laundry automatically", saved at once and put back if the save fails, and
+"Wears before washing", a sheet with a − and + stepper per slot from "Never" to 30 whose Done saves
+only the changed `wash_after_<slot>` columns; the defaults come from the profile row), the daily
+reminder's section
 ([below](#the-daily-reminder-srcreminder)), and lists household mode as "Coming soon", a row with no action.
 `AboutSection.tsx` closes the tab: the version (`installedVersion()`), the channel with "built-in"
 on the build's own bundle or the first 8 characters of the update id once an update is running, the privacy policy in the app's language
@@ -249,6 +289,10 @@ sign-in options.
   A dismissal refetches only when fewer than 3 outfits are left; a piece turned off changes the
   closet fingerprint, so the list refetches 3 s later, and `lucky-list` answers from its cache
   minus those outfits.
+  An outfit worn today stays listed though the wear sent its pieces to the laundry, and stays for
+  that day and occasion though the server's next list (drawn from available pieces only, fetched 3 s
+  after the status change) leaves it out; such an outfit goes first, so Today keeps showing it with
+  "Logged ✓" and its Undo.
 - `storedDismissed.ts`: the dismissed combinations on the device, in kv `outfits.dismissed.<userId>`
   (the latest 500), read through `useDismissed`, so a stored or older list never shows one again,
   also after a restart. Profile's restore clears it.
@@ -267,8 +311,12 @@ sign-in options.
 - `noOutfitCause.ts`: why Today's list is empty, from the closet with lucky-list's slot rules
   (`isCompleteOutfit`), donated and uncategorized garments never counting. The first that applies:
   no shoes (Today offers "Add a garment", the camera); no shoe available and in suggestions ("See
-  your shoes"); no top-and-bottom pair and no dress at all ("Add a garment"); the pair or the dress
-  in the laundry or lent ("See your tops", "See your bottoms" or "See your dresses"); what's
+  your shoes"), unless a laundry day would make an outfit from the pieces in suggestions: then "What
+  you'd wear today is in the laundry." with "Laundry day", also in place of `too_small`'s message when
+  the server answered that (it counts available pieces only); no top-and-bottom pair and no dress at
+  all ("Add a garment"); the pair or the dress
+  lent, or in the laundry with lent pieces too ("See your tops", "See your bottoms" or "See your
+  dresses"); what's
   available out of suggestions ("See pieces out of suggestions"). "Build your own" is the second button. With
   none of these the closet could make an outfit, so the day's rules or "Not for me" emptied the
   list: the usual message stays, with "Build your own" alone.
@@ -295,7 +343,9 @@ sign-in options.
   says "Couldn't undo" and offers Undo again for a new window. A logged or queued wear also makes the
   reminder prompt due ([the daily reminder](#the-daily-reminder-srcreminder)).
 - `wornToday.ts`: `useWornToday`, the outfits logged today in kv `outfit.worn.<userId>`, shared by
-  Today and the rating screen; Diary's Delete and the undo call `unmarkWornToday`.
+  Today and the rating screen; Diary's Delete and the undo call `unmarkWornToday`. Its `wornPieces`
+  (also on `WearLog`) are the pieces of today's worn outfits: `wearableToday` counts them wearable
+  though a wear sent them to the laundry, so Planned for today and a saved outfit keep "Logged ✓".
 - `ShareCard.tsx`, `ShareOutfitSheet.tsx` and `shareOutfit.ts`: "Share" on the rating result (the
   header's share icon) and on Today's card opens a sheet with the card the outfit is shared as: the
   pieces' cut-out thumbnails stacked as a look on a light background, the score when known, and a

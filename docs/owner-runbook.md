@@ -46,7 +46,7 @@ init`, the OAuth clients and the store records.
 
 ## 2. Hosted project
 
-**Status (2026-12-09): Done through wave 5b-4 (2026-11-22); waves 6a and 6b Pending (after merge).**
+**Status (2026-12-10): Done through wave 5b-4 (2026-11-22); waves 6a, 6b and 7a Pending (after merge).**
 
 - **Done.** Create the project, then `pnpm exec supabase login`,
   `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
@@ -108,6 +108,26 @@ init`, the OAuth clients and the store records.
 
   The app and the functions don't depend on each other's version: an older `lucky-list` only keeps
   a list ranked after a geocode timeout for the day, as before.
+- **Pending (after merge, after wave 6b).** Wave 7a (search, sort and bulk actions in the closet;
+  the laundry): no function deploy and no new secret.
+  1. `pnpm exec supabase db push` for `20261210120000_laundry.sql`: the profile's `laundry_auto` and
+     `wash_after_<slot>` columns (existing rows get the defaults), the garments' `wears_since_wash`,
+     `washed_at` and `laundry_wear_id` (every count starts at 0), `garment_slot()`,
+     `wears_before_wash()`, the new `maintain_wear_counts()` and the `garments_track_laundry`
+     trigger. From then on a wear moves an available garment to the laundry at its threshold, for
+     every app version.
+  2. The app side is JavaScript only: once the wave 6a APK is installed, ship it with an EAS Update
+     ([Shipping a JS-only fix](#shipping-a-js-only-fix)); before that, it rides in that APK. No
+     privacy-policy change: the wash count and date are closet state derived from wears the app
+     already stores, and nothing new leaves the phone.
+
+  Incompatible combinations:
+  - The new app on the old schema: the closet's rows have no laundry columns, so no note shows;
+    Profile's Laundry shows "Never" and the switch on, and a change there fails with the save error.
+    Search, sort and the bulk actions work.
+  - An old app on the new schema works, but it doesn't know the move: after "I'll wear it" the worn
+    outfit's pieces may go to the laundry, so Today shows the next outfit, and there is no note or
+    Laundry day (the garment detail still sets a garment available, which resets its count).
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub

@@ -1,14 +1,17 @@
 import { useNetworkState } from 'expo-network';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
-import { Camera, ChevronRight, EyeOff, ImageIcon, ListChecks, X } from 'lucide-react-native';
+import { Camera, ChevronRight, EyeOff, ImageIcon, ListChecks, WashingMachine, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '../../auth/AuthProvider';
 import { BulkActionsSheet } from '../../closet/BulkActionsSheet';
+import { bulkOutcomeText } from '../../closet/bulkOutcome';
 import { ClosetGrid, type LeadingTile } from '../../closet/ClosetGrid';
 import { useCloset, usePendingPolling } from '../../closet/ClosetProvider';
 import { useFirstOutfitNote } from '../../closet/firstOutfitNote';
+import { laundryGarments } from '../../closet/laundry';
+import { LaundryNote } from '../../closet/LaundryNote';
 import {
   categoryCounts,
   type ColorFilter,
@@ -138,6 +141,26 @@ function ReviewBanner({ count }: { count: number }): React.JSX.Element {
   );
 }
 
+/** Opens Laundry day while anything is in the laundry. */
+function LaundryBanner({ count }: { count: number }): React.JSX.Element {
+  const { t } = useI18n();
+  const label = t(pluralKey('closet.laundryDay', count), { count });
+  return (
+    <Pressable
+      style={styles.banner}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={() => {
+        router.push('/laundry');
+      }}
+    >
+      <WashingMachine size={18} color={colors.accentText} />
+      <Text style={[styles.bannerText, styles.bannerFill]}>{label}</Text>
+      <ChevronRight size={18} color={colors.accentText} />
+    </Pressable>
+  );
+}
+
 type Segment = 'items' | 'stats' | 'diary' | 'saved';
 
 const SEGMENTS: readonly Segment[] = ['items', 'stats', 'diary', 'saved'];
@@ -214,25 +237,6 @@ function SelectionBar({
   );
 }
 
-/** What a finished bulk action says: the count it reached, or how many failed. */
-function bulkOutcomeText(
-  action: BulkAction,
-  result: { done: readonly string[]; failed: readonly string[]; error: string | null },
-  t: ReturnType<typeof useI18n>['t'],
-): { ok: boolean; text: string } {
-  const failed = result.failed.length;
-  const total = failed + result.done.length;
-  if (failed === 0) {
-    const count = result.done.length;
-    const base = action === 'delete' ? 'closet.bulk.deleted' : action === 'donate' ? 'closet.bulk.donated' : 'closet.bulk.done';
-    return { ok: true, text: t(pluralKey(base, count), { count }) };
-  }
-  if (result.done.length === 0 && result.error === 'network') {
-    return { ok: false, text: t(action === 'delete' ? 'garment.deleteError.network' : 'closet.error.network') };
-  }
-  return { ok: false, text: t(action === 'delete' ? 'closet.bulk.deleteFailed' : 'closet.bulk.failed', { failed, total }) };
-}
-
 function ItemsSegment({
   tabs,
   filter,
@@ -261,6 +265,7 @@ function ItemsSegment({
   const reviewCount = useMemo(() => reviewQueue(garments, now).length, [garments, now]);
 
   const activeCount = useMemo(() => garments.filter(isActive).length, [garments]);
+  const laundryCount = useMemo(() => laundryGarments(garments).length, [garments]);
   const firstOutfit = useMemo(() => firstOutfitProgress(garments), [garments]);
   const { userId } = useAuth();
   // Only a read that answered: an offline closet with no saved copy shows [] but isn't empty.
@@ -424,7 +429,7 @@ function ItemsSegment({
       setBulkNotice(null);
       announceForAccessibility(t('closet.bulk.undone'));
     } else {
-      const text = result.error === 'network' ? t('closet.error.network') : t('closet.bulk.failed', { failed: result.failed.length, total: result.failed.length + result.done.length });
+      const { text } = bulkOutcomeText('available', result, t);
       setBulkNotice(text);
       announceForAccessibility(text);
     }
@@ -444,7 +449,13 @@ function ItemsSegment({
         <GoalCard progress={firstOutfit} />
       )}
       {reviewCount > 0 ? <ReviewBanner count={reviewCount} /> : null}
-      {activeCount > 0 ? (
+      {laundryCount > 0 && !selecting ? (
+        <>
+          <LaundryNote />
+          <LaundryBanner count={laundryCount} />
+        </>
+      ) : null}
+      {activeCount > 0 || selecting ? (
         <>
           <ClosetSearchField value={query} onChange={setQuery} />
           {selection === null ? (
@@ -754,6 +765,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.tintBorder,
     backgroundColor: colors.tint,
+  },
+  bannerFill: {
+    flex: 1,
   },
   bannerText: {
     flexShrink: 1,

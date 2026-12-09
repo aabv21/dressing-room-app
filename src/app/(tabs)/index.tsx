@@ -14,6 +14,7 @@ import {
   Shirt,
   Shuffle,
   Sparkles,
+  WashingMachine,
   WifiOff,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -29,6 +30,7 @@ import { formatWeather, formatWeekday, orderPieces, pieceLabel } from '../../out
 import { OutfitStack } from '../../outfits/OutfitStack';
 import { ShareOutfitSheet } from '../../outfits/ShareOutfitSheet';
 import { noOutfitCause, type NoOutfitCause } from '../../outfits/noOutfitCause';
+import { LaundryNote } from '../../closet/LaundryNote';
 import { useLuckyList, useTodayOccasion } from '../../outfits/useLuckyList';
 import { UNDO_WINDOW_MS, useWearLog } from '../../outfits/useWearLog';
 import { dismissOutfit, resumeSuggesting, stopSuggesting, undismissOutfit } from '../../outfits/suggestionFeedback';
@@ -358,6 +360,8 @@ function noOutfitCopy(cause: NoOutfitCause, t: ReturnType<typeof useI18n>['t']):
         message: t('today.noOutfit.allExcluded'),
         action: go(t('today.noOutfit.seeExcluded'), { pathname: '/closet', params: { show: 'excluded' } }, EyeOff),
       };
+    case 'laundry':
+      return { message: t('today.noOutfit.laundry'), action: go(t('today.noOutfit.laundryDay'), '/laundry', WashingMachine) };
   }
 }
 
@@ -543,6 +547,11 @@ export default function TodayScreen(): React.JSX.Element {
     const error = lucky.error ?? 'unknown';
     body = <Message>{t(`today.error.${error}`)}</Message>;
     primary = errorAction(error, t, lucky.reload);
+  } else if (lucky.state === 'too_small' && noOutfitCause(garments)?.kind === 'laundry') {
+    // The server says a slot has no available piece; here the laundry is why, so say that instead.
+    const copy = noOutfitCopy({ kind: 'laundry' }, t);
+    body = <Message>{copy.message}</Message>;
+    primary = copy.action;
   } else if (lucky.state === 'too_small') {
     const slots = lucky.missing.map((slot) => t(`today.missing.${slot}`)).join(', ');
     body = <Message>{t('today.tooSmall', { n: lucky.missing.length, slots })}</Message>;
@@ -723,6 +732,7 @@ export default function TodayScreen(): React.JSX.Element {
       ) : null}
       {lucky.offline ? <OfflineNote /> : null}
       {body}
+      <LaundryNote />
       {userId === null ? null : <ReminderPromptCard userId={userId} />}
       <PlanLinks />
       {notice === undefined ? null : <View style={{ height: NOTICE_ROOM * noticeRows }} />}

@@ -63,6 +63,8 @@ jest.mock('react-native-reanimated', () => ({
 
 jest.mock('expo-crypto', () => ({ randomUUID: jest.fn() }));
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/garmentRepositoryMock.ts
+jest.mock('../closet/garmentRepository', () => require('../test/garmentRepositoryMock'));
 jest.mock('../profile/profileRepository', () => ({ getProfile: jest.fn() }));
 
 const FIRST: LuckyOutfit = { garmentIds: [SNEAKERS, JEANS, TOP], score: 88, freshThisWeek: false };

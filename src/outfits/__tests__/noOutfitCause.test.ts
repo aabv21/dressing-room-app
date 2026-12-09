@@ -22,12 +22,22 @@ describe('each cause', () => {
 
   test.each([
     ['out of suggestions', excluded],
-    ['in the laundry', { status: 'laundry' }],
     ['lent', { status: 'lent' }],
+    ['in the laundry but out of suggestions', { status: 'laundry', suggest: false }],
   ] as const)('every pair %s', (_label, overrides) => {
     expect(noOutfitCause([top(), bottom(), shoes(overrides), shoes({ ...excluded })])).toEqual({
       kind: 'shoes_unavailable',
     });
+  });
+
+  test.each([
+    ['the only pair of shoes', [top(), bottom(), shoes({ status: 'laundry' })]],
+    ['every top', [top({ status: 'laundry' }), bottom(), shoes()]],
+    ['the tops and the bottoms', [top({ status: 'laundry' }), bottom({ status: 'laundry' }), shoes()]],
+    ['the only dress', [dress({ status: 'laundry' }), shoes()]],
+    ['the shoes, with the bottoms lent and a dress', [top(), bottom({ status: 'lent' }), dress(), shoes({ status: 'laundry' })]],
+  ] as const)('%s in the laundry, which a laundry day would fix', (_label, pieces) => {
+    expect(noOutfitCause(pieces)).toEqual({ kind: 'laundry' });
   });
 
   test.each([
@@ -39,12 +49,13 @@ describe('each cause', () => {
   });
 
   test.each([
-    ['the tops', [top({ status: 'laundry' }), bottom()], 'top'],
+    ['the tops', [top({ status: 'lent' }), bottom()], 'top'],
     ['the bottoms', [top(), bottom({ status: 'lent' })], 'bottom'],
-    ['both, tops first', [top({ status: 'laundry' }), bottom({ status: 'laundry' })], 'top'],
-    ['the only dress', [dress({ status: 'laundry' })], 'one_piece'],
+    ['both, tops first', [top({ status: 'lent' }), bottom({ status: 'lent' })], 'top'],
+    ['the only dress', [dress({ status: 'lent' })], 'one_piece'],
     ['a dress beside a top and a bottom: the pair goes first', [top(), bottom({ status: 'lent' }), dress({ status: 'lent' })], 'bottom'],
-  ] as const)('%s in the laundry or lent', (_label, pieces, slot) => {
+    ['the tops, with the bottoms in the laundry', [top({ status: 'lent' }), bottom({ status: 'laundry' })], 'top'],
+  ] as const)('%s lent, which washing alone would not fix', (_label, pieces, slot) => {
     expect(noOutfitCause([...pieces, shoes()])).toEqual({ kind: 'base_unavailable', slot });
   });
 
@@ -60,6 +71,10 @@ describe('each cause', () => {
 describe('priority', () => {
   test('missing shoes come before a missing base', () => {
     expect(noOutfitCause([piece('coat')])).toEqual({ kind: 'no_shoes' });
+  });
+
+  test('a laundry day that would still leave no outfit is not the cause', () => {
+    expect(noOutfitCause([top(), shoes({ status: 'laundry' })])).toEqual({ kind: 'shoes_unavailable' });
   });
 
   test('unavailable shoes come before a missing base', () => {

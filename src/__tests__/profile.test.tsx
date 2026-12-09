@@ -154,6 +154,18 @@ test('shows every section prefilled and the account email, with no Save until so
   expect(screen.queryByRole('button', { name: SAVE_NAME })).toBeNull();
 });
 
+test('the Laundry section saves the automatic move outside the Save button', async () => {
+  await openProfile();
+
+  expect(screen.getByRole('header', { name: 'Laundry' })).toBeTruthy();
+  await fireEvent(screen.getByRole('switch', { name: 'Move worn clothes to the laundry automatically' }), 'valueChange', false);
+
+  await waitFor(() => {
+    expect(mockedSaveProfile).toHaveBeenCalledWith(USER_ID, { laundry_auto: false });
+  });
+  expect(screen.queryByRole('button', { name: SAVE_NAME })).toBeNull();
+});
+
 test('edits enable Save, and Save sends only the changed fields', async () => {
   await openProfile();
 

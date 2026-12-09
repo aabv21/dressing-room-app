@@ -129,6 +129,7 @@ beforeEach(() => {
   mockNetwork.current = {};
   kvRemove(firstOutfitNoteKey('user-1'));
   kvRemove(closetSortKey('user-1'));
+  kvRemove('laundryNote.user-1');
   mockParams.current = {};
 });
 
@@ -470,6 +471,29 @@ describe('real mode', () => {
     expect(router.push).toHaveBeenCalledWith('/review');
   });
 
+  test('with garments in the laundry, "Laundry day" says how many and opens it', async () => {
+    setCloset(closetOf(SEVEN).map((g) => (g.id === 'g-0' || g.id === 'g-3' ? { ...g, status: 'laundry' as const } : g)));
+    await render(<ClosetScreen />);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Laundry day · 2 in the laundry' }));
+
+    expect(router.push).toHaveBeenCalledWith('/laundry');
+  });
+
+  test('the first automatic laundry move explains itself in the closet too', async () => {
+    setCloset(closetOf(SEVEN).map((g) => (g.id === 'g-0' ? { ...g, status: 'laundry' as const, laundry_wear_id: 'w-1' } : g)));
+    await render(<ClosetScreen />);
+
+    expect(screen.getByText(/^Worn enough to wash: T-shirt went to the laundry/)).toBeOnTheScreen();
+  });
+
+  test('no "Laundry day" when nothing is in the laundry', async () => {
+    setCloset(closetOf(SEVEN));
+    await render(<ClosetScreen />);
+
+    expect(screen.queryByText(/Laundry day/)).not.toBeOnTheScreen();
+  });
+
   test('no review banner when nothing awaits review', async () => {
     setCloset(closetOf(SEVEN));
     await render(<ClosetScreen />);
@@ -631,6 +655,18 @@ describe('real mode', () => {
 
       await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
       expect(screen.queryByText(/selected$/)).not.toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'Take photos' })).toBeOnTheScreen();
+    });
+
+    test('Cancel stays reachable when the closet empties while selecting', async () => {
+      setCloset(closetOf(SEVEN));
+      const view = await render(<ClosetScreen />);
+      await fireEvent.press(screen.getByRole('button', { name: 'Select' }));
+
+      setCloset([]);
+      await view.rerender(<ClosetScreen />);
+      await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+
       expect(screen.getByRole('button', { name: 'Take photos' })).toBeOnTheScreen();
     });
 

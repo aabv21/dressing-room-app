@@ -9,6 +9,7 @@ import type { Garment } from '../closet/garmentRepository';
 import { useI18n } from '../i18n';
 import { OutfitStack } from '../outfits/OutfitStack';
 import type { WearLog } from '../outfits/useWearLog';
+import { wearableToday } from '../outfits/wornToday';
 import { isCompleteOutfit } from '../../supabase/functions/_shared/outfitRules.ts';
 import { ActionNotice, UndoNotice } from '../ui/ActionNotice';
 import { androidRipple, tapHaptic } from '../ui/feedback';
@@ -19,10 +20,11 @@ import type { PlannedOutfit } from './plannedOutfits';
 export function wearablePieces(
   plan: PlannedOutfit,
   byId: ReadonlyMap<string, Garment>,
+  wornPieces: ReadonlySet<string>,
 ): { pieces: Garment[]; garmentIds: string[]; wearable: boolean } {
   const pieces = plan.garmentIds.flatMap((id) => {
     const garment = byId.get(id);
-    return garment?.status === 'available' ? [garment] : [];
+    return garment !== undefined && wearableToday(garment, wornPieces) ? [garment] : [];
   });
   const slots = pieces.flatMap((garment) => (garment.category === null ? [] : [slotOf(garment.category)]));
   return { pieces, garmentIds: pieces.map((garment) => garment.id), wearable: isCompleteOutfit(slots) };
@@ -40,7 +42,8 @@ export function PlannedTodayCard({
   wearLog: WearLog;
 }): React.JSX.Element {
   const { t } = useI18n();
-  const { pieces, garmentIds, wearable } = useMemo(() => wearablePieces(plan, byId), [plan, byId]);
+  const { wornPieces } = wearLog;
+  const { pieces, garmentIds, wearable } = useMemo(() => wearablePieces(plan, byId, wornPieces), [plan, byId, wornPieces]);
   const logged = wearLog.isLogged(garmentIds);
   const error = wearLog.errorFor(garmentIds);
   const disabled = logged || wearLog.busy || !wearable;

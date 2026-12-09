@@ -10,7 +10,8 @@ export type NoOutfitCause =
   | { kind: 'shoes_unavailable' }
   | { kind: 'no_base'; missing: readonly ('top' | 'bottom')[] }
   | { kind: 'base_unavailable'; slot: 'top' | 'bottom' | 'one_piece' }
-  | { kind: 'all_excluded' };
+  | { kind: 'all_excluded' }
+  | { kind: 'laundry' };
 
 /** The slots of the active, categorized garments that pass `keep`. */
 function slotsOf(garments: readonly Garment[], keep: (g: Garment) => boolean): Set<Slot> {
@@ -27,7 +28,11 @@ export function noOutfitCause(garments: readonly Garment[]): NoOutfitCause | nul
   // What lucky-list draws from: available and in suggestions.
   const usable = slotsOf(garments, (g) => g.status === 'available' && isSuggestable(g));
 
+  // What a laundry day would add: the pieces in the laundry that are in suggestions.
+  const washed = slotsOf(garments, (g) => (g.status === 'available' || g.status === 'laundry') && isSuggestable(g));
+
   if (!owned.has('shoes')) return { kind: 'no_shoes' };
+  if (!isCompleteOutfit([...usable]) && isCompleteOutfit([...washed])) return { kind: 'laundry' };
   if (!usable.has('shoes')) return { kind: 'shoes_unavailable' };
   // Shoes are usable from here on, so a complete outfit means a top-and-bottom pair or a dress.
   if (!isCompleteOutfit([...owned])) {

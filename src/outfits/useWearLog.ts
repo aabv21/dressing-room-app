@@ -51,6 +51,8 @@ export type WearLog = {
   log: (garmentIds: readonly string[], occasion: Occasion | null, score?: number | null) => Promise<WearLogStatus>;
   busy: boolean;
   isLogged: (garmentIds: readonly string[]) => boolean;
+  /** The pieces of today's worn outfits: still wearable today though a wear sent them to the laundry. */
+  wornPieces: ReadonlySet<string>;
   /** The last failed wear's error, while it's for this outfit. */
   errorFor: (garmentIds: readonly string[]) => RequestError | null;
   clearError: () => void;
@@ -68,7 +70,7 @@ export function useWearLog(day: string): WearLog {
   const { t } = useI18n();
   const { userId } = useAuth();
   const { refresh } = useCloset();
-  const { isWorn, markWorn } = useWornToday(day);
+  const { isWorn, markWorn, wornPieces } = useWornToday(day);
   const keyOf = useCallback((garmentIds: readonly string[]) => `${day}|${outfitIdentity(garmentIds)}`, [day]);
 
   // The ref locks a second tap before the re-render lands.
@@ -198,5 +200,5 @@ export function useWearLog(day: string): WearLog {
 
   const undoFailedFor = useCallback((garmentIds: readonly string[]) => undoFailed === keyOf(garmentIds), [undoFailed, keyOf]);
 
-  return { log, busy, isLogged: isWorn, errorFor, clearError, isQueued, canUndo, undo, undoFailedFor };
+  return { log, busy, isLogged: isWorn, wornPieces, errorFor, clearError, isQueued, canUndo, undo, undoFailedFor };
 }

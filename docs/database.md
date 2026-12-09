@@ -32,6 +32,8 @@ every client write is an update — see [Writing a profile](#writing-a-profile-u
 | `city_lon`                 | `double precision`    | nullable; CHECK -180–180; must be null iff `city_lat` is null    |
 | `language`                 | `app_language`        | nullable; null means "follow the device"                        |
 | `onboarding_completed_at`  | `timestamptz`         | nullable; CHECK requires `clothing_type` to be set when non-null |
+| `laundry_auto`             | `boolean`             | `not null default true`; whether a wear moves a garment to the laundry ([Laundry](#laundry)) |
+| `wash_after_top`, `wash_after_bottom`, `wash_after_one_piece`, `wash_after_outerwear`, `wash_after_shoes`, `wash_after_bag`, `wash_after_headwear`, `wash_after_accessory` | `smallint` | wears before a garment of that slot goes to the laundry; defaults 2, 4, 2, 8 and null (never) for the other four; CHECK 1–30 or null |
 | `created_at`, `updated_at` | `timestamptz`         | `not null default now()`; `updated_at` set and `created_at` kept by triggers on update |
 
 ### Enums (exact values)
@@ -76,6 +78,9 @@ desc)` backs the closet grid's per-user, newest-first query.
 | `wear_count`                 | `integer`                  | `not null default 0`; CHECK `>= 0`; server/function-only (Plan 4)    |
 | `last_worn_at`                | `timestamptz`              | nullable; server/function-only (Plan 4)                             |
 | `pinned_on`                   | `date`                     | nullable; client-writable (Plan 5)                                   |
+| `wears_since_wash`            | `integer`                  | `not null default 0`; CHECK `>= 0`; server-only; wears since the garment last left the laundry for available ([Laundry](#laundry)) |
+| `washed_at`                   | `timestamptz`              | nullable; server-only; when it last left the laundry for available    |
+| `laundry_wear_id`             | `uuid`                     | nullable; server-only; the wear that moved it to the laundry, while it's still there (no foreign key) |
 | `suggest`                     | `boolean`                  | `not null default true`; client-writable; false keeps the piece out of suggested outfits |
 | `price`                       | `numeric(10,2)`            | nullable; CHECK `>= 0`; client-writable; what the user paid, for cost per wear |
 | `currency`                    | `text`                     | nullable; CHECK `~ '^[A-Z]{3}$'` (an ISO 4217 code); client-writable; set exactly when `price` is (CHECK `(price is null) = (currency is null)`) |
@@ -402,7 +407,7 @@ privileges), the client gets back only:
 - `grant update (category, colors, pattern, material, formality, seasons, warmth, fit, occasions,
   status, photo_version, reviewed_at)` — the client can edit a garment's attributes and status, but
   **can never write** `user_id`, `extraction_status`, `uncertain_fields`, `wear_count`,
-  `last_worn_at`, `created_at` or `updated_at`. Attempting to `set extraction_status = …` (or any
+  `last_worn_at`, `wears_since_wash`, `washed_at`, `laundry_wear_id`, `created_at` or `updated_at`. Attempting to `set extraction_status = …` (or any
   other ungranted column) in the same `update` statement as a granted column raises `42501` for the
   whole statement, even if the row would otherwise be the caller's own — a column-privilege
   violation is checked before row filtering, so it fails the same way regardless of which row is
@@ -803,6 +808,8 @@ can — see the garments column grants above) and `execute` is revoked from `pub
   what's stored (`greatest(coalesce(last_worn_at, worn_on), worn_on)`, so a `null` `last_worn_at`
   is always replaced). This also bumps `updated_at` on every affected garment — see the note
   below, "Logging a wear bumps garments.updated_at," before keying any cache on that column.
+- **Both ways it also keeps the laundry count** (`wears_since_wash`, `laundry_wear_id`); see
+  [Laundry](#laundry).
 - **On delete:** every garment referenced by the deleted wear's outfit **and belonging to the same
   user as the wear** (`g.user_id = old.user_id`) gets `wear_count = greatest(wear_count - 1, 0)`
   (never negative), and `last_worn_at` is recomputed from scratch as the max `worn_on` across that
@@ -848,6 +855,43 @@ garment's `updated_at` forward. Both caches must hash each garment's *rating-rel
 `updated_at`, or every "I'll wear it" tap would invalidate both caches for every garment in the
 outfit — a quota-counted recompute (`rating`/`lucky` consume_quota) on an action that changed
 nothing about how any of those garments should be rated.
+
+### Laundry
+
+`20261210120000_laundry.sql`. A garment counts its wears since it was last washed, and goes to the
+laundry on its own when the count reaches its slot's threshold.
+
+- **The thresholds** are the profile's `wash_after_<slot>` columns, one per slot of the app catalog
+  (`top`, `bottom`, `one_piece`, `outerwear`, `shoes`, `bag`, `headwear`, `accessory`), with the
+  defaults as column defaults (2, 4, 2, 8, then never), so `add column` filled every existing row and
+  the app keeps no copy. Null is "never". The catalog has no underwear, socks or activewear category,
+  and leggings stay a bottom. `laundry_auto` (default true, existing users included) turns the move
+  off; the count goes on either way. Profile's Laundry section writes them like any profile column.
+- **`public.garment_slot(garment_category) returns text`** (`immutable`, `search_path = ''`) mirrors
+  `CATEGORY_SLOT` in `_shared/catalog.ts`; `integration/laundry.int.test.ts` compares the two for
+  every category. Execute for `service_role` only (that test). **`public.wears_before_wash(p_user_id,
+  p_category) returns smallint`** (`stable`) answers the caller's threshold for the category's slot,
+  or null when `laundry_auto` is off, the slot is "never" or the category is null. No client execute.
+- **A wear** (`maintain_wear_counts()` on insert, so inside `log_wear`'s transaction, and the same
+  for a wear queued offline and sent later) adds 1 to `wears_since_wash` of every garment in the
+  outfit. A garment that is `available` and reaches `wears_before_wash` goes to `laundry`, and
+  `laundry_wear_id` records the wear; a lent garment, or one already in the laundry, only counts.
+- **Deleting a wear** (Today's Undo, Diary's Delete) lowers `wears_since_wash` by 1 (floor 0) only
+  when the wear was created at or after `washed_at`: a wear from before the last wash was never in
+  the count. A garment whose `laundry_wear_id` is that wear and is still in the laundry goes back to
+  `available`, with no wash recorded.
+- **Washing** is any client update from `laundry` to `available` (the garment detail, a bulk update,
+  Laundry day, the first-move note's Undo): `public.track_laundry()` (`before update` trigger
+  `garments_track_laundry`, execute revoked) sets the count to 0 and `washed_at` to `now()`. Because
+  a client can't write `wears_since_wash`, an update that moves the count is the wear trigger taking
+  its own move back, which the reset skips. `lent → available` keeps the count; leaving the laundry
+  for any status clears `laundry_wear_id`.
+- **No backfill:** every count started at 0 on deploy; one rebuilt from the wear history would send
+  garments washed long ago to the laundry.
+- **No new index:** every new path filters by a primary key (the outfit's garment ids, the
+  profile's `user_id`, a bulk update's ids).
+
+pgTAP: `supabase/tests/laundry.test.sql`.
 
 ### Signup trigger
 
@@ -970,7 +1014,8 @@ inside them, never in `src/`.
 
   What the app does around the call (the marker, the paused queue, `reauth`, the local cleanup and
   the later checks) is in [`app.md`](app.md#account-deletion-on-the-device).
-- **`export-data`** — reads `profiles`, `garments` (every column, so `price` and `currency` too), `outfits` (with `items:outfit_items(garment_id)`),
+- **`export-data`** — reads `profiles` and `garments` (every column, so `price`, `currency`, the wash
+  thresholds and the laundry columns too), `outfits` (with `items:outfit_items(garment_id)`),
   `wears`, `dismissed_outfits`, `planned_outfits`, `saved_trips` and `push_tokens` (every column but
   the token and its secret's hash) with the caller's own token, so RLS applies, in pages (at most 1000 rows each, the
   `max_rows` cap) until a page comes back empty, and drops any row whose `user_id` isn't the
