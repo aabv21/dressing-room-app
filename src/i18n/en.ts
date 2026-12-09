@@ -891,4 +891,19 @@ export const en = {
   'crash.title': 'Something went wrong',
   'crash.body': 'The app ran into a problem. Try again, and if it keeps happening, close and reopen the app.',
   'crash.retry': 'Try again',
+
+  'update.ready': 'An update is ready.',
+  'update.restart': 'Restart',
+  'update.later': 'Later',
+
+  'minVersion.title': 'Update Dressing Room',
+  'minVersion.body': 'This version of the app is no longer supported. Install the latest one to keep using Dressing Room.',
+  'minVersion.cta': 'Get the update',
+
+  'profile.section.about': 'About',
+  'about.version': 'Version {version}',
+  'about.versionUnknown': 'Version not available',
+  'about.update': 'update {id}',
+  'about.privacy': 'Privacy policy',
+  'about.contact': 'Contact',
 } as const;

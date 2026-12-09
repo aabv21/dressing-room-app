@@ -24,6 +24,7 @@ import { LanguageToggle } from '../../ui/LanguageToggle';
 import type { RequestError } from '../../lib/requestResult';
 import { clearDismissed } from '../../outfits/storedDismissed';
 import { countDismissed, restoreDismissed } from '../../outfits/suggestionFeedback';
+import { AboutSection } from '../../profile/AboutSection';
 import { PushSection } from '../../push/PushSection';
 import { ReminderSection } from '../../reminder/ReminderSection';
 
@@ -423,6 +424,8 @@ function ProfileEditor({ userId, initial }: { userId: string; initial: ProfilePa
         <SectionHeading>{t('profile.section.household')}</SectionHeading>
         <HouseholdSection />
         <AccountAndPrivacy />
+        <SectionHeading>{t('profile.section.about')}</SectionHeading>
+        <AboutSection />
         {saveError === undefined ? null : <View style={styles.noticeRoom} />}
       </View>
     </Screen>

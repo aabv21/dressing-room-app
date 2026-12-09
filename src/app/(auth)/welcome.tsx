@@ -1,11 +1,12 @@
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import type { TextInputInstance } from 'react-native';
-import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 
 import { signInWithApple, signInWithGoogle, signUpWithEmail } from '../../auth/authService';
 import { isValidEmail } from '../../auth/validation';
 import { useI18n } from '../../i18n';
+import { privacyPolicyUrl } from '../../lib/links';
 import { announceForAccessibility } from '../../ui/a11y';
 import { LanguageToggle } from '../../ui/LanguageToggle';
 import { LinkText } from '../../ui/LinkText';
@@ -17,7 +18,7 @@ import { TextField } from '../../ui/TextField';
 const MIN_PASSWORD_LENGTH = 8;
 
 export default function WelcomeScreen() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [emailError, setEmailError] = useState<string | undefined>(undefined);
@@ -209,6 +210,16 @@ export default function WelcomeScreen() {
             {t('auth.haveAccount')}
           </LinkText>
         </View>
+        <View style={styles.policyRow}>
+          <LinkText
+            style={styles.policy}
+            onPress={() => {
+              Linking.openURL(privacyPolicyUrl(locale)).catch(() => undefined);
+            }}
+          >
+            {t('about.privacy')}
+          </LinkText>
+        </View>
       </Screen>
     </KeyboardAvoidingView>
   );
@@ -258,6 +269,14 @@ const styles = StyleSheet.create({
   muted: {
     color: colors.muted,
     fontSize: fontSizes.bodySmall,
+  },
+  policyRow: {
+    alignItems: 'center',
+  },
+  policy: {
+    color: colors.muted,
+    fontSize: fontSizes.caption,
+    textDecorationLine: 'underline',
   },
   checkEmail: {
     color: colors.accent,

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
-import { BackHandler, Platform, StyleSheet } from 'react-native';
+import { BackHandler, Linking, Platform, StyleSheet } from 'react-native';
 
 // Native ESM Jest mode does not hoist factories the way Babel's CJS jest-hoist plugin would (see
 // authService.test.ts's module doc) — every mock factory below is a literal object or inline
@@ -51,6 +51,8 @@ import {
 import ForgotPasswordScreen from '../app/(auth)/forgot-password';
 import SignInScreen from '../app/(auth)/sign-in';
 import WelcomeScreen from '../app/(auth)/welcome';
+import { I18nProvider } from '../i18n/I18nProvider';
+import { kvRemove } from '../lib/kv';
 
 const mockedSignUpWithEmail = jest.mocked(signUpWithEmail);
 const mockedSignInWithEmail = jest.mocked(signInWithEmail);
@@ -132,6 +134,25 @@ describe('WelcomeScreen', () => {
     };
     expect(label.flexShrink).toBe(1);
     expect(label.textAlign).toBe('center');
+  });
+
+  test('links the privacy policy, in the app language, after the sign-in options', async () => {
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    await render(
+      <I18nProvider>
+        <WelcomeScreen />
+      </I18nProvider>,
+    );
+
+    const link = screen.getByRole('link', { name: 'Privacy policy' });
+    await fireEvent.press(link);
+    expect(openURL).toHaveBeenCalledWith('https://aabv21.github.io/dressing-room-privacy/');
+
+    await fireEvent.press(screen.getByRole('tab', { name: 'Español' }));
+    await fireEvent.press(screen.getByRole('link', { name: 'Política de privacidad' }));
+    expect(openURL).toHaveBeenLastCalledWith('https://aabv21.github.io/dressing-room-privacy/es');
+    kvRemove('locale-preference');
+    openURL.mockRestore();
   });
 
   test('hides Continue with Apple on Android', async () => {

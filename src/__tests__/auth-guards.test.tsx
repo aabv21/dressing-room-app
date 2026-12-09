@@ -16,6 +16,8 @@ jest.mock('../push/pushRegistration', () => require('../test/pushClientsMock'));
 // The root layout reports crashes through the Supabase client.
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
 jest.mock('../lib/errorReport', () => require('../test/errorReportMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
+jest.mock('../lib/minVersion', () => require('../test/minVersionMock'));
 // The signed-in layout mounts it; it would load the Supabase client through logWear.
 jest.mock('../outfits/WearQueueFlusher', () => ({ WearQueueFlusher: () => null }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above

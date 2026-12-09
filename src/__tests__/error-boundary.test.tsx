@@ -13,6 +13,8 @@ jest.mock('../auth/AuthProvider', () => ({
 }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
 jest.mock('../lib/errorReport', () => require('../test/errorReportMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
+jest.mock('../lib/minVersion', () => require('../test/minVersionMock'));
 
 import { fireEvent, render, screen } from '@testing-library/react-native';
 

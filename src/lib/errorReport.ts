@@ -1,9 +1,9 @@
 // Crash reports to `report_client_error`, queued in kv before each send so a fatal error still
 // reaches the server at the next launch (docs/app.md#crash-reports-srcliberrorreportts).
 import type { SupabaseClient } from '@supabase/supabase-js';
-import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
+import { installedVersion, runningUpdate } from './appVersion';
 import type { Database } from './database.types';
 import { kvGetJson, kvSet } from './kv';
 import { readStoredSession, supabase } from './supabase';
@@ -85,8 +85,8 @@ function reportOf(error: unknown): QueuedReport {
     message: scrub(messageOf(error)).slice(0, MESSAGE_LIMIT),
     stack: stack === null ? null : scrub(stack).slice(0, STACK_LIMIT),
     route: currentRoute === null ? null : scrub(currentRoute).slice(0, ROUTE_LIMIT),
-    appVersion: Constants.expoConfig?.version ?? null,
-    updateId: null,
+    appVersion: installedVersion(),
+    updateId: runningUpdate().updateId,
     platform: platformLabel(),
   };
 }

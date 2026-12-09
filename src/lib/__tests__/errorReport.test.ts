@@ -4,6 +4,11 @@ jest.mock('../supabase', () => ({
   readStoredSession: () => mockSession.current,
 }));
 
+jest.mock('../appVersion', () => ({
+  installedVersion: () => '1.2.0',
+  runningUpdate: () => ({ updateId: '3f2a9c1b-0000-4000-8000-000000000000', channel: 'preview' }),
+}));
+
 import Storage from 'expo-sqlite/kv-store';
 
 import {
@@ -88,6 +93,8 @@ describe('reportError', () => {
     expect(String(args.p_stack)).toHaveLength(4000);
     expect(String(args.p_stack)).toMatch(/^TypeError: bad\n {4}at Today \(index\.bundle:1:2\)/);
     expect(args.p_route).toBe('/garment/abc');
+    expect(args.p_app_version).toBe('1.2.0');
+    expect(args.p_update_id).toBe('3f2a9c1b-0000-4000-8000-000000000000');
     // Jest's React Native has no OS version, so only the OS is sent.
     expect(args.p_platform).toBe('ios');
     expect(queued()).toEqual([]);

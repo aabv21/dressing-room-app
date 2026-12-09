@@ -12,11 +12,14 @@ import { WearQueueFlusher } from '../outfits/WearQueueFlusher';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { quietDevToastsForE2e } from '../lib/e2eLaunch';
 import { flushErrorReports, installGlobalErrorHandler, reportError, setReportRoute } from '../lib/errorReport';
+import { useMinVersionGate } from '../lib/minVersion';
 import { presentRemindersInForeground } from '../reminder/dailyReminder';
 import { PushClaimSync } from '../push/PushClaimSync';
 import { PushTapSync } from '../push/PushTapSync';
 import { DailyReminderSync } from '../reminder/DailyReminderSync';
 import { ErrorScreen } from '../ui/ErrorScreen';
+import { UpdateBanner } from '../ui/UpdateBanner';
+import { UpdateRequired } from '../ui/UpdateRequired';
 import { OnboardingArrivalContext } from '../ui/onboardingArrival';
 import { colors } from '../ui/theme';
 
@@ -70,6 +73,7 @@ function Guards() {
     setArrivalPending(false);
   }, []);
   const arrival = useMemo(() => ({ pending: arrivalPending, settle: settleArrival }), [arrivalPending, settleArrival]);
+  const versionGate = useMinVersionGate();
 
   if (
     status !== 'loading' &&
@@ -90,10 +94,15 @@ function Guards() {
   }
 
   useEffect(() => {
-    if (status !== 'loading') {
+    if (status !== 'loading' || versionGate === 'blocked') {
       void SplashScreen.hideAsync();
     }
-  }, [status]);
+  }, [status, versionGate]);
+
+  // Nothing else is reachable from a build the server no longer supports.
+  if (versionGate === 'blocked') {
+    return <UpdateRequired />;
+  }
 
   let active: Settled;
   if (status === 'signedOut' || status === 'signedIn') {
@@ -156,6 +165,7 @@ function Guards() {
             <ActivityIndicator color={colors.accent} />
           </View>
         ) : null}
+        <UpdateBanner />
       </View>
     </OnboardingArrivalContext.Provider>
   );

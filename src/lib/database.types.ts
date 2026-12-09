@@ -23,7 +23,21 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "apple_tokens": {
+            "app_config": {
+                  Row: {
+                    "id": boolean,"min_app_version": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "id"?: boolean,"min_app_version": string
+                  }
+                  Update: {
+                    "id"?: boolean,"min_app_version"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"apple_tokens": {
                   Row: {
                     "created_at": string,"refresh_token": string,"user_id": string
                   }
@@ -345,6 +359,9 @@ isOneToOne: false
                            },
 "log_wear":
 { Args: { "p_garment_ids": (string)[],"p_occasion"?: Database["public"]['Enums']["occasion"],"p_score"?: number,"p_wear_id": string,"p_worn_on": string }; Returns: string
+                           },
+"min_app_version":
+{ Args: Record<PropertyKey, never>; Returns: string
                            },
 "plan_outfit":
 { Args: { "p_garment_ids": (string)[],"p_occasion"?: Database["public"]['Enums']["occasion"],"p_planned_on": string }; Returns: string

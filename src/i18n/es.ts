@@ -894,4 +894,19 @@ export const es: Record<MessageKey, string> = {
   'crash.title': 'Algo salió mal',
   'crash.body': 'La app tuvo un problema. Intenta de nuevo y, si sigue pasando, cierra y vuelve a abrir la app.',
   'crash.retry': 'Intentar de nuevo',
+
+  'update.ready': 'Hay una actualización lista.',
+  'update.restart': 'Reiniciar',
+  'update.later': 'Después',
+
+  'minVersion.title': 'Actualiza Dressing Room',
+  'minVersion.body': 'Esta versión de la app ya no tiene soporte. Instala la más reciente para seguir usando Dressing Room.',
+  'minVersion.cta': 'Obtener la actualización',
+
+  'profile.section.about': 'Acerca de',
+  'about.version': 'Versión {version}',
+  'about.versionUnknown': 'Versión no disponible',
+  'about.update': 'actualización {id}',
+  'about.privacy': 'Política de privacidad',
+  'about.contact': 'Contacto',
 };
