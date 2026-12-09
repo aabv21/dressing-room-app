@@ -6,7 +6,7 @@ import { Platform } from 'react-native';
 import { installedVersion, runningUpdate } from './appVersion';
 import type { Database } from './database.types';
 import { kvGetJson, kvSet } from './kv';
-import { readStoredSession, supabase } from './supabase';
+import { readStoredSession, SUPABASE_ANON_KEY, supabase } from './supabase';
 
 // NOTE: JavaScript errors only (native crashes and unhandled promise rejections never get here); upgrade: Sentry's React Native SDK once a native crash needs tracing.
 
@@ -33,6 +33,7 @@ type QueuedReport = {
 };
 
 const SCRUBBERS: readonly (readonly [RegExp, string])[] = [
+  [/"(password|token|refresh_token|access_token|secret|apikey|api_key)"\s*:\s*"(?:[^"\\]|\\.)*"/gi, '"$1":"[token]"'],
   [/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[email]'],
   [/\bBearer\s+[\w.~+/=-]+/gi, 'Bearer [token]'],
   [/\beyJ[\w-]+\.[\w-]+\.?[\w-]*/g, '[token]'],
@@ -42,9 +43,33 @@ const SCRUBBERS: readonly (readonly [RegExp, string])[] = [
   [/[A-Za-z0-9_-]{40,}/g, '[token]'],
 ];
 
-/** `text` without email addresses or anything shaped like a credential; stack frames and ids stay. */
+/** `text` without email addresses or the credentials these patterns know; stack frames and ids stay. */
 export function scrub(text: string): string {
   return SCRUBBERS.reduce((out, [pattern, replacement]) => out.replace(pattern, replacement), text);
+}
+
+const isHigh = (code: number): boolean => code >= 0xd800 && code <= 0xdbff;
+const isLow = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
+
+/**
+ * `text` cut to `limit` UTF-16 units and made well-formed, since PostgREST refuses a lone surrogate or a
+ * NUL with a 400: NULs go, a pair the cut split loses its first half, any other lone half becomes U+FFFD.
+ */
+function clip(text: string, limit: number): string {
+  const cut = text.split('\u0000').join('').slice(0, limit);
+  let out = '';
+  for (let i = 0; i < cut.length; i += 1) {
+    const code = cut.charCodeAt(i);
+    if (isHigh(code) && i + 1 < cut.length && isLow(cut.charCodeAt(i + 1))) {
+      out += cut.slice(i, i + 2);
+      i += 1;
+    } else if (isHigh(code) && i === cut.length - 1) {
+      break;
+    } else {
+      out += isHigh(code) || isLow(code) ? '\uFFFD' : cut.charAt(i);
+    }
+  }
+  return out;
 }
 
 let currentRoute: string | null = null;
@@ -82,9 +107,9 @@ function reportOf(error: unknown): QueuedReport {
   return {
     id: `${String(Date.now())}-${String(sequence)}`,
     userId: readStoredSession()?.userId ?? null,
-    message: scrub(messageOf(error)).slice(0, MESSAGE_LIMIT),
-    stack: stack === null ? null : scrub(stack).slice(0, STACK_LIMIT),
-    route: currentRoute === null ? null : scrub(currentRoute).slice(0, ROUTE_LIMIT),
+    message: clip(scrub(messageOf(error)), MESSAGE_LIMIT),
+    stack: stack === null ? null : clip(scrub(stack), STACK_LIMIT),
+    route: currentRoute === null ? null : clip(scrub(currentRoute), ROUTE_LIMIT),
     appVersion: installedVersion(),
     updateId: runningUpdate().updateId,
     platform: platformLabel(),
@@ -106,32 +131,49 @@ function dequeue(id: string): void {
   kvSet(ERROR_QUEUE_KEY, JSON.stringify(readQueue().filter((entry) => entry.id !== id)));
 }
 
-async function send(report: QueuedReport, client: ReportClient): Promise<boolean> {
+/** `sent`; `dropped` when the server refuses this report for good (a resend gets the same answer); else `kept`. */
+type SendOutcome = 'sent' | 'dropped' | 'kept';
+
+/** A malformed request (PGRST1xx), a data exception (22xxx) or a 400/413/422: this report, not the moment. */
+function refusedForGood(code: string, status: number): boolean {
+  return code.startsWith('PGRST1') || code.startsWith('22') || status === 400 || status === 413 || status === 422;
+}
+
+/** Sends with `token` pinned, so the report goes as the account it was checked against even if the session changes. */
+async function send(report: QueuedReport, client: ReportClient, token: string): Promise<SendOutcome> {
   try {
-    const { error } = await client.rpc('report_client_error', {
-      p_message: report.message,
-      p_stack: report.stack,
-      p_route: report.route,
-      p_app_version: report.appVersion,
-      p_update_id: report.updateId,
-      p_platform: report.platform,
-      // The generated Args mark defaulted parameters optional, not nullable; PostgREST passes null through.
-    } as Database['public']['Functions']['report_client_error']['Args']);
-    return error === null;
+    const { error, status } = await client
+      .rpc('report_client_error', {
+        p_message: report.message,
+        p_stack: report.stack,
+        p_route: report.route,
+        p_app_version: report.appVersion,
+        p_update_id: report.updateId,
+        p_platform: report.platform,
+        // The generated Args mark defaulted parameters optional, not nullable; PostgREST passes null through.
+      } as Database['public']['Functions']['report_client_error']['Args'])
+      .setHeader('Authorization', `Bearer ${token}`);
+    if (error === null) return 'sent';
+    return refusedForGood(error.code, status) ? 'dropped' : 'kept';
   } catch {
-    return false;
+    return 'kept';
   }
 }
 
 async function flushOnce(client: ReportClient): Promise<void> {
-  const userId = readStoredSession()?.userId ?? null;
   for (const report of readQueue()) {
-    if (report.userId !== userId) {
+    // Read before each send: the account can change between two sends of one flush.
+    const { data, error } = await client.auth.getSession();
+    // Offline with an expired token the session can't be read; whose it is stays unknown until later.
+    if (error !== null) return;
+    const session = data.session;
+    if (report.userId !== (session?.user.id ?? null)) {
       dequeue(report.id);
       continue;
     }
+    const outcome = await send(report, client, session?.access_token ?? SUPABASE_ANON_KEY);
     // Offline, or a server without the RPC yet: the rest waits for the next launch.
-    if (!(await send(report, client))) return;
+    if (outcome === 'kept') return;
     dequeue(report.id);
   }
 }
@@ -162,6 +204,17 @@ export function flushErrorReports(client: ReportClient = supabase): Promise<void
   return flushing;
 }
 
+/** The no-kv path: one send under the current session, if it's still the report's account. */
+async function sendNow(report: QueuedReport, client: ReportClient): Promise<void> {
+  try {
+    const { data, error } = await client.auth.getSession();
+    if (error !== null || report.userId !== (data.session?.user.id ?? null)) return;
+    await send(report, client, data.session?.access_token ?? SUPABASE_ANON_KEY);
+  } catch {
+    // Reporting must never become an error of its own.
+  }
+}
+
 /** Queues `error` and sends what's queued; never rejects. */
 export async function reportError(error: unknown, client: ReportClient = supabase): Promise<void> {
   let report: QueuedReport;
@@ -174,7 +227,7 @@ export async function reportError(error: unknown, client: ReportClient = supabas
     enqueue(report);
   } catch {
     // No kv: one direct try, nothing kept.
-    await send(report, client);
+    await sendNow(report, client);
     return;
   }
   await flushErrorReports(client);

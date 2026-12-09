@@ -16,6 +16,20 @@ jest.mock('../lib/errorReport', () => require('../test/errorReportMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
 jest.mock('../lib/minVersion', () => require('../test/minVersionMock'));
 
+const mockUpdates = {
+  state: { isUpdatePending: false, isStartupProcedureRunning: false },
+  reloadAsync: jest.fn(() => Promise.resolve()),
+  checkForUpdateAsync: jest.fn(() => Promise.resolve({ isAvailable: false, isRollBackToEmbedded: false })),
+};
+// Updates on, as in a release build; the error screen reads the same state the banner does.
+jest.mock('expo-updates', () => ({
+  isEnabled: true,
+  useUpdates: () => mockUpdates.state,
+  checkForUpdateAsync: () => mockUpdates.checkForUpdateAsync(),
+  fetchUpdateAsync: jest.fn(() => Promise.resolve({ isNew: false, isRollBackToEmbedded: false })),
+  reloadAsync: () => mockUpdates.reloadAsync(),
+}));
+
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { ErrorBoundary } from '../app/_layout';
@@ -24,9 +38,19 @@ import { kvRemove, kvSet } from '../lib/kv';
 
 const LOCALE_PREFERENCE_KEY = 'locale-preference';
 
+const globals = globalThis as unknown as { __DEV__: boolean };
+const dev = globals.__DEV__;
+
 beforeEach(() => {
   jest.clearAllMocks();
   kvRemove(LOCALE_PREFERENCE_KEY);
+  mockUpdates.state = { isUpdatePending: false, isStartupProcedureRunning: false };
+  // A release build: updates are off in dev.
+  globals.__DEV__ = false;
+});
+
+afterEach(() => {
+  globals.__DEV__ = dev;
 });
 
 test('a calm screen with Try again, which re-renders the route', async () => {
@@ -55,4 +79,19 @@ test("speaks the app's chosen language", async () => {
 
   expect(screen.getByRole('header', { name: 'Algo salió mal' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Intentar de nuevo' })).toBeTruthy();
+});
+
+test('with no update ready it looks for a fix at once, and offers only Try again meanwhile', async () => {
+  await render(<ErrorBoundary error={new Error('boom')} retry={jest.fn(() => Promise.resolve())} />);
+  expect(mockUpdates.checkForUpdateAsync).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: 'Restart to update' })).toBeNull();
+});
+
+test('once a fix is downloaded it offers Restart to update beside Try again', async () => {
+  mockUpdates.state = { isUpdatePending: true, isStartupProcedureRunning: false };
+  await render(<ErrorBoundary error={new Error('boom')} retry={jest.fn(() => Promise.resolve())} />);
+
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Restart to update' }));
+  expect(mockUpdates.reloadAsync).toHaveBeenCalledTimes(1);
 });

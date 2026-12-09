@@ -1,12 +1,13 @@
 const mockSession: { current: { userId: string; email: string | null } | null } = { current: { userId: 'user-1', email: null } };
 jest.mock('../supabase', () => ({
   supabase: {},
+  SUPABASE_ANON_KEY: 'anon-key',
   readStoredSession: () => mockSession.current,
 }));
 
 jest.mock('../appVersion', () => ({
   installedVersion: () => '1.2.0',
-  runningUpdate: () => ({ updateId: '3f2a9c1b-0000-4000-8000-000000000000', channel: 'preview' }),
+  runningUpdate: () => ({ updateId: '3f2a9c1b-0000-4000-8000-000000000000', channel: 'preview', embedded: false }),
 }));
 
 import Storage from 'expo-sqlite/kv-store';
@@ -24,19 +25,47 @@ import {
 import { kvGet, kvRemove } from '../kv';
 
 type Args = Record<string, unknown>;
-type Answer = { data: null; error: { message: string } | null };
+type Answer = { data: null; error: { message: string; code?: string } | null; status?: number };
+type Session = { access_token: string; user: { id: string } } | null;
 
-/** A supabase-js stand-in recording `report_client_error` calls; `answer` decides each call's reply. */
-function fakeClient(answer: (args: Args) => Promise<Answer> = () => Promise.resolve({ data: null, error: null })) {
+const sessionOf = (userId: string | null): Session => (userId === null ? null : { access_token: `token-${userId}`, user: { id: userId } });
+
+/**
+ * A supabase-js stand-in: `auth.getSession()` follows `mockSession` (or `sessions`, one per call), and
+ * each `report_client_error` call is recorded, with the headers set on it, once it's awaited.
+ */
+function fakeClient(
+  answer: (args: Args) => Promise<Answer> = () => Promise.resolve({ data: null, error: null, status: 204 }),
+  sessions?: Session[],
+) {
   const calls: Args[] = [];
+  const headers: Record<string, string>[] = [];
+  const queue = sessions === undefined ? undefined : [...sessions];
   const client = {
+    auth: {
+      getSession: jest.fn(() => {
+        const session = queue === undefined ? sessionOf(mockSession.current?.userId ?? null) : (queue.shift() ?? null);
+        return Promise.resolve({ data: { session }, error: null });
+      }),
+    },
     rpc: jest.fn((name: string, args: Args) => {
       expect(name).toBe('report_client_error');
-      calls.push(args);
-      return answer(args);
+      const set = new Map<string, string>();
+      const builder = {
+        setHeader(key: string, value: string) {
+          set.set(key, value);
+          return builder;
+        },
+        then(resolve: (value: Answer) => unknown, reject: (reason: unknown) => unknown) {
+          calls.push(args);
+          headers.push(Object.fromEntries(set));
+          return answer(args).then(resolve, reject);
+        },
+      };
+      return builder;
     }),
   };
-  return { client: client as unknown as ReportClient, calls, rpc: client.rpc };
+  return { client: client as unknown as ReportClient, calls, headers, rpc: client.rpc, getSession: client.auth.getSession };
 }
 
 const offline = (): Promise<Answer> => Promise.reject(new TypeError('Network request failed'));
@@ -68,6 +97,12 @@ describe('scrub', () => {
     expect(scrub('apikey=sb_publishable_xyz password=hunter2')).toBe('apikey=[token] password=[token]');
     expect(scrub(`secret ${'1a'.repeat(32)} end`)).toBe('secret [token] end');
     expect(scrub(`signed ${'A'.repeat(20)}_${'b'.repeat(20)} end`)).toBe('signed [token] end');
+  });
+
+  test('replaces credentials in JSON fields', () => {
+    expect(scrub('body {"password":"hunter 2","token": "abc", "refresh_token":"r1","access_token" : "a\\"b","secret":"s","name":"Ana"}')).toBe(
+      'body {"password":"[token]","token":"[token]", "refresh_token":"[token]","access_token":"[token]","secret":"[token]","name":"Ana"}',
+    );
   });
 
   test('keeps stack frames, ids and ordinary words', () => {
@@ -137,6 +172,86 @@ describe('reportError', () => {
     expect(queued()).toHaveLength(1);
   });
 
+  test('a cut through an emoji drops its first half, lone surrogates become U+FFFD and NUL goes', async () => {
+    const { client, calls } = fakeClient();
+    const upToCut = `${'word '.repeat(99)}abcd`;
+    await reportError(`${upToCut}\u{1F600} more`, client);
+    await reportError('bad \uD800 here \uDC00 and nul\u0000end', client);
+
+    expect(calls[0]?.p_message).toBe(upToCut);
+    expect(calls[1]?.p_message).toBe('bad \uFFFD here \uFFFD and nulend');
+  });
+
+  test('the stack is made well-formed the same way', async () => {
+    const { client, calls } = fakeClient();
+    const error = new Error('x');
+    // 3,999 units, then an emoji the 4,000-unit cut splits.
+    error.stack = `${'at frame\n'.repeat(444)}abc\u{1F600}`;
+    await reportError(error, client);
+    const stack = String(calls[0]?.p_stack);
+    expect(stack).toHaveLength(3999);
+    expect(stack.endsWith('abc')).toBe(true);
+    expect(/[\uD800-\uDFFF]/.test(stack)).toBe(false);
+  });
+
+  test('a report the server rejects as malformed is dropped, and the ones after it are still sent', async () => {
+    for (const message of ['poisoned', 'good one', 'good two']) await reportError(new Error(message), fakeClient(offline).client);
+
+    const { client, calls } = fakeClient((args) =>
+      Promise.resolve(
+        args.p_message === 'Error: poisoned'
+          ? { data: null, error: { code: 'PGRST102', message: 'Empty or invalid json' }, status: 400 }
+          : { data: null, error: null, status: 204 },
+      ),
+    );
+    await flushErrorReports(client);
+
+    expect(calls.map((args) => args.p_message)).toEqual(['Error: poisoned', 'Error: good one', 'Error: good two']);
+    expect(queued()).toEqual([]);
+  });
+
+  test.each([
+    ['a data exception (22P05)', 'dropped', { code: '22P05', message: 'unsupported Unicode escape sequence' }, 400],
+    ['a payload too large', 'dropped', { code: '', message: 'Payload Too Large' }, 413],
+    ['the function missing (an older schema)', 'kept', { code: 'PGRST202', message: 'Could not find the function' }, 404],
+    ['an expired token', 'kept', { code: 'PGRST301', message: 'JWT expired' }, 401],
+    ['a server error', 'kept', { code: '', message: 'Bad Gateway' }, 502],
+    ['too many requests', 'kept', { code: '', message: 'Too Many Requests' }, 429],
+  ])('%s: the report is %s', async (_name, outcome, error, status) => {
+    await reportError(new Error('one'), fakeClient(offline).client);
+    await flushErrorReports(fakeClient(() => Promise.resolve({ data: null, error, status })).client);
+    expect(queued()).toHaveLength(outcome === 'kept' ? 1 : 0);
+  });
+
+  test("each send carries the token of the session it was checked against, and a switch mid-flush drops the rest of A's", async () => {
+    for (const message of ['first', 'second']) await reportError(new Error(message), fakeClient(offline).client);
+
+    // The session is read before each entry: A for the first, B for the second.
+    const { client, calls, headers } = fakeClient(undefined, [sessionOf('user-1'), sessionOf('user-2')]);
+    await flushErrorReports(client);
+
+    expect(calls.map((args) => args.p_message)).toEqual(['Error: first']);
+    expect(headers[0]).toEqual({ Authorization: 'Bearer token-user-1' });
+    expect(queued()).toEqual([]);
+  });
+
+  test('a signed-out report is sent with the anon key, never a session that appeared meanwhile', async () => {
+    mockSession.current = null;
+    await reportError(new Error('on Welcome'), fakeClient(offline).client);
+    const { client, headers } = fakeClient();
+    await flushErrorReports(client);
+    expect(headers).toEqual([{ Authorization: 'Bearer anon-key' }]);
+  });
+
+  test('a session that cannot be read (offline refresh) keeps the reports for later', async () => {
+    await reportError(new Error('kept'), fakeClient(offline).client);
+    const { client, rpc, getSession } = fakeClient();
+    getSession.mockResolvedValueOnce({ data: { session: null }, error: { message: 'Failed to fetch' } } as never);
+    await flushErrorReports(client);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(queued()).toHaveLength(1);
+  });
+
   test('the queue keeps the newest reports', async () => {
     const { client } = fakeClient(offline);
     for (let i = 0; i < MAX_QUEUED_REPORTS + 3; i += 1) await reportError(new Error(`crash ${String(i)}`), client);
@@ -187,6 +302,7 @@ describe('reportError', () => {
 
   test('never rejects: a throwing client or a throwing kv write is swallowed', async () => {
     const throwing = {
+      auth: { getSession: () => Promise.resolve({ data: { session: sessionOf('user-1') }, error: null }) },
       rpc: () => {
         throw new Error('sync throw');
       },

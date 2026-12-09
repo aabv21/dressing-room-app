@@ -903,7 +903,7 @@ crash on Welcome is worth knowing about too. The app calls it from `src/lib/erro
      reset code are signed out, so a shared pool bounds anon spam exactly;
    - **signed in**: 20 an hour per user (lock `client_errors:user:<uid>`), then a ceiling of 2,000 an
      hour for every signed-in user together (lock `client_errors:signed_in`), which counts signed-in
-     rows only. The locks are always taken in that order, so two calls never wait on each other;
+     rows only. The locks are always taken in that order, so two calls can't deadlock;
    - so anon spam can never use up signed-in capacity, and one user at the limit never blocks another;
 3. on a full pool, upserts `client_error_drops` for the UTC hour and the reason (`anon_cap`,
    `user_cap` or `global_cap`, adding 1 to an existing row) and returns;
@@ -978,8 +978,9 @@ inside them, never in `src/`.
   reads every row. Photo URLs are signed with the service role for 7 days,
   only for `{uid}/{garmentId}/{full,thumb}.webp` paths built from the caller's own garments (a
   missing variant is `null`, and a garment with no photo at all is left out of `photos`). The answer's
-  shape is in [`api.md`](api.md#export-data). It leaves out `client_errors`: crash reports hold no
-  closet data, are scrubbed on the phone and go after 30 days, as the privacy policies say.
+  shape is in [`api.md`](api.md#export-data). It leaves out `client_errors`: crash reports are kept
+  only to fix errors, are scrubbed on the phone and go after 30 days, as the privacy policies say,
+  though a message may quote what the user typed and the route can carry a garment id.
 
 NOTE: locally the signed export URLs start with the Edge Runtime's internal `SUPABASE_URL`
 (`http://kong:8000`), so they only open after swapping in `http://127.0.0.1:54421`; hosted, it's the

@@ -246,7 +246,8 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | A backup step fails | The run exits 1 and leaves its `.partial` folder; no complete backup is rotated away. | Fix the cause; the next run starts clean. |
 | A screen throws while rendering | The root `ErrorBoundary` shows "Something went wrong" with Try again and reports the error; any other uncaught JavaScript error is reported, then React Native's own handler runs as before. | Try again renders the route again; the owner reads the report with `pnpm errors`. |
 | A crash report can't be sent (offline, the process ended, or a server without the RPC) | It waits in kv (the newest 10) and is sent at the next launch, under its own account only. A full rate-limit pool drops it and counts the drop. | Automatic; `pnpm errors` shows the drop counts. |
-| An update check or download fails | Nothing shows; launch never waited for it. A crash on launch after an update makes `expo-updates` fall back to the previous one and look for a fix. | The next foreground after 30 minutes, or the next launch. |
+| An update check or download fails | Nothing shows; launch never waited for it. | The native check at the next launch, or the next foreground after 30 minutes. |
+| A published update breaks the app | Only a fatal error early in its first launch (before its first screen, or within about 10 seconds of it) makes `expo-updates` fall back to the previous update by itself. A screen that throws while rendering is caught by the error screen, which isn't fatal, so nothing rolls back. | A forward fix: a new update, or Republish of the previous one. The native check at every launch downloads it whatever state the JavaScript is in, and the error screen looks for it too and offers "Restart to update". |
 | The minimum-version check fails or can't compare | The app opens as usual; only a clean lower version blocks. | The next launch. |
 
 ## Security and privacy
@@ -394,8 +395,9 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   fix reaches the family's APK without a new install, and the fingerprint keeps an update off any
   build whose native code differs, so a native change always means a new build. `min_app_version`
   covers the rest: when a server change breaks an old build, the owner raises it and that build asks
-  to be updated instead of failing on every screen. Neither ever blocks launch: native checks only to
-  recover from a crash, and a failed check lets the app open.
+  to be updated instead of failing on every screen. Neither ever blocks launch: native checks at every
+  launch in the background (`ON_LOAD` with no wait), so even an app stuck on its error screen gets the
+  fix, and a failed check lets the app open.
 - **The phone's own voices and recognizer for Listen and dictation.** `expo-speech` and the
   community `expo-speech-recognition` cost nothing per use and keep the server out of it; iOS
   recognizes on the device when it can, and Android uses its default recognizer (usually Google's),

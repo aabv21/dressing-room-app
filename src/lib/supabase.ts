@@ -19,6 +19,9 @@ if (supabaseAnonKey === undefined) {
   throw new Error('Missing EXPO_PUBLIC_SUPABASE_ANON_KEY environment variable.');
 }
 
+/** The public anon key, for a request that must go out signed out whatever the session (a signed-out crash report). */
+export const SUPABASE_ANON_KEY: string = supabaseAnonKey;
+
 // supabase-js's own default key, spelled out so `readStoredSession` and `clearPersistedAuth` use
 // the same entries the client writes.
 const authStorageKey = authStorageKeyFor(supabaseUrl);

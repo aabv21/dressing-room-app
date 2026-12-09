@@ -237,8 +237,9 @@ Accounts, onboarding and the profile:
 - `src/__tests__/root-layout-loading.test.tsx` — a later loading state keeps the auth screens
   mounted instead of unmounting the navigator.
 - `src/__tests__/error-boundary.test.tsx` — the root `ErrorBoundary`: "Something went wrong" with Try
-  again calling `retry`, the error reported once across re-renders, and the chosen language (it sits
-  outside the layout's providers).
+  again calling `retry`, the error reported once across re-renders, the chosen language (it sits
+  outside the layout's providers), and, as a release build, a check for a fix at once and "Restart to
+  update" (calling `reloadAsync`) once one is downloaded.
 - `src/__tests__/min-version.test.tsx` — the launch check through the real root layout: a build
   below `min_app_version()` shows only "Update Dressing Room" (the splash hidden), whose button opens
   the update page; the same version or a failed check opens the app as usual.
@@ -250,8 +251,8 @@ Accounts, onboarding and the profile:
   runs), service errors (an email in use under the email field), the reset code's two steps
   (format, invalid code, resend, change email), and Welcome's privacy policy link in the app's
   language.
-- `src/profile/__tests__/AboutSection.test.tsx` — Profile's About: the version alone, the channel and
-  a short update id once an update runs, an unknown version, the policy per language, the contact
+- `src/profile/__tests__/AboutSection.test.tsx` — Profile's About: the version alone, "built-in" on
+  the build's own bundle, the channel and a short update id once an update runs, an unknown version, the policy per language, the contact
   `mailto:`, and 44 pt link rows whose text isn't clamped.
 - `src/auth/__tests__/AuthProvider.test.tsx` — the session, an offline launch, the language sync,
   and the shared profile: read at sign-in (no row as `{}`), an error until a retry succeeds (loading
@@ -452,20 +453,26 @@ Shared UI, the app shell and helpers:
   missing key, invalid JSON or a guard miss), `localDate.test.ts` (the local `YYYY-MM-DD`) and `useOnResume.test.tsx` (foreground and
   reconnect, the first network report only a baseline, the latest callback without resubscribing).
 - `src/lib/__tests__/errorReport.test.ts` — crash reports: the scrubbing (emails, bearer tokens, JWTs,
-  push tokens, secret query values, long hex or base64url runs; stack frames and ids kept); the sent
-  fields cut to 500 and 4000 with the route, version, update id and platform; a thrown non-`Error`
-  (string, object, `undefined`, symbol); a failed send kept in kv and sent once by the next flush;
-  the newest 10 kept; another account's entry dropped, never sent; two overlapping flushes sending
-  each report once; a throwing client or kv write never rejecting; the global handler queuing before
-  it calls React Native's handler with the same arguments, wrapping once.
+  push tokens, secret query values and JSON fields, long hex or base64url runs; stack frames and ids
+  kept); the sent fields cut to 500 and 4000 with the route, version, update id and platform, and made
+  well-formed (an emoji at the cut, lone surrogates, NUL); a thrown non-`Error` (string, object,
+  `undefined`, symbol); a failed send kept in kv and sent once by the next flush; which refusals drop a
+  report (400 `PGRST102`, `22P05`, 413) and which keep it (404 `PGRST202`, 401, 429, 502), and a
+  dropped one not blocking the ones after it; the newest 10 kept; the session read before each send,
+  its token (or the anon key) pinned, and a switch mid-flush dropping the rest of the earlier account's;
+  an unreadable session keeping everything; two overlapping flushes sending each report once; a
+  throwing client or kv write never rejecting; the global handler queuing before it calls React
+  Native's handler with the same arguments, wrapping once.
 - `src/lib/__tests__/appVersion.test.ts` — `installedVersion` (the config's in a dev build, the
-  binary's in a release build, the fallbacks), `runningUpdate`, `compareVersions` numerically
+  binary's in a release build, the fallbacks), `runningUpdate` (no id on the build's own bundle), `compareVersions` numerically
   (`1.10.0` > `1.9.0`; `1.2`, `1.2.0-beta`, `v1.2.0` and blanks not compared) and `isBelowMinimum`
   (only a clean lower version blocks).
 - `src/lib/__tests__/appUpdates.test.tsx` — `updatesSupported` (release builds with updates on, not
-  dev or Expo Go); `useUpdateReady`: disabled touches nothing, an update or a rollback is fetched and
-  offered, nothing new or a failed check or fetch offers nothing, the foreground check waits 30
-  minutes and stops once ready, `restart` reloads; the banner's Restart and Later.
+  dev or Expo Go); `useUpdateReady`: disabled touches nothing; no JavaScript check at launch (native's);
+  an update the native check downloaded is offered; the foreground check waits 30 minutes from launch
+  and between checks, never runs during the native startup check, and stops once ready; an update or a
+  rollback is fetched and offered, nothing new or a failed check or fetch offers nothing;
+  `checkOnMount` checks at once; `restart` reloads; the banner's Restart and Later.
 - `src/lib/__tests__/minVersion.test.tsx` — `fetchMinAppVersion` (null on an error, a throw or a
   non-string), `useMinVersionGate` (ok while pending, blocked only for a lower version, never for a
   failed check or an unknown installed version) and `updatePageUrl` (the default, an https
@@ -518,8 +525,8 @@ installs lazy globals (`fetch`, `structuredClone`, …) that conflict with a `sc
   lines) and the drop counts for the last 24 hours with each reason explained; control characters and
   bidi overrides replaced; either query failing exits 1 with the URL and password redacted.
 - `scripts/__tests__/update-config.test.ts` — `app.json`'s version `1.2.0`, no build numbers, the
-  fingerprint runtime, the EAS Update URL from `extra.eas.projectId`, `ON_ERROR_RECOVERY` with no
-  launch wait, and `eas.json`'s `preview` and `production` channels.
+  fingerprint runtime, the EAS Update URL from `extra.eas.projectId`, `ON_LOAD` with no launch wait,
+  and `eas.json`'s `preview` and `production` channels.
 - `scripts/__tests__/backup.test.ts` — the hosted backup. The helpers come first: the UTC folder
   name, rotation (the newest 14 kept, never a `.partial` or a foreign name), `stalePartials` (only
   `.partial` folders more than 7 days old by their embedded time, the exact boundary kept, an

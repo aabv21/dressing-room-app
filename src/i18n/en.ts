@@ -891,6 +891,7 @@ export const en = {
   'crash.title': 'Something went wrong',
   'crash.body': 'The app ran into a problem. Try again, and if it keeps happening, close and reopen the app.',
   'crash.retry': 'Try again',
+  'crash.restart': 'Restart to update',
 
   'update.ready': 'An update is ready.',
   'update.restart': 'Restart',
@@ -904,6 +905,7 @@ export const en = {
   'about.version': 'Version {version}',
   'about.versionUnknown': 'Version not available',
   'about.update': 'update {id}',
+  'about.builtIn': 'built-in',
   'about.privacy': 'Privacy policy',
   'about.contact': 'Contact',
 } as const;

@@ -5,13 +5,19 @@ import { useI18n } from '../i18n';
 import { Screen } from './Screen';
 import { colors, fontSizes } from './theme';
 
-export function ErrorScreen({ onRetry }: { onRetry: () => void }): React.JSX.Element {
+/** `onRestart` once an update is downloaded: a render error that Try again can't fix may be fixed by it. */
+export function ErrorScreen({ onRetry, onRestart }: { onRetry: () => void; onRestart?: () => void }): React.JSX.Element {
   const { t } = useI18n();
+  const retry = { label: t('crash.retry'), tone: 'ghost' as const, onPress: onRetry };
   return (
     <Screen
       title={t('crash.title')}
       chrome="none"
-      cta={{ primary: { label: t('crash.retry'), tone: 'commit', onPress: onRetry } }}
+      cta={
+        onRestart === undefined
+          ? { primary: { ...retry, tone: 'commit' } }
+          : { primary: { label: t('crash.restart'), tone: 'commit', onPress: onRestart }, secondary: retry }
+      }
     >
       <Text style={styles.body}>{t('crash.body')}</Text>
     </Screen>

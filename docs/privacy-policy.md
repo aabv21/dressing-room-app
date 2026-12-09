@@ -73,9 +73,10 @@ where it is kept, who processes it and how you can export or delete it. Question
 - **Crash reports.** When the app runs into an error, it sends a report to the app's own Supabase
   project, and to no crash-reporting service: the error message and where in the app's code it
   happened (a stack trace), the screen you were on, the app's version and update, your phone type
-  and its system version, the time, and your account id if you're signed in. Before a report leaves
-  your phone, the app removes email addresses and anything that looks like a password, a token or a
-  key. A report that can't be sent right away (offline, or the app closed) waits on your phone, at
+  and its system version, the time, and your account id if you're signed in. The error message may
+  quote something you typed, and the screen's address can carry a garment's id. Before a report
+  leaves your phone, the app removes email addresses and the credentials it recognizes in web
+  addresses, sign-in headers and JSON fields (passwords, tokens and keys). A report that can't be sent right away (offline, or the app closed) waits on your phone, at
   most the 10 newest, and is sent the next time you open the app, only while the same account is
   signed in. The server also counts, per hour, the reports its limits turned away, with no other
   detail.
@@ -115,7 +116,8 @@ on your phone too.
 | Expo (push notifications) | Only if you turn on a notice: your phone's push token and each notice's text ("3 garments are ready to review", or your week's count of logged outfits and pieces waiting to be worn), which Expo hands to Apple's or Google's push service to show on your phone | Delivering the notifications you turned on |
 
 Crash reports go only to Supabase, with everything else above; no crash-reporting or analytics
-service receives them.
+service receives them, except the message of a crash while the app was opening, which the update
+library sends to Expo as described above.
 
 The AI services receive these requests from the app's server, never directly from your phone, and
 the app's server never sends them your photos except for the garment recognition and the "Should I
@@ -144,7 +146,8 @@ Each processor above applies its own retention rules to what it receives from th
 - **Export.** Profile → Privacy → "Export my data" gives you a file with your profile, garments
   (with any prices you entered), outfits, wears, planned outfits, saved trips, the combinations you marked "Not for me"
   and your notification choices (not the push token itself), plus links to your photos that work
-  for 7 days. Crash reports aren't in it: they hold no closet or profile data and go after 30 days;
+  for 7 days. Crash reports aren't in it: they're kept only to fix errors and go after 30 days,
+  though a message may quote something you typed and the screen's address can carry a garment's id;
   to ask for yours, write to the address below.
 - **Delete your account.** Profile → Privacy → "Delete account", confirmed twice, removes your
   photos, revokes Sign in with Apple if you used it, and deletes your account and every row that

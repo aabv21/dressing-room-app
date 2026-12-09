@@ -11,6 +11,7 @@ import { UploadQueueProvider } from '../closet/UploadQueueProvider';
 import { WearQueueFlusher } from '../outfits/WearQueueFlusher';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { quietDevToastsForE2e } from '../lib/e2eLaunch';
+import { useUpdateReady } from '../lib/appUpdates';
 import { flushErrorReports, installGlobalErrorHandler, reportError, setReportRoute } from '../lib/errorReport';
 import { useMinVersionGate } from '../lib/minVersion';
 import { presentRemindersInForeground } from '../reminder/dailyReminder';
@@ -32,9 +33,13 @@ installGlobalErrorHandler();
 
 /**
  * Any screen that throws while rendering lands here (expo-router wraps this layout in it), so the
- * providers above are gone: it brings its own `I18nProvider` for the chosen language.
+ * providers above are gone: it brings its own `I18nProvider` for the chosen language, and offers
+ * "Restart to update" once a fix is downloaded.
  */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps): React.JSX.Element {
+  // The update banner unmounted with the layout, and a caught render error never triggers native error
+  // recovery, so this screen looks for the fix itself.
+  const update = useUpdateReady({ checkOnMount: true });
   useEffect(() => {
     void reportError(error);
   }, [error]);
@@ -44,6 +49,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps): React.JSX.E
         onRetry={() => {
           void retry();
         }}
+        {...(update.ready ? { onRestart: update.restart } : {})}
       />
     </I18nProvider>
   );

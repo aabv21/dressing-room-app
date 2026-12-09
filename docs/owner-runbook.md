@@ -299,8 +299,9 @@ project:
   Firebase is set up, turning one on says "Notifications aren't available on this phone yet".
 - **Pending (after the wave 6a APK).** Updates: change a visible string on a branch, merge, publish it
   ([Shipping a JS-only fix](#shipping-a-js-only-fix)), then open the APK: within 30 minutes back in the
-  foreground (or at the next launch) "An update is ready." shows; Restart applies it, and Profile's
-  About shows `preview · update <id>`. Later dismisses it, and the next launch runs the update anyway.
+  foreground (or at the next launch) "An update is ready." shows. Before it, Profile's About shows
+  `preview · built-in`; after Restart, `preview · update <id>`, and the id changes with each later
+  update. Later dismisses the banner, and the next launch runs the update anyway.
 - **Pending (after the wave 6a APK).** The minimum version: in the SQL editor,
   `update public.app_config set min_app_version = '9.9.9';`, relaunch the app: "Update Dressing Room"
   shows and its button opens the update page; set it back to `1.0.0` and relaunch. In airplane mode
@@ -545,25 +546,35 @@ without a new APK, through EAS Update. After the pull request is merged, from an
 
 ```bash
 git switch develop && git pull
+pnpm install --frozen-lockfile
+pnpm dlx eas-cli@27 fingerprint:compare --build-id <the APK's EAS build id> --environment preview
 pnpm dlx eas-cli@27 update --channel preview --environment preview --message "Fix: <what changed>"
 ```
 
-`--environment preview` is required on SDK 55 and later: the update's bundle takes its
-`EXPO_PUBLIC_*` values from that EAS environment, and without them the app would crash at launch
-(`src/lib/supabase.ts` throws on a missing URL). Use `--channel production --environment production`
-for store builds once they exist.
+`fingerprint:compare` checks that this checkout's runtime version matches the installed APK's (also on
+the build's page in the EAS dashboard): the update reaches only builds with the same fingerprint
+(`runtimeVersion` policy `fingerprint`), so on a mismatch it would be published and silently never
+arrive. Then build a new APK instead (section 4).
 
-The update reaches only builds with the same fingerprint (`runtimeVersion` policy `fingerprint`), so
-a mismatched one is simply ignored. Build a new APK instead (section 4) when the change:
+`--environment preview` is required on SDK 55 and later, and it decides which `EXPO_PUBLIC_*` values
+the update's bundle carries: the bundle is built on this Mac, and without the EAS environment it may
+pick up `.env.local` and point the family's phones at the local stack. Use
+`--channel production --environment production` for store builds once they exist.
+
+A new APK is needed, not an update, when the change:
 
 - adds, removes or upgrades a package with native code (an `expo-*` module, a React Native library,
   `modules/garment-cutout`), or an Expo SDK upgrade;
 - changes a native field in `app.json`: a plugin or its options, permissions and usage strings,
   `ios`/`android` settings, the icon or splash, the scheme, `runtimeVersion` or `updates`.
 
-If an update misbehaves, publish the previous commit the same way, or roll back in the EAS
-dashboard (Updates → the branch → Republish); the app offers the rollback like any update. A crash
-on launch after an update makes `expo-updates` fall back to the previous one by itself.
+If an update misbehaves, fix it forward: publish a fix the same way, or Republish the previous update
+in the EAS dashboard (Updates → the branch → Republish). The native check at the next launch
+downloads it, the banner (or, on the error screen, "Restart to update") offers it, and the launch
+after that runs it. Only a fatal error early in an update's first launch (before its first screen,
+or within about 10 seconds of it) makes `expo-updates` fall back to the previous update by itself; a
+screen that throws while rendering is caught by the app's error screen, which isn't fatal, so it
+needs the forward fix.
 
 ## Raising the minimum version
 

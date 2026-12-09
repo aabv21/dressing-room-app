@@ -86,7 +86,7 @@ begin
     return;
   end if;
 
-  -- Locks in one order (the user, then the signed-in pool), so two calls never wait on each other.
+  -- Locks in one order (the user, then the signed-in pool), so two calls can't deadlock.
   if v_user_id is null then
     perform pg_advisory_xact_lock(hashtextextended('client_errors:anon', 0));
     if (select count(*) from public.client_errors

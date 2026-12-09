@@ -35,8 +35,9 @@ test('updates reach only builds with the same native fingerprint, from this EAS 
   expect(app.extra.eas.projectId).toBe('c917e118-7b03-4b77-976b-d3c6eb089147');
 });
 
-test('launch never waits for an update: native checks only to recover from a crash', () => {
-  expect(app.updates?.checkAutomatically).toBe('ON_ERROR_RECOVERY');
+test('native checks at every launch, whatever the JavaScript state, and never makes launch wait', () => {
+  // A render error that keeps the app on its error screen still gets the fix at the next launch.
+  expect(app.updates?.checkAutomatically).toBe('ON_LOAD');
   expect(app.updates?.fallbackToCacheTimeout).toBe(0);
 });
 

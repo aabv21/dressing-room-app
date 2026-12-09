@@ -894,6 +894,7 @@ export const es: Record<MessageKey, string> = {
   'crash.title': 'Algo salió mal',
   'crash.body': 'La app tuvo un problema. Intenta de nuevo y, si sigue pasando, cierra y vuelve a abrir la app.',
   'crash.retry': 'Intentar de nuevo',
+  'crash.restart': 'Reiniciar para actualizar',
 
   'update.ready': 'Hay una actualización lista.',
   'update.restart': 'Reiniciar',
@@ -907,6 +908,7 @@ export const es: Record<MessageKey, string> = {
   'about.version': 'Versión {version}',
   'about.versionUnknown': 'Versión no disponible',
   'about.update': 'actualización {id}',
+  'about.builtIn': 'integrada',
   'about.privacy': 'Política de privacidad',
   'about.contact': 'Contacto',
 };

@@ -1,6 +1,10 @@
 const mockNative: { version: string | null } = { version: '1.2.0' };
 const mockConfig: { expoConfig: { version?: string } | null } = { expoConfig: { version: '1.3.0' } };
-const mockUpdates: { updateId: string | null; channel: string | null } = { updateId: null, channel: null };
+const mockUpdates: { updateId: string | null; channel: string | null; isEmbeddedLaunch: boolean } = {
+  updateId: null,
+  channel: null,
+  isEmbeddedLaunch: false,
+};
 // Getters: the factories run before these objects are initialized.
 jest.mock('expo-application', () => ({
   get nativeApplicationVersion() {
@@ -22,6 +26,9 @@ jest.mock('expo-updates', () => ({
   get channel() {
     return mockUpdates.channel;
   },
+  get isEmbeddedLaunch() {
+    return mockUpdates.isEmbeddedLaunch;
+  },
 }));
 
 import { compareVersions, installedVersion, isBelowMinimum, runningUpdate } from '../appVersion';
@@ -31,6 +38,7 @@ beforeEach(() => {
   mockConfig.expoConfig = { version: '1.3.0' };
   mockUpdates.updateId = null;
   mockUpdates.channel = null;
+  mockUpdates.isEmbeddedLaunch = false;
 });
 
 describe('installedVersion', () => {
@@ -50,11 +58,23 @@ describe('installedVersion', () => {
   });
 });
 
-test('runningUpdate names the update and channel, or nothing in a dev or embedded-only build', () => {
-  expect(runningUpdate()).toEqual({ updateId: null, channel: null });
-  mockUpdates.updateId = '3f2a9c1b-0000-4000-8000-000000000000';
-  mockUpdates.channel = 'preview';
-  expect(runningUpdate()).toEqual({ updateId: '3f2a9c1b-0000-4000-8000-000000000000', channel: 'preview' });
+describe('runningUpdate', () => {
+  test('nothing in a dev build', () => {
+    expect(runningUpdate()).toEqual({ updateId: null, channel: null, embedded: false });
+  });
+
+  test('a downloaded update: its id and the channel', () => {
+    mockUpdates.updateId = '3f2a9c1b-0000-4000-8000-000000000000';
+    mockUpdates.channel = 'preview';
+    expect(runningUpdate()).toEqual({ updateId: '3f2a9c1b-0000-4000-8000-000000000000', channel: 'preview', embedded: false });
+  });
+
+  test("the build's own bundle: no update id, though expo-updates gives the embedded one an id too", () => {
+    mockUpdates.updateId = '00000000-1111-4222-8333-444444444444';
+    mockUpdates.channel = 'preview';
+    mockUpdates.isEmbeddedLaunch = true;
+    expect(runningUpdate()).toEqual({ updateId: null, channel: 'preview', embedded: true });
+  });
 });
 
 describe('compareVersions', () => {

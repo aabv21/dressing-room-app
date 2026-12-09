@@ -79,12 +79,16 @@ create or edit them by hand. Native behavior lives in `app.json` and its config 
 - `runtimeVersion` uses `{ "policy": "fingerprint" }` (supported on SDK 58): a hash of everything
   that affects the native side (native modules, config plugins, native `app.json` fields), so an update
   only reaches builds with the same native code, and any native change needs a new build.
-- `checkAutomatically: "ON_ERROR_RECOVERY"` and `fallbackToCacheTimeout: 0`: the native side checks
-  only after a crash on launch and never makes launch wait; the app's own check handles the normal
-  flow ([`app.md`](app.md#updates-and-the-minimum-version)).
+- `checkAutomatically: "ON_LOAD"` and `fallbackToCacheTimeout: 0`: the native side checks and
+  downloads in the background at every launch, whatever state the JavaScript is in, and never makes
+  launch wait; the update runs at the next launch, or at once through Restart. That's what reaches a
+  phone stuck on the error screen: expo-router renders the root `ErrorBoundary` in place of the whole
+  layout, so the app's own checks there are the error screen's, and a caught render error never
+  triggers native error recovery. The app checks again only back in the foreground
+  ([`app.md`](app.md#updates-and-the-minimum-version)).
 - **Verified** with `expo config --type introspect` in a copy without `ios/` and `android/`: the
   Android manifest gains `expo.modules.updates.EXPO_UPDATE_URL`, `EXPO_RUNTIME_VERSION`,
-  `EXPO_UPDATES_CHECK_ON_LAUNCH` (`ERROR_RECOVERY_ONLY`) and `EXPO_UPDATES_LAUNCH_WAIT_MS` (`0`), and
+  `EXPO_UPDATES_CHECK_ON_LAUNCH` (`ALWAYS` for `ON_LOAD`) and `EXPO_UPDATES_LAUNCH_WAIT_MS` (`0`), and
   iOS's `Expo.plist` the same (`EXUpdatesURL`, `EXUpdatesRuntimeVersion` `file:fingerprint`,
   `EXUpdatesCheckOnLaunch`, `EXUpdatesLaunchWaitMs`).
 - `expo-application` (the binary's version for the minimum-version check and About) has no config

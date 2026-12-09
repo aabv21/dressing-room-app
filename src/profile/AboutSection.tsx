@@ -15,10 +15,12 @@ function open(url: string): void {
 export function AboutSection(): React.JSX.Element {
   const { t, locale } = useI18n();
   const version = installedVersion();
-  const { updateId, channel } = runningUpdate();
-  const updateLine = [channel, updateId === null ? null : t('about.update', { id: updateId.slice(0, 8) })]
-    .filter((part): part is string => part !== null)
-    .join(' · ');
+  const { updateId, channel, embedded } = runningUpdate();
+  let running: string | null = null;
+  if (updateId !== null) running = t('about.update', { id: updateId.slice(0, 8) });
+  // Only a release build has a channel; there "built-in" says no update has been applied yet.
+  else if (embedded && channel !== null) running = t('about.builtIn');
+  const updateLine = [channel, running].filter((part): part is string => part !== null).join(' · ');
   const privacyLabel = t('about.privacy');
   const contactLabel = t('about.contact');
 

@@ -166,8 +166,8 @@ state, its mapping to columns and the changed-fields diff) plus `ProfileForm.tsx
 only while there's a change (or a save, its error, or "Saved" for 2 seconds), with a failed save in
 the button's notice slot until the next edit, holds the daily reminder's section
 ([below](#the-daily-reminder-srcreminder)), and lists household mode as "Coming soon", a row with no action.
-`AboutSection.tsx` closes the tab: the version (`installedVersion()`), the channel and the first 8
-characters of the update id once an update is running, the privacy policy in the app's language
+`AboutSection.tsx` closes the tab: the version (`installedVersion()`), the channel with "built-in"
+on the build's own bundle or the first 8 characters of the update id once an update is running, the privacy policy in the app's language
 (`https://aabv21.github.io/dressing-room-privacy/` or `…/es`) and `mailto:hello.aabv21@gmail.com`;
 each row is a 44 pt link whose text wraps at large sizes. Welcome links the same policy under the
 sign-in options.
@@ -646,32 +646,45 @@ No third-party service: reports go to `report_client_error()` in the app's own S
   with the same arguments, so a fatal error still ends the app as before. Not caught: native crashes
   and unhandled promise rejections (a `NOTE:` in the file names Sentry as the upgrade).
 - **What's sent.** The message and the stack, both scrubbed of email addresses, bearer tokens, JWTs,
-  Expo push tokens, `token=`/`key=`/`secret=`/`password=` values and any 32+ character hex or base64url
-  run, then cut to 500 and 4000 characters; the route `usePathname()` last reported; the build's
+  Expo push tokens, `token=`/`key=`/`secret=`/`password=` values, the same keys as JSON fields
+  (`"password": "…"`) and any 32+ character hex or base64url run, then cut to 500 and 4000 UTF-16 units
+  and made well-formed (NULs removed, a pair the cut split loses its first half, any other lone
+  surrogate becomes U+FFFD), since PostgREST refuses either with a 400; the route `usePathname()` last reported; the build's
   version and update id ([below](#updates-and-the-minimum-version)); and the platform with its OS
   version. The server adds the account (none when signed out).
 - **Queue first.** Each report is written to the device-wide kv list `errorReports.pending` (the
   newest 10) before it's sent, so a fatal error that ends the process is sent at the next launch:
-  the root layout flushes once on mount. A flush sends only the entries of the account signed in
-  now (or of nobody, signed out) and drops the others; a failed send (offline, or a server without
-  the RPC yet) keeps the rest for next time, and one flush runs at a time.
+  the root layout flushes once on mount. Before each entry the flush reads the session
+  (`auth.getSession()`) and sends only an entry of that account (or of nobody, signed out), with that
+  session's token, or the anon key, pinned as its `Authorization`, so a sign-in or sign-out between
+  two sends can't file a report under the wrong account; another account's entries are dropped. A
+  report the server refuses for good (a 400, 413 or 422, `PGRST1xx`, `22xxx`) is dropped and the flush
+  goes on; anything else (offline, a 401, a server without the RPC yet, a 5xx) keeps it and the rest
+  for next time, and so does a session that can't be read. One flush runs at a time.
 - **Never in the way.** `reportError` and `flushErrorReports` never reject; a throwing kv write
   means one direct send and nothing kept.
 
 ## Updates and the minimum version
 
 - **Over-the-air updates** (`appUpdates.ts`, `UpdateBanner`). `expo-updates` runs with a
-  fingerprint runtime version, so an update only reaches builds with the same native code, and native
-  checks only to recover from a crash on launch; the launch never waits for the network
-  ([`native-config.md`](native-config.md#updates)). `useUpdateReady` checks at launch and back in the
-  foreground at most every 30 minutes, downloads in the background, and stops once an update (or a
-  rollback the owner published) is ready; the banner then offers Restart (`reloadAsync`) or Later
-  (the update loads at the next launch anyway). A failed check shows nothing. Off in dev builds and
-  Expo Go (`updatesSupported()`), where the API rejects.
+  fingerprint runtime version, so an update only reaches builds with the same native code. Native
+  checks and downloads at every launch in the background (`ON_LOAD`), and the launch never waits
+  ([`native-config.md`](native-config.md#updates)). `useUpdateReady` reads that state
+  (`useUpdates().isUpdatePending`), and checks again itself only back in the foreground, at most every
+  30 minutes counted from launch and never while the native startup check is still running, so the two
+  can't collide; it stops once an update (or a rollback the owner published) is ready. The banner then
+  offers Restart (`reloadAsync`) or Later (the update loads at the next launch anyway). A failed check
+  shows nothing. Off in dev builds and Expo Go (`updatesSupported()`), where the API rejects.
+- **On the error screen.** expo-router renders the root `ErrorBoundary` in place of the whole layout,
+  banner included, and a caught render error never triggers native error recovery, so the boundary
+  runs the same hook with `checkOnMount` (a check at once) and, once a fix is downloaded, offers
+  "Restart to update" beside Try again.
 - **The build's version** (`appVersion.ts`). `installedVersion()` is `app.json`'s version in a dev
   build (the native one is whatever the last prebuild wrote) and `expo-application`'s
   `nativeApplicationVersion` in a release build, since an update's config could name a version the
-  binary doesn't have. `runningUpdate()` gives the update id and channel, both null in a dev build.
+  binary doesn't have. `runningUpdate()` gives the update id and channel, both null in a dev build;
+  on the build's own bundle (`isEmbeddedLaunch`, which expo-updates gives an id too) the id is null and
+  `embedded` true, so About says "built-in" and crash reports send no update id.
 - **The minimum version** (`minVersion.ts`, `UpdateRequired`). At launch the root layout reads
   `min_app_version()` ([`database.md`](database.md#minimum-app-version)); only a clean numeric
   `X.Y.Z` below it (`isBelowMinimum`) replaces the whole app with "Update Dressing Room", whose one

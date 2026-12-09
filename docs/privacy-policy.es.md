@@ -79,8 +79,10 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   Supabase de la app, y a ningún servicio de reportes de errores: el mensaje del error y en qué parte
   del código de la app ocurrió (un registro de llamadas), la pantalla en que estabas, la versión y la
   actualización de la app, el tipo de teléfono y su versión del sistema, la hora y el id de tu cuenta
-  si tienes la sesión iniciada. Antes de que un reporte salga de tu teléfono, la app quita las
-  direcciones de correo y todo lo que parezca una contraseña, un token o una clave. Un reporte que no
+  si tienes la sesión iniciada. El mensaje del error puede citar algo que escribiste, y la dirección
+  de la pantalla puede llevar el id de una prenda. Antes de que un reporte salga de tu teléfono, la
+  app quita las direcciones de correo y las credenciales que reconoce en direcciones web, encabezados
+  de inicio de sesión y campos JSON (contraseñas, tokens y claves). Un reporte que no
   se puede enviar en el momento (sin conexión, o porque la app se cerró) espera en tu teléfono, los
   10 más recientes como máximo, y se envía la próxima vez que abres la app, solo si sigue iniciada la
   misma cuenta. El servidor también cuenta, por hora, los reportes que sus límites rechazaron, sin
@@ -123,7 +125,8 @@ pantalla con las voces de texto a voz de tu propio teléfono.
 | Expo (notificaciones push) | Solo si activas un aviso: el token push de tu teléfono y el texto de cada aviso ("3 prendas listas para revisar", o el conteo semanal de outfits registrados y prendas que esperan a que las uses), que Expo entrega al servicio push de Apple o de Google para mostrarlo en tu teléfono | Entregar los avisos que activaste |
 
 Los reportes de errores van solo a Supabase, con todo lo demás de arriba; ningún servicio de
-reportes de errores ni de analítica los recibe.
+reportes de errores ni de analítica los recibe, salvo el mensaje de un cierre inesperado mientras la
+app abría, que la biblioteca de actualizaciones envía a Expo como se describe arriba.
 
 Los servicios de IA reciben estas solicitudes desde el servidor de la app, nunca directamente desde
 tu teléfono, y el servidor nunca les envía tus fotos salvo para el reconocimiento de prendas y la
@@ -155,8 +158,9 @@ Cada proveedor de arriba aplica sus propias reglas de conservación a lo que rec
 - **Exportar.** Perfil → Privacidad → "Exportar mis datos" te da un archivo con tu perfil, tus
   prendas (con los precios que hayas escrito), tus outfits, tus usos, tus outfits planeados, tus viajes guardados, las combinaciones que marcaste con "No es para mí"
   y tus preferencias de avisos (sin el token push), más enlaces a tus fotos que funcionan durante 7
-  días. Los reportes de errores no van en el archivo: no tienen datos de tu clóset ni de tu perfil y
-  se borran a los 30 días; para pedir los tuyos, escribe a la dirección de abajo.
+  días. Los reportes de errores no van en el archivo: se guardan solo para corregir errores y se
+  borran a los 30 días, aunque un mensaje puede citar algo que escribiste y la dirección de la
+  pantalla puede llevar el id de una prenda; para pedir los tuyos, escribe a la dirección de abajo.
 - **Eliminar tu cuenta.** Perfil → Privacidad → "Eliminar cuenta", confirmado dos veces, borra tus
   fotos, revoca Iniciar sesión con Apple si lo usaste, y elimina tu cuenta y cada fila que le
   pertenece. Después la app borra su copia de tus datos en ese teléfono y cierra tu sesión.

@@ -69,6 +69,8 @@ jest.mock('expo-updates', () => ({
   isEnabled: false,
   updateId: null,
   channel: null,
+  isEmbeddedLaunch: true,
+  useUpdates: () => ({ isUpdatePending: false, isStartupProcedureRunning: false }),
   checkForUpdateAsync: jest.fn(() => Promise.resolve({ isAvailable: false, isRollBackToEmbedded: false })),
   fetchUpdateAsync: jest.fn(() => Promise.resolve({ isNew: false, isRollBackToEmbedded: false })),
   reloadAsync: jest.fn(() => Promise.resolve()),

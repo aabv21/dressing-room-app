@@ -14,9 +14,13 @@ export function installedVersion(dev: boolean = __DEV__): string | null {
   return Application.nativeApplicationVersion ?? configVersion;
 }
 
-/** The running update and its channel; both null in a dev build. */
-export function runningUpdate(): { updateId: string | null; channel: string | null } {
-  return { updateId: Updates.updateId, channel: Updates.channel };
+/**
+ * The running update and its channel, both null in a dev build. `embedded`: the build's own bundle,
+ * whose id expo-updates reports too, so `updateId` is null then and only a downloaded update has one.
+ */
+export function runningUpdate(): { updateId: string | null; channel: string | null; embedded: boolean } {
+  const embedded = Updates.isEmbeddedLaunch;
+  return { updateId: embedded ? null : Updates.updateId, channel: Updates.channel, embedded };
 }
 
 const VERSION = /^(\d+)\.(\d+)\.(\d+)$/;

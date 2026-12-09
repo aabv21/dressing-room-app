@@ -1,5 +1,5 @@
-// Over-the-air updates: check at launch and back in the foreground, download in the background, and
-// offer a restart; launch never waits for it (docs/app.md#updates-and-the-minimum-version).
+// Over-the-air updates: native checks at launch, this checks back in the foreground, and both offer a
+// restart once an update is downloaded; launch never waits (docs/app.md#updates-and-the-minimum-version).
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as Updates from 'expo-updates';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -13,7 +13,8 @@ export function updatesSupported(dev: boolean = __DEV__): boolean {
   return !dev && Updates.isEnabled && Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
 }
 
-export type UpdateReadyOptions = { enabled?: boolean; now?: () => number };
+/** `checkOnMount`: check at once (the error screen, which can't wait for the next foreground). */
+export type UpdateReadyOptions = { enabled?: boolean; now?: () => number; checkOnMount?: boolean };
 
 /** Whether a newer update (or the owner's rollback) is now downloaded; false on any failure. */
 async function downloadUpdate(): Promise<boolean> {
@@ -28,45 +29,56 @@ async function downloadUpdate(): Promise<boolean> {
   }
 }
 
-/** `ready` once an update is downloaded; `restart` loads it. */
+/**
+ * `ready` once an update is downloaded, by the native check at launch (`ON_LOAD`) or by this hook's
+ * own check back in the foreground; `restart` loads it. It never checks while the native startup
+ * check is still running, so the two can't collide.
+ */
 export function useUpdateReady(options: UpdateReadyOptions = {}): { ready: boolean; restart: () => void } {
   const enabled = options.enabled ?? updatesSupported();
+  const checkOnMount = options.checkOnMount ?? false;
   const now = options.now ?? Date.now;
-  const [ready, setReady] = useState(false);
+  const native = Updates.useUpdates();
+  const [fetched, setFetched] = useState(false);
   const clock = useRef(now);
+  const startupRunning = useRef(native.isStartupProcedureRunning);
+  const pending = useRef(native.isUpdatePending);
   useEffect(() => {
     clock.current = now;
+    startupRunning.current = native.isStartupProcedureRunning;
+    pending.current = native.isUpdatePending;
   });
 
   useEffect(() => {
     if (!enabled) return undefined;
     let mounted = true;
-    let lastCheck: number | null = null;
+    // The native check just ran at launch, so the first foreground check waits the full interval.
+    let lastCheck = clock.current();
     let busy = false;
     let found = false;
     const check = (): void => {
-      if (found || busy) return;
+      if (found || busy || pending.current || startupRunning.current) return;
       busy = true;
       lastCheck = clock.current();
       void downloadUpdate().then((downloaded) => {
         busy = false;
         found = downloaded;
-        if (downloaded && mounted) setReady(true);
+        if (downloaded && mounted) setFetched(true);
       });
     };
-    check();
+    if (checkOnMount) check();
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && (lastCheck === null || clock.current() - lastCheck >= UPDATE_CHECK_INTERVAL_MS)) check();
+      if (state === 'active' && clock.current() - lastCheck >= UPDATE_CHECK_INTERVAL_MS) check();
     });
     return () => {
       mounted = false;
       subscription.remove();
     };
-  }, [enabled]);
+  }, [enabled, checkOnMount]);
 
   const restart = useCallback(() => {
     Updates.reloadAsync().catch(() => undefined);
   }, []);
 
-  return { ready, restart };
+  return { ready: enabled && (native.isUpdatePending || fetched), restart };
 }

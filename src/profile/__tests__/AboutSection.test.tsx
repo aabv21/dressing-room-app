@@ -1,11 +1,12 @@
-const mockBuild: { version: string | null; updateId: string | null; channel: string | null } = {
+const mockBuild: { version: string | null; updateId: string | null; channel: string | null; embedded: boolean } = {
   version: '1.2.0',
   updateId: null,
   channel: null,
+  embedded: false,
 };
 jest.mock('../../lib/appVersion', () => ({
   installedVersion: () => mockBuild.version,
-  runningUpdate: () => ({ updateId: mockBuild.updateId, channel: mockBuild.channel }),
+  runningUpdate: () => ({ updateId: mockBuild.updateId, channel: mockBuild.channel, embedded: mockBuild.embedded }),
 }));
 
 import { fireEvent, render, screen } from '@testing-library/react-native';
@@ -21,6 +22,7 @@ beforeEach(() => {
   mockBuild.version = '1.2.0';
   mockBuild.updateId = null;
   mockBuild.channel = null;
+  mockBuild.embedded = false;
   kvRemove('locale-preference');
   openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
 });
@@ -42,6 +44,13 @@ test('the channel and a short update id once an update is running', async () => 
   await render(<AboutSection />);
 
   expect(screen.getByText('preview · update 3f2a9c1b')).toBeTruthy();
+});
+
+test('a release build running its own bundle says built-in, so a later update shows the change', async () => {
+  mockBuild.channel = 'preview';
+  mockBuild.embedded = true;
+  await render(<AboutSection />);
+  expect(screen.getByText('preview · built-in')).toBeTruthy();
 });
 
 test('an unknown version says so', async () => {
