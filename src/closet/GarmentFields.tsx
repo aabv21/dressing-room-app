@@ -116,8 +116,8 @@ function isAllYear(seasons: readonly Season[]): boolean {
   return SEASONS.every((season) => seasons.includes(season));
 }
 
-/** The value as the user reads it, or null when the field is empty. */
-function displayValue(field: GarmentField, values: FieldValues, t: Translate): string | null {
+/** The value as the user reads it, or null when the field is empty (the closet's search reads it too). */
+export function displayValue(field: GarmentField, values: FieldValues, t: Translate): string | null {
   const list = (labels: string[]): string | null => (labels.length === 0 ? null : labels.join(', '));
   switch (field) {
     case 'category':

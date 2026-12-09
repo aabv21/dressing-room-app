@@ -39,11 +39,13 @@ const GridCell = memo(function GridCell({
   item,
   locale,
   onPress,
+  onLongPress,
   selected,
 }: {
   item: GridItem;
   locale: Locale;
   onPress?: ((id: string) => void) | undefined;
+  onLongPress?: ((id: string) => void) | undefined;
   /** Undefined when the grid has no selection (the closet); otherwise whether this cell is chosen. */
   selected?: boolean | undefined;
 }): React.JSX.Element {
@@ -65,6 +67,10 @@ const GridCell = memo(function GridCell({
     tapHaptic('selection');
     onPress?.(item.id);
   }, [onPress, item.id]);
+  const onCellLongPress = useCallback(() => {
+    tapHaptic('commit');
+    onLongPress?.(item.id);
+  }, [onLongPress, item.id]);
 
   const accessibilityLabel = [item.label, item.badge, wearCountText].filter((part) => part !== undefined).join(', ');
 
@@ -74,6 +80,7 @@ const GridCell = memo(function GridCell({
         android_ripple={onPress ? androidRipple : undefined}
         style={({ pressed }) => [styles.cellInner, selected === true ? styles.cellSelected : null, pressed && Platform.OS === 'ios' && pressedStyle]}
         onPress={onPress ? onCellPress : undefined}
+        onLongPress={onLongPress ? onCellLongPress : undefined}
         accessibilityRole={onPress ? 'button' : undefined}
         accessibilityLabel={accessibilityLabel}
         accessibilityState={selected === undefined ? undefined : { selected }}
@@ -131,6 +138,8 @@ export function ClosetGrid(props: {
   /** Content padding that keeps the first and last rows clear of overlaid chrome. */
   contentInset?: { top: number; bottom: number };
   onPressItem?: (id: string) => void;
+  /** The closet's way into selecting several garments. */
+  onLongPressItem?: (id: string) => void;
   onScrollActiveChange?: (active: boolean) => void;
   /** A status cell placed before the garments; with it, an empty closet still renders the grid. */
   leadingTile?: LeadingTile;
@@ -139,7 +148,8 @@ export function ClosetGrid(props: {
   /** The text shown when there are no cells; defaults to the closet's "add your favorites". */
   emptyText?: string;
 }): React.JSX.Element {
-  const { items, header, contentInset, onPressItem, onScrollActiveChange, leadingTile, selectedIds, emptyText } = props;
+  const { items, header, contentInset, onPressItem, onLongPressItem, onScrollActiveChange, leadingTile, selectedIds, emptyText } =
+    props;
   const { t, locale } = useI18n();
   const insetTop = contentInset?.top ?? 0;
   const insetBottom = contentInset?.bottom ?? 0;
@@ -163,9 +173,15 @@ export function ClosetGrid(props: {
       item === LEADING_KEY ? (
         leadingTile === undefined ? null : <LeadingCell tile={leadingTile} />
       ) : (
-        <GridCell item={item} locale={locale} onPress={onPressItem} selected={selectedIds?.has(item.id)} />
+        <GridCell
+          item={item}
+          locale={locale}
+          onPress={onPressItem}
+          onLongPress={onLongPressItem}
+          selected={selectedIds?.has(item.id)}
+        />
       ),
-    [onPressItem, locale, leadingTile, selectedIds],
+    [onPressItem, onLongPressItem, locale, leadingTile, selectedIds],
   );
 
   const keyExtractor = useCallback((item: Cell) => (item === LEADING_KEY ? LEADING_KEY : item.id), []);
@@ -185,17 +201,17 @@ export function ClosetGrid(props: {
     onScrollActiveChange?.(false);
   }, [onScrollActiveChange]);
 
-  if (data.length === 0) {
-    return (
-      <View style={[styles.emptyScreen, { paddingTop: insetTop }]}>
-        {header}
-        <View style={styles.empty}>
-          <Text style={styles.emptyText}>{emptyText ?? t('grid.empty')}</Text>
-        </View>
+  const empty = useMemo(
+    () => (
+      <View style={styles.empty}>
+        <Text style={styles.emptyText}>{emptyText ?? t('grid.empty')}</Text>
       </View>
-    );
-  }
+    ),
+    [emptyText, t],
+  );
 
+  // One FlashList whether or not cells remain, so the header (the closet's search field) never
+  // remounts and loses its focus when a filter empties the grid.
   return (
     <FlashList
       data={data}
@@ -210,6 +226,7 @@ export function ClosetGrid(props: {
       numColumns={NUM_COLUMNS}
       ListHeaderComponent={header}
       ListHeaderComponentStyle={styles.header}
+      ListEmptyComponent={empty}
       onScrollBeginDrag={onScrollBegin}
       onScrollEndDrag={onScrollEndDrag}
       onMomentumScrollBegin={onScrollBegin}
@@ -290,10 +307,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     fontSize: fontSizes.micro,
     color: colors.muted,
-  },
-  emptyScreen: {
-    paddingHorizontal: spacing.md,
-    gap: spacing.sm,
   },
   empty: {
     padding: spacing.lg,

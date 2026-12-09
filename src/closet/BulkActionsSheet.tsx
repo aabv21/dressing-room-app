@@ -1,0 +1,146 @@
+// The actions for the selected garments; Donate and Delete ask in the sheet itself, since an alert
+// raised while a modal closes can be lost on iOS.
+import {
+  CircleCheck,
+  Eye,
+  EyeOff,
+  Gift,
+  HandHelping,
+  Trash2,
+  WashingMachine,
+  type LucideIcon,
+} from 'lucide-react-native';
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { pluralKey, useI18n, type MessageKey } from '../i18n';
+import { BottomSheet } from '../ui/BottomSheet';
+import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import type { BulkAction } from './useBulkActions';
+
+const ACTIONS: readonly { action: BulkAction; label: MessageKey; icon: LucideIcon }[] = [
+  { action: 'laundry', label: 'closet.bulk.laundry', icon: WashingMachine },
+  { action: 'available', label: 'closet.bulk.available', icon: CircleCheck },
+  { action: 'lent', label: 'closet.bulk.lent', icon: HandHelping },
+  { action: 'exclude', label: 'closet.bulk.exclude', icon: EyeOff },
+  { action: 'include', label: 'closet.bulk.include', icon: Eye },
+  { action: 'donate', label: 'closet.bulk.donate', icon: Gift },
+  { action: 'delete', label: 'closet.bulk.delete', icon: Trash2 },
+];
+
+type Question = 'donate' | 'delete';
+
+export function BulkActionsSheet({
+  count,
+  onChoose,
+  onClose,
+}: {
+  count: number;
+  onChoose: (action: BulkAction) => void;
+  onClose: () => void;
+}): React.JSX.Element {
+  const { t } = useI18n();
+  const [asking, setAsking] = useState<Question | null>(null);
+  const title =
+    asking === null
+      ? t(pluralKey('closet.select.count', count), { count })
+      : t(pluralKey(asking === 'delete' ? 'closet.bulk.deleteTitle' : 'closet.bulk.donateTitle', count), { count });
+  return (
+    <BottomSheet visible title={title} onClose={onClose} testID="closet-bulk-sheet">
+      {asking === null ? (
+        ACTIONS.map(({ action, label, icon: Icon }) => {
+          const danger = action === 'delete';
+          return (
+            <Pressable
+              key={action}
+              accessibilityRole="button"
+              accessibilityLabel={t(label)}
+              onPress={() => {
+                if (action === 'delete' || action === 'donate') setAsking(action);
+                else onChoose(action);
+              }}
+              style={styles.row}
+            >
+              <Icon size={18} color={danger ? colors.error : colors.ink} />
+              <Text style={[styles.rowText, danger ? styles.danger : null]}>{t(label)}</Text>
+            </Pressable>
+          );
+        })
+      ) : (
+        <View style={styles.question}>
+          <Text style={styles.message}>
+            {asking === 'delete' ? t(pluralKey('closet.bulk.deleteMessage', count)) : t('closet.bulk.donateMessage')}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              onChoose(asking);
+            }}
+            style={[styles.confirm, asking === 'delete' ? styles.confirmDanger : null]}
+          >
+            <Text style={styles.confirmText}>{t(asking === 'delete' ? 'closet.bulk.delete' : 'closet.bulk.donate')}</Text>
+          </Pressable>
+        </View>
+      )}
+      <Pressable
+        accessibilityRole="button"
+        onPress={onClose}
+        style={styles.cancel}
+      >
+        <Text style={styles.cancelText}>{t('closet.cancel')}</Text>
+      </Pressable>
+    </BottomSheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: {
+    minHeight: layout.minHitTarget + 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm + 2,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.divider,
+  },
+  rowText: {
+    flexShrink: 1,
+    color: colors.ink,
+    fontSize: fontSizes.body,
+  },
+  danger: {
+    color: colors.error,
+    fontWeight: '700',
+  },
+  question: {
+    gap: spacing.sm + 2,
+  },
+  message: {
+    color: colors.muted,
+    fontSize: fontSizes.body,
+  },
+  confirm: {
+    minHeight: layout.ctaHeight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radii.pill,
+    backgroundColor: colors.commit,
+  },
+  confirmDanger: {
+    backgroundColor: colors.error,
+  },
+  confirmText: {
+    color: colors.onFill,
+    fontSize: fontSizes.body,
+    fontWeight: '700',
+  },
+  cancel: {
+    minHeight: layout.minHitTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelText: {
+    color: colors.muted,
+    fontSize: fontSizes.body,
+    fontWeight: '700',
+  },
+});
