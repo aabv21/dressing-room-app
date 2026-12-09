@@ -4,7 +4,9 @@ import { router } from 'expo-router';
 import { Alert } from 'react-native';
 
 import ClosetScreen from '../../app/(tabs)/closet';
+import { kvGet, kvRemove } from '../../lib/kv';
 import { garment } from '../../test/garmentFixture';
+import { firstOutfitNoteKey } from '../firstOutfitNote';
 import type { Garment } from '../garmentRepository';
 import { usePendingPolling } from '../ClosetProvider';
 
@@ -18,10 +20,17 @@ jest.mock('../../perf/useFrameStats', () => ({
     reset: () => undefined,
   }),
 }));
+// Route params, cleared by `setParams` as the real router does.
+const mockParams: { current: Record<string, string | undefined> } = { current: {} };
 jest.mock('expo-router', () => ({
-  router: { push: jest.fn(), setParams: jest.fn() },
+  router: {
+    push: jest.fn(),
+    setParams: jest.fn((next: Record<string, string | undefined>) => {
+      mockParams.current = { ...mockParams.current, ...next };
+    }),
+  },
   useIsFocused: jest.fn(() => true),
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => mockParams.current,
 }));
 jest.mock('expo-image-picker', () => ({
   launchImageLibraryAsync: jest.fn(),
@@ -113,6 +122,8 @@ beforeEach(() => {
   setCloset([]);
   mockQueue.current = { pending: 0, failed: 0 };
   mockNetwork.current = {};
+  kvRemove(firstOutfitNoteKey('user-1'));
+  mockParams.current = {};
 });
 
 afterEach(() => {
@@ -243,6 +254,109 @@ describe('real mode', () => {
 
     expect(screen.getByLabelText('Loading your closet')).toBeOnTheScreen();
     expect(screen.queryByText('0/10')).toBeNull();
+  });
+
+  describe("Today's links into the closet", () => {
+    test('?slot=shoes opens Items on the Shoes chip and clears the param', async () => {
+      setCloset(closetOf(SEVEN));
+      mockParams.current = { slot: 'shoes' };
+      await render(<ClosetScreen />);
+
+      expect(screen.getByRole('radio', { name: 'Shoes 2' })).toBeChecked();
+      expect(screen.getAllByTestId(/^grid-cell-/)).toHaveLength(2);
+      expect(router.setParams).toHaveBeenCalledWith({ slot: undefined, show: undefined });
+      // The chips work again once the request is applied.
+      await fireEvent.press(screen.getByRole('radio', { name: 'All 7' }));
+      expect(screen.getAllByTestId(/^grid-cell-/)).toHaveLength(7);
+    });
+
+    test('?slot= from another segment switches to Items', async () => {
+      setCloset(closetOf(SEVEN));
+      const view = await render(<ClosetScreen />);
+      await fireEvent.press(screen.getByRole('tab', { name: 'Stats' }));
+
+      mockParams.current = { slot: 'bottom' };
+      await view.rerender(<ClosetScreen />);
+
+      expect(screen.getByRole('radio', { name: 'Bottoms 2' })).toBeChecked();
+    });
+
+    test('?show=excluded lists only the pieces out of suggestions, under a chip that clears it', async () => {
+      setCloset(closetOf(SEVEN).map((g) => (g.category === 'sneakers' || g.category === 'blouse' ? { ...g, suggest: false } : g)));
+      mockParams.current = { show: 'excluded' };
+      await render(<ClosetScreen />);
+
+      expect(screen.getAllByTestId(/^grid-cell-/).map((cell) => cell.props.testID as string)).toEqual([
+        'grid-cell-g-1',
+        'grid-cell-g-5',
+      ]);
+      expect(screen.getByText('Out of suggestions')).toBeOnTheScreen();
+      expect(router.setParams).toHaveBeenCalledWith({ slot: undefined, show: undefined });
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Show the whole closet' }));
+      expect(screen.getAllByTestId(/^grid-cell-/)).toHaveLength(7);
+      expect(screen.queryByText('Out of suggestions')).not.toBeOnTheScreen();
+    });
+
+    test('an unknown slot is ignored', async () => {
+      setCloset(closetOf(SEVEN));
+      mockParams.current = { slot: 'pockets' };
+      await render(<ClosetScreen />);
+
+      expect(screen.getByRole('radio', { name: 'All 7' })).toBeChecked();
+    });
+  });
+
+  describe('the first-outfit note', () => {
+    const NOTE = 'Your first outfit is ready. See it on Today.';
+
+    test('when the goal card goes, a note points to Today; tapping it opens Today once', async () => {
+      setCloset(closetOf(['t_shirt', 'jeans']));
+      const view = await render(<ClosetScreen />);
+      expect(screen.getByText('Your first outfit')).toBeOnTheScreen();
+      expect(screen.queryByText(NOTE)).not.toBeOnTheScreen();
+
+      setCloset(closetOf(['t_shirt', 'jeans', 'sneakers']));
+      await view.rerender(<ClosetScreen />);
+      expect(screen.queryByText('Your first outfit')).not.toBeOnTheScreen();
+      await fireEvent.press(screen.getByRole('link', { name: NOTE }));
+      expect(router.push).toHaveBeenCalledWith('/');
+      expect(screen.queryByText(NOTE)).not.toBeOnTheScreen();
+
+      await view.rerender(<ClosetScreen />);
+      expect(screen.queryByText(NOTE)).not.toBeOnTheScreen();
+      expect(kvGet(firstOutfitNoteKey('user-1'))).toBe('done');
+    });
+
+    test('its dismiss hides it for good without leaving the closet', async () => {
+      setCloset(closetOf(['dress']));
+      const view = await render(<ClosetScreen />);
+      setCloset(closetOf(['dress', 'heels']));
+      await view.rerender(<ClosetScreen />);
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Dismiss' }));
+      expect(screen.queryByText(NOTE)).not.toBeOnTheScreen();
+      expect(router.push).not.toHaveBeenCalled();
+      expect(kvGet(firstOutfitNoteKey('user-1'))).toBe('done');
+    });
+
+    test('a closet that already makes an outfit never shows it', async () => {
+      setCloset(closetOf(SEVEN));
+      await render(<ClosetScreen />);
+
+      expect(screen.queryByText(NOTE)).not.toBeOnTheScreen();
+      expect(kvGet(firstOutfitNoteKey('user-1'))).toBeNull();
+    });
+
+    test('a closet still loading records nothing', async () => {
+      setCloset([], 'loading');
+      const view = await render(<ClosetScreen />);
+      setCloset(closetOf(SEVEN));
+      await view.rerender(<ClosetScreen />);
+
+      expect(screen.queryByText(NOTE)).not.toBeOnTheScreen();
+      expect(kvGet(firstOutfitNoteKey('user-1'))).toBeNull();
+    });
   });
 
   test('with 10 garments the goal card is gone', async () => {

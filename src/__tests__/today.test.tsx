@@ -23,6 +23,8 @@ import { getProfile, type Profile, type ProfilePatch } from '../profile/profileR
 import type { LuckyOutfit, LuckyResponse, WeatherSummary } from '../outfits/types';
 import { listPlans, type PlannedOutfit } from '../planner/plannedOutfits';
 import { plansKey } from '../planner/planCache';
+import { reminderPromptKey } from '../reminder/reminderPrompt';
+import { reminderKey, writeReminder } from '../reminder/reminderStore';
 import { hear, recognition } from '../test/dictation';
 import { garment } from '../test/garmentFixture';
 
@@ -136,6 +138,8 @@ beforeEach(() => {
   kvRemove('outfit.worn.user-1');
   kvRemove('today.lucky.user-1');
   kvRemove(plansKey('user-1'));
+  kvRemove(reminderPromptKey('user-1'));
+  kvRemove(reminderKey('user-1'));
   mockedListPlans.mockReset();
   mockedListPlans.mockResolvedValue([]);
   appStateListeners = [];
@@ -580,6 +584,48 @@ describe("I'll wear it", () => {
   });
 });
 
+describe('the daily reminder prompt', () => {
+  const PROMPT = 'Want a daily reminder?';
+
+  test('appears after the first wear on Today', async () => {
+    mockedFetch.mockReturnValue(ok(list()));
+    mockedLogWear.mockResolvedValue({ ok: true });
+    await render(<TodayScreen />);
+    await screen.findByText('Jeans · Blue');
+    expect(screen.queryByText(PROMPT)).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: "I'll wear it" }));
+
+    expect(await screen.findByText(PROMPT)).toBeOnTheScreen();
+  });
+
+  test('never shows while the reminder is on', async () => {
+    writeReminder('user-1', { enabled: true, hour: 7, minute: 30, notificationId: 'reminder-1', language: 'en' });
+    mockedFetch.mockReturnValue(ok(list()));
+    mockedLogWear.mockResolvedValue({ ok: true });
+    await render(<TodayScreen />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: "I'll wear it" }));
+
+    expect(await screen.findByRole('button', { name: 'Undo' })).toBeOnTheScreen();
+    expect(screen.queryByText(PROMPT)).toBeNull();
+  });
+
+  test('once answered it stays gone, also after Today mounts again', async () => {
+    mockedFetch.mockReturnValue(ok(list()));
+    mockedLogWear.mockResolvedValue({ ok: true });
+    const view = await render(<TodayScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: "I'll wear it" }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Not now' }));
+    expect(screen.queryByText(PROMPT)).toBeNull();
+
+    await view.unmount();
+    await render(<TodayScreen />);
+    await screen.findByText('Jeans · Blue');
+    expect(screen.queryByText(PROMPT)).toBeNull();
+  });
+});
+
 describe('Not for me', () => {
   const mockedDismiss = jest.mocked(dismissOutfit);
   const mockedStopSuggesting = jest.mocked(stopSuggesting);
@@ -837,12 +883,67 @@ describe('other states', () => {
     expect(screen.getByText('Almost there…')).toBeOnTheScreen();
   });
 
-  test('an empty list says so instead of showing an empty card', async () => {
+  test('an empty list from a closet that could make an outfit keeps its message and offers Build', async () => {
     mockedFetch.mockReturnValue(ok(list([])));
     await render(<TodayScreen />);
 
     expect(await screen.findByText('No outfit came up today. Add a few more pieces to your closet.')).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: "I'll wear it" })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Build your own' }));
+    expect(mockedPush).toHaveBeenCalledWith('/build');
+  });
+
+  describe('an empty list names its cause and the way out', () => {
+    const withCloset = (change: (g: Garment) => Garment | null): Garment[] =>
+      CLOSET.flatMap((g) => change(g) ?? []);
+
+    test.each([
+      [
+        'no shoes',
+        withCloset((g) => (g.id === SNEAKERS ? null : g)),
+        'Today needs shoes to make an outfit.',
+        'Add a garment',
+        '/camera',
+      ],
+      [
+        'every pair out of suggestions',
+        withCloset((g) => (g.id === SNEAKERS ? { ...g, suggest: false } : g)),
+        'Your shoes are all in the laundry, lent or out of suggestions.',
+        'See your shoes',
+        { pathname: '/closet', params: { slot: 'shoes' } },
+      ],
+      [
+        'no bottom and no dress',
+        withCloset((g) => (g.id === JEANS || g.id === SKIRT ? null : g)),
+        'An outfit needs a bottom, or a dress.',
+        'Add a garment',
+        '/camera',
+      ],
+      [
+        'the bottoms in the laundry',
+        withCloset((g) => (g.id === JEANS || g.id === SKIRT ? { ...g, status: 'laundry' } : g)),
+        'Your bottoms are all in the laundry or lent.',
+        'See your bottoms',
+        { pathname: '/closet', params: { slot: 'bottom' } },
+      ],
+      [
+        'the only top out of suggestions',
+        withCloset((g) => (g.id === TOP ? { ...g, suggest: false } : g)),
+        'What you could wear today is out of suggestions.',
+        'See excluded pieces',
+        { pathname: '/closet', params: { show: 'excluded' } },
+      ],
+    ] as const)('%s', async (_label, closet, message, action, route) => {
+      mockCloset.garments = [...closet];
+      mockedFetch.mockReturnValue(ok(list([])));
+      await render(<TodayScreen />);
+
+      expect(await screen.findByText(message)).toBeOnTheScreen();
+      await fireEvent.press(screen.getByRole('button', { name: action }));
+      expect(mockedPush).toHaveBeenLastCalledWith(route);
+      await fireEvent.press(screen.getByRole('button', { name: 'Build your own' }));
+      expect(mockedPush).toHaveBeenLastCalledWith('/build');
+    });
   });
 
   test('shows a loading card while the list is on its way', async () => {

@@ -1,12 +1,24 @@
 import { useNetworkState } from 'expo-network';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
-import { Camera, ChevronRight, ImageIcon, X } from 'lucide-react-native';
+import { Camera, ChevronRight, EyeOff, ImageIcon, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { useAuth } from '../../auth/AuthProvider';
 import { ClosetGrid, type LeadingTile } from '../../closet/ClosetGrid';
 import { useCloset, usePendingPolling } from '../../closet/ClosetProvider';
-import { categoryCounts, type ColorFilter, firstOutfitProgress, hasAnyColor, isActive, toGridItems, reviewQueue, slotCounts } from '../../closet/closetSelectors';
+import { useFirstOutfitNote } from '../../closet/firstOutfitNote';
+import {
+  categoryCounts,
+  type ColorFilter,
+  firstOutfitProgress,
+  hasAnyColor,
+  isActive,
+  isSuggestable,
+  toGridItems,
+  reviewQueue,
+  slotCounts,
+} from '../../closet/closetSelectors';
 import { GARMENT_CATEGORIES, PALETTE_HEX, SLOTS, type GarmentCategory, type Slot } from '../../closet/catalog';
 import { DiarySegment } from '../../closet/DiarySegment';
 import { SavedSegment } from '../../closet/SavedSegment';
@@ -79,6 +91,28 @@ function PerfFixtureCloset({ baseUrl }: { baseUrl: string }): React.JSX.Element 
   );
 }
 
+/** Where the goal card was, once the closet makes an outfit: a link to Today and its dismiss. */
+function FirstOutfitNote({ onOpen, onDismiss }: { onOpen: () => void; onDismiss: () => void }): React.JSX.Element {
+  const { t } = useI18n();
+  const label = t('closet.firstOutfit.ready');
+  return (
+    <View style={styles.note}>
+      <Pressable accessibilityRole="link" accessibilityLabel={label} onPress={onOpen} style={styles.noteLink}>
+        <Text style={styles.bannerText}>{label}</Text>
+        <ChevronRight size={18} color={colors.accentText} />
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('closet.firstOutfit.dismiss')}
+        onPress={onDismiss}
+        style={styles.noteDismiss}
+      >
+        <X size={16} color={colors.accentText} />
+      </Pressable>
+    </View>
+  );
+}
+
 function ReviewBanner({ count }: { count: number }): React.JSX.Element {
   const { t } = useI18n();
   const label = t(pluralKey('closet.reviewBanner', count), { count });
@@ -127,20 +161,45 @@ function ColorFilterChip({ filter, onClear }: { filter: ColorFilter; onClear: ()
   );
 }
 
+/** The chip over Today's "See excluded pieces": the grid shows only pieces out of suggestions. */
+function ExcludedFilterChip({ onClear }: { onClear: () => void }): React.JSX.Element {
+  const { t } = useI18n();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t('closet.excludedFilter.clear')}
+      hitSlop={CHIP_SLOP}
+      onPress={onClear}
+      style={styles.colorChip}
+    >
+      <EyeOff size={14} color={colors.accentText} />
+      <Text style={styles.colorChipText}>{t('closet.excludedFilter')}</Text>
+      <X size={14} color={colors.accentText} />
+    </Pressable>
+  );
+}
+
 function ItemsSegment({
   tabs,
+  filter,
+  onFilterChange,
   colorFilter,
   onClearColor,
+  excludedOnly,
+  onClearExcluded,
 }: {
   tabs: React.ReactNode;
+  filter: Slot | 'all';
+  onFilterChange: (next: Slot | 'all') => void;
   colorFilter: ColorFilter | null;
   onClearColor: () => void;
+  excludedOnly: boolean;
+  onClearExcluded: () => void;
 }): React.JSX.Element {
   const { t } = useI18n();
   const insets = useScreenContentInsets();
   const { garments, thumbUrls, status } = useCloset();
   const queue = useUploadQueue();
-  const [filter, setFilter] = useState<Slot | 'all'>('all');
   const [category, setCategory] = useState<GarmentCategory | 'all'>('all');
 
   // A pending garment joins the review queue once stale (10 minutes), so the clock ticks the banner.
@@ -149,11 +208,19 @@ function ItemsSegment({
 
   const activeCount = useMemo(() => garments.filter(isActive).length, [garments]);
   const firstOutfit = useMemo(() => firstOutfitProgress(garments), [garments]);
+  const { userId } = useAuth();
+  const note = useFirstOutfitNote(userId, firstOutfit.complete, status !== 'loading');
+  const { dismiss: dismissNote } = note;
+  const openToday = useCallback(() => {
+    dismissNote();
+    router.push('/');
+  }, [dismissNote]);
+  const shown = useMemo(() => (excludedOnly ? garments.filter((g) => !isSuggestable(g)) : garments), [garments, excludedOnly]);
   const colorSet = useMemo(() => (colorFilter === null ? undefined : new Set(colorFilter.colors)), [colorFilter]);
-  // The chips count what the color filter leaves, so "All" matches the grid.
+  // The chips count what the color and excluded filters leave, so "All" matches the grid.
   const visible = useMemo(
-    () => (colorSet === undefined ? garments : garments.filter((g) => hasAnyColor(g, colorSet))),
-    [garments, colorSet],
+    () => (colorSet === undefined ? shown : shown.filter((g) => hasAnyColor(g, colorSet))),
+    [shown, colorSet],
   );
   const visibleCount = useMemo(() => visible.filter(isActive).length, [visible]);
   const counts = useMemo(() => new Map(Object.entries(slotCounts(visible))), [visible]);
@@ -167,8 +234,8 @@ function ItemsSegment({
   const activeCategory = category !== 'all' && !categories.includes(category) ? 'all' : category;
   const items = useMemo(
     () =>
-      toGridItems(garments, thumbUrls, activeFilter, t, colorSet, activeCategory === 'all' ? undefined : activeCategory),
-    [garments, thumbUrls, activeFilter, t, colorSet, activeCategory],
+      toGridItems(shown, thumbUrls, activeFilter, t, colorSet, activeCategory === 'all' ? undefined : activeCategory),
+    [shown, thumbUrls, activeFilter, t, colorSet, activeCategory],
   );
   const categoryOptions = useMemo(
     () => [
@@ -194,12 +261,15 @@ function ItemsSegment({
     return options;
   }, [counts, visibleCount, t]);
 
-  const onChipChange = useCallback((next: (Slot | 'all')[]) => {
-    // Tapping the selected chip clears a single-select ChipGroup; that means "All" here.
-    setFilter(next[0] ?? 'all');
-    // Another slot has other categories: the category filter starts over.
-    setCategory('all');
-  }, []);
+  const onChipChange = useCallback(
+    (next: (Slot | 'all')[]) => {
+      // Tapping the selected chip clears a single-select ChipGroup; that means "All" here.
+      onFilterChange(next[0] ?? 'all');
+      // Another slot has other categories: the category filter starts over.
+      setCategory('all');
+    },
+    [onFilterChange],
+  );
 
   const { retryFailed, discardFailed } = queue;
   const showFailedOptions = useCallback(() => {
@@ -232,11 +302,14 @@ function ItemsSegment({
       {status === 'loading' && garments.length === 0 ? (
         // The first read on a fresh launch: a spinner, not the empty closet's goal card.
         <ActivityIndicator accessibilityLabel={t('closet.loading')} color={colors.accent} style={styles.loading} />
-      ) : firstOutfit.complete ? null : (
+      ) : firstOutfit.complete ? (
+        note.visible ? <FirstOutfitNote onOpen={openToday} onDismiss={dismissNote} /> : null
+      ) : (
         <GoalCard progress={firstOutfit} />
       )}
       {reviewCount > 0 ? <ReviewBanner count={reviewCount} /> : null}
       {colorFilter === null ? null : <ColorFilterChip filter={colorFilter} onClear={onClearColor} />}
+      {excludedOnly ? <ExcludedFilterChip onClear={onClearExcluded} /> : null}
       {activeCount > 0 ? (
         // One row that scrolls sideways rather than wrapping under the header.
         <ScrollView
@@ -319,7 +392,7 @@ function RealCloset(): React.JSX.Element {
   const { t } = useI18n();
   const focused = useIsFocused();
   const [segment, setSegment] = useState<Segment>('items');
-  const { segment: requested } = useLocalSearchParams<{ segment?: string }>();
+  const { segment: requested, slot, show } = useLocalSearchParams<{ segment?: string; slot?: string; show?: string }>();
   const opened = SEGMENTS.find((value) => value === requested);
   if (opened !== undefined && opened !== segment) {
     // Storing derived state during render (React's documented pattern); the effect clears the param.
@@ -328,7 +401,27 @@ function RealCloset(): React.JSX.Element {
   useEffect(() => {
     if (opened !== undefined) router.setParams({ segment: undefined });
   }, [opened]);
+  const [filter, setFilter] = useState<Slot | 'all'>('all');
   const [colorFilter, setColorFilter] = useState<ColorFilter | null>(null);
+  const [excludedOnly, setExcludedOnly] = useState(false);
+  // Today's way out of an empty list: Items on one slot (`?slot=`) or on the pieces out of
+  // suggestions (`?show=excluded`), each with the other filters cleared.
+  const openedSlot = SLOTS.find((value) => value === slot);
+  const openedExcluded = show === 'excluded';
+  if (openedSlot !== undefined && (segment !== 'items' || filter !== openedSlot || excludedOnly || colorFilter !== null)) {
+    setSegment('items');
+    setFilter(openedSlot);
+    setExcludedOnly(false);
+    setColorFilter(null);
+  } else if (openedExcluded && (segment !== 'items' || filter !== 'all' || !excludedOnly || colorFilter !== null)) {
+    setSegment('items');
+    setFilter('all');
+    setExcludedOnly(true);
+    setColorFilter(null);
+  }
+  useEffect(() => {
+    if (openedSlot !== undefined || openedExcluded) router.setParams({ slot: undefined, show: undefined });
+  }, [openedSlot, openedExcluded]);
   // Polls pending extractions whichever segment shows, so Items is current on return.
   usePendingPolling(focused);
 
@@ -339,11 +432,24 @@ function RealCloset(): React.JSX.Element {
   const clearColor = useCallback(() => {
     setColorFilter(null);
   }, []);
+  const clearExcluded = useCallback(() => {
+    setExcludedOnly(false);
+  }, []);
 
   const tabs = <ClosetTabs value={segment} onChange={setSegment} />;
 
   if (segment === 'items') {
-    return <ItemsSegment tabs={tabs} colorFilter={colorFilter} onClearColor={clearColor} />;
+    return (
+      <ItemsSegment
+        tabs={tabs}
+        filter={filter}
+        onFilterChange={setFilter}
+        colorFilter={colorFilter}
+        onClearColor={clearColor}
+        excludedOnly={excludedOnly}
+        onClearExcluded={clearExcluded}
+      />
+    );
   }
   return (
     <Screen title={t('screen.closet')}>
@@ -430,5 +536,29 @@ const styles = StyleSheet.create({
     color: colors.accentText,
     fontSize: fontSizes.body,
     fontWeight: '700',
+  },
+  note: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: radii.cell,
+    borderWidth: 1,
+    borderColor: colors.tintBorder,
+    backgroundColor: colors.tint,
+  },
+  noteLink: {
+    flex: 1,
+    minHeight: layout.minHitTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingLeft: 14,
+    paddingVertical: 10,
+  },
+  noteDismiss: {
+    minWidth: layout.minHitTarget,
+    minHeight: layout.minHitTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

@@ -6,11 +6,13 @@ import { AccessibilityInfo } from 'react-native';
 
 import ReviewScreen from '../app/review';
 import { usePendingPolling } from '../closet/ClosetProvider';
+import { firstOutfitNoteKey } from '../closet/firstOutfitNote';
 import { confirmReview, type Garment } from '../closet/garmentRepository';
+import { kvGet, kvRemove } from '../lib/kv';
 import { garment } from '../test/garmentFixture';
 
 jest.mock('expo-router', () => ({
-  router: { back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => true) },
+  router: { back: jest.fn(), replace: jest.fn(), dismissTo: jest.fn(), canGoBack: jest.fn(() => true) },
   useIsFocused: jest.fn(() => true),
 }));
 
@@ -272,6 +274,47 @@ test("an empty queue shows the caught-up state, whose button goes back", async (
   await fireEvent.press(screen.getByRole('button', { name: 'Back to closet' }));
   expect(router.back).toHaveBeenCalled();
   expect(router.replace).not.toHaveBeenCalled();
+});
+
+describe('caught up with a closet that makes an outfit', () => {
+  const reviewed = { extraction_status: 'done', reviewed_at: '2026-11-08T12:30:00.000Z' } as const;
+  const outfitCloset = (): Garment[] => [
+    garment({ ...reviewed, id: 'top', category: 't_shirt' }),
+    garment({ ...reviewed, id: 'bottom', category: 'jeans' }),
+    garment({ ...reviewed, id: 'shoes', category: 'sneakers' }),
+  ];
+
+  beforeEach(() => {
+    kvRemove(firstOutfitNoteKey('user-1'));
+  });
+
+  test('offers Today first, and marks the closet note as seen', async () => {
+    mockCloset.garments = outfitCloset();
+    await render(<ReviewScreen />);
+
+    expect(screen.getByText('Your closet can make an outfit now. Today has one ready.')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: "See today's outfit" }));
+    expect(router.dismissTo).toHaveBeenCalledWith('/');
+    expect(kvGet(firstOutfitNoteKey('user-1'))).toBe('done');
+  });
+
+  test('keeps "Back to closet" as the second button', async () => {
+    mockCloset.garments = outfitCloset();
+    await render(<ReviewScreen />);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Back to closet' }));
+    expect(router.back).toHaveBeenCalled();
+    expect(router.dismissTo).not.toHaveBeenCalled();
+  });
+
+  test('a donated pair of shoes leaves the closet without an outfit: only "Back to closet"', async () => {
+    mockCloset.garments = outfitCloset().map((g) => (g.id === 'shoes' ? { ...g, status: 'donated' } : g));
+    await render(<ReviewScreen />);
+
+    expect(screen.getByText("You're all caught up")).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: "See today's outfit" })).not.toBeOnTheScreen();
+    expect(screen.getByText('New garments show up here once the AI has read them.')).toBeOnTheScreen();
+  });
 });
 
 test('a deep-linked caught-up screen with no history lands on the closet', async () => {

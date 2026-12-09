@@ -9,6 +9,7 @@ import type { Occasion } from '../closet/catalog';
 import { useCloset } from '../closet/ClosetProvider';
 import { useI18n } from '../i18n';
 import type { RequestError } from '../lib/requestResult';
+import { markReminderPromptDue } from '../reminder/reminderPrompt';
 import { deleteWear } from '../stats/wearsRepository';
 import { announceForAccessibility } from '../ui/a11y';
 import { logWear } from './outfitRepository';
@@ -114,6 +115,8 @@ export function useWearLog(day: string): WearLog {
         wearIds.current.delete(key);
         markWorn(garmentIds);
         if (outcome.status === 'logged') void refresh();
+        // The first wear is when a daily reminder makes sense; Today asks once.
+        if (userId !== null) markReminderPromptDue(userId);
       }
       if (!mounted.current) return outcome.status;
       setBusy(false);
