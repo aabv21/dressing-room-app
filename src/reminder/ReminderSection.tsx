@@ -11,17 +11,11 @@ import { ChipGroup } from '../ui/ChipGroup';
 import { OpenSettingsLink } from '../ui/OpenSettingsLink';
 import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { scheduleReminder, turnOffReminder, turnOnReminder } from './dailyReminder';
-import { useReminderSettings, writeReminder, type ReminderTime } from './reminderStore';
+import { markReminderPromptAsked } from './reminderPrompt';
+import { formatReminderTime, useReminderSettings, writeReminder, type ReminderTime } from './reminderStore';
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 const MINUTES = Array.from({ length: 12 }, (_, step) => step * 5);
-
-/** "7:30 AM" / "7:30 a. m.", in the app's language. */
-export function formatReminderTime(time: ReminderTime, locale: Locale): string {
-  return new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(
-    new Date(2000, 0, 1, time.hour, time.minute),
-  );
-}
 
 function hourLabel(hour: number, locale: Locale): string {
   return new Intl.DateTimeFormat(locale, { hour: 'numeric' }).format(new Date(2000, 0, 1, hour));
@@ -92,6 +86,8 @@ export function ReminderSection({ userId }: { userId: string }): React.JSX.Eleme
   }
 
   async function toggle(next: boolean): Promise<void> {
+    // Either answer here is the one Today's one-time offer would ask for.
+    markReminderPromptAsked(userId);
     setProblem(null);
     setPending(next);
     if (!next) {

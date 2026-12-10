@@ -198,10 +198,10 @@ password_requirements = ""
 # rp_origins = ["http://127.0.0.1:3000"]
 
 [auth.rate_limit]
-# NOTE: `requestPasswordReset` reports `over_email_send_rate_limit` as success (a code was already
-# sent), but GoTrue returns that same code when this project-wide hourly email cap is reached, so
-# a user past the cap is told a code is on its way when none is. The owner runbook sets
-# this (and the hosted SMTP sending limits) generously for the family's real usage.
+# GoTrue answers `over_email_send_rate_limit` both at this project-wide hourly cap and inside an
+# address's resend window; `requestPasswordReset` tells them apart by GoTrue's wording, so past the
+# cap the reset screen says "Too many codes sent". Locally the cap never applies (GoTrue skips it with
+# confirmations off). The owner runbook sets this (and the hosted SMTP limits) for the family's usage.
 # Number of emails that can be sent per hour. Requires auth.email.smtp to be enabled.
 email_sent = 2
 # Number of SMS messages that can be sent per hour. Requires auth.sms to be enabled.

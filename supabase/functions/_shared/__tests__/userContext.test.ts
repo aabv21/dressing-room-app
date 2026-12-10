@@ -7,7 +7,9 @@ import {
   cacheRead,
   consumeQuota,
   getLocalWeather,
+  DISMISSED_PAGE,
   isIsoDate,
+  loadDismissed,
   loadGarments,
   loadProfile,
   mapLimit,
@@ -330,6 +332,60 @@ describe('loadProfile and loadGarments', () => {
   });
 });
 
+describe('loadDismissed', () => {
+  const keyOf = (n: number): string => `${GARMENT_A},${String(n).padStart(12, '0').replace(/^/, '00000000-0000-4000-8000-')}`;
+
+  /** A PostgREST `dismissed_outfits` read over `total` rows that honors limit and offset, capped at `maxRows`. */
+  function dismissedTable(total: number, maxRows = DISMISSED_PAGE) {
+    return fakeFetch(({ url }) => {
+      const offset = Number(url.searchParams.get('offset') ?? '0');
+      const limit = Math.min(Number(url.searchParams.get('limit') ?? String(maxRows)), maxRows);
+      const end = Math.min(total, offset + limit);
+      return json(200, Array.from({ length: Math.max(0, end - offset) }, (_, i) => ({ outfit_key: keyOf(offset + i) })));
+    });
+  }
+
+  test('reads every page, not only the first 1,000 rows', async () => {
+    const { fetch, calls } = dismissedTable(2500);
+
+    const keys = await loadDismissed(ENV, fetch, AUTH);
+
+    expect(keys.size).toBe(2500);
+    expect(keys.has(keyOf(2499))).toBe(true);
+    expect(calls.map(({ url }) => url.searchParams.get('offset'))).toEqual(['0', '1000', '2000', '2500']);
+    for (const { url, headers } of calls) {
+      expect(url.pathname).toBe('/rest/v1/dismissed_outfits');
+      expect(url.searchParams.get('select')).toBe('outfit_key');
+      expect(url.searchParams.get('order')).toBe('outfit_key');
+      expect(url.searchParams.get('limit')).toBe(String(DISMISSED_PAGE));
+      expect(headers.get('authorization')).toBe(AUTH);
+    }
+  });
+
+  test('a smaller server cap still reads everything, paging by the rows received', async () => {
+    const { fetch } = dismissedTable(1200, 500);
+
+    expect((await loadDismissed(ENV, fetch, AUTH)).size).toBe(1200);
+  });
+
+  test('no dismissals is one request', async () => {
+    const { fetch, calls } = dismissedTable(0);
+
+    expect((await loadDismissed(ENV, fetch, AUTH)).size).toBe(0);
+    expect(calls).toHaveLength(1);
+  });
+
+  test('a failed page throws, so the caller answers 500 instead of suggesting dismissed outfits', async () => {
+    let n = 0;
+    const { fetch } = fakeFetch(() => {
+      n += 1;
+      return n === 1 ? json(200, Array.from({ length: DISMISSED_PAGE }, (_, i) => ({ outfit_key: keyOf(i) }))) : json(500, {});
+    });
+
+    await expect(loadDismissed(ENV, fetch, AUTH)).rejects.toThrow();
+  });
+});
+
 describe('getLocalWeather', () => {
   const MADRID = { city_name: 'Madrid', city_lat: 40.4168, city_lon: -3.7038 };
 
@@ -379,7 +435,7 @@ describe('getLocalWeather', () => {
       throw new Error(`unexpected ${call.url.href}`);
     });
     const located = await getLocalWeather(ENV, fetch, { city_name: 'Buenos Aires', city_lat: null, city_lon: null }, NOW);
-    expect(located).toEqual({ weather: RAINY_COLD, lat: -34.6 });
+    expect(located).toEqual({ weather: RAINY_COLD, lat: -34.6, failed: false });
     expect(calls.find((call) => call.url.pathname === '/v1/search')?.url.searchParams.get('name')).toBe('Buenos Aires');
     expect(calls.find((call) => call.url.pathname === '/v1/forecast')?.url.searchParams.get('latitude')).toBe('-34.6');
     expect(calls.find((call) => call.url.pathname === '/rest/v1/weather_cache')?.url.searchParams.get('location_key')).toBe(
@@ -393,8 +449,30 @@ describe('getLocalWeather', () => {
       if (call.url.pathname === '/v1/search') return json(200, { results: [] });
       throw new Error(`unexpected ${call.url.href}`);
     });
-    expect((await getLocalWeather(ENV, fetch, { city_name: 'Nowhere', city_lat: null, city_lon: null }, NOW)).weather).toBeNull();
+    const answer = await getLocalWeather(ENV, fetch, { city_name: 'Nowhere', city_lat: null, city_lon: null }, NOW);
+    expect(answer.weather).toBeNull();
+    // A city the geocoder doesn't know won't be found an hour later either.
+    expect(answer.failed).toBe(false);
     expect(calls.some((call) => call.url.pathname === '/v1/forecast')).toBe(false);
+  });
+
+  test.each([
+    ['answers 504', () => json(504, {})],
+    ['is unreachable or times out', () => Promise.reject(new TypeError('fetch failed'))],
+  ])('a geocoder that %s gives null marked failed, with no forecast call', async (_label, geocode) => {
+    const { fetch, calls } = fakeFetch((call) => {
+      if (call.url.pathname === '/rest/v1/weather_cache') return json(200, []);
+      if (call.url.pathname === '/v1/search') return geocode();
+      throw new Error(`unexpected ${call.url.href}`);
+    });
+    const answer = await getLocalWeather(ENV, fetch, { city_name: 'Lima', city_lat: null, city_lon: null }, NOW);
+    expect(answer).toEqual({ weather: null, lat: null, failed: true });
+    expect(calls.some((call) => call.url.pathname === '/v1/forecast')).toBe(false);
+  });
+
+  test('a cache hit is not failed', async () => {
+    const { fetch } = fakeFetch(() => json(200, [{ payload: { weather: RAINY_COLD, lat: 40.42, lon: -3.7 } }]));
+    expect((await getLocalWeather(ENV, fetch, MADRID, NOW)).failed).toBe(false);
   });
 
   test('no city gives null with no call at all', async () => {
@@ -404,6 +482,7 @@ describe('getLocalWeather', () => {
     expect(await getLocalWeather(ENV, fetch, { city_name: null, city_lat: null, city_lon: null }, NOW)).toEqual({
       weather: null,
       lat: null,
+      failed: false,
     });
     expect(calls).toHaveLength(0);
   });
@@ -418,7 +497,7 @@ describe('getLocalWeather', () => {
       if (call.url.pathname === '/v1/forecast') return forecast();
       throw new Error(`unexpected ${call.url.href}`);
     });
-    expect((await getLocalWeather(ENV, fetch, MADRID, NOW)).weather).toBeNull();
+    expect(await getLocalWeather(ENV, fetch, MADRID, NOW)).toEqual({ weather: null, lat: 40.4168, failed: true });
     expect(calls.some((call) => call.method === 'POST')).toBe(false);
   });
 

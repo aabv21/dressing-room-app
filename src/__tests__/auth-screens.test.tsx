@@ -429,6 +429,18 @@ describe('ForgotPasswordScreen', () => {
     expect(await screen.findByLabelText('Code')).toBeTruthy();
   });
 
+  test('step 1: past the email cap, the reason shows under the email field and the screen stays on step 1', async () => {
+    mockedRequestPasswordReset.mockResolvedValue({ ok: false, error: 'auth.error.tooManyCodes' });
+    await render(<ForgotPasswordScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'reset@example.com');
+    await fireEvent.press(screen.getByRole('button', { name: 'Send code' }));
+
+    const emailField = screen.getByTestId('forgot-password-email-container');
+    expect(await within(emailField).findByText('Too many codes sent. Try again in a while.')).toBeOnTheScreen();
+    expect(screen.queryByLabelText('Code')).toBeNull();
+  });
+
   test('step 1 has a back-to-sign-in control', async () => {
     await render(<ForgotPasswordScreen />);
 

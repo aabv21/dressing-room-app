@@ -40,18 +40,22 @@ export async function signInWithEmail(email: string, password: string, client: C
   return { ok: true };
 }
 
+/** GoTrue's wording when the address asked again within `[auth.email].max_frequency`. */
+const RESEND_WINDOW = /only request this after/i;
+
 /**
- * `{ ok: true }` for an unknown email (Supabase never reveals one) and for `over_email_send_rate_limit`
- * (a code was already sent recently); other failures, e.g. `over_request_rate_limit`, surface.
- * NOTE: hitting the hourly cap `[auth.rate_limit].email_sent` also reads as sent; upgrade: split on distinct codes.
+ * `{ ok: true }` for an unknown email (Supabase never reveals one) and inside the address's resend
+ * window (a code went out moments ago). GoTrue sends the same `over_email_send_rate_limit` at the
+ * hourly cap `[auth.rate_limit].email_sent`, when nothing goes out: that, or any wording this app
+ * doesn't know, says too many codes. Other failures, e.g. `over_request_rate_limit`, surface.
  */
 export async function requestPasswordReset(email: string, client: Client = supabase): Promise<Result> {
   const { error } = await client.auth.resetPasswordForEmail(email);
-  const silencedCodes: ReadonlyArray<string | undefined> = ['user_not_found', 'over_email_send_rate_limit'];
-  if (error !== null && !silencedCodes.includes(error.code)) {
-    return { ok: false, error: toAuthErrorKey(error) };
+  if (error === null || error.code === 'user_not_found') return { ok: true };
+  if (error.code === 'over_email_send_rate_limit') {
+    return RESEND_WINDOW.test(error.message) ? { ok: true } : { ok: false, error: 'auth.error.tooManyCodes' };
   }
-  return { ok: true };
+  return { ok: false, error: toAuthErrorKey(error) };
 }
 
 /**

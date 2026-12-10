@@ -9,6 +9,7 @@ import type { Occasion } from '../closet/catalog';
 import { useCloset } from '../closet/ClosetProvider';
 import { useI18n } from '../i18n';
 import type { RequestError } from '../lib/requestResult';
+import { markReminderPromptDue } from '../reminder/reminderPrompt';
 import { deleteWear } from '../stats/wearsRepository';
 import { announceForAccessibility } from '../ui/a11y';
 import { logWear } from './outfitRepository';
@@ -34,6 +35,11 @@ function useScreenReader(): boolean {
     };
   }, []);
   return enabled;
+}
+
+/** The app's undo window right now (a wear here, a donation in Stats), so every undo lasts the same. */
+export function useUndoWindowMs(): number {
+  return useScreenReader() ? SCREEN_READER_UNDO_WINDOW_MS : UNDO_WINDOW_MS;
 }
 
 /** `ignored`: a wear was already sending, so this tap did nothing. */
@@ -72,8 +78,7 @@ export function useWearLog(day: string): WearLog {
   const [queued, setQueued] = useState<{ key: string; wearId: string } | null>(null);
   const [undoable, setUndoable] = useState<{ key: string; wearId: string } | null>(null);
   const [undoFailed, setUndoFailed] = useState<string | null>(null);
-  const screenReader = useScreenReader();
-  const undoWindow = screenReader ? SCREEN_READER_UNDO_WINDOW_MS : UNDO_WINDOW_MS;
+  const undoWindow = useUndoWindowMs();
   const wearIds = useRef(new Map<string, string>());
   const mounted = useRef(true);
   useEffect(() => {
@@ -114,6 +119,8 @@ export function useWearLog(day: string): WearLog {
         wearIds.current.delete(key);
         markWorn(garmentIds);
         if (outcome.status === 'logged') void refresh();
+        // The first wear is when a daily reminder makes sense; Today asks once.
+        if (userId !== null) markReminderPromptDue(userId);
       }
       if (!mounted.current) return outcome.status;
       setBusy(false);

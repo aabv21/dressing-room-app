@@ -1,7 +1,21 @@
 // Today: the weather (opens the city modal), the day's plan when there is one, an optional occasion,
 // and the day's outfit with "Another", "I'll wear it" and "How does it look?" (the rating).
-import { router, useIsFocused } from 'expo-router';
-import { CalendarDays, Check, Dices, Layers, Luggage, RotateCw, Share2, Shirt, Shuffle, Sparkles, WifiOff } from 'lucide-react-native';
+import { router, useIsFocused, type Href } from 'expo-router';
+import {
+  CalendarDays,
+  Camera,
+  Check,
+  Dices,
+  EyeOff,
+  Layers,
+  Luggage,
+  RotateCw,
+  Share2,
+  Shirt,
+  Shuffle,
+  Sparkles,
+  WifiOff,
+} from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -14,6 +28,7 @@ import type { RequestError } from '../../lib/requestResult';
 import { formatWeather, formatWeekday, orderPieces, pieceLabel } from '../../outfits/outfitDisplay';
 import { OutfitStack } from '../../outfits/OutfitStack';
 import { ShareOutfitSheet } from '../../outfits/ShareOutfitSheet';
+import { noOutfitCause, type NoOutfitCause } from '../../outfits/noOutfitCause';
 import { useLuckyList, useTodayOccasion } from '../../outfits/useLuckyList';
 import { UNDO_WINDOW_MS, useWearLog } from '../../outfits/useWearLog';
 import { dismissOutfit, resumeSuggesting, stopSuggesting, undismissOutfit } from '../../outfits/suggestionFeedback';
@@ -29,6 +44,7 @@ import { useWaitStage } from '../../ui/useWaitStage';
 import { PlannedTodayCard } from '../../planner/PlannedTodayCard';
 import { planFor, usePlans } from '../../planner/planCache';
 import { refreshPlans } from '../../planner/planStore';
+import { ReminderPromptCard } from '../../reminder/ReminderPromptCard';
 import { useDictation } from '../../voice/dictation';
 import { ListenButton } from '../../voice/ListenButton';
 import { MicButton } from '../../voice/MicButton';
@@ -300,6 +316,51 @@ function errorAction(error: AiError, t: ReturnType<typeof useI18n>['t'], reload:
   return { label: t('today.retry'), tone: 'commit', icon: RotateCw, onPress: reload };
 }
 
+const NO_BASE_KEY = { top: 'today.noOutfit.noTop', bottom: 'today.noOutfit.noBottom', both: 'today.noOutfit.noBase' } as const;
+const UNAVAILABLE_KEYS = {
+  top: { message: 'today.noOutfit.topsUnavailable', action: 'today.noOutfit.seeTops' },
+  bottom: { message: 'today.noOutfit.bottomsUnavailable', action: 'today.noOutfit.seeBottoms' },
+  one_piece: { message: 'today.noOutfit.onePiecesUnavailable', action: 'today.noOutfit.seeOnePieces' },
+} as const;
+
+/** The sentence for an empty list's cause and the one action that can fix it (docs/app.md#outfits-srcoutfits). */
+function noOutfitCopy(cause: NoOutfitCause, t: ReturnType<typeof useI18n>['t']): { message: string; action: CtaAction } {
+  const go = (label: string, href: Href, icon: CtaAction['icon']): CtaAction => ({
+    label,
+    tone: 'commit',
+    ...(icon === undefined ? {} : { icon }),
+    onPress: () => {
+      router.push(href);
+    },
+  });
+  const add = go(t('today.noOutfit.add'), '/camera', Camera);
+  switch (cause.kind) {
+    case 'no_shoes':
+      return { message: t('today.noOutfit.noShoes'), action: add };
+    case 'shoes_unavailable':
+      return {
+        message: t('today.noOutfit.shoesUnavailable'),
+        action: go(t('today.noOutfit.seeShoes'), { pathname: '/closet', params: { slot: 'shoes' } }, Shirt),
+      };
+    case 'no_base': {
+      const [only, ...rest] = cause.missing;
+      return { message: t(NO_BASE_KEY[only === undefined || rest.length > 0 ? 'both' : only]), action: add };
+    }
+    case 'base_unavailable': {
+      const keys = UNAVAILABLE_KEYS[cause.slot];
+      return {
+        message: t(keys.message),
+        action: go(t(keys.action), { pathname: '/closet', params: { slot: cause.slot } }, Shirt),
+      };
+    }
+    case 'all_excluded':
+      return {
+        message: t('today.noOutfit.allExcluded'),
+        action: go(t('today.noOutfit.seeExcluded'), { pathname: '/closet', params: { show: 'excluded' } }, EyeOff),
+      };
+  }
+}
+
 export default function TodayScreen(): React.JSX.Element {
   const { t, locale } = useI18n();
   const [occasion, setOccasion] = useTodayOccasion();
@@ -499,7 +560,24 @@ export default function TodayScreen(): React.JSX.Element {
     body = <Message>{t(`today.error.${error}`)}</Message>;
     primary = errorAction(error, t, lucky.reload);
   } else if (outfit === undefined) {
-    body = <Message>{occasion === null ? t('today.empty') : t('today.empty.occasion')}</Message>;
+    const buildOwn = (tone: CtaAction['tone']): CtaAction => ({
+      label: t('today.buildOwn'),
+      tone,
+      icon: Layers,
+      onPress: () => {
+        router.push('/build');
+      },
+    });
+    const cause = noOutfitCause(garments);
+    if (cause === null) {
+      body = <Message>{occasion === null ? t('today.empty') : t('today.empty.occasion')}</Message>;
+      primary = buildOwn('commit');
+    } else {
+      const copy = noOutfitCopy(cause, t);
+      body = <Message>{copy.message}</Message>;
+      primary = copy.action;
+      secondary = buildOwn('ghost');
+    }
   } else {
     const logged = wearLog.isLogged(outfit.garmentIds);
     const { garmentIds } = outfit;
@@ -645,6 +723,7 @@ export default function TodayScreen(): React.JSX.Element {
       ) : null}
       {lucky.offline ? <OfflineNote /> : null}
       {body}
+      {userId === null ? null : <ReminderPromptCard userId={userId} />}
       <PlanLinks />
       {notice === undefined ? null : <View style={{ height: NOTICE_ROOM * noticeRows }} />}
     </Screen>

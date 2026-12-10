@@ -1,13 +1,15 @@
 // The review queue: AI-filled garments one at a time, asking only what the AI doubted (`fieldsToAsk`).
 import { LinearGradient } from 'expo-linear-gradient';
-import { useIsFocused } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { Check } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { useAuth } from '../auth/AuthProvider';
 import { GARMENT_FIELDS, type ClothingType, type GarmentField } from '../closet/catalog';
 import { useCloset, usePendingPolling } from '../closet/ClosetProvider';
-import { fieldsToAsk, isStalePending, reviewQueue, sureGarments } from '../closet/closetSelectors';
+import { fieldsToAsk, firstOutfitProgress, isStalePending, reviewQueue, sureGarments } from '../closet/closetSelectors';
+import { markFirstOutfitNoteDone } from '../closet/firstOutfitNote';
 import { ConfirmedRow, FieldEditor, fieldValuesOf } from '../closet/GarmentFields';
 import { confirmReview, type Garment } from '../closet/garmentRepository';
 import { GarmentPhoto } from '../closet/GarmentPhoto';
@@ -181,9 +183,12 @@ function ReviewCard(props: {
   );
 }
 
-function CaughtUp(): React.JSX.Element {
+/** Once the closet makes an outfit (the closet's goal rule), Today comes first. */
+function CaughtUp({ outfitReady }: { outfitReady: boolean }): React.JSX.Element {
   const { t } = useI18n();
+  const { userId } = useAuth();
   const insets = useScreenContentInsets('none');
+  const back = { label: t('review.done.back'), onPress: leaveToCloset };
   return (
     <LinearGradient colors={gradients.background} style={styles.fill}>
       <View style={[styles.content, { paddingTop: insets.top }]}>
@@ -193,17 +198,25 @@ function CaughtUp(): React.JSX.Element {
         </View>
         <View style={styles.caughtUp}>
           <Text style={styles.caughtUpTitle}>{t('review.done.title')}</Text>
-          <Text style={styles.caughtUpBody}>{t('review.done.body')}</Text>
+          <Text style={styles.caughtUpBody}>{t(outfitReady ? 'review.done.bodyReady' : 'review.done.body')}</Text>
         </View>
       </View>
-      <AnchoredCta
-        chrome="none"
-        primary={{
-          label: t('review.done.back'),
-          tone: 'commit',
-          onPress: leaveToCloset,
-        }}
-      />
+      {outfitReady ? (
+        <AnchoredCta
+          chrome="none"
+          secondary={{ ...back, tone: 'ghost' }}
+          primary={{
+            label: t('review.done.today'),
+            tone: 'commit',
+            onPress: () => {
+              if (userId !== null) markFirstOutfitNoteDone(userId);
+              router.dismissTo('/');
+            },
+          }}
+        />
+      ) : (
+        <AnchoredCta chrome="none" primary={{ ...back, tone: 'commit' }} />
+      )}
     </LinearGradient>
   );
 }
@@ -227,6 +240,7 @@ export default function ReviewScreen(): React.JSX.Element {
     () => reviewQueue(garments, now).filter((g) => !confirmed.has(g.id)),
     [garments, now, confirmed],
   );
+  const outfitReady = useMemo(() => firstOutfitProgress(garments).complete, [garments]);
   let position = 0;
   if (pinned !== null) {
     const found = queue.findIndex((g) => g.id === pinned.id);
@@ -302,7 +316,7 @@ export default function ReviewScreen(): React.JSX.Element {
   }, [sure, replaceLocal, onConfirmed, t]);
 
   if (current === undefined) {
-    return <CaughtUp />;
+    return <CaughtUp outfitReady={outfitReady} />;
   }
 
   return (

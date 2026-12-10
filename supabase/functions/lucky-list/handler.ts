@@ -18,8 +18,9 @@ import {
   wornThisWeek,
 } from '../_shared/outfitRules.ts';
 import {
-  cacheGet,
+  cacheFresh,
   cachePut,
+  cacheRead,
   consumeQuota,
   getLocalWeather,
   isIsoDate,
@@ -55,8 +56,11 @@ export type LuckyResponse =
 
 type OkResponse = Extract<LuckyResponse, { kind: 'ok' }>;
 
-/** The response plus the internal `degraded` marker (a failed or skipped rating or forecast), stripped before answering. */
-type CachedLucky = OkResponse & { degraded: boolean };
+/**
+ * The response plus the internal markers, stripped before answering: `degraded` (a failed or skipped
+ * rating or forecast) and `weatherFailed` (ranked without weather because a weather call failed).
+ */
+type CachedLucky = OkResponse & { degraded: boolean; weatherFailed: boolean };
 
 type Outcome = 'cached' | 'too_small' | 'ranked' | 'degraded' | 'empty' | 'over_quota' | 'invalid' | 'error';
 
@@ -71,6 +75,11 @@ const RANK_BUDGET_MS = 15_000;
 /** "Not for me" filters a cached list; only when fewer than this many outfits are left is it ranked again. */
 const MIN_FILTERED_OUTFITS = 3;
 const CACHE_VERSION = 3;
+/**
+ * A list ranked without weather (a geocode or forecast call failed) is ranked again once a request
+ * has the weather and the list is this old; while the weather still fails it keeps the degraded hour.
+ */
+export const WEATHER_RETRY_TTL_MS = 15 * 60 * 1000;
 
 type LuckyInput = { date: string; occasion: Occasion | null };
 
@@ -258,7 +267,7 @@ function selectForRanking(candidates: readonly Outfit[], date: string): Outfit[]
   return sorted.filter(({ index }) => chosen.has(index)).map(({ outfit }) => outfit);
 }
 
-/** The cached list without the internal `degraded` marker. */
+/** The cached list without the internal `degraded` and `weatherFailed` markers. */
 function withoutMarker(result: CachedLucky): OkResponse {
   return { kind: result.kind, weather: result.weather, outfits: result.outfits };
 }
@@ -280,7 +289,7 @@ export async function handleLucky(request: Request, deps: LuckyDeps): Promise<Re
       loadDismissed(env, fetchFn, auth),
     ]);
     // Fetched before the size check: the Today screen shows the weather even for a small closet.
-    const { weather, lat } = await getLocalWeather(env, fetchFn, {
+    const { weather, lat, failed: weatherFailed } = await getLocalWeather(env, fetchFn, {
       city_name: profile?.city_name ?? null,
       city_lat: profile?.city_lat ?? null,
       city_lon: profile?.city_lon ?? null,
@@ -291,7 +300,11 @@ export async function handleLucky(request: Request, deps: LuckyDeps): Promise<Re
 
     const key = await cacheKey(garments, profile, input);
     const closet = new Map(garments.map((garment) => [garment.id, garment]));
-    const hit = fromCache(await cacheGet(env, fetchFn, 'lucky_cache', userId, key), closet, input.date, weather);
+    const row = await cacheRead(env, fetchFn, 'lucky_cache', userId, key);
+    // Re-ranking without weather again would only spend quota, so only this request's weather makes it stale.
+    const retry = isRecord(row?.result) && row.result.weatherFailed === true && weather !== null;
+    const maxAge = retry ? WEATHER_RETRY_TTL_MS : Number.POSITIVE_INFINITY;
+    const hit = row !== null && cacheFresh(row, Date.now(), maxAge) ? fromCache(row.result, closet, input.date, weather) : null;
     if (hit !== null) {
       const filtered = filterFeedback(hit, closet, dismissed);
       // A list short to begin with (a small closet) stays a hit; only "Not for me" thinning it re-ranks.
@@ -320,10 +333,8 @@ export async function handleLucky(request: Request, deps: LuckyDeps): Promise<Re
       { env, fetch: fetchFn, rand: deps.rand ?? Math.random, profile, occasion: input.occasion, weather, rules, startedAt },
       candidates,
     );
-    // Only a located city with no forecast is transient; recomputing an ungeocodable one hourly wastes quota.
-    // NOTE: a timed-out geocode looks ungeocodable, so its list is cached all day; upgrade: `getLocalWeather` reports why.
-    const weatherFailed = weather === null && lat !== null && locationOf(profile) !== null;
-    const result: CachedLucky = { kind: 'ok', weather, outfits: ranked, degraded: !complete || weatherFailed };
+    // A failed weather call is transient; a city the geocoder doesn't know isn't, and retrying it only spends quota.
+    const result: CachedLucky = { kind: 'ok', weather, outfits: ranked, degraded: !complete || weatherFailed, weatherFailed };
 
     await cachePut(env, fetchFn, 'lucky_cache', userId, key, result);
     const outcome: Outcome = result.degraded ? 'degraded' : ranked.length === 0 ? 'empty' : 'ranked';

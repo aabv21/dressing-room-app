@@ -2,8 +2,10 @@ import { act, renderHook } from '@testing-library/react-native';
 import { randomUUID } from 'expo-crypto';
 import { AccessibilityInfo } from 'react-native';
 
-import { kvRemove } from '../../lib/kv';
+import { kvGet, kvRemove } from '../../lib/kv';
 import type { RequestResult } from '../../lib/requestResult';
+import { markReminderPromptAsked, reminderPromptKey } from '../../reminder/reminderPrompt';
+import { reminderKey, writeReminder } from '../../reminder/reminderStore';
 import { deleteWear } from '../../stats/wearsRepository';
 import { logWear } from '../outfitRepository';
 import { flushWearQueue, queuedWears, wearQueueKey } from '../wearQueue';
@@ -339,5 +341,63 @@ describe('undo', () => {
     });
     expect(result.current.canUndo(OUTFIT)).toBe(false);
     expect(SCREEN_READER_UNDO_WINDOW_MS).toBe(15000);
+  });
+});
+
+describe('the daily reminder prompt', () => {
+  beforeEach(() => {
+    kvRemove(reminderPromptKey(USER));
+    kvRemove(reminderKey(USER));
+  });
+
+  test.each([
+    ['logged', { ok: true } as const],
+    ['queued', { ok: false, error: 'network' } as const],
+  ])('a %s wear makes it due', async (expected, answer) => {
+    send.mockResolvedValue(answer);
+    const { result } = await setup();
+    await act(async () => {
+      expect(await result.current.log(OUTFIT, null)).toBe(expected);
+    });
+
+    expect(kvGet(reminderPromptKey(USER))).toBe('due');
+  });
+
+  test('a reminder setting already stored (Profile was used, on or off) means the choice was seen', async () => {
+    send.mockResolvedValue({ ok: true });
+    writeReminder(USER, { enabled: false, hour: 6, minute: 30, notificationId: null, language: null });
+    const { result } = await setup();
+    await act(async () => {
+      await result.current.log(OUTFIT, null);
+    });
+
+    expect(kvGet(reminderPromptKey(USER))).toBeNull();
+  });
+
+  test('a failed wear leaves it alone', async () => {
+    send.mockResolvedValue({ ok: false, error: 'unknown' });
+    const { result } = await setup();
+    await act(async () => {
+      await result.current.log(OUTFIT, null);
+    });
+
+    expect(kvGet(reminderPromptKey(USER))).toBeNull();
+  });
+
+  test('with the reminder already on, or the prompt answered, nothing changes', async () => {
+    send.mockResolvedValue({ ok: true });
+    writeReminder(USER, { enabled: true, hour: 7, minute: 30, notificationId: 'reminder-1', language: 'en' });
+    const { result } = await setup();
+    await act(async () => {
+      await result.current.log(OUTFIT, null);
+    });
+    expect(kvGet(reminderPromptKey(USER))).toBeNull();
+
+    kvRemove(reminderKey(USER));
+    markReminderPromptAsked(USER);
+    await act(async () => {
+      await result.current.log(['g3', 'g4'], null);
+    });
+    expect(kvGet(reminderPromptKey(USER))).toBe('asked');
   });
 });

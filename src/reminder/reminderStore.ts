@@ -7,6 +7,13 @@ import { kvGet, kvGetJson, kvSet, parseJson } from '../lib/kv';
 
 export type ReminderTime = { hour: number; minute: number };
 
+/** "7:30 AM" / "7:30 a. m.", in the app's language. */
+export function formatReminderTime(time: ReminderTime, locale: Locale): string {
+  return new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(
+    new Date(2000, 0, 1, time.hour, time.minute),
+  );
+}
+
 /**
  * `notificationId` is the scheduled notification to cancel, and `otherIds` the rest of a week of
  * planned-day notes; `language` the copy they were scheduled in.
