@@ -5248,8 +5248,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="context" x="120" y="424" class="t-muted" font-size="9" text-anchor="middle">outfit × garment</text>
         </g>
 
-        <g id="node-wears" data-node-id="wears" data-node-label="wears" tabindex="0" role="button" aria-label="Focus wears, RLS: own insert, delete, Client access · RLS own rows" aria-pressed="false" data-node-kind="database" data-node-sublabel="RLS: own insert, delete" data-node-context="Client access · RLS own rows">
-          <title>wears · RLS: own insert, delete · Client access · RLS own rows</title>
+        <g id="node-wears" data-node-id="wears" data-node-label="wears" tabindex="0" role="button" aria-label="Focus wears, own; update photo only, Client access · RLS own rows" aria-pressed="false" data-node-kind="database" data-node-sublabel="own; update photo only" data-node-context="Client access · RLS own rows">
+          <title>wears · own; update photo only · Client access · RLS own rows</title>
           <rect x="310" y="532" width="160" height="64" rx="6" class="c-mask"/>
           <rect x="310" y="532" width="160" height="64" rx="6" class="c-database" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(316 538) scale(0.6875)">
@@ -5257,7 +5257,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="390" y="562" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">wears</text>
-        <text data-detail="context" x="390" y="578" class="t-muted" font-size="9" text-anchor="middle">RLS: own insert, delete</text>
+        <text data-detail="context" x="390" y="578" class="t-muted" font-size="9" text-anchor="middle">own; update photo only</text>
         </g>
 
         <g id="node-dismissed" data-node-id="dismissed" data-node-label="dismissed_outfits" tabindex="0" role="button" aria-label="Focus dismissed_outfits, RLS: own insert, delete, Client access · RLS own rows" aria-pressed="false" data-node-kind="database" data-node-sublabel="RLS: own insert, delete" data-node-context="Client access · RLS own rows">
@@ -5624,8 +5624,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>Client writes</h3>
         </div>
         <ul>
-          <li>&bull; Outfits and wears through log_wear and save_outfit</li>
-          <li>&bull; RLS limits a direct insert, or a wear&#39;s delete, to own rows</li>
+          <li>&bull; Outfits and wears through log_wear, save_outfit, update_saved_outfit</li>
+          <li>&bull; RLS limits a direct insert, a wear&#39;s photo or delete, to own rows</li>
         </ul>
       </div>
 

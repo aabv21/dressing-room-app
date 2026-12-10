@@ -85,6 +85,7 @@ desc)` backs the closet grid's per-user, newest-first query.
 | `suggest`                     | `boolean`                  | `not null default true`; client-writable; false keeps the piece out of suggested outfits |
 | `price`                       | `numeric(10,2)`            | nullable; CHECK `>= 0`; client-writable; what the user paid, for cost per wear |
 | `currency`                    | `text`                     | nullable; CHECK `~ '^[A-Z]{3}$'` (an ISO 4217 code); client-writable; set exactly when `price` is (CHECK `(price is null) = (currency is null)`) |
+| `brand`, `size`, `notes`      | `text`                     | nullable; CHECK 1–60, 1–20 and 1–500 characters; client-writable; the user's own words, null when empty, never sent to an AI provider |
 | `created_at`, `updated_at`   | `timestamptz`              | `not null default now()`; kept/set by the same triggers as `profiles` |
 
 Enums added here (exact values):
@@ -135,7 +136,11 @@ so its policies check the referenced outfit/garment instead. `public.wears (id u
 default gen_random_uuid(), user_id uuid not null default auth.uid() references auth.users on delete
 cascade, outfit_id uuid not null references public.outfits on delete cascade, worn_on date not
 null, occasion public.occasion, score smallint check (score between 0 and 100), created_at
-timestamptz not null default now())` is one row per logged wear of an outfit.
+timestamptz not null default now(), photo_updated_at timestamptz)` is one row per logged wear of an
+outfit. `photo_updated_at` is set while the wear has an outfit photo (see [the bucket](#storagebuckets--storageobjects-garments-bucket)),
+and `wears_worn_on_not_future` (`worn_on <= (created_at at time zone 'utc')::date + 1`) keeps every
+wear at most a day after the UTC date it was logged on, which is still today east of UTC; how far
+back a wear may be is the app's rule, since the offline queue can send an old day late.
 
 Indexes: `outfits_user_id_idx` on `outfits (user_id)`; on `outfit_items`, `outfit_items_garment_id_idx`
 on `outfit_items (garment_id)` — no separate index on `outfit_id` alone, since the primary key
@@ -149,12 +154,13 @@ where saved_at is not null` backs the Closet's Saved list; it's partial, so worn
 to it (`20261121120000_suggestion_feedback.sql`).
 
 **Clients never insert or update these tables directly in the documented path** —
-`public.log_wear()` and `public.save_outfit()` (below) are the RPCs the app calls. Clients may
-`select` all three (own rows only), `delete` their own `wears` rows (Plan 5's diary undo) and
-`delete` their own saved outfits that no wear points at (the Saved list's Delete; its
-`outfit_items` go with it through the FK cascade). `outfit_items` has no delete policy (`delete` is
-revoked outright on it — see "RLS and storage rules" below), and no table of the three has an
-update policy (`update` is revoked outright on all three). Because both RPCs are `security invoker`, the privilege to insert is
+`public.log_wear()`, `public.save_outfit()` and `public.update_saved_outfit()` (below) are the RPCs
+the app calls; the one direct write is a wear's `photo_updated_at`. Clients may `select` all three
+(own rows only), `delete` their own `wears` rows (Plan 5's diary undo) and `delete` their own saved
+outfits that no wear points at (the Saved list's Delete; its `outfit_items` go with it through the
+FK cascade). `outfit_items` has no delete policy (`delete` is revoked outright on it — see "RLS and
+storage rules" below), and `outfits` and `outfit_items` have no update policy (`update` is revoked
+outright on both). Because both RPCs are `security invoker`, the privilege to insert is
 still there — gated by each table's own insert policy — so a direct client insert of the caller's
 own row is technically possible; it's just never the app's path, and it carries its own self-only
 integrity gaps (see "RLS and storage rules" below). See [Logging a wear](#logging-a-wear) and
@@ -421,6 +427,10 @@ privileges), the client gets back only:
 - `grant update (suggest)` (`20261121120000_suggestion_feedback.sql`) — Today's "Don't suggest
   this piece" sets it to false, and the garment detail's "Use in suggestions" switch sets it either
   way. `lucky-list` and `for-you` build no outfit with a garment whose `suggest` is false.
+- `grant update (brand, size, notes)` (`20261211120000_diary_build_detail.sql`) — the garment
+  detail's own-words fields: trimmed, null once cleared (the length CHECKs reject an empty string).
+  The closet search matches brand and notes; the Edge Functions' garment read (`GARMENT_COLUMNS`)
+  never asks for them, so they never reach Claude or TypeSafe.
 - `grant update (price, currency)` (`20261121130000_garment_price.sql`) — the garment detail's
   optional price. Both change in the same update: the pair CHECK rejects a price without its
   currency, and the app clears both together. Cost per wear (`price / max(wear_count, 1)`) is
@@ -447,9 +457,11 @@ RLS is enabled on all three, all comparing against `(select auth.uid())`:
   `with check`) requiring both the referenced outfit and the referenced garment to be the caller's.
   No update or delete policy, and `update`/`delete` are revoked at the table-privilege level too.
 - `wears` — `wears_select_own` (select), `wears_insert_own` (insert, `with check`),
-  `wears_delete_own` (delete). No update policy, and `update` is revoked at the table-privilege
-  level (see below) — unlike `outfits`/`outfit_items`, `delete` stays granted, since
-  `wears_delete_own` is a real policy (Plan 5's diary undo).
+  `wears_delete_own` (delete) and `wears_update_own` (update, own rows). `update` is revoked at the
+  table-privilege level (see below) and granted back on one column, `photo_updated_at`
+  (`20261211120000_diary_build_detail.sql`), so a client can set or clear a wear's photo and nothing
+  else: changing the day, occasion, score or outfit still raises `42501`. `delete` stays granted,
+  since `wears_delete_own` is a real policy (Plan 5's diary undo).
   `wears_insert_own`'s `with check` requires **both** `user_id = (select auth.uid())` **and**
   `exists (select 1 from public.outfits o where o.id = outfit_id and o.user_id = (select
   auth.uid()))` — checking `user_id` alone would let a caller insert a wear naming their own
@@ -554,7 +566,11 @@ migrations:
 - `file_size_limit = 2097152` (2 MiB)
 - `allowed_mime_types = ['image/webp', 'image/png', 'image/jpeg']`
 
-Object paths are namespaced per user: `<user_id>/<anything>`. Four policies on `storage.objects`
+Object paths are namespaced per user: `<user_id>/<anything>`: a garment's photos at
+`{uid}/{garmentId}/{full,thumb}.webp` and a diary outfit photo at
+`{uid}/wears/{wearId}/{full,thumb}.webp` (uploaded by the Diary without the background cut-out, the
+full image up to 1280 px). The app deletes an outfit photo before its wear's row, so a failure
+part-way leaves the row to retry, never a photo nobody can see. Four policies on `storage.objects`
 (select, insert, update, delete) all require:
 
 ```sql
@@ -568,8 +584,9 @@ folder-name check runs server-side on every request.
 The Edge Functions reach the bucket only through `supabase/functions/_shared/photoStore.ts`, always
 with the service role (which bypasses these policies, so every caller passes a uid it has verified):
 
-- `photoPath(uid, garmentId, 'full' | 'thumb')` builds `{uid}/{garmentId}/{kind}.webp` and throws
-  when either id isn't a uuid;
+- `photoPath(uid, garmentId, 'full' | 'thumb')` builds `{uid}/{garmentId}/{kind}.webp`, and
+  `wearPhotoPath(uid, wearId, kind)` `{uid}/wears/{wearId}/{kind}.webp`; both throw when an id isn't a
+  uuid;
 - `listUserObjects` lists everything under `{uid}/` at any depth (1000 entries a page, the garment
   folders 5 at a time), and `removeObjects` removes paths 1000 per call;
 - `signedUrls` signs up to 500 paths per call;
@@ -777,6 +794,15 @@ idempotent — it has no caller-supplied id to check against), but it inserts on
 it never creates a `wears` row and never fires `wears_maintain_counts`, so it never changes any
 garment's `wear_count`/`last_worn_at`.
 
+`public.update_saved_outfit(p_outfit_id uuid, p_garment_ids uuid[], p_score smallint default null)
+returns uuid` is "Save changes" on a saved outfit adjusted in Build. It validates the garments like
+`save_outfit` (`22023`, `42501`), then deletes the saved outfit and re-inserts it with the same `id`,
+`saved_at` and `created_at` (so it keeps its place in Saved), the new items and `p_score`. The delete
+runs under `outfits_delete_saved_own`, so an id that isn't one of the caller's saved, never-worn
+outfits (deleted elsewhere, worn, someone else's) reaches no row and the function raises `P0002`
+with nothing written. `security invoker`, `search_path = ''`, execute for `authenticated` only: no
+table gains an update grant for it.
+
 Because both are `security invoker`, `authenticated` keeps `insert` on `outfits`, `outfit_items` and
 `wears`, gated by each table's own insert policy (see "RLS and storage rules" above). A client can
 therefore insert directly into any of the three tables instead of calling the RPC — but only ever
@@ -808,7 +834,7 @@ can — see the garments column grants above) and `execute` is revoked from `pub
   belonging to the same user as the wear** (`g.user_id = new.user_id`) gets `wear_count =
   wear_count + 1`, and `last_worn_at` moves forward to the wear's `worn_on` if that's later than
   what's stored (`greatest(coalesce(last_worn_at, worn_on), worn_on)`, so a `null` `last_worn_at`
-  is always replaced). This also bumps `updated_at` on every affected garment — see the note
+  is always replaced, and a past day logged later never moves it back). This also bumps `updated_at` on every affected garment — see the note
   below, "Logging a wear bumps garments.updated_at," before keying any cache on that column.
 - **Both ways it also keeps the laundry count** (`wears_since_wash`, `laundry_wear_id`); see
   [Laundry](#laundry).
@@ -876,11 +902,20 @@ laundry on its own when the count reaches its slot's threshold.
   or null when `laundry_auto` is off, the slot is "never" or the category is null. No client execute.
 - **A wear** (`maintain_wear_counts()` on insert, so inside `log_wear`'s transaction, and the same
   for a wear queued offline and sent later) adds 1 to `wears_since_wash` of every garment in the
-  outfit. A garment that is `available` and reaches `wears_before_wash` goes to `laundry`, and
-  `laundry_wear_id` records the wear; a lent garment, or one already in the laundry, only counts.
+  outfit, except one whose last wash (or `count_from`) came after the wear's day: a past day logged in
+  the Diary after a wash never sends a piece to the laundry. A garment that is `available` and reaches
+  `wears_before_wash` goes to `laundry`, and `laundry_wear_id` records the wear; a lent garment, or
+  one already in the laundry, only counts.
+- **"After the wear's day"** is decided by `public.laundry_day(timestamptz) returns date`
+  (`immutable`, no client execute): the instant's day at UTC−12, the earliest calendar day it falls on
+  anywhere. The wear counts when `worn_on >= laundry_day(greatest(count_from, washed_at))`. No time
+  zone is stored, so this errs one way only: today's wear after a wash always counts, in every zone,
+  and a past day is skipped whenever the wash came after 12 h plus the UTC offset of local time (07:00
+  in Bogotá); a wash before dawn can still let the day before count.
 - **Deleting a wear** (Today's Undo, Diary's Delete) lowers `wears_since_wash` by 1 (floor 0) only
-  when the wear was created at or after the later of `count_from` and `washed_at`: a wear from before
-  the migration, the garment or the last wash was never in the count. A garment whose
+  when the wear was created at or after the later of `count_from` and `washed_at` and was counted
+  when it was logged (the same `laundry_day` test): a wear from before the migration, the garment or
+  the last wash was never in the count. A garment whose
   `laundry_wear_id` is that wear and is still in the laundry goes back to `available`, and its
   `laundry_wear_id` is cleared, so no wash is recorded.
 - **Washing** is any client update from `laundry` to `available` (the garment detail, a bulk update,
@@ -895,7 +930,7 @@ laundry on its own when the count reaches its slot's threshold.
 - **No new index:** every new path filters by a primary key (the outfit's garment ids, the
   profile's `user_id`, a bulk update's ids).
 
-pgTAP: `supabase/tests/laundry.test.sql`.
+pgTAP: `supabase/tests/laundry.test.sql`; past days in `supabase/tests/diary_build_detail.test.sql`.
 
 ### Signup trigger
 
@@ -994,8 +1029,9 @@ inside them, never in `src/`.
      sweeps `garments/{uid}/` once more (a photo that landed while that attempt's answer was lost)
      and answers `deleted`, with no revoke or user deletion; any other failure, a bare 404
      included, answers 500;
-  1. with the service role, lists every object under `garments/{uid}/` (Storage's list, 1000 entries
-     a page, the garment folders 5 at a time) and only then removes them, 1000 paths per call;
+  1. with the service role, lists every object under `garments/{uid}/` at any depth, outfit photos
+     included (Storage's list, 1000 entries a page, the garment folders 5 at a time) and only then
+     removes them, 1000 paths per call;
   2. revokes the `apple_tokens` refresh token with Apple, if there is one — a failed revoke (or a
      failed read of the row) is logged as `revoke_failed` and never blocks the deletion;
   3. with the service role, `DELETE /auth/v1/admin/users/{uid}`, after which every public table cascades away:
@@ -1018,15 +1054,18 @@ inside them, never in `src/`.
 
   What the app does around the call (the marker, the paused queue, `reauth`, the local cleanup and
   the later checks) is in [`app.md`](app.md#account-deletion-on-the-device).
-- **`export-data`** — reads `profiles` and `garments` (every column, so `price`, `currency`, the wash
-  thresholds and the laundry columns too), `outfits` (with `items:outfit_items(garment_id)`),
+- **`export-data`** — reads `profiles` and `garments` (every column, so `price`, `currency`, `brand`,
+  `size`, `notes`, the wash thresholds and the laundry columns too), `outfits` (with
+  `items:outfit_items(garment_id)`),
   `wears`, `dismissed_outfits`, `planned_outfits`, `saved_trips` and `push_tokens` (every column but
   the token and its secret's hash) with the caller's own token, so RLS applies, in pages (at most 1000 rows each, the
   `max_rows` cap) until a page comes back empty, and drops any row whose `user_id` isn't the
   caller's. Each page starts after the rows already received, so a lower hosted `max_rows` still
-  reads every row. Photo URLs are signed with the service role for 7 days,
-  only for `{uid}/{garmentId}/{full,thumb}.webp` paths built from the caller's own garments (a
-  missing variant is `null`, and a garment with no photo at all is left out of `photos`). The answer's
+  reads every row. Photo URLs are signed with the service role for 7 days, only for
+  `{uid}/{garmentId}/{full,thumb}.webp` paths built from the caller's own garments and
+  `{uid}/wears/{wearId}/{full,thumb}.webp` paths of the caller's own wears whose `photo_updated_at` is
+  set (a missing variant is `null`, and a garment or wear with no photo at all is left out of `photos`
+  and `wearPhotos`). The answer's
   shape is in [`api.md`](api.md#export-data). It leaves out `client_errors`: crash reports are kept
   only to fix errors, are scrubbed on the phone and go after 30 days, as the privacy policies say,
   though a message may quote what the user typed and the route can carry a garment id.

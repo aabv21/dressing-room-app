@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { signInWithEmail } from '../src/auth/emailAuth';
-import { garmentWearSummary } from '../src/closet/garmentHistory';
+import { garmentWearSummary } from '../src/closet/garmentWears';
 import { updateGarment } from '../src/closet/garmentRepository';
 import type { Database } from '../src/lib/database.types';
 import { logWear, saveOutfit, updateSavedOutfit } from '../src/outfits/outfitRepository';

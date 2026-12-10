@@ -2,7 +2,7 @@
 
 [Español](privacy-policy.es.md)
 
-Last updated: December 9, 2026
+Last updated: December 10, 2026
 
 Dressing Room is a digital closet app: you photograph your clothes, and it suggests outfits, rates
 the outfits you build and keeps track of what you wear. This page explains what the app collects,
@@ -28,6 +28,11 @@ where it is kept, who processes it and how you can export or delete it. Question
   the device (when the phone supports it) and shrinks it to at most 784 pixels, plus a 256-pixel
   thumbnail. Only those two versions are uploaded. The app never saves to or reads from your photo
   library beyond the photos you pick.
+- **Outfit photos in your diary.** Only if you add one to a day's entry, with the camera or from your
+  gallery: a photo of you wearing that outfit, shrunk on your phone to at most 1280 pixels, plus a
+  256-pixel thumbnail. It's stored like your garment photos, in the same private area only your
+  account can open, and it's deleted when you remove it, when you delete that entry, or with your
+  account. It is never sent to the AI services.
 - **"Should I buy it?" photos.** A photo or screenshot of a piece you're thinking of buying is
   prepared the same way on your phone and sent to Anthropic for analysis, then compared with your
   closet. The app doesn't store the photo or the answer, and neither does the app's server;
@@ -42,8 +47,9 @@ where it is kept, who processes it and how you can export or delete it. Question
   handles them under its own retention rules (see "How long it is kept").
 - **Your closet.** Each garment's attributes (category, colors, pattern, material, formality,
   seasons, warmth, fit, occasions), its status (available, in the laundry, lent or donated), how
-  often you wear it, whether you took it out of suggestions, and, only if you enter it, what you
-  paid for it and in which currency (to show its cost per wear).
+  often you wear it, whether you took it out of suggestions, and, only if you enter them, what you
+  paid for it and in which currency (to show its cost per wear), its brand, its size and your own
+  notes (used only in the app, to show and search them; never sent to the AI services).
 - **What you wear.** The outfits you save or log as worn, with the day, the occasion and the score.
 - **Your plans and trips.** The outfit you planned for a day, up to 14 days ahead (its pieces and
   occasion); a plan is deleted automatically 30 days after its day. Also the trips you save from "Pack for a trip": the destination city, the dates, the
@@ -133,7 +139,7 @@ their day, crash reports and the hourly counts of turned-away reports, which are
 automatically after 30 days (and a report goes with your account), and your phone's push token, which is deleted when you turn both notices off, when you
 sign out on that phone, when Apple or Google report the phone no longer accepts it, or with your
 account. You can delete any garment (its photos
-are removed too), any logged wear, saved outfit, plan or saved trip at any time, put a piece back into
+are removed too), any logged wear (with its outfit photo), saved outfit, plan or saved trip at any time, put a piece back into
 suggestions from its detail screen, and restore every hidden combination from Profile. The owner keeps a nightly backup of the database
 and photos on their own computer, for recovery only, and keeps the 14 most recent ones; data you
 delete disappears from the backups after the next 14 nightly backups (about two weeks when they run
@@ -144,9 +150,9 @@ Each processor above applies its own retention rules to what it receives from th
 ## Your choices: export and deletion
 
 - **Export.** Profile → Privacy → "Export my data" gives you a file with your profile, garments
-  (with any prices you entered), outfits, wears, planned outfits, saved trips, the combinations you marked "Not for me"
-  and your notification choices (not the push token itself), plus links to your photos that work
-  for 7 days. Crash reports aren't in it: they're kept only to fix errors and go after 30 days,
+  (with any prices, brands, sizes and notes you entered), outfits, wears, planned outfits, saved trips, the combinations you marked "Not for me"
+  and your notification choices (not the push token itself), plus links to your garment and outfit
+  photos that work for 7 days. Crash reports aren't in it: they're kept only to fix errors and go after 30 days,
   though a message may quote something you typed and the screen's address can carry a garment's id;
   to ask for yours, write to the address below.
 - **Delete your account.** Profile → Privacy → "Delete account", confirmed twice, removes your

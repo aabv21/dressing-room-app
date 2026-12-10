@@ -7,10 +7,11 @@ import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { Alert, type AlertButton } from 'react-native';
 
+import { clearDeletionMarker, markDeletion } from '../account/deletionMarker';
 import ClosetScreen from '../app/(tabs)/closet';
 import { signedPhotoUrls, type Garment } from '../closet/garmentRepository';
 import { deletePhoto, prepareOutfitPhoto } from '../closet/upload/preparePhoto';
-import { formatDayTitle, formatMonthTitle } from '../closet/DiarySegment';
+import { formatDayTitle, formatMonthTitle } from '../closet/dayLabels';
 import { translate } from '../i18n';
 import { kvRemove } from '../lib/kv';
 import { enqueueWear, queuedWears, wearQueueKey } from '../outfits/wearQueue';
@@ -651,6 +652,25 @@ describe('the outfit photo', () => {
       'file:///cache/thumb.webp',
       'file:///shot.jpg',
     ]);
+  });
+
+  test('while an account deletion on this phone is unconfirmed, no photo reaches storage', async () => {
+    markDeletion('user-1', 'deleting');
+    jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValue({
+      canceled: false,
+      assets: [{ uri: 'file:///picked.jpg' }],
+    } as ImagePicker.ImagePickerResult);
+    await openDiary();
+
+    await fireEvent.press(within(wearCard('w-28')).getByRole('button', { name: 'Add a photo' }));
+    await act(async () => {
+      await fireEvent.press(within(photoSheet()).getByRole('button', { name: 'Choose from your gallery' }));
+    });
+    clearDeletionMarker('user-1');
+
+    expect(mockedAttach).not.toHaveBeenCalled();
+    expect(within(wearCard('w-28')).getByText("Couldn't save the photo. Try again.")).toBeOnTheScreen();
+    expect(jest.mocked(deletePhoto)).toHaveBeenCalledWith('file:///picked.jpg');
   });
 
   test('Remove asks first, then removes the photo and the wear stays', async () => {

@@ -1,5 +1,5 @@
 // The Items search: every word of the query must be in one of the labels the closet shows for the
-// garment, in the app's language, ignoring case and accents.
+// garment, in the app's language, or in its brand or notes, ignoring case and accents.
 import type { MessageKey } from '../i18n';
 import { GARMENT_FIELDS, slotOf } from './catalog';
 import { displayValue, fieldValuesOf } from './GarmentFields';
@@ -12,13 +12,16 @@ export function foldText(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase();
 }
 
-/** The garment's shown name, slot, attributes and status, folded into one string. */
+/** The garment's shown name, slot, attributes, status, brand and notes, folded into one string. */
 function searchText(g: Garment, t: Translate): string {
   const values = fieldValuesOf(g);
   const labels = [
     g.category === null ? t('garment.unnamed') : t(`garment.slot.${slotOf(g.category)}`),
     t(`garment.status.${g.status}`),
     ...GARMENT_FIELDS.map((field) => displayValue(field, values, t) ?? ''),
+    // Not the size: "M" or "38" would match half the closet. A row cached by an older build has neither.
+    g.brand ?? '',
+    g.notes ?? '',
   ];
   return foldText(labels.join(' '));
 }

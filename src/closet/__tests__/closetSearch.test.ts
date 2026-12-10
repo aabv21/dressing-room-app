@@ -44,3 +44,18 @@ test('an empty or blank query matches everything', () => {
   expect(matchesSearch(jeans, '', es)).toBe(true);
   expect(matchesSearch(jeans, '   ', es)).toBe(true);
 });
+
+test("the user's own brand and notes match, folded like the labels", () => {
+  const tagged = garment({ category: 'shirt', brand: 'Zará', notes: 'Regalo de la abuela', size: 'XL' });
+  expect(matchesSearch(tagged, 'zara', en)).toBe(true);
+  expect(matchesSearch(tagged, 'camisa abuela', es)).toBe(true);
+  // A size would match half the closet ("M"), so it isn't searched.
+  expect(matchesSearch(tagged, 'xl', en)).toBe(false);
+});
+
+test('a garment with no brand or notes (or cached by an older build) still searches by its labels', () => {
+  const older = { ...garment({ category: 'shirt' }) } as Partial<ReturnType<typeof garment>>;
+  delete older.brand;
+  delete older.notes;
+  expect(matchesSearch(older as ReturnType<typeof garment>, 'shirt', en)).toBe(true);
+});

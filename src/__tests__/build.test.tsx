@@ -37,13 +37,13 @@ jest.mock('../outfits/outfitRepository', () => ({ logWear: jest.fn() }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('@shopify/flash-list', () => require('../test/flashListMock'));
 
-const mockCloset: { garments: Garment[] } = { garments: [] };
+const mockCloset: { garments: Garment[]; status: 'loading' | 'ready' } = { garments: [], status: 'ready' };
 const mockRefresh = jest.fn(() => Promise.resolve());
 jest.mock('../closet/ClosetProvider', () => ({
   useCloset: () => ({
     garments: mockCloset.garments,
     thumbUrls: new Map<string, string>(),
-    status: 'ready',
+    status: mockCloset.status,
     refresh: mockRefresh,
     replaceLocal: jest.fn(),
     removeLocal: jest.fn(),
@@ -75,6 +75,7 @@ const CLOSET: Garment[] = [
 
 beforeEach(() => {
   mockCloset.garments = CLOSET;
+  mockCloset.status = 'ready';
   for (const key of Object.keys(mockParams)) Reflect.deleteProperty(mockParams, key);
   jest.mocked(router.setParams).mockClear();
   jest.mocked(router.navigate).mockClear();
@@ -390,6 +391,48 @@ describe('an outfit opened from elsewhere ("Edit in Build")', () => {
     await view.rerender(<BuildScreen />);
 
     expect(row('Shoes, Sneakers · White ✓')).toBeOnTheScreen();
+  });
+});
+
+describe('switching between links', () => {
+  test('an outfit opened while a past day was being logged starts from that outfit, not the picks', async () => {
+    mockParams.logFor = '2026-11-19';
+    const view = await render(<BuildScreen />);
+    await fireEvent.press(cell('Shirt, Lent out, 4 wears'));
+
+    delete mockParams.logFor;
+    Object.assign(mockParams, { ids: `${BLOUSE},${SKIRT},${SNEAKERS}`, link: '1' });
+    await view.rerender(<BuildScreen />);
+
+    expect(row('Top, Blouse · Black ✓')).toBeOnTheScreen();
+    expect(row('Shoes, Sneakers · White ✓')).toBeOnTheScreen();
+  });
+
+  test('a past day opened while adjusting an outfit starts empty', async () => {
+    Object.assign(mockParams, { ids: `${BLOUSE},${SKIRT},${SNEAKERS}`, link: '1' });
+    const view = await render(<BuildScreen />);
+
+    for (const key of ['ids', 'link'] as const) Reflect.deleteProperty(mockParams, key);
+    mockParams.logFor = '2026-11-19';
+    await view.rerender(<BuildScreen />);
+
+    expect(screen.getByText('Log a past day')).toBeOnTheScreen();
+    expect(row('Top, Pick one')).toBeOnTheScreen();
+    expect(row('Shoes, Pick one')).toBeOnTheScreen();
+  });
+
+  test('a link opened before the closet loads fills in once it has, leaving nothing out', async () => {
+    mockCloset.garments = [];
+    mockCloset.status = 'loading';
+    Object.assign(mockParams, { ids: `${BLOUSE},${SKIRT},${SNEAKERS}`, link: '1' });
+    const view = await render(<BuildScreen />);
+
+    mockCloset.garments = CLOSET;
+    mockCloset.status = 'ready';
+    await view.rerender(<BuildScreen />);
+
+    expect(row('Top, Blouse · Black ✓')).toBeOnTheScreen();
+    expect(screen.queryByText(/left out/)).toBeNull();
   });
 });
 

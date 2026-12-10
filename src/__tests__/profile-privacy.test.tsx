@@ -171,7 +171,7 @@ const EXPORT: DataExport = {
   savedTrips: [],
   pushPreferences: [],
   photos: [],
-      wearPhotos: [],
+  wearPhotos: [],
 };
 
 function profileRow(): Profile {

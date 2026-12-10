@@ -4,6 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert } from 'react-native';
 
+import { deletionState } from '../account/deletionMarker';
 import { useAuth } from '../auth/AuthProvider';
 import { useI18n } from '../i18n';
 import type { RequestError } from '../lib/requestResult';
@@ -111,6 +112,8 @@ export function useWearPhotos(wears: readonly WearWithItems[]): WearPhotos {
       let files: { fullUri: string; thumbUri: string } | null = null;
       let result: AttachResult;
       try {
+        // Like the upload queue: after the server's last sweep, a photo would outlive the account.
+        if (deletionState(userId) !== null) throw new Error('account deletion unconfirmed');
         files = await prepareOutfitPhoto(sourceUri);
         result = await attachWearPhoto(userId, wear.id, files);
       } catch {

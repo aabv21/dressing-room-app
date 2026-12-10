@@ -14,7 +14,7 @@ code (components, hooks, utils) stays outside `src/app/`.
   `for-you.tsx` For you and `profile.tsx` the Profile.
 - The root Stack in `_layout.tsx` registers, inside the signed-in guard and without the tab bar:
   `camera`, `review`, `garment/[id]`, `rate` (pushed from Today and Build as
-  `/rate?ids=<comma-separated garment ids>[&occasion=<occasion>]`), `city` (Today's city, a modal
+  `/rate?ids=<comma-separated garment ids>[&occasion=<occasion>][&saved=<saved outfit id>]`), `city` (Today's city, a modal
   sheet), `plan` (the planner, pushed from Today as `/plan`, and from Build as
   `/plan?day=<YYYY-MM-DD>&ids=<garment ids>`), `trip` ("Pack for a trip", pushed from Today),
   `buy-check` ("Should I buy it?", pushed from For you's header) and `stylist` ("Ask your stylist",
@@ -76,12 +76,14 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   the unused-for-6-months list with Suggest tomorrow and Donate, computed by `src/stats/`, and the
   Donated card) and Diary
   (`DiarySegment.tsx`: a Monday-first month calendar with each worn day's thumbnail; a tapped day's
-  wears with their pieces, occasion and score, and Delete) and Saved (`SavedSegment.tsx`: the saved
+  wears with their pieces, occasion and score, an outfit photo each and Delete; "Add a past day") and
+  Saved (`SavedSegment.tsx`: the saved
   outfits newest first with the saved date and score; Rate opens `/rate?ids=…`, "I'll wear it" goes
   through `useWearLog` with its Undo, logging only the pieces still there and available, and
   disabled with "Some pieces aren't available" when those no longer make a complete outfit; Delete
   asks first; offline, the stored list with a note).
-  `/closet?segment=saved` opens Saved (the rating's "See it in Saved") and then clears the param.
+  `/closet?segment=saved` opens Saved (the rating's "See it in Saved"), and `/closet?segment=diary&day=<YYYY-MM-DD>`
+  opens the Diary on that day's month (a past day just logged, a garment's history); each clears its param.
   Today's ways out of an empty list open Items the same way: `/closet?slot=<slot>` on that slot's
   chip, and `/closet?show=excluded` on the garments out of suggestions under an "Out of suggestions"
   chip that clears it; either clears the other filters and the category chip, every time it's opened.
@@ -94,11 +96,26 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   and tapping it, dismissing it or Review's "See today's outfit" stores `done`.
   Review's caught-up state offers "See today's outfit" first whenever the closet makes an outfit
   (`firstOutfitProgress`), with "Back to closet" second.
+- **The Diary's past day and outfit photo.** "Add a past day" opens Build to log one
+  ([Build's links](#outfits-srcoutfits)) on the picked day when it's one of the last 30, else
+  yesterday. `useWearPhotos.ts` signs the shown wears' thumbnails (again when `photo_updated_at`
+  moves), picks a photo with expo-image-picker's camera (after asking for its permission) or gallery,
+  prepares it with `prepareOutfitPhoto` (the upload pipeline without the cut-out, 1280 px) and
+  attaches it (`attachWearPhoto`: both sizes, then `photo_updated_at`), and removes it
+  (`removeWearPhoto`: the files, then the column). Nothing is queued: offline the save says so, and
+  the picked copy and the prepared files are deleted either way. Like the upload queue, it uploads
+  nothing while an account deletion on this phone is unconfirmed. `WearPhotoSheet.tsx` is one sheet
+  with three steps: where the photo comes from, the photo larger with Replace and Remove, and
+  Remove's question. A wear still in the offline queue says a photo can be added once it syncs;
+  deleting a wear with a photo says the photo goes too.
+- **`dayLabels.ts`**: the closet's calendar-day labels ("Wednesday 28", "November 7", "Monday,
+  December 7", "Saved November 20"), shared by the Diary, Saved, Stats and the garment history.
 - **Search and sort** (`closetSearch.ts`, `closetSort.ts`, `ClosetToolbar.tsx`): Items' search
   field keeps a garment when every word of the query is in one of the labels the closet shows for it,
   in the app's language (its category, or "New garment" without one, its slot, colors, pattern,
   material, formality, seasons, warmth, fit, occasions and status; `GarmentFields`' own
-  `displayValue`), ignoring case and accents (`foldText`: NFD without marks). It applies before the
+  `displayValue`), or in its brand or notes (not its size, which would match half the closet),
+  ignoring case and accents (`foldText`: NFD without marks). It applies before the
   slot and category chips, which count what it leaves; no match says so. The sort pill opens a sheet
   of six orders: newest (the default), oldest, most worn (ties: worn more recently), longest unworn
   (by the last wear, or the day it was added when never worn, oldest first; ties: fewer wears), by
@@ -164,6 +181,13 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   currencies are never summed or compared. The garment detail's Price field and currency chips join
   its Save (an invalid price disables it with a hint; clearing the price clears the currency), and
   the detail shows "Cost per wear: $2.50 after 12 wears" for a priced garment.
+- **The garment detail's own words and history.** Brand (60), Size (20) and Notes (500 characters,
+  several lines) join its Save, trimmed, null once cleared. `GarmentHistory.tsx` below them shows the
+  last worn day ("3 days ago · December 7", `garmentOutfits.ts`' `lastWornParts` from
+  `last_worn_at`), the wears this month and in all, the last 10 diary days (`garmentWears.ts`'
+  `garmentWearSummary`: one read for the days, one count for the month, [`api.md`](api.md#garment-wear-history);
+  each opens the Diary on that day) and up to 6 outfits it's in: the planned days still ahead
+  (each opens the planner) and then the saved outfits (each opens Saved).
 - **`garmentRepository.ts`**: the garment data layer: list, signed photo URLs, photo uploads,
   insert, edits, review confirmation, and delete (photos before the row).
 
@@ -266,7 +290,8 @@ sign-in options.
 - `aiClient.ts`: `rateOutfit`, `fetchLuckyList` and `fetchForYou` with their `AiError` mapping
   ([`api.md`](api.md#how-the-app-maps-errors)).
 - `outfitRepository.ts`: `logWear` (the idempotent `log_wear` RPC with a client wear id reused on
-  retry) and `saveOutfit` (with the score the rating showed).
+  retry), `saveOutfit` (with the score the rating showed) and `updateSavedOutfit` (`update_saved_outfit`,
+  "Save changes").
 - `savedOutfits.ts`, `storedSaved.ts` and `useSavedOutfits.ts`: the Saved list: `listSavedOutfits`
   (at most 200, newest first) and `deleteSavedOutfit` (only a saved outfit no wear points at), the
   last good list in kv `outfits.saved.v1.<userId>`, and the hook that fetches it on focus and falls
@@ -281,6 +306,21 @@ sign-in options.
   planner's window; anything else rates as usual), Build says "Planning for Tue, Nov 24" with a
   Cancel, and its button becomes "Plan this outfit", which clears the param and pushes
   `/plan?day=&ids=`.
+- `buildParams.ts`: Build's other links, checked before they touch the picks. **"Edit in Build"**
+  (`buildLink`) on Today's card, a saved outfit, Planned for today, a planned day and the rating opens
+  `/build?ids=…[&occasion=…][&saved=<saved outfit id>]&link=<stamp>`: each garment is placed in its
+  slot (`prefillSelection`), an id that's malformed, gone or not available is left out with "1 piece
+  isn't available, so it was left out.", the banner reads "Adjusting an outfit" or "Editing a saved
+  outfit" with a Cancel, and the occasion shows as chips; the stamp makes a second tap on the same
+  outfit start over. Rating it passes the occasion on, and with `saved` the rating's Save opens a
+  sheet: "Save changes" to the saved outfit (a saved outfit gone meanwhile says to save it as new
+  instead) or "Save as new". For you has no such link: its ideas are pieces to buy, not outfits.
+  **A past day** (`/build?logFor=<day>`, from the Diary): the 30 days before today
+  (`pastDays`, yesterday first; any other day is ignored) as a strip, every categorized garment still
+  in the closet whatever its status (a donated one has left it), the occasion chips, and "Log this
+  outfit", which logs the wear on that day through `log_wear` or the offline queue, keeps one wear id
+  until it succeeds, and then opens the Diary on that day. Only one mode at a time: a past day, else
+  an outfit to adjust, else a day to plan.
 - `useStoredQuery.ts`: a function answer fetched one request at a time for the latest inputs and
   shown over its stored copy until this session has one (`offline` when the fetch couldn't
   connect); Today's list and For you are built on it.
@@ -662,7 +702,8 @@ Dictation uses the community module `expo-speech-recognition` (the phone's own r
 All computed on the device. `periods.ts` (local `YYYY-MM-DD` day math anchored in UTC, the period
 ranges and the Monday-first month grid), `statsModel.ts` (the KPIs, most worn, color shares, slot
 balance, the unused list, `costPerWearByCurrency` and the diary by day), `wearsRepository.ts` (`listWears` in pages of 1000,
-at most 20, and `deleteWear`; the trigger lowers the counts), `storedWears.ts` (the last fetched
+at most 20, with each wear's photo time; `deleteWear`, its outfit photo first, the trigger then lowering
+the counts; and `attachWearPhoto` and `removeWearPhoto`), `storedWears.ts` (the last fetched
 wears in kv `wears.v1.<userId>` with the range they cover, read when a fetch fails) and
 `useWears.ts` (a range's wears for Stats' year and Diary's month, fetched on focus with the queued
 ones added, stored, and served from the stored copy offline).

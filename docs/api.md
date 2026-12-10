@@ -112,6 +112,7 @@ A daily `pg_cron` job prunes the caches ([Server-started work](#server-started-w
 | `POST /functions/v1/push-unregister` | `src/push/pushRegistration.ts` (the pending-list flush) | Anon key or user JWT; the device secret is the credential | `{ token, device_secret }` | 204 | 400, 405, 413, 500 |
 | `POST /rest/v1/rpc/log_wear` | `src/outfits/outfitRepository.ts` `logWear` | User JWT | wear id, garment ids, day, occasion?, score? | the wear id | `22023`, `42501`, `23505` |
 | `POST /rest/v1/rpc/save_outfit` | `outfitRepository.ts` `saveOutfit` | User JWT | garment ids, score? | the outfit id | `22023`, `42501` |
+| `POST /rest/v1/rpc/update_saved_outfit` | `outfitRepository.ts` `updateSavedOutfit` ("Save changes") | User JWT | saved outfit id, garment ids, score? | the same outfit id | `22023`, `42501`, `P0002` |
 | `POST /rest/v1/rpc/plan_outfit` | `src/planner/plannedOutfits.ts` `planOutfit` | User JWT | day, garment ids, occasion? | the plan id | `22023`, `42501` |
 | `POST /rest/v1/rpc/keep_alive` | `.github/workflows/keepalive.yml` | Anon key | `{}` | the server time | none |
 | `POST /rest/v1/rpc/report_client_error` | `src/lib/errorReport.ts` (the root `ErrorBoundary`, the global error handler, the launch flush) | Anon key or user JWT | message, stack?, route?, app version?, update id?, platform? | 204, nothing (stored or dropped alike) | 400 for a body PostgREST can't take (a NUL or a lone surrogate, which the app removes first; it drops a report refused this way instead of retrying it) |
@@ -390,11 +391,12 @@ never waits for it.
 ### `export-data`
 
 - Request: `POST {}`.
-- Response: `DataExport` (`export-data/handler.ts`): `{ exportedAt, profile, garments (every column, `price` and `currency` included), outfits (each
-  with items: [{ garment_id }]), wears, dismissedOutfits, plannedOutfits, savedTrips (each with its
+- Response: `DataExport` (`export-data/handler.ts`): `{ exportedAt, profile, garments (every column, `price`, `currency`, `brand`, `size` and `notes` included), outfits (each
+  with items: [{ garment_id }]), wears (with `photo_updated_at`), dismissedOutfits, plannedOutfits, savedTrips (each with its
   `result` snapshot), pushPreferences (each phone's `platform`, `review_ready`, `weekly`,
-  `last_review_push_at` and `updated_at`, never the token), photos: [{ garmentId, full, thumb }] }`.
-  The app refuses a document without `dismissedOutfits`, `plannedOutfits`, `savedTrips` or `pushPreferences`
+  `last_review_push_at` and `updated_at`, never the token), photos: [{ garmentId, full, thumb }],
+  wearPhotos: [{ wearId, full, thumb }] }` (the diary's outfit photos).
+  The app refuses a document without `dismissedOutfits`, `plannedOutfits`, `savedTrips`, `pushPreferences` or `wearPhotos`
   (`isDataExport`), so the function ships before or with an app that reads it. Rows are read with
   the caller's token in pages of 1000 (`PAGE`); photo URLs are signed for 7 days
   (`SIGNED_URL_TTL_S`).
@@ -406,6 +408,7 @@ never waits for it.
 | --- | --- | --- | --- |
 | `log_wear` | `(p_wear_id uuid, p_garment_ids uuid[], p_worn_on date, p_occasion occasion default null, p_score smallint default null) returns uuid` | `authenticated` | `security invoker`. Idempotent on `p_wear_id`. `22023` for fewer than 2 or duplicate ids, `42501` for a garment that isn't the caller's, `23505` for another user's wear id. In the same transaction its wear counts toward each garment's wash and may move one to the laundry ([`database.md`](database.md#laundry)) |
 | `save_outfit` | `(p_garment_ids uuid[], p_score smallint default null) returns uuid` | `authenticated` | Same validation; stamps `saved_at` and stores `p_score` (0–100), logs no wear. A call with `p_garment_ids` alone (older builds) still resolves to it |
+| `update_saved_outfit` | `(p_outfit_id uuid, p_garment_ids uuid[], p_score smallint default null) returns uuid` | `authenticated` | `security invoker`. Replaces a saved outfit's pieces and score, keeping its id, `saved_at` and `created_at`. Same validation; `P0002` when the id isn't one of the caller's saved, never-worn outfits (deleted elsewhere, worn, another account's), with nothing written ([`database.md`](database.md#logging-a-wear)) |
 | `plan_outfit` | `(p_planned_on date, p_garment_ids uuid[], p_occasion occasion default null) returns uuid` | `authenticated` | `security invoker`. Plans the day, replacing its plan (same id). `22023` for fewer than 2, more than 6 or duplicate ids, or a day outside the UTC date − 1 to + 14; `42501` for a garment that isn't the caller's |
 | `keep_alive` | `() returns timestamptz` | `anon` | Answers `now()`, reads no table |
 | `report_client_error` | `(p_message text, p_stack text default null, p_route text default null, p_app_version text default null, p_update_id text default null, p_platform text default null) returns void` | `anon`, `authenticated` | `security definer`. Stores a crash report for `auth.uid()` (null signed out), each field cut to its limit (message 500, stack 4000, route 200, version and platform 40, update id 64); a blank message stores nothing. Two pools, each advisory-locked before it's counted: signed-out callers share 30 an hour; signed-in users get 20 an hour each under 2,000 an hour together. A full pool adds 1 to `client_error_drops` for the hour and reason. Void either way ([`database.md`](database.md#crash-reports)) |
@@ -428,8 +431,8 @@ All through PostgREST with the user's JWT; RLS limits every row to the caller's 
 | Table | App calls | Client grants beyond RLS | Module |
 | --- | --- | --- | --- |
 | `profiles` | select own; update changed columns only (never upsert); `completeOnboarding` sends `'now'` | No insert or delete policy; `created_at` kept and `onboarding_completed_at` stamped by triggers | `src/profile/profileRepository.ts` |
-| `garments` | select all own, newest first; upsert `{ id, user_id }` ignoring duplicates; update attributes, status, `pinned_on`, `suggest`, `price` with `currency`, `photo_version`, `reviewed_at`; the closet's bulk actions and Laundry day update `status` or `suggest` with `id=in.(…)`, at most 100 ids a request (`updateGarments`); delete | Insert only `id`, `user_id`; update only the attribute columns, `status`, `photo_version`, `reviewed_at`, `pinned_on`, `suggest`, `price`, `currency` (the laundry columns are server-only) | `src/closet/garmentRepository.ts`, `src/closet/upload/queueSteps.ts` |
-| `wears` | select by `worn_on` range with `outfits(outfit_items(garment_id))`, pages of 1000, at most 20; delete own | No update; insert only through `log_wear` in practice | `src/stats/wearsRepository.ts` |
+| `garments` | select all own, newest first; upsert `{ id, user_id }` ignoring duplicates; update attributes, status, `pinned_on`, `suggest`, `price` with `currency`, `brand`, `size`, `notes`, `photo_version`, `reviewed_at`; the closet's bulk actions and Laundry day update `status` or `suggest` with `id=in.(…)`, at most 100 ids a request (`updateGarments`); delete | Insert only `id`, `user_id`; update only the attribute columns, `status`, `photo_version`, `reviewed_at`, `pinned_on`, `suggest`, `price`, `currency`, `brand`, `size`, `notes` (the laundry columns are server-only) | `src/closet/garmentRepository.ts`, `src/closet/upload/queueSteps.ts` |
+| `wears` | select by `worn_on` range with `outfits(outfit_items(garment_id))`, pages of 1000, at most 20; a garment's history ([below](#garment-wear-history)); update `photo_updated_at` (`'now'` once an outfit photo is uploaded, null once removed); delete own, its photo first | Update only `photo_updated_at`; insert only through `log_wear` in practice | `src/stats/wearsRepository.ts`, `src/closet/garmentWears.ts` |
 | `outfits`, `outfit_items` | select saved outfits with `outfit_items(garment_id)`, newest first; delete a saved one (its items cascade); otherwise through the RPCs and inside `wears` selects | No update; delete only on `outfits`, and only a saved outfit no wear points at | `src/outfits/savedOutfits.ts` |
 | `planned_outfits` | select own by `planned_on` range (today to today + 13); delete one by id; writes through `plan_outfit` | Select, insert, update, delete own; insert and update only for the caller's own distinct garments on a day in the window | `src/planner/plannedOutfits.ts` |
 | `saved_trips` | select own, newest first (at most 50); insert `{ city, start_on, end_on, occasion, result }`; delete one by id | Select, insert, delete own; no update | `src/trips/savedTrips.ts` |
@@ -442,18 +445,29 @@ the failed one aren't sent. No RPC: RLS and the column grants already cover the 
 chunk of 100 uuids keeps the request line under the gateway's 8 KB. A bulk delete is
 `deleteGarment` per garment (photos first), three at a time.
 
+#### Garment wear history
+
+The garment detail reads `wears` twice, in parallel (`garmentWearSummary`): the latest 20 with
+`select=id,worn_on,outfits!inner(outfit_items!inner(garment_id))&outfits.outfit_items.garment_id=eq.<id>`
+by `worn_on` then `created_at`, newest first (at most 10 distinct days shown), and a `head` count with
+the same filter from the first of the month. The inner join runs on indexes that already exist:
+`wears_user_id_worn_on_idx` for the caller's wears, then the `outfits` and `outfit_items (outfit_id,
+garment_id)` primary keys (or, from the garment, `outfit_items_garment_id_idx` and
+`wears_outfit_id_idx`), so no new index.
+
 The caches, `usage_counters` and `apple_tokens` have no client grants at all.
 
 ## Storage
 
 Bucket `garments`: private, 2 MiB per object, `image/webp`, `image/png` or `image/jpeg`. Paths are
-`{user id}/{garment id}/full.webp` (784 px) and `thumb.webp` (256 px).
+`{user id}/{garment id}/full.webp` (784 px) and `thumb.webp` (256 px), and for a diary outfit photo
+`{user id}/wears/{wear id}/full.webp` (1280 px, no background cut-out) and `thumb.webp` (256 px).
 
 | Operation | Caller | Auth | Notes |
 | --- | --- | --- | --- |
-| Upload (upsert) | Upload queue, `uploadGarmentPhotoBytes` | User JWT | Folder policy: the first path segment must be the caller's id. 60 s app timeout. A 4xx other than 401, 403, 408 and 429 is a `PermanentUploadError`, which retrying can't fix |
-| Sign (`createSignedUrls`) | `signedPhotoUrls` (used by `ClosetProvider` and `GarmentPhoto.tsx`) | User JWT | 1 hour |
-| Remove | `deleteGarment` (photos before the row); `queueSteps.ts` for a replacement whose garment was deleted meanwhile | User JWT | A missing object isn't an error |
+| Upload (upsert) | Upload queue, `uploadGarmentPhotoBytes`; the Diary, `attachWearPhoto` (not queued: offline it fails) | User JWT | Folder policy: the first path segment must be the caller's id. 60 s app timeout. A 4xx other than 401, 403, 408 and 429 is a `PermanentUploadError`, which retrying can't fix |
+| Sign (`createSignedUrls`) | `signedPhotoUrls` (used by `ClosetProvider`, `GarmentPhoto.tsx`, `useWearPhotos` and `WearPhotoSheet`) | User JWT | 1 hour |
+| Remove | `deleteGarment` and `deleteWear` (photos before the row), `removeWearPhoto`; `queueSteps.ts` for a replacement whose garment was deleted meanwhile | User JWT | A missing object isn't an error |
 | List, remove, sign, download | Functions, only through `_shared/photoStore.ts` | Service role | Download for extraction; 7-day signing for the export; list and remove for deletion |
 | List and download | `scripts/backup.ts` | Service role | Every object, into the nightly backup |
 

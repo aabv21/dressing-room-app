@@ -5,7 +5,7 @@ import { RotateCw } from 'lucide-react-native';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { pluralKey, useI18n, type Locale } from '../i18n';
+import { pluralKey, useI18n } from '../i18n';
 import { buildLink } from '../outfits/buildParams';
 import type { RequestError } from '../lib/requestResult';
 import { localDate } from '../lib/localDate';
@@ -18,18 +18,11 @@ import { isCompleteOutfit } from '../../supabase/functions/_shared/outfitRules.t
 import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { slotOf } from './catalog';
 import { useCloset } from './ClosetProvider';
+import { formatSavedDate } from './dayLabels';
 import type { Garment } from './garmentRepository';
 
 const MINI_HEIGHT = 28;
 const MINI_SLOP = (layout.minHitTarget - MINI_HEIGHT) / 2;
-
-/** "November 20" in the device's time zone, with the year only when it isn't this one. */
-export function formatSavedDate(locale: Locale, savedAt: string, now: Date = new Date()): string {
-  const date = new Date(savedAt);
-  const options: Intl.DateTimeFormatOptions = { month: 'long', day: 'numeric' };
-  if (date.getFullYear() !== now.getFullYear()) options.year = 'numeric';
-  return new Intl.DateTimeFormat(locale, options).format(date);
-}
 
 function MiniButton({
   label,

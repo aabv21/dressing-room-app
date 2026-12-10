@@ -1,22 +1,26 @@
-// The garment detail screen: edit any attribute, change the status, replace the photo, delete.
-// Rendered directly with the closet, queue, repository and profile seams mocked.
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+// The garment detail screen: edit any attribute, brand, size and notes, change the status, replace the
+// photo, delete; and its history (last worn, times worn, diary days, outfits it's in). Rendered
+// directly with the closet, queue, repository, history and profile seams mocked.
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { Alert, type AlertButton } from 'react-native';
 
 import GarmentDetailScreen from '../app/garment/[id]';
 import { usePendingPolling } from '../closet/ClosetProvider';
+import { garmentWearSummary } from '../closet/garmentWears';
 import { deleteGarment, updateGarment, type Garment } from '../closet/garmentRepository';
 import { I18nProvider } from '../i18n/I18nProvider';
-import { kvSet } from '../lib/kv';
+import { kvRemove, kvSet } from '../lib/kv';
+import { listSavedOutfits } from '../outfits/savedOutfits';
+import { plansKey } from '../planner/planCache';
 import { garment } from '../test/garmentFixture';
 
 const mockParams: { id: string } = { id: 'g-1' };
 // The latest `usePreventRemove` pair; `attemptRemove()` plays a back press, gesture or swipe (camera.test's pattern).
 let mockPreventRemoveCallback: ((options: { repeat: () => void }) => void) | undefined;
 jest.mock('expo-router', () => ({
-  router: { back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => true) },
+  router: { back: jest.fn(), replace: jest.fn(), push: jest.fn(), dismissTo: jest.fn(), canGoBack: jest.fn(() => true) },
   useLocalSearchParams: () => mockParams,
   useIsFocused: jest.fn(() => true),
   usePreventRemove: (preventRemove: boolean, callback?: (options: { repeat: () => void }) => void) => {
@@ -77,6 +81,10 @@ jest.mock('../auth/AuthProvider', () => ({
   useAuth: () => ({ userId: 'user-1' }),
 }));
 
+jest.mock('../lib/localDate', () => ({ localDate: () => '2026-12-10' }));
+jest.mock('../closet/garmentWears', () => ({ garmentWearSummary: jest.fn() }));
+jest.mock('../outfits/savedOutfits', () => ({ listSavedOutfits: jest.fn() }));
+
 jest.mock('../profile/profileRepository', () => ({
   getProfile: jest.fn(() => Promise.resolve({ clothing_type: 'everything' })),
 }));
@@ -84,6 +92,8 @@ jest.mock('../profile/profileRepository', () => ({
 const mockedUpdateGarment = jest.mocked(updateGarment);
 const mockedDeleteGarment = jest.mocked(deleteGarment);
 const mockedCanGoBack = jest.mocked(router.canGoBack);
+const mockedSummary = jest.mocked(garmentWearSummary);
+const mockedSaved = jest.mocked(listSavedOutfits);
 
 function jeans(overrides: Partial<Garment> = {}): Garment {
   return garment({
@@ -115,6 +125,9 @@ beforeEach(() => {
   mockQueue.pending = 0;
   mockQueue.failed = 0;
   mockedCanGoBack.mockReturnValue(true);
+  mockedSummary.mockResolvedValue({ days: [], thisMonth: 0 });
+  mockedSaved.mockResolvedValue([]);
+  kvRemove(plansKey('user-1'));
 });
 
 async function renderDetail(): Promise<void> {
@@ -786,5 +799,114 @@ describe('price and cost per wear', () => {
     } finally {
       kvSet('locale-preference', 'system');
     }
+  });
+});
+
+describe('the history: last worn, times worn, diary days and outfits', () => {
+  const worn = { wear_count: 30, last_worn_at: '2026-12-07T00:00:00+00:00' };
+
+  test('shows when it was last worn, this month and all time, its diary days and the outfits it is in', async () => {
+    mockCloset.garments = [jeans(worn)];
+    mockedSummary.mockResolvedValue({ days: ['2026-12-07', '2026-12-03'], thisMonth: 14 });
+    mockedSaved.mockResolvedValue([{ id: 'o-1', savedAt: '2026-12-03T15:00:00Z', score: null, garmentIds: ['g-1', 'g-2'] }]);
+    kvSet(plansKey('user-1'), JSON.stringify([{ id: 'p-1', day: '2026-12-11', garmentIds: ['g-1', 'g-3'], occasion: null }]));
+    await renderDetail();
+
+    expect(screen.getByText('3 days ago · December 7')).toBeOnTheScreen();
+    expect(screen.getByText('All time: 30 wears')).toBeOnTheScreen();
+    expect(await screen.findByText('This month: 14 wears')).toBeOnTheScreen();
+    expect(mockedSummary).toHaveBeenCalledWith('g-1', '2026-12-01');
+    const history = screen.getByTestId('garment-history');
+    expect(within(history).getAllByRole('button').map((row) => row.props.accessibilityLabel as string)).toEqual([
+      'Monday, December 7',
+      'Thursday, December 3',
+    ]);
+    const outfits = await screen.findByTestId('garment-outfits');
+    expect(await within(outfits).findByRole('button', { name: 'Saved December 3' })).toBeOnTheScreen();
+    expect(within(outfits).getAllByRole('button').map((row) => row.props.accessibilityLabel as string)).toEqual([
+      'Planned for Fri, Dec 11',
+      'Saved December 3',
+    ]);
+  });
+
+  test('a diary day opens the Diary on it; a planned day the planner; a saved outfit the Saved list', async () => {
+    mockCloset.garments = [jeans(worn)];
+    mockedSummary.mockResolvedValue({ days: ['2026-12-07'], thisMonth: 1 });
+    mockedSaved.mockResolvedValue([{ id: 'o-1', savedAt: '2026-12-03T15:00:00Z', score: null, garmentIds: ['g-1', 'g-2'] }]);
+    kvSet(plansKey('user-1'), JSON.stringify([{ id: 'p-1', day: '2026-12-11', garmentIds: ['g-1', 'g-3'], occasion: null }]));
+    await renderDetail();
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Monday, December 7' }));
+    expect(router.dismissTo).toHaveBeenCalledWith({ pathname: '/closet', params: { segment: 'diary', day: '2026-12-07' } });
+    await fireEvent.press(screen.getByRole('button', { name: 'Planned for Fri, Dec 11' }));
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/plan', params: { day: '2026-12-11' } });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Saved December 3' }));
+    expect(router.dismissTo).toHaveBeenCalledWith({ pathname: '/closet', params: { segment: 'saved' } });
+  });
+
+  test.each([
+    ['2026-12-10T00:00:00+00:00', 'Today · December 10'],
+    ['2026-12-09T00:00:00+00:00', 'Yesterday · December 9'],
+  ])('last worn %s reads "%s"', async (lastWornAt, text) => {
+    mockCloset.garments = [jeans({ wear_count: 4, last_worn_at: lastWornAt })];
+    await renderDetail();
+
+    expect(screen.getByText(text)).toBeOnTheScreen();
+  });
+
+  test('a never-worn piece says so, with nothing in the diary or in an outfit', async () => {
+    mockCloset.garments = [jeans({ wear_count: 0, last_worn_at: null })];
+    await renderDetail();
+
+    expect(screen.getByText('All time: never worn')).toBeOnTheScreen();
+    expect(await screen.findByText('Not in your diary yet.')).toBeOnTheScreen();
+    expect(await screen.findByText('Not in a saved or planned outfit yet.')).toBeOnTheScreen();
+  });
+
+  test('offline, the diary days say they could not load', async () => {
+    mockedSummary.mockRejectedValue(new Error('offline'));
+    await renderDetail();
+
+    expect(await screen.findByText("Couldn't load the wear history. Check your internet.")).toBeOnTheScreen();
+  });
+});
+
+describe('brand, size and notes', () => {
+  test('show the stored values, with their length limits', async () => {
+    mockCloset.garments = [jeans({ brand: 'Levi’s', size: '32x34', notes: 'Hem taken up' })];
+    await renderDetail();
+
+    expect(screen.getByLabelText('Brand')).toHaveProp('value', 'Levi’s');
+    expect(screen.getByLabelText('Brand')).toHaveProp('maxLength', 60);
+    expect(screen.getByLabelText('Size')).toHaveProp('value', '32x34');
+    expect(screen.getByLabelText('Size')).toHaveProp('maxLength', 20);
+    expect(screen.getByLabelText('Notes')).toHaveProp('value', 'Hem taken up');
+    expect(screen.getByLabelText('Notes')).toHaveProp('maxLength', 500);
+    expect(screen.getByLabelText('Notes')).toHaveProp('multiline', true);
+  });
+
+  test('Save sends them trimmed, and a cleared field as null', async () => {
+    mockCloset.garments = [jeans({ notes: 'Hem taken up' })];
+    mockedUpdateGarment.mockResolvedValue({ ok: true });
+    await renderDetail();
+
+    await fireEvent.changeText(screen.getByLabelText('Brand'), '  Zara ');
+    await fireEvent.changeText(screen.getByLabelText('Size'), 'M');
+    await fireEvent.changeText(screen.getByLabelText('Notes'), '   ');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(mockReplaceLocal).toHaveBeenCalledWith({ ...jeans({ notes: 'Hem taken up' }), brand: 'Zara', size: 'M', notes: null });
+    });
+    expect(mockedUpdateGarment).toHaveBeenCalledWith('g-1', { brand: 'Zara', size: 'M', notes: null });
+  });
+
+  test('typing the stored value again (or only spaces around it) has nothing to save', async () => {
+    mockCloset.garments = [jeans({ brand: 'Zara' })];
+    await renderDetail();
+
+    await fireEvent.changeText(screen.getByLabelText('Brand'), ' Zara ');
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 });

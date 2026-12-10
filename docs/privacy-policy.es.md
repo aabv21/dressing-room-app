@@ -2,7 +2,7 @@
 
 [English](privacy-policy.md)
 
-Última actualización: 9 de diciembre de 2026
+Última actualización: 10 de diciembre de 2026
 
 Dressing Room es una app de clóset digital: fotografías tu ropa y la app te sugiere outfits,
 califica los outfits que armas y lleva la cuenta de lo que usas. Esta página explica qué datos
@@ -28,6 +28,11 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   propio dispositivo (cuando el teléfono lo permite) y la reduce a un máximo de 784 píxeles, más una
   miniatura de 256 píxeles. Solo se suben esas dos versiones. La app no guarda nada en tu galería ni
   lee de ella más que las fotos que eliges.
+- **Fotos de outfits en tu diario.** Solo si agregas una a la entrada de un día, con la cámara o desde
+  tu galería: una foto tuya con ese outfit, reducida en tu teléfono a un máximo de 1280 píxeles, más una
+  miniatura de 256 píxeles. Se guarda como las fotos de tus prendas, en la misma área privada que solo
+  tu cuenta puede abrir, y se borra cuando la quitas, cuando borras esa entrada o junto con tu cuenta.
+  Nunca se envía a los servicios de IA.
 - **Fotos de "¿Lo compro?".** Una foto o captura de una prenda que piensas comprar se prepara igual
   en tu teléfono y se envía a Anthropic para analizarla; luego se compara con tu clóset. Ni la app
   ni su servidor guardan la foto ni la respuesta; Anthropic trata la foto según sus propias reglas
@@ -43,8 +48,9 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   conservación (ver "Cuánto tiempo se guardan").
 - **Tu clóset.** Los atributos de cada prenda (categoría, colores, estampado, material, formalidad,
   temporadas, abrigo, corte, ocasiones), su estado (disponible, en la lavandería, en préstamo o
-  donada), cuántas veces la usas, si la sacaste de las sugerencias y, solo si lo escribes, cuánto
-  pagaste por ella y en qué moneda (para mostrar su costo por uso).
+  donada), cuántas veces la usas, si la sacaste de las sugerencias y, solo si los escribes, cuánto
+  pagaste por ella y en qué moneda (para mostrar su costo por uso), su marca, su talla y tus propias
+  notas (se usan solo en la app, para mostrarlas y buscarlas; nunca se envían a los servicios de IA).
 - **Lo que usas.** Los outfits que guardas o registras como usados, con el día, la ocasión y el
   puntaje.
 - **Tus planes y viajes.** El outfit que planeaste para un día, hasta catorce días antes (sus
@@ -143,7 +149,7 @@ se borran solos después de 30 días (y un reporte se borra junto con tu cuenta)
 teléfono, que se borra cuando desactivas ambos
 avisos, cuando cierras sesión en ese teléfono, cuando Apple o Google informan que el teléfono ya no lo
 acepta, o junto con tu cuenta. Puedes eliminar cualquier prenda
-(sus fotos también se borran), cualquier uso registrado, outfit guardado, plan o viaje guardado cuando quieras,
+(sus fotos también se borran), cualquier uso registrado (con su foto del outfit), outfit guardado, plan o viaje guardado cuando quieras,
 volver a incluir una prenda en las sugerencias desde su detalle y restaurar todas las combinaciones
 ocultas desde Perfil. El dueño de la app guarda
 cada noche una copia de seguridad de la base de datos y las fotos en su propia computadora, solo para
@@ -156,9 +162,9 @@ Cada proveedor de arriba aplica sus propias reglas de conservación a lo que rec
 ## Tus opciones: exportar y eliminar
 
 - **Exportar.** Perfil → Privacidad → "Exportar mis datos" te da un archivo con tu perfil, tus
-  prendas (con los precios que hayas escrito), tus outfits, tus usos, tus outfits planeados, tus viajes guardados, las combinaciones que marcaste con "No es para mí"
-  y tus preferencias de avisos (sin el token push), más enlaces a tus fotos que funcionan durante 7
-  días. Los reportes de errores no van en el archivo: se guardan solo para corregir errores y se
+  prendas (con los precios, marcas, tallas y notas que hayas escrito), tus outfits, tus usos, tus outfits planeados, tus viajes guardados, las combinaciones que marcaste con "No es para mí"
+  y tus preferencias de avisos (sin el token push), más enlaces a las fotos de tus prendas y outfits que
+  funcionan durante 7 días. Los reportes de errores no van en el archivo: se guardan solo para corregir errores y se
   borran a los 30 días, aunque un mensaje puede citar algo que escribiste y la dirección de la
   pantalla puede llevar el id de una prenda; para pedir los tuyos, escribe a la dirección de abajo.
 - **Eliminar tu cuenta.** Perfil → Privacidad → "Eliminar cuenta", confirmado dos veces, borra tus

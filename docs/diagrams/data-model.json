@@ -96,7 +96,7 @@
       "id": "wears",
       "type": "database",
       "label": "wears",
-      "sublabel": "RLS: own insert, delete",
+      "sublabel": "own; update photo only",
       "row": 3,
       "col": 1,
       "size": [
@@ -333,8 +333,8 @@
       "dot": "rose",
       "title": "Client writes",
       "items": [
-        "Outfits and wears through log_wear and save_outfit",
-        "RLS limits a direct insert, or a wear's delete, to own rows"
+        "Outfits and wears through log_wear, save_outfit, update_saved_outfit",
+        "RLS limits a direct insert, a wear's photo or delete, to own rows"
       ]
     },
     {

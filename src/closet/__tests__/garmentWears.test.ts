@@ -2,7 +2,7 @@ jest.mock('../../lib/supabase', () => ({
   supabase: { auth: {} },
 }));
 
-import { garmentWearSummary, HISTORY_DAYS } from '../garmentHistory';
+import { garmentWearSummary, HISTORY_DAYS } from '../garmentWears';
 
 type Client = NonNullable<Parameters<typeof garmentWearSummary>[2]>;
 

@@ -7,11 +7,11 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '../auth/AuthProvider';
-import { pluralKey, useI18n, type Locale } from '../i18n';
+import { pluralKey, useI18n } from '../i18n';
 import type { RequestError } from '../lib/requestResult';
 import { localDate } from '../lib/localDate';
 import { pastDays } from '../outfits/buildParams';
-import { capitalize, orderPieces } from '../outfits/outfitDisplay';
+import { orderPieces } from '../outfits/outfitDisplay';
 import { OutfitStack } from '../outfits/OutfitStack';
 import { outfitIdentity, unmarkWornToday } from '../outfits/wornToday';
 import { monthGrid } from '../stats/periods';
@@ -23,6 +23,7 @@ import { useLargeText } from '../ui/layout';
 import { colors, fontSizes, layout, radii, selectionRing, spacing, textScale } from '../ui/theme';
 import { slotOf } from './catalog';
 import { useCloset } from './ClosetProvider';
+import { dateFormat, formatDayTitle, formatMonthDay, formatMonthTitle, utcDate } from './dayLabels';
 import type { Garment } from './garmentRepository';
 import { useWearPhotos, type PhotoProblem } from './useWearPhotos';
 import { WearPhotoSheet, type PhotoStep } from './WearPhotoSheet';
@@ -37,40 +38,6 @@ const MINI_SLOP = (layout.minHitTarget - MINI_HEIGHT) / 2;
 // Calendar greys and a worn day's darker number; the muted ink is the lightest keeping 4.5:1 on the cells.
 const DAY_MUTED = colors.muted;
 const DAY_INK = colors.inkSoft;
-
-const formats = new Map<string, Intl.DateTimeFormat>();
-
-/** A cached UTC formatter: diary days are calendar dates, so no timezone may shift them. */
-function dateFormat(locale: Locale, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  const key = `${locale}|${JSON.stringify(options)}`;
-  let format = formats.get(key);
-  if (format === undefined) {
-    format = new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' });
-    formats.set(key, format);
-  }
-  return format;
-}
-
-function utcDate(day: string): Date {
-  return new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10))));
-}
-
-/** "October 2026" / "Octubre 2026": joined by hand, since Spanish's own pattern is "octubre de 2026". */
-export function formatMonthTitle(locale: Locale, year: number, month: number): string {
-  const name = dateFormat(locale, { month: 'long' }).format(new Date(Date.UTC(year, month - 1, 1)));
-  return `${capitalize(name)} ${String(year)}`;
-}
-
-/** "Wednesday 28" / "Miércoles 28". */
-export function formatDayTitle(locale: Locale, day: string): string {
-  const weekday = dateFormat(locale, { weekday: 'long' }).format(utcDate(day));
-  return `${capitalize(weekday)} ${String(Number(day.slice(8, 10)))}`;
-}
-
-/** "November 7" / "7 de noviembre": the day the stored history runs up to, in the offline note. */
-export function formatMonthDay(locale: Locale, day: string): string {
-  return dateFormat(locale, { month: 'long', day: 'numeric' }).format(utcDate(day));
-}
 
 function monthOf(day: string): Month {
   return { year: Number(day.slice(0, 4)), month: Number(day.slice(5, 7)) };

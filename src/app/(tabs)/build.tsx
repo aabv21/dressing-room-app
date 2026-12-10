@@ -151,7 +151,7 @@ export default function BuildScreen(): React.JSX.Element {
       ? params.planFor
       : null;
   const insets = useScreenContentInsets();
-  const { garments, thumbUrls, refresh } = useCloset();
+  const { garments, thumbUrls, refresh, status } = useCloset();
   const [picked, setPicked] = useState<BuildSelection>({});
   const [activeKey, setActiveKey] = useState<RowKey>('top');
   const [category, setCategory] = useState<GarmentCategory | 'all'>('all');
@@ -170,7 +170,8 @@ export default function BuildScreen(): React.JSX.Element {
   const byId = useMemo(() => new Map(available.map((item) => [item.id, item])), [available]);
   const usable = useMemo(() => new Set(byId.keys()), [byId]);
 
-  // Each link applies once: a new one (another day, or another "Edit in Build" tap) starts over from it.
+  // Each link applies once, when the closet is there to read it: a new one (another day, or another
+  // "Edit in Build" tap) starts over from it.
   const linkKey =
     logFor !== null
       ? `log:${logFor}`
@@ -178,7 +179,7 @@ export default function BuildScreen(): React.JSX.Element {
         ? null
         : `edit:${params.link ?? ''}:${params.ids ?? ''}:${params.occasion ?? ''}:${params.saved ?? ''}`;
   const [appliedKey, setAppliedKey] = useState<string | null>(null);
-  if (linkKey !== appliedKey) {
+  if (linkKey !== appliedKey && status !== 'loading') {
     // Storing derived state during render (React's documented pattern): the link changed.
     setAppliedKey(linkKey);
     setCategory('all');
@@ -204,7 +205,8 @@ export default function BuildScreen(): React.JSX.Element {
   const [prunedFor, setPrunedFor] = useState(usable);
   if (prunedFor !== usable) {
     setPrunedFor(usable);
-    setPicked(retainSelection(picked, usable));
+    // On top of a link applied just above: a mode switch changes the usable pieces in the same render.
+    setPicked((current) => retainSelection(current, usable));
   }
   const chosen = useMemo(() => selectionIds(selection).flatMap((id) => byId.get(id) ?? []), [selection, byId]);
   const selectedIds = useMemo(() => new Set(chosen.map((item) => item.id)), [chosen]);
