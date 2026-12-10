@@ -77,15 +77,15 @@ const execFileAsync = promisify(execFile);
 
 /**
  * Links an Apple identity (`sub`) to `userId`, the row GoTrue writes when someone signs in with Apple.
- * `auth.identities` isn't reachable through the API, so this goes straight to the database
- * (`SUPABASE_DB_URL` from `.env.local`) through the Supabase CLI. Every value is a uuid or a
+ * `auth.identities` isn't reachable through the API, so this goes straight to the local database
+ * (the CLI's default target) through the Supabase CLI. Every value is a uuid or a
  * `mockAppleSubject`, never user input.
  */
 async function linkAppleIdentity(userId: string, sub: string): Promise<void> {
   const sql =
     'insert into auth.identities (id, provider_id, user_id, identity_data, provider, created_at, updated_at) ' +
     `values (gen_random_uuid(), '${sub}', '${userId}', jsonb_build_object('sub', '${sub}'), 'apple', now(), now())`;
-  await execFileAsync('pnpm', ['exec', 'supabase', 'db', 'query', '--db-url', process.env.SUPABASE_DB_URL ?? '', sql]);
+  await execFileAsync('pnpm', ['exec', 'supabase', 'db', 'query', sql]);
 }
 
 let mock: MockServices;

@@ -140,6 +140,18 @@ export function splitDbUrl(url: string): { dbUrl: string; dbPassword: string } |
 }
 
 /**
+ * The CLI's database settings. The password goes in `PGPASSWORD`, never on the command line, where `ps`
+ * would show it. Without `PGSSLMODE`, the CLI falls back to an unencrypted connection when TLS fails.
+ */
+export function dbEnv({ dbUrl, dbPassword }: { dbUrl: string; dbPassword: string }): Record<string, string> {
+  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(dbUrl).hostname);
+  return {
+    ...(dbPassword === '' ? {} : { PGPASSWORD: dbPassword }),
+    ...(local ? {} : { PGSSLMODE: 'require' }),
+  };
+}
+
+/**
  * The run's settings from `env`, or why they're unusable (never echoing a value). BACKUP_DIR is absolute or
  * `~/`, outside `repoRoot` (personal data) and never `home` or the root (the run chmods it to 0700).
  */
@@ -199,10 +211,8 @@ function stderrTail(stderr: string): string {
 }
 
 async function dump(deps: BackupDeps, what: string, extraArgs: readonly string[], file: string): Promise<void> {
-  const args = ['exec', 'supabase', 'db', 'dump', '--db-url', deps.config.dbUrl, ...extraArgs, '-f', file];
-  // The password goes in `PGPASSWORD`, never on the command line, where `ps` would show it.
-  const env: Record<string, string> = deps.config.dbPassword === '' ? {} : { PGPASSWORD: deps.config.dbPassword };
-  const result = await deps.run('pnpm', args, env);
+  const args = ['exec', 'supabase', 'db', 'dump', `--remote=${deps.config.dbUrl}`, ...extraArgs, '-f', file];
+  const result = await deps.run('pnpm', args, dbEnv(deps.config));
   if (result.code !== 0) throw new StepError(`${what} dump failed (exit ${String(result.code)}): ${stderrTail(result.stderr)}`);
   // The CLI creates the file; make it owner-only whatever the umask was.
   await chmod(file, 0o600);

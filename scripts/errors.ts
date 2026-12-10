@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 
 import { isRecord } from '../supabase/functions/_shared/guards.ts';
-import { redact, splitDbUrl } from './backup.ts';
+import { dbEnv, redact, splitDbUrl } from './backup.ts';
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const QUERY_TIMEOUT_MS = 60_000;
@@ -124,10 +124,8 @@ type ErrorsDeps = { config: ErrorsConfig; run: CaptureCommand; log: (line: strin
 /** `sql`'s rows, or null once the failure is logged. */
 async function query(deps: ErrorsDeps, sql: string): Promise<unknown[] | null> {
   const { config } = deps;
-  const args = ['exec', 'supabase', 'db', 'query', '--agent', 'no', '--db-url', config.dbUrl, '-o', 'json', sql];
-  // The password goes in `PGPASSWORD`, never on the command line, where `ps` would show it.
-  const env: Record<string, string> = config.dbPassword === '' ? {} : { PGPASSWORD: config.dbPassword };
-  const result = await deps.run('pnpm', args, env);
+  const args = ['exec', 'supabase', 'db', 'query', '--agent', 'no', '--read-only', '-o', 'json', sql, `--remote=${config.dbUrl}`];
+  const result = await deps.run('pnpm', args, dbEnv(config));
   if (result.code !== 0) {
     const secrets = [config.dbPassword, encodeURIComponent(config.dbPassword)];
     deps.log(`errors: query failed (exit ${String(result.code)}): ${redact(result.stderr.trim(), secrets)}`);
