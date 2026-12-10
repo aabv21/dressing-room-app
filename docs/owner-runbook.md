@@ -307,10 +307,11 @@ init`, the OAuth clients and the store records.
   - An older app on the new schema and functions works as before: a sold piece shows there as donated, and
     restoring it clears the flag.
 - **Pending (after merge).** Wave 8c (the monthly and yearly recap): **an EAS Update only**, after 8b's steps above. It has no
-  migration, function, secret or native change, and the privacy policies stay as 8b leaves them.
+  migration, function, secret or native change.
   1. The EAS Update from 8c's merge commit ([Shipping a JS-only fix](#shipping-a-js-only-fix)), once 8b's
      database and functions are live: the same bundle carries 8b's screens. If both are merged by then, one update ships both.
   2. Check it on the phone ([section 5](#5-live-checks-on-the-phone)).
+  3. Republish both privacy policies ([section 8](#8-privacy-policy-and-store-forms)); once for 8b and 8c if they ship together.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -761,6 +762,8 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
 - **Pending (after merge, wave 8b).** Republish both files once 8b ships: the wishlist (what's kept, until when),
   resale listings (which attributes go to Anthropic, and that the photo, brand, size, notes and price don't) and the
   resale sites, dated the day it ships.
+- **Pending (after merge, wave 8c).** Republish both files with the outfits you logged in the list of what the phone
+  keeps. Stats and Diary already kept that copy, and the policies left it out.
 - **Pending.** Store privacy forms: App Store Connect's privacy policy URL and App Privacy answers,
   and Play Console's Data safety form and policy URL (declare crash logs: collected, not shared,
   not for tracking).

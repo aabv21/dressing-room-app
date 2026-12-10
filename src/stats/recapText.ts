@@ -18,14 +18,20 @@ export function monthName(month: string, locale: Locale): string {
   return dateFormat(locale, { month: 'long' }).format(utcDate(`${month}-01`));
 }
 
+/** The period inside a sentence, under its full label: "November" / "noviembre", or "2026". */
+export function periodName({ kind, from }: RecapPeriod, locale: Locale): string {
+  return kind === 'year' ? from.slice(0, 4) : monthName(from.slice(0, 7), locale);
+}
+
 /** The sentences under the pieces. Never the cost per wear: these are in the image too. */
 export function recapSentences(
   { closet, rediscovered, bestMonth }: Recap,
+  period: RecapPeriod,
   t: Translate,
   locale: Locale,
 ): { id: 'closet' | 'rediscovered' | 'bestMonth'; text: string }[] {
   return [
-    ...(closet === null ? [] : [{ id: 'closet' as const, text: t('recap.closet', closet) }]),
+    ...(closet === null ? [] : [{ id: 'closet' as const, text: t('recap.closet', { ...closet, period: periodName(period, locale) }) }]),
     ...(rediscovered === null
       ? []
       : [{ id: 'rediscovered' as const, text: t('recap.rediscovered', { piece: pieceLabel(rediscovered, t) }) }]),

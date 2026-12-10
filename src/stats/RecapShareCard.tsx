@@ -47,7 +47,7 @@ export function RecapShareCard({
   const { t, locale } = useI18n();
   const { outfits, days } = recap;
   const label = recapPeriodLabel(period, t, locale);
-  const sentences = recapSentences(recap, t, locale);
+  const sentences = recapSentences(recap, period, t, locale);
   const pieces = recap.top.map(({ garment, count }) => ({ garment, count, label: pieceLabel(garment, t) }));
   const spoken = [
     `Dressing Room, ${label}.`,

@@ -845,11 +845,16 @@ describe('real mode', () => {
       // The sheet asks in place: an alert raised while a modal closes can be lost on iOS.
       expect(screen.getByText('Donate 2 garments?')).toBeOnTheScreen();
       expect(mockedUpdate).not.toHaveBeenCalled();
+      const before = Date.now();
       await fireEvent.press(screen.getByRole('button', { name: 'Donate' }));
 
       await waitFor(() => {
         expect(mockedUpdate).toHaveBeenCalledWith(['g-3', 'g-4'], { status: 'donated' });
       });
+      // With the day they left, which the recap reads before the server's rows arrive.
+      const [ids, patch] = mockPatchLocal.mock.calls[0] as [string[], Partial<Garment>];
+      expect([ids, patch.status]).toEqual([['g-3', 'g-4'], 'donated']);
+      expect(Date.parse(patch.updated_at ?? '')).toBeGreaterThanOrEqual(before);
       await fireEvent.press(await screen.findByRole('button', { name: 'Undo' }));
 
       await waitFor(() => {

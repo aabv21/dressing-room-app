@@ -35,7 +35,7 @@ import { colors, fontSizes, layout, radii, shadows, spacing } from '../ui/theme'
 import type { GarmentColor } from './catalog';
 import { useCloset } from './ClosetProvider';
 import { formatMonthDay } from './dayLabels';
-import { COUNTED_COLORS, donatedGarments, isActive, isSold, type ColorFilter } from './closetSelectors';
+import { COUNTED_COLORS, donatedGarments, donatedLocally, isActive, isSold, type ColorFilter } from './closetSelectors';
 import { deleteGarment, updateGarment, type Garment } from './garmentRepository';
 import { formatMoney } from './price';
 
@@ -456,7 +456,7 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
       const result = await updateGarment(g.id, { status: 'donated' });
       setSaving(false);
       if (result.ok) {
-        replaceLocal({ ...latest(g), status: 'donated' });
+        replaceLocal({ ...latest(g), ...donatedLocally() });
         setDonatedUndo({ garment: g, previous });
         announceForAccessibility(t('stats.donated.done', { piece: pieceLabel(g, t) }));
       } else {

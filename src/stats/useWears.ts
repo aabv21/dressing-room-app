@@ -12,11 +12,12 @@ export type WearsOptions = {
   enabled: boolean;
   /**
    * `replace`: the range is the whole record (Stats' year). `merge`: folded in up to today (Diary's
-   * month), shown offline only when the record covers the range's start.
+   * month), shown offline only when the record covers the range's start. `none`: read like `merge`,
+   * never written, so a range that doesn't touch the record can't cost it its year (the recap).
    */
-  record: 'replace' | 'merge';
+  record: 'replace' | 'merge' | 'none';
   /**
-   * The first day a `merge` answer must have, when the range starts earlier to look back (the recap).
+   * The first day the answer must have, when the range starts earlier to look back (the recap).
    * Offline, the record then has to cover this day, and may start anywhere before it.
    */
   neededFrom?: string;
@@ -73,7 +74,7 @@ export function useWears(from: string, to: string, { enabled, record, neededFrom
         if (userId !== null) {
           // Stored only up to today: the rest of a month hasn't happened yet.
           if (record === 'replace') storeWears(userId, from, to, wears);
-          else mergeStoredWears(userId, from, to < day ? to : day, wears);
+          else if (record === 'merge') mergeStoredWears(userId, from, to < day ? to : day, wears);
         }
         if (!current) return;
         setToday(day);

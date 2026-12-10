@@ -19,7 +19,7 @@ export function RecapReadyCard({ userId, day }: { userId: string; day: string })
   const { from, to } = recapPeriod('lastMonth', day);
   const month = from.slice(0, 7);
   const due = useRecapSeen(userId) !== month && Number(day.slice(8, 10)) <= LAST_DAY;
-  const { wears } = useWears(from, to, { enabled: focused && due, record: 'merge' });
+  const { wears } = useWears(from, to, { enabled: focused && due, record: 'none' });
   if (!due || wears === null || loggedDays(wears, from, to) < RECAP_MIN_DAYS) return null;
 
   return (

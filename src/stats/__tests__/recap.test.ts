@@ -1,6 +1,6 @@
 import type { Garment } from '../../closet/garmentRepository';
 import { garment } from '../../test/garmentFixture';
-import { addDays } from '../periods';
+import { addDays, daysBetween } from '../periods';
 import { loggedDays, recap, recapPeriod, type RecapPeriod } from '../recap';
 import type { WearWithItems } from '../wearsRepository';
 
@@ -22,9 +22,9 @@ const wear = (wornOn: string, ...garmentIds: string[]): WearWithItems => {
   return { id: `w-${String(nextWear)}`, wornOn, occasion: null, score: null, garmentIds };
 };
 
-/** One outfit of `filler` a day, so a stretch of days counts as logged. */
-const logged = (from: string, days: number): WearWithItems[] =>
-  Array.from({ length: days }, (_, index) => wear(addDays(from, index), 'filler'));
+/** `count` outfits of `filler`, one every `step` days, so the stretch they span counts as logged. */
+const logged = (from: string, count: number, step: number): WearWithItems[] =>
+  Array.from({ length: count }, (_, index) => wear(addDays(from, index * step), 'filler'));
 
 const run = (garments: Garment[], wears: WearWithItems[], period: RecapPeriod = NOVEMBER) =>
   recap(garments, wears, period, historyFrom(period));
@@ -144,8 +144,8 @@ describe('the share of the closet worn', () => {
 
 describe('a piece rediscovered', () => {
   const FILLER = piece('filler');
-  /** Five logged days in October, so the stretch before a November wear is known. */
-  const ACTIVE = logged('2026-10-01', 5);
+  /** Five logged days from August 25 to November 1: the 90 days before a wear on November 20 are known. */
+  const ACTIVE = logged('2026-08-25', 5, 17);
 
   test('worn again after 90 days without use; not after 89', () => {
     const back = (lastWorn: string) =>
@@ -167,8 +167,39 @@ describe('a piece rediscovered', () => {
   test('a stretch with almost nothing logged says nothing about the piece', () => {
     const garments = [FILLER, piece('a')];
 
-    expect(run(garments, [...logged('2026-10-01', 4), wear('2026-11-20', 'a')]).rediscovered).toBeNull();
-    expect(run(garments, [...logged('2026-10-01', 5), wear('2026-11-20', 'a')]).rediscovered?.id).toBe('a');
+    expect(run(garments, [...logged('2026-08-25', 4, 20), wear('2026-11-20', 'a')]).rediscovered).toBeNull();
+    expect(run(garments, [...logged('2026-08-25', 5, 17), wear('2026-11-20', 'a')]).rediscovered?.id).toBe('a');
+  });
+
+  test('logging every third day since August is enough', () => {
+    expect(run([FILLER, piece('a')], [...logged('2026-08-03', 36, 3), wear('2026-11-20', 'a')]).rediscovered?.id).toBe('a');
+  });
+
+  describe('an account that began logging this month, with clothes added in summer', () => {
+    const blazer = piece('blazer', { category: 'blazer', created_at: at('2026-06-01') });
+
+    test.each([
+      ['the last month', NOVEMBER, '2026-11-01', '2026-11-06'],
+      ['the last month, at its end', NOVEMBER, '2026-11-01', '2026-11-30'],
+      ['this month', recapPeriod('thisMonth', TODAY), '2026-12-01', '2026-12-08'],
+      ['the year', YEAR, '2026-11-01', '2026-12-09'],
+    ])('has nothing rediscovered in %s', (_case, period, began, wornOn) => {
+      const daily = logged(began, daysBetween(began, wornOn), 1);
+
+      expect(daily.length).toBeGreaterThanOrEqual(5);
+      expect(run([FILLER, blazer], [...daily, wear(wornOn, 'blazer')], period).rediscovered).toBeNull();
+    });
+  });
+
+  test.each([
+    ['first', 'August 22 to September 20', ['2026-09-21', '2026-10-01', '2026-10-10', '2026-10-21', '2026-11-19'], '2026-09-20'],
+    ['second', 'September 21 to October 20', ['2026-08-22', '2026-08-30', '2026-09-20', '2026-10-21', '2026-11-19'], '2026-09-21'],
+    ['last', 'October 21 to November 19', ['2026-08-22', '2026-09-20', '2026-09-21', '2026-10-01', '2026-10-20'], '2026-10-21'],
+  ])('with nothing logged in the %s 30 days (%s), the stretch is unknown', (_third, _span, loggedOn, missing) => {
+    const wears = [...loggedOn.map((day) => wear(day, 'filler')), wear('2026-11-20', 'a')];
+
+    expect(run([FILLER, piece('a')], wears).rediscovered).toBeNull();
+    expect(run([FILLER, piece('a')], [wear(missing, 'filler'), ...wears]).rediscovered?.id).toBe('a');
   });
 
   test('a piece that left the closet since is not one to celebrate', () => {
@@ -186,8 +217,7 @@ describe('a piece rediscovered', () => {
 
   test('a year finds the gap between two of its own wears, and the longest one wins', () => {
     const wears = [
-      ...logged('2026-04-01', 10),
-      ...logged('2026-07-01', 10),
+      ...logged('2026-03-05', 18, 10),
       wear('2026-02-01', 'short', 'long'),
       wear('2026-06-01', 'short'),
       wear('2026-09-01', 'long'),
@@ -198,7 +228,7 @@ describe('a piece rediscovered', () => {
   });
 
   test('a comeback before the period belongs to another recap', () => {
-    const wears = [...logged('2026-09-01', 5), wear('2026-10-20', 'a')];
+    const wears = [...logged('2026-07-25', 5, 17), wear('2026-10-20', 'a')];
 
     expect(recap([FILLER, piece('a')], wears, NOVEMBER, '2026-01-01').rediscovered).toBeNull();
     expect(recap([FILLER, piece('a')], wears, recapPeriod('lastMonth', '2026-11-05'), '2026-01-01').rediscovered?.id).toBe('a');

@@ -411,12 +411,17 @@ describe('stats', () => {
     const buttons = alert.mock.calls[0]?.[2] ?? [];
     expect(buttons.map((button) => button.text)).toEqual(['Cancel', 'Donate']);
 
+    const before = Date.now();
     await act(async () => {
       buttons.find((button) => button.text === 'Donate')?.onPress?.();
       await Promise.resolve();
     });
 
     expect(mockedUpdate).toHaveBeenCalledWith(OLD_COAT, { status: 'donated' });
+    // The recap reads the day a piece left from its row, which here is still the local one.
+    const row = mockStore.garments.find((g) => g.id === OLD_COAT);
+    expect(row?.status).toBe('donated');
+    expect(Date.parse(row?.updated_at ?? '')).toBeGreaterThanOrEqual(before);
     await waitFor(() => {
       expect(screen.queryByTestId(`unused-row-${OLD_COAT}`)).not.toBeOnTheScreen();
     });

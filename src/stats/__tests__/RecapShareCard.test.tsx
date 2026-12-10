@@ -65,7 +65,7 @@ test('names the app and the period, with the figures, the pieces and the sentenc
     '11 wears',
     expect.stringMatching(/ · Olive/),
     '10 wears',
-    'You wore 35% of your closet. Pieces worn: 18 of 52.',
+    'You wore 35% of the pieces you had in November: 18 of 52.',
     'Back after 90 days or more without use: Coat · Green.',
   ]);
 });
@@ -82,7 +82,7 @@ test('a screen reader hears it as one image, in sentences', async () => {
 
   expect(
     screen.getByRole('image', {
-      name: 'Dressing Room, November 2026. You logged 23 outfits on 18 days. You wore this 12 times: Jeans · Blue. You wore 35% of your closet. Pieces worn: 18 of 52.',
+      name: 'Dressing Room, November 2026. You logged 23 outfits on 18 days. You wore this 12 times: Jeans · Blue. You wore 35% of the pieces you had in November: 18 of 52.',
     }),
   ).toBeOnTheScreen();
 });

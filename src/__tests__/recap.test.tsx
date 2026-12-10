@@ -81,11 +81,11 @@ const wear = (wornOn: string, ...garmentIds: string[]): WearWithItems => ({
 });
 const days = (from: string, count: number): string[] => Array.from({ length: count }, (_, index) => addDays(from, index));
 
-/** Six November days with the jeans, five with the blouse and one with the coat, unused since it was added; October logged too. */
+/** Six November days with the jeans, five with the blouse and one with the coat, unused since it was added; five days before, from August on. */
 const HISTORY: WearWithItems[] = [
   wear('2026-11-20', 'jeans', 'coat'),
   ...days('2026-11-02', 5).map((day) => wear(day, 'jeans', 'blouse')),
-  ...days('2026-10-05', 5).map((day) => wear(day, 'jeans')),
+  ...['2026-10-25', '2026-10-05', '2026-09-25', '2026-09-05', '2026-08-25'].map((day) => wear(day, 'jeans')),
 ];
 
 const list = jest.mocked(listWears);
@@ -134,9 +134,9 @@ describe('a month', () => {
     expect(screen.queryByLabelText('6 outfits logged')).toBeNull();
     expect(screen.getByLabelText('You wore this 6 times: Jeans · Blue.')).toBeOnTheScreen();
     expect(screen.getByLabelText('You wore this 5 times: Blouse · White.')).toBeOnTheScreen();
-    expect(screen.getByText('You wore 75% of your closet. Pieces worn: 3 of 4.')).toBeOnTheScreen();
+    expect(screen.getByText('You wore 75% of the pieces you had in November: 3 of 4.')).toBeOnTheScreen();
     expect(screen.getByText('Back after 90 days or more without use: Coat · Green.')).toBeOnTheScreen();
-    expect(screen.getByText('Best cost per wear to date: Jeans · Blue, $2.00.')).toBeOnTheScreen();
+    expect(screen.getByText('Best cost per wear to date, among what you wore in November: Jeans · Blue, $2.00.')).toBeOnTheScreen();
     expect(screen.getByText('Only you see this: the image leaves it out.')).toBeOnTheScreen();
   });
 
@@ -147,7 +147,7 @@ describe('a month', () => {
     await open();
 
     expect(screen.getByLabelText('You logged 5 outfits on 5 days.')).toBeOnTheScreen();
-    expect(screen.getByText('You wore 100% of your closet. Pieces worn: 5 of 5.')).toBeOnTheScreen();
+    expect(screen.getByText('You wore 100% of the pieces you had in November: 5 of 5.')).toBeOnTheScreen();
     expect(screen.queryByText('What you wore most')).toBeNull();
     expect(screen.queryByText(/^Back after/)).toBeNull();
     expect(screen.queryByText(/cost per wear/)).toBeNull();
@@ -185,6 +185,8 @@ describe('a year', () => {
     expect(await screen.findByText('Your month with the most outfits: November, with 6.')).toBeOnTheScreen();
     expect(list).toHaveBeenLastCalledWith('2025-10-03', '2026-12-01');
     expect(screen.getByLabelText('You logged 11 outfits on 11 days.')).toBeOnTheScreen();
+    expect(screen.getByText('You wore 75% of the pieces you had in 2026: 3 of 4.')).toBeOnTheScreen();
+    expect(screen.getByText('Best cost per wear to date, among what you wore in 2026: Jeans · Blue, $2.00.')).toBeOnTheScreen();
   });
 
   test('the rest of the time, the previous year', async () => {
@@ -207,7 +209,7 @@ describe('too few days', () => {
 
     expect(screen.getByText('November 2026: 4 of the 5 days with a logged outfit that a recap needs.')).toBeOnTheScreen();
     expect(screen.queryByLabelText(/^You logged/)).toBeNull();
-    expect(screen.queryByText('Every outfit you log adds to it.')).toBeNull();
+    expect(screen.queryByText('Each day you log an outfit counts.')).toBeNull();
     expect(shareButton()).toBeNull();
   });
 
@@ -217,8 +219,19 @@ describe('too few days', () => {
     await pick('December 2026 so far');
 
     expect(await screen.findByText('December 2026 so far: 0 of the 5 days with a logged outfit that a recap needs.')).toBeOnTheScreen();
-    expect(screen.getByText('Every outfit you log adds to it.')).toBeOnTheScreen();
+    expect(screen.getByText('Each day you log an outfit counts.')).toBeOnTheScreen();
   });
+});
+
+test("Stats' year on the phone is untouched, though it ends before the days the recap reads", async () => {
+  storeWears('user-1', '2025-07-10', '2026-07-10', [wear('2026-07-01', 'jeans')]);
+  const before = kvGet(storedWearsKey('user-1'));
+  await open();
+  await pick('December 2026 so far');
+  await screen.findByText(/of the 5 days/);
+
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(kvGet(storedWearsKey('user-1'))).toBe(before);
 });
 
 describe("Today's card", () => {
@@ -226,6 +239,18 @@ describe("Today's card", () => {
     await open();
 
     expect(kvGet(recapCardKey('user-1'))).toBe('2026-11');
+  });
+
+  test.each([
+    ['ends before the month does', '2026-11-20', null],
+    ['has the whole month', '2026-12-08', '2026-11'],
+  ])('offline, a copy that %s (%s) leaves the answer as %s', async (_case, to, stored) => {
+    list.mockRejectedValue(new Error('offline'));
+    storeWears('user-1', addDays(to, -365), to, HISTORY);
+    await open();
+
+    expect(screen.getByLabelText('You logged 6 outfits on 6 days.')).toBeOnTheScreen();
+    expect(kvGet(recapCardKey('user-1'))).toBe(stored);
   });
 
   test('a month without enough days, or one that did not load, leaves it as it was', async () => {
@@ -302,31 +327,36 @@ describe('sharing', () => {
   });
 });
 
-test('waits for the closet: a piece donated a moment ago still counts for last month', async () => {
-  // Stats' Donate changes the local row's status only; the server's row carries the day it changed.
-  const local = { ...SKIRT, status: 'donated' as const };
-  setCloset({ garments: [JEANS, BLOUSE, COAT, local] });
+test('waits for the closet: a piece donated on another phone before the month is not counted', async () => {
   let finish = (): void => undefined;
   mockCloset.refresh.mockImplementation(
     () =>
       new Promise((resolve) => {
         finish = () => {
-          setCloset({ garments: [JEANS, BLOUSE, COAT, { ...local, updated_at: at('2026-12-10') }] });
+          setCloset({ garments: [JEANS, BLOUSE, COAT, { ...SKIRT, status: 'donated', updated_at: at('2026-10-15') }] });
           resolve();
         };
       }),
   );
   await open();
   expect(screen.getByTestId('recap-loading')).toBeOnTheScreen();
-  expect(screen.queryByText(/of your closet/)).toBeNull();
+  expect(screen.queryByText(/of the pieces you had/)).toBeNull();
 
   await act(async () => {
     finish();
     await Promise.resolve();
   });
 
-  expect(screen.getByText('You wore 75% of your closet. Pieces worn: 3 of 4.')).toBeOnTheScreen();
+  expect(screen.getByText('You wore 100% of the pieces you had in November: 3 of 3.')).toBeOnTheScreen();
   expect(screen.queryByTestId('recap-loading')).toBeNull();
+});
+
+test('a piece donated a moment ago still counts for last month when the closet could not be refreshed', async () => {
+  setCloset({ garments: [JEANS, BLOUSE, COAT, { ...SKIRT, status: 'donated', updated_at: at('2026-12-10') }], status: 'offline' });
+  await open();
+
+  expect(screen.getByText('You wore 75% of the pieces you had in November: 3 of 4.')).toBeOnTheScreen();
+  expect(shareButton()).toBeOnTheScreen();
 });
 
 describe('offline', () => {
@@ -357,24 +387,76 @@ describe('offline', () => {
     expect(await screen.findByLabelText('You logged 11 outfits on 11 days.')).toBeOnTheScreen();
   });
 
-  test('a copy that stops partway through a finished month says it cannot be shared', async () => {
+  const LOAD_ERROR = "Couldn't load your outfit history. Check your internet and try again.";
+  const NO_SHARE = 'Connect to share it with every outfit counted.';
+
+  test('a phone last online on November 20 shares nothing in December, and calls no month empty', async () => {
     storeWears('user-1', '2025-11-20', '2026-11-20', HISTORY);
     await open();
 
     expect(screen.getByLabelText('You logged 6 outfits on 6 days.')).toBeOnTheScreen();
-    expect(screen.getByText('Connect to share it with every outfit counted.')).toBeOnTheScreen();
+    expect(screen.getByText(NO_SHARE)).toBeOnTheScreen();
+    expect(shareButton()).toBeNull();
+
+    await pick('2026 so far');
+    expect(await screen.findByLabelText('You logged 11 outfits on 11 days.')).toBeOnTheScreen();
+    expect(screen.getByText(NO_SHARE)).toBeOnTheScreen();
+    expect(shareButton()).toBeNull();
+
+    await pick('December 2026 so far');
+    expect(await screen.findByText(LOAD_ERROR)).toBeOnTheScreen();
+    expect(screen.queryByText(/of the 5 days/)).toBeNull();
     expect(shareButton()).toBeNull();
   });
 
-  test('a month still running can be shared from a copy of the day before: it only claims "so far"', async () => {
-    storeWears('user-1', '2025-12-09', '2026-12-09', [...days('2026-12-01', 6).map((day) => wear(day, 'jeans')), ...HISTORY]);
+  test.each([
+    ['the morning of its last day', '2026-11-30', false],
+    ['the day after', '2026-12-01', true],
+  ])('a finished month, from a copy of %s (%s), can be shared: %s', async (_case, to, shareable) => {
+    storeWears('user-1', addDays(to, -365), to, HISTORY);
+    await open();
+
+    expect(screen.getByLabelText('You logged 6 outfits on 6 days.')).toBeOnTheScreen();
+    expect(shareButton() !== null).toBe(shareable);
+    expect(screen.queryByText(NO_SHARE) !== null).toBe(!shareable);
+  });
+
+  test.each([
+    ['yesterday', '2026-12-09', true],
+    ['two days ago', '2026-12-08', false],
+  ])('a month still running, from a copy of %s (%s), can be shared: %s', async (_case, to, shareable) => {
+    storeWears('user-1', addDays(to, -365), to, [...days('2026-12-01', 6).map((day) => wear(day, 'jeans')), ...HISTORY]);
     await open();
 
     await pick('December 2026 so far');
 
     expect(await screen.findByLabelText('You logged 6 outfits on 6 days.')).toBeOnTheScreen();
-    expect(shareButton()).toBeOnTheScreen();
-    expect(screen.queryByText(/^Connect to share/)).toBeNull();
+    expect(shareButton() !== null).toBe(shareable);
+    expect(screen.queryByText(NO_SHARE) !== null).toBe(!shareable);
+  });
+
+  test.each([
+    ['a finished month', 'November 2026', '2026-11-20', '2026-11-02'],
+    ['a month still running', 'December 2026 so far', '2026-12-08', '2026-12-01'],
+  ])('%s with few days in an old copy may have more: no count, and Try again', async (_case, chip, to, first) => {
+    storeWears('user-1', addDays(to, -365), to, days(first, 4).map((day) => wear(day, 'jeans')));
+    await open();
+    await pick(chip);
+
+    expect(await screen.findByText(LOAD_ERROR)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeOnTheScreen();
+    expect(screen.queryByText(/of the 5 days/)).toBeNull();
+    expect(screen.queryByText(/^Offline:/)).toBeNull();
+  });
+
+  test('few days in a recent copy are counted, with the offline note', async () => {
+    storeWears('user-1', '2025-12-09', '2026-12-09', [wear('2026-12-02', 'jeans'), ...HISTORY]);
+    await open();
+
+    await pick('December 2026 so far');
+
+    expect(await screen.findByText('December 2026 so far: 1 of the 5 days with a logged outfit that a recap needs.')).toBeOnTheScreen();
+    expect(screen.getByText(/^Offline: .* up to December 9/)).toBeOnTheScreen();
   });
 
   test('a copy older than the month is not a month without outfits: it offers Try again', async () => {
@@ -419,12 +501,18 @@ test('in Spanish', async () => {
   expect(screen.getByRole('header', { name: 'Noviembre 2026' })).toBeOnTheScreen();
   expect(screen.getByLabelText('Registraste 6 outfits en 6 días.')).toBeOnTheScreen();
   expect(screen.getByLabelText('Usaste esta prenda 6 veces: Jeans · Azul.')).toBeOnTheScreen();
-  expect(screen.getByText('Usaste el 75% de tu clóset. Prendas usadas: 3 de 4.')).toBeOnTheScreen();
+  expect(screen.getByText('Usaste el 75% de las prendas que tenías en noviembre: 3 de 4.')).toBeOnTheScreen();
   expect(screen.getByText('De vuelta tras 90 días o más sin uso: Abrigo · Verde.')).toBeOnTheScreen();
 
   await pick('2026 hasta ahora');
 
   expect(await screen.findByText('Tu mes con más outfits: noviembre, con 6.')).toBeOnTheScreen();
+  expect(screen.getByText('Usaste el 75% de las prendas que tenías en 2026: 3 de 4.')).toBeOnTheScreen();
+  expect(screen.getByText(/^Mejor costo por uso hasta hoy, entre lo que usaste en 2026: Jeans · Azul, /)).toBeOnTheScreen();
+
+  await pick('Diciembre 2026 hasta ahora');
+
+  expect(await screen.findByText('Cada día con un outfit registrado cuenta.')).toBeOnTheScreen();
 });
 
 test('Back returns where it was opened from', async () => {

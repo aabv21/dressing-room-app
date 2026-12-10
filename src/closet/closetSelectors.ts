@@ -21,6 +21,14 @@ export function isSold(g: { status: Garment['status']; sold?: boolean | undefine
   return g.status === 'donated' && g.sold === true;
 }
 
+/**
+ * What donating or selling changes in the local row until the server's arrives: the recap reads the day
+ * a piece left the closet from `updated_at`, and the closet's next refresh may fail.
+ */
+export function donatedLocally(): Pick<Garment, 'status' | 'updated_at'> {
+  return { status: 'donated', updated_at: new Date().toISOString() };
+}
+
 /** Stats' Donated card: the garments `isActive` leaves out, in closet order. */
 export function donatedGarments(garments: readonly Garment[]): Garment[] {
   return garments.filter((g) => !isActive(g));

@@ -99,6 +99,20 @@ test('offline, the stored history is enough to offer it', async () => {
   expect(screen.getByText(TITLE)).toBeOnTheScreen();
 });
 
+test.each([
+  ['shows', 5, true],
+  ['does not show', 4, false],
+])("Stats' year is untouched when the card %s, though it ends before that month", async (_case, count, shown) => {
+  storeWears('user-1', '2025-09-20', '2026-09-20', [{ id: 'old', wornOn: '2026-09-01', occasion: null, score: null, garmentIds: ['jeans'] }]);
+  const before = kvGet(storedWearsKey('user-1'));
+  list.mockResolvedValue(november(count));
+  await show('2026-12-01');
+
+  expect(screen.queryByText(TITLE) !== null).toBe(shown);
+  expect(list).toHaveBeenCalledTimes(1);
+  expect(kvGet(storedWearsKey('user-1'))).toBe(before);
+});
+
 test('"No, thanks" hides it for that month, also after a restart, and next month asks again', async () => {
   const first = await show('2026-12-01');
   await fireEvent.press(screen.getByRole('button', { name: 'No, thanks' }));

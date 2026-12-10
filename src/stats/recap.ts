@@ -12,6 +12,8 @@ import type { WearWithItems } from './wearsRepository';
 export const RECAP_MIN_DAYS = 5;
 /** Days without a wear before a piece counts as rediscovered; also how far before the period to read. */
 export const QUIET_DAYS = 90;
+/** The quiet stretch needs a logged day in each part of this length, or it may be from before the account logged. */
+const QUIET_PART_DAYS = 30;
 const TOP_PIECES = 3;
 
 export type RecapKind = 'lastMonth' | 'thisMonth' | 'year';
@@ -77,6 +79,17 @@ function daysByGarment(wears: readonly WearWithItems[]): Map<string, string[]> {
   return new Map([...days].map(([id, set]) => [id, [...set].sort()]));
 }
 
+/**
+ * Whether the `QUIET_DAYS` before `day` were logged throughout: days nobody logged say nothing about what
+ * was worn, and a new account's first weeks say nothing about the months before them.
+ */
+function wasLogging(wears: readonly WearWithItems[], day: string): boolean {
+  for (let start = QUIET_DAYS; start > 0; start -= QUIET_PART_DAYS) {
+    if (loggedDays(wears, addDays(day, -start), addDays(day, QUIET_PART_DAYS - start - 1)) === 0) return false;
+  }
+  return loggedDays(wears, addDays(day, -QUIET_DAYS), addDays(day, -1)) >= RECAP_MIN_DAYS;
+}
+
 /** The piece worn after the longest stretch of at least `QUIET_DAYS` without use, as far as the history shows. */
 function rediscoveredPiece(
   garments: readonly Garment[],
@@ -91,16 +104,8 @@ function rediscoveredPiece(
     const added = localDay(g.created_at);
     let last = addDays(added > historyFrom ? added : historyFrom, -1);
     for (const day of wornDays.get(g.id) ?? []) {
-      const quietFrom = addDays(day, -QUIET_DAYS);
       const quiet = daysBetween(last, day);
-      if (
-        day >= from &&
-        day <= to &&
-        last < quietFrom &&
-        quiet > (best?.quiet ?? 0) &&
-        // Days nobody logged say nothing about whether the piece was worn.
-        loggedDays(wears, quietFrom, addDays(day, -1)) >= RECAP_MIN_DAYS
-      ) {
+      if (day >= from && day <= to && quiet > Math.max(QUIET_DAYS, best?.quiet ?? 0) && wasLogging(wears, day)) {
         best = { garment: g, quiet };
       }
       last = day;

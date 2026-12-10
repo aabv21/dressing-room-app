@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react-native';
 
-import { kvRemove } from '../../lib/kv';
+import { kvGet, kvRemove } from '../../lib/kv';
 import { enqueueWear, wearQueueKey } from '../../outfits/wearQueue';
 import { readStoredWears, storedWearsKey, storeWears } from '../storedWears';
 import { useWears, type WearsOptions } from '../useWears';
@@ -88,8 +88,47 @@ test('merge: a range starting before the stored record fails', async () => {
   expect(result.current).toMatchObject({ wears: null, failed: true });
 });
 
+describe('none: the record is only read', () => {
+  const october = { from: '2026-10-01', to: '2026-10-31', enabled: true, record: 'none' } as const;
+
+  test.each([
+    ['a record that ends before the range', '2025-09-01', '2026-08-31'],
+    ['a record that holds the range', '2025-11-08', '2026-11-07'],
+  ])('a fetch leaves %s exactly as it was', async (_case, from, to) => {
+    storeWears(USER, from, to, [wear('old', '2026-08-01')]);
+    const before = kvGet(storedWearsKey(USER));
+    list.mockResolvedValue([wear('w1', '2026-10-02')]);
+
+    const { result } = await setup(october);
+    await flush();
+
+    expect(result.current.wears?.map((w) => w.id)).toEqual(['w1']);
+    expect(kvGet(storedWearsKey(USER))).toBe(before);
+  });
+
+  test('with nothing stored, it starts no record', async () => {
+    list.mockResolvedValue([wear('w1', '2026-10-02')]);
+
+    await setup(october);
+    await flush();
+
+    expect(kvGet(storedWearsKey(USER))).toBeNull();
+  });
+
+  test('offline, the record serves the range', async () => {
+    storeWears(USER, '2025-11-05', '2026-11-05', [wear('w2', '2026-11-02'), wear('w1', '2026-10-02')]);
+    list.mockRejectedValue(new Error('offline'));
+
+    const { result } = await setup(october);
+    await flush();
+
+    expect(result.current.wears?.map((w) => w.id)).toEqual(['w1']);
+    expect(result.current.offlineSince).toBe('2026-11-05');
+  });
+});
+
 describe('neededFrom: a range with a lookback before the days it must have', () => {
-  const recap = { from: '2025-10-03', to: '2026-11-08', enabled: true, record: 'merge', neededFrom: '2026-01-01' } as const;
+  const recap = { from: '2025-10-03', to: '2026-11-08', enabled: true, record: 'none', neededFrom: '2026-01-01' } as const;
 
   test('a fetched answer covers the whole range', async () => {
     list.mockResolvedValue([wear('w1', '2026-02-01')]);

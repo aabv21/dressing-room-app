@@ -130,7 +130,7 @@ correo configurado para el proyecto. Cada fila y cada foto pertenecen a tu cuent
 seguridad de la base de datos solo permiten que tu cuenta, con tu sesión iniciada, las lea o las
 cambie. La app se comunica con Supabase por conexiones cifradas y no guarda ninguna otra clave.
 
-Tu teléfono guarda además una copia de tu clóset, las sugerencias de outfit del día, tus outfits
+Tu teléfono guarda además una copia de tu clóset, los outfits que registraste, las sugerencias de outfit del día, tus outfits
 guardados, tus outfits planeados, las prendas que marcaste como empacadas en cada viaje, las
 combinaciones que marcaste con "No es para mí", tus últimas ideas de "Para ti" y
 fotos en caché, para que la app funcione sin conexión. Una foto que espera para

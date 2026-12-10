@@ -14,11 +14,11 @@ import { localDate } from '../lib/localDate';
 import { pieceLabel } from '../outfits/outfitDisplay';
 import { ShareImageSheet } from '../outfits/ShareImageSheet';
 import { addDays } from '../stats/periods';
-import { QUIET_DAYS, recap, RECAP_MIN_DAYS, recapPeriod, type Recap, type RecapKind } from '../stats/recap';
+import { QUIET_DAYS, recap, RECAP_MIN_DAYS, recapPeriod, type Recap, type RecapKind, type RecapPeriod } from '../stats/recap';
 import { markRecapSeen } from '../stats/recapCardFlag';
 import { RecapPhoto } from '../stats/RecapPhoto';
 import { RecapShareCard } from '../stats/RecapShareCard';
-import { recapPeriodLabel, recapSentences } from '../stats/recapText';
+import { periodName, recapPeriodLabel, recapSentences } from '../stats/recapText';
 import { useWears } from '../stats/useWears';
 import { announceForAccessibility } from '../ui/a11y';
 import { ActionNotice } from '../ui/ActionNotice';
@@ -55,13 +55,21 @@ function TopPieces({ top, thumbUrls }: { top: Recap['top']; thumbUrls: Map<strin
   );
 }
 
-function RecapBody({ data, label, thumbUrls }: { data: Recap; label: string; thumbUrls: Map<string, string> }): React.JSX.Element {
+function RecapBody({
+  data,
+  period,
+  thumbUrls,
+}: {
+  data: Recap;
+  period: RecapPeriod;
+  thumbUrls: Map<string, string>;
+}): React.JSX.Element {
   const { t, locale } = useI18n();
-  const sentences = recapSentences(data, t, locale);
+  const sentences = recapSentences(data, period, t, locale);
   return (
     <>
       <Text style={styles.period} accessibilityRole="header">
-        {label}
+        {recapPeriodLabel(period, t, locale)}
       </Text>
       <View accessible accessibilityLabel={t('recap.logged', { outfits: data.outfits, days: data.days })}>
         {/* Android would focus each tile again after the sentence. */}
@@ -84,7 +92,11 @@ function RecapBody({ data, label, thumbUrls }: { data: Recap; label: string; thu
         <View style={styles.card}>
           {data.costs.map(({ currency, garment, costPerWear }) => (
             <Text key={currency} style={styles.sentence}>
-              {t('recap.cost', { piece: pieceLabel(garment, t), amount: formatMoney(costPerWear, currency, locale) })}
+              {t('recap.cost', {
+                period: periodName(period, locale),
+                piece: pieceLabel(garment, t),
+                amount: formatMoney(costPerWear, currency, locale),
+              })}
             </Text>
           ))}
           <Text style={styles.muted}>{t('recap.cost.note')}</Text>
@@ -106,14 +118,13 @@ export default function RecapScreen(): React.JSX.Element {
     [today, t, locale],
   );
   const period = useMemo(() => recapPeriod(kind, today), [kind, today]);
-  const label = recapPeriodLabel(period, t, locale);
   const { wears, from, offlineSince, failed, reload } = useWears(addDays(period.from, -QUIET_DAYS), period.to, {
     enabled: focused,
-    record: 'merge',
+    record: 'none',
     neededFrom: period.from,
   });
 
-  // A piece just donated in Stats gets the day it left from the server's row, so nothing is counted before a refresh.
+  // Nothing is counted before a refresh: the closet may still be loading, or miss a change from another phone.
   const [closetChecked, setClosetChecked] = useState(false);
   useEffect(() => {
     void refresh().then(() => {
@@ -121,18 +132,21 @@ export default function RecapScreen(): React.JSX.Element {
     });
   }, [refresh]);
 
+  // A copy's last day may miss outfits logged after it was saved, so a finished period needs a later one.
+  const complete = offlineSince === null || (period.soFar ? offlineSince >= addDays(today, -1) : offlineSince > period.to);
   const data = useMemo(
     () => (wears === null || !closetChecked ? null : recap(garments, wears, period, from)),
     [garments, wears, closetChecked, period, from],
   );
   const ready = data !== null && !failed && data.days >= RECAP_MIN_DAYS ? data : null;
-  const seenMonth = ready !== null && period.kind === 'lastMonth' ? period.from.slice(0, 7) : null;
+  // Too few days in an old copy may be enough on the server: that's not a count to show.
+  const unknown = failed || (data !== null && ready === null && !complete);
+  // The image wouldn't carry the offline note, and half a month seen isn't last month's recap seen.
+  const shareable = complete ? ready : null;
+  const seenMonth = shareable !== null && period.kind === 'lastMonth' ? period.from.slice(0, 7) : null;
   useEffect(() => {
     if (userId !== null && seenMonth !== null) markRecapSeen(userId, seenMonth);
   }, [userId, seenMonth]);
-  // The stored copy ends before a finished period does. The image would show its figures without that note.
-  const partial = offlineSince !== null && !period.soFar && offlineSince < period.to;
-  const shareable = partial ? null : ready;
 
   const [sharing, setSharing] = useState(false);
   const [shared, setShared] = useState(false);
@@ -142,7 +156,7 @@ export default function RecapScreen(): React.JSX.Element {
   );
 
   let body: React.ReactNode;
-  if (failed) {
+  if (unknown) {
     body = (
       <View style={styles.failed}>
         <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
@@ -165,12 +179,12 @@ export default function RecapScreen(): React.JSX.Element {
   } else if (ready === null) {
     body = (
       <View style={styles.card}>
-        <Text style={styles.sentence}>{t('recap.notEnough', { period: label, count: data.days, min: RECAP_MIN_DAYS })}</Text>
+        <Text style={styles.sentence}>{t('recap.notEnough', { period: recapPeriodLabel(period, t, locale), count: data.days, min: RECAP_MIN_DAYS })}</Text>
         {period.soFar ? <Text style={styles.sentence}>{t('recap.notEnough.soFar')}</Text> : null}
       </View>
     );
   } else {
-    body = <RecapBody data={ready} label={label} thumbUrls={thumbUrls} />;
+    body = <RecapBody data={ready} period={period} thumbUrls={thumbUrls} />;
   }
 
   return (
@@ -208,13 +222,13 @@ export default function RecapScreen(): React.JSX.Element {
           setShared(false);
         }}
       />
-      {data === null ? null : offlineSince !== null ? (
+      {data === null || unknown ? null : offlineSince !== null ? (
         <Text style={styles.muted}>{t('recap.offline', { date: formatMonthDay(locale, offlineSince) })}</Text>
       ) : status === 'offline' ? (
         <Text style={styles.muted}>{t('recap.closetStale')}</Text>
       ) : null}
       {body}
-      {partial && ready !== null ? <Text style={styles.muted}>{t('recap.offline.noShare')}</Text> : null}
+      {ready !== null && !complete ? <Text style={styles.muted}>{t('recap.offline.noShare')}</Text> : null}
       {shareable === null ? null : (
         <ShareImageSheet
           visible={sharing}
