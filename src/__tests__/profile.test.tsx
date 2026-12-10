@@ -2,17 +2,25 @@
 // the auth service and `useAuth()` mocked at their seams. Lives outside src/app/ because every file
 // there becomes a route.
 // The closet providers wrap the signed-in navigator; this suite doesn't test the closet.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../auth/accountSecurity', () => require('../test/accountSecurityMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('../closet/ClosetProvider', () => require('../test/closetProvidersMock'));
+// Profile's notices and sign-out would load the Supabase client.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../push/pushRegistration', () => require('../test/pushClientsMock'));
+// The root layout reports crashes through the Supabase client.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../lib/errorReport', () => require('../test/errorReportMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
+jest.mock('../lib/minVersion', () => require('../test/minVersionMock'));
 // The signed-in layout mounts it; it would load the Supabase client through logWear.
 jest.mock('../outfits/WearQueueFlusher', () => ({ WearQueueFlusher: () => null }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
 jest.mock('../closet/UploadQueueProvider', () => require('../test/closetProvidersMock'));
 
-jest.mock('../auth/AuthProvider', () => ({
-  AuthProvider: ({ children }: { children?: React.ReactNode }) => children,
-  useAuth: jest.fn(),
-}));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
+jest.mock('../auth/AuthProvider', () => require('../test/authMock'));
 
 jest.mock('../profile/profileRepository', () => ({
   getProfile: jest.fn(),
@@ -28,6 +36,8 @@ jest.mock('../account/accountClient', () => ({
 }));
 
 jest.mock('expo-sharing', () => ({ shareAsync: jest.fn() }));
+
+jest.mock('../outfits/suggestionFeedback', () => ({ countDismissed: jest.fn(), restoreDismissed: jest.fn() }));
 
 jest.mock('expo-splash-screen', () => ({
   preventAutoHideAsync: jest.fn(() => Promise.resolve()),
@@ -50,6 +60,9 @@ jest.mock('expo-apple-authentication', () => ({
   AppleAuthenticationButtonStyle: { BLACK: 2 },
 }));
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
+
 jest.mock('expo-location', () => ({
   Accuracy: { Low: 2 },
   PermissionStatus: { GRANTED: 'granted', DENIED: 'denied', UNDETERMINED: 'undetermined' },
@@ -59,18 +72,24 @@ jest.mock('expo-location', () => ({
 }));
 
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Alert, type AlertButton } from 'react-native';
 import { renderRouter } from 'expo-router/testing-library';
 
-import { useAuth } from '../auth/AuthProvider';
 import { signOut } from '../auth/authService';
 import { translate } from '../i18n';
 import { kvGet, kvRemove, kvSet } from '../lib/kv';
-import { getProfile, saveProfile } from '../profile/profileRepository';
+import { SAVED_NOTE_MS } from '../app/(tabs)/profile';
+import { saveProfile } from '../profile/profileRepository';
+import { countDismissed, restoreDismissed } from '../outfits/suggestionFeedback';
+import { addDismissed, readDismissed } from '../outfits/storedDismissed';
 import type { Profile } from '../profile/profileRepository';
+import { currentAuth, resetAuth, setAuth } from '../test/authMock';
+import { LAUNDRY_DEFAULTS } from '../test/profileFixture';
+import { fetchQuotaStatus } from '../quota/quotaClient';
+import { forgetQuota } from '../quota/quotaStore';
+import { quotaStatus } from '../test/quotaFixture';
+import { fetchEmailChangeEnabled } from '../auth/accountSecurity';
 
-const mockedUseAuth = jest.mocked(useAuth);
-const mockedGetProfile = jest.mocked(getProfile);
 const mockedSaveProfile = jest.mocked(saveProfile);
 
 const USER_ID = 'user-1';
@@ -97,6 +116,7 @@ function profileRow(overrides: Partial<Profile> = {}): Profile {
     city_lon: -74.0721,
     language: null,
     onboarding_completed_at: '2026-11-01T00:00:00Z',
+    ...LAUNDRY_DEFAULTS,
     created_at: '2026-11-01T00:00:00Z',
     updated_at: '2026-11-01T00:00:00Z',
     ...overrides,
@@ -104,36 +124,37 @@ function profileRow(overrides: Partial<Profile> = {}): Profile {
 }
 
 async function openProfile(profile: Profile | null = profileRow()) {
-  mockedGetProfile.mockResolvedValue(profile);
+  setAuth({ profile: profile ?? {} });
   const router = await renderRouter({ appDir: 'src/app', overrides: {} }, { initialUrl: '/profile' });
   await screen.findByTestId('profile-form');
   return router;
 }
 
+const SAVE_NAME = /^(Save changes|Saved|Guardar cambios|Guardado)$/;
+
 function saveButton() {
-  return screen.getByRole('button', { name: /^(Save changes|Saved|Guardar cambios|Guardado)$/ });
+  return screen.getByRole('button', { name: SAVE_NAME });
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
+  forgetQuota();
+  jest.mocked(fetchQuotaStatus).mockReturnValue(new Promise(() => undefined));
+  jest.mocked(countDismissed).mockResolvedValue(0);
   kvRemove(LOCALE_PREFERENCE_KEY);
   kvRemove(LANGUAGE_PENDING_KEY);
-  mockedUseAuth.mockReturnValue({
-    status: 'signedIn',
-    userId: USER_ID,
-    email: 'ana@example.com',
-    onboardingComplete: true,
-    refreshProfile: jest.fn(() => Promise.resolve(true)),
-  });
+  resetAuth({ userId: USER_ID, email: 'ana@example.com' });
   mockedSaveProfile.mockResolvedValue({ ok: true });
 });
 
-test('shows every section prefilled, the account email, and a disabled Save', async () => {
+test('shows every section prefilled and the account email, with no Save until something changes', async () => {
   await openProfile();
 
-  for (const heading of ['YOUR CLOTHES', 'YOUR BODY', 'YOUR STYLE', 'LANGUAGE', 'ACCOUNT']) {
+  for (const heading of ['Your clothes', 'Your body', 'Your style', 'Language', 'Account']) {
     expect(screen.getByRole('header', { name: heading })).toBeTruthy();
+    expect(screen.getByText(heading.toUpperCase())).toBeTruthy();
   }
+  expect(screen.getByRole('header', { name: 'Profile' })).toBeTruthy();
   expect(screen.getByRole('radio', { name: /^Feminine/ })).toBeSelected();
   expect(screen.getByRole('radio', { name: 'Hourglass' })).toBeSelected();
   expect(screen.getByTestId('body-height-value')).toHaveTextContent('1.68 m');
@@ -141,7 +162,19 @@ test('shows every section prefilled, the account email, and a disabled Save', as
   expect(screen.getByRole('checkbox', { name: 'Casual' })).toBeChecked();
   expect(screen.getByLabelText('Your city, for the weather').props.value).toBe('Bogotá');
   expect(screen.getByText('ana@example.com')).toBeTruthy();
-  expect(saveButton()).toBeDisabled();
+  expect(screen.queryByRole('button', { name: SAVE_NAME })).toBeNull();
+});
+
+test('the Laundry section saves the automatic move outside the Save button', async () => {
+  await openProfile();
+
+  expect(screen.getByRole('header', { name: 'Laundry' })).toBeTruthy();
+  await fireEvent(screen.getByRole('switch', { name: 'Move worn clothes to the laundry automatically' }), 'valueChange', false);
+
+  await waitFor(() => {
+    expect(mockedSaveProfile).toHaveBeenCalledWith(USER_ID, { laundry_auto: false });
+  });
+  expect(screen.queryByRole('button', { name: SAVE_NAME })).toBeNull();
 });
 
 test('edits enable Save, and Save sends only the changed fields', async () => {
@@ -163,6 +196,16 @@ test('edits enable Save, and Save sends only the changed fields', async () => {
   expect(screen.getByTestId('body-top-size').props.value).toBe('L');
 });
 
+test('a saved edit reaches the shared profile, so other screens show it without another read', async () => {
+  await openProfile();
+
+  await fireEvent.press(screen.getByRole('checkbox', { name: 'Urban' }));
+  await fireEvent.press(saveButton());
+
+  expect(await screen.findByRole('button', { name: 'Saved' })).toBeDisabled();
+  expect(jest.mocked(currentAuth().replaceProfileLocal)).toHaveBeenCalledWith({ styles: ['casual', 'urban'] });
+});
+
 test('a height never saved shows as not set (not the slider default) until the slider moves', async () => {
   // e.g. the user skipped the Body step during onboarding.
   await openProfile(profileRow({ height_cm: null }));
@@ -170,7 +213,7 @@ test('a height never saved shows as not set (not the slider default) until the s
   expect(screen.getByTestId('body-height-value')).toHaveTextContent('Not set');
   expect(screen.getByText('Move the slider to set your height.')).toBeTruthy();
   expect(screen.getByTestId('body-height-slider').props.accessibilityValue).toMatchObject({ text: 'Not set' });
-  expect(saveButton()).toBeDisabled();
+  expect(screen.queryByRole('button', { name: SAVE_NAME })).toBeNull();
 
   await fireEvent(screen.getByTestId('body-height-slider'), 'valueChange', 172);
 
@@ -189,7 +232,7 @@ test('undoing an edit makes the form clean again', async () => {
   expect(saveButton()).toBeEnabled();
   await fireEvent.press(screen.getByRole('checkbox', { name: 'Urban' }));
 
-  expect(saveButton()).toBeDisabled();
+  expect(screen.queryByRole('button', { name: SAVE_NAME })).toBeNull();
 });
 
 test('switching to a clothing type without the saved silhouette clears it on Save', async () => {
@@ -240,14 +283,14 @@ test("a field's error shows once the user leaves it, and clears as soon as it is
   });
 });
 
-test('a failed save shows the error and keeps every edit', async () => {
+test('a failed save shows the error by the button, as an alert, and keeps every edit', async () => {
   mockedSaveProfile.mockResolvedValueOnce({ ok: false, error: 'profile.error.network' });
   await openProfile();
 
   await fireEvent.press(screen.getByRole('checkbox', { name: 'Urban' }));
   await fireEvent.press(saveButton());
 
-  expect(await screen.findByText(translate('en', 'profile.error.network'))).toBeTruthy();
+  expect(await screen.findByRole('alert')).toHaveTextContent(translate('en', 'profile.error.network'));
   expect(screen.getByRole('checkbox', { name: 'Urban' })).toBeChecked();
   expect(saveButton()).toBeEnabled();
 });
@@ -256,13 +299,13 @@ test('switching the language to English relabels the screen and the tabs, and sa
   kvSet(LOCALE_PREFERENCE_KEY, 'es');
   await openProfile();
   expect(screen.getByText('PERFIL')).toBeTruthy();
-  expect(screen.getByRole('header', { name: 'TU ROPA' })).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Tu ropa' })).toBeTruthy();
   expect(screen.getByText('Perfil')).toBeTruthy();
 
   await fireEvent.press(screen.getByRole('tab', { name: 'English' }));
 
   expect(screen.getByText('PROFILE')).toBeTruthy();
-  expect(screen.getByRole('header', { name: 'YOUR CLOTHES' })).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Your clothes' })).toBeTruthy();
   expect(screen.getByText('Profile')).toBeTruthy();
   expect(screen.queryByText('PERFIL')).toBeNull();
   await waitFor(() => {
@@ -271,7 +314,7 @@ test('switching the language to English relabels the screen and the tabs, and sa
   expect(kvGet(LOCALE_PREFERENCE_KEY)).toBe('en');
   expect(screen.getByRole('checkbox', { name: 'Use device language' })).not.toBeChecked();
   // The language is saved on its own; it never makes the form dirty.
-  expect(saveButton()).toBeDisabled();
+  expect(screen.queryByRole('button', { name: SAVE_NAME })).toBeNull();
 });
 
 test('"Use device language" saves null and makes the preference "system"', async () => {
@@ -345,21 +388,15 @@ test('another account signing in reloads the form instead of showing the previou
   await openProfile(profileRow({ height_cm: 168 }));
   expect(screen.getByTestId('body-height-value')).toHaveTextContent('1.68 m');
 
-  mockedGetProfile.mockResolvedValue(profileRow({ user_id: 'user-2', height_cm: 190 }));
-  mockedUseAuth.mockReturnValue({
-    status: 'signedIn',
-    userId: 'user-2',
-    email: 'ben@example.com',
-    onboardingComplete: true,
-    refreshProfile: jest.fn(() => Promise.resolve(true)),
+  await act(async () => {
+    setAuth({ userId: 'user-2', email: 'ben@example.com', profile: profileRow({ user_id: 'user-2', height_cm: 190 }) });
+    await Promise.resolve();
   });
-  // Any context change re-renders the screen; a language switch is one available without touch.
   await fireEvent.press(screen.getByRole('tab', { name: 'Español' }));
 
   await waitFor(() => {
     expect(screen.getByTestId('body-height-value')).toHaveTextContent('1,90 m');
   });
-  expect(mockedGetProfile).toHaveBeenLastCalledWith('user-2');
   expect(screen.getByText('ben@example.com')).toBeTruthy();
 });
 
@@ -381,16 +418,133 @@ test('a failed sign-out is shown', async () => {
 });
 
 test('a failed profile read shows a retry (and sign-out) instead of an empty form', async () => {
-  mockedGetProfile.mockRejectedValueOnce(new TypeError('Network request failed'));
+  const refreshProfile = jest.fn(() => {
+    setAuth({ profile: profileRow({ height_cm: 190 }), profileStatus: 'ready' });
+    return Promise.resolve(true);
+  });
+  setAuth({ profile: null, profileStatus: 'error', refreshProfile });
   await renderRouter({ appDir: 'src/app', overrides: {} }, { initialUrl: '/profile' });
 
   expect(await screen.findByText(translate('en', 'onboarding.loadError'))).toBeTruthy();
   expect(screen.queryByTestId('profile-form')).toBeNull();
   expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
 
-  mockedGetProfile.mockResolvedValueOnce(profileRow({ height_cm: 190 }));
   await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
 
   expect(await screen.findByTestId('profile-form')).toBeTruthy();
   expect(screen.getByTestId('body-height-value')).toHaveTextContent('1.90 m');
+});
+
+test('the daily reminder section sits in Profile, off until turned on', async () => {
+  await openProfile();
+
+  expect(screen.getByRole('header', { name: 'Daily reminder' })).toBeTruthy();
+  expect(screen.getByRole('switch', { name: 'Daily notification' })).not.toBeChecked();
+});
+
+test('household mode is listed as coming soon, with what it will do, and is not a control', async () => {
+  await openProfile();
+
+  expect(screen.getByText('Household mode')).toBeTruthy();
+  expect(screen.getByText('Coming soon')).toBeTruthy();
+  expect(screen.getByText("A parent manages the kids' closets from one account.")).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Household/ })).toBeNull();
+  expect(screen.getByLabelText("Household mode, coming soon. A parent manages the kids' closets from one account.")).toBeTruthy();
+});
+
+test('"Saved" goes away after a moment, leaving no button for an unchanged form', async () => {
+  await openProfile();
+  await fireEvent.press(screen.getByRole('checkbox', { name: 'Urban' }));
+  jest.useFakeTimers();
+  try {
+    await fireEvent.press(saveButton());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('button', { name: 'Saved' })).toBeDisabled();
+
+    await act(async () => {
+      jest.advanceTimersByTime(SAVED_NOTE_MS);
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('button', { name: SAVE_NAME })).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('editing after a failed save clears its error', async () => {
+  mockedSaveProfile.mockResolvedValueOnce({ ok: false, error: 'profile.error.network' });
+  await openProfile();
+  await fireEvent.press(screen.getByRole('checkbox', { name: 'Urban' }));
+  await fireEvent.press(saveButton());
+  await screen.findByRole('alert');
+
+  await fireEvent.press(screen.getByRole('checkbox', { name: 'Elegant' }));
+
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+describe('Restore hidden suggestions', () => {
+  test('shows how many combinations are hidden, asks first, then restores them all', async () => {
+    jest.mocked(countDismissed).mockResolvedValue(3);
+    jest.mocked(restoreDismissed).mockResolvedValue({ ok: true });
+    addDismissed(USER_ID, 'a,b');
+    const alert = jest.spyOn(Alert, 'alert');
+    await openProfile();
+
+    expect(await screen.findByText('3 hidden combinations')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Restore hidden suggestions' }));
+    expect(alert).toHaveBeenCalledWith('Restore 3 hidden combinations?', expect.any(String), expect.any(Array));
+    expect(restoreDismissed).not.toHaveBeenCalled();
+
+    const buttons = (alert.mock.calls.at(-1) as [string, string, AlertButton[]])[2];
+    await act(async () => {
+      buttons.find((button) => button.text === 'Restore')?.onPress?.();
+      await Promise.resolve();
+    });
+
+    expect(restoreDismissed).toHaveBeenCalledWith(USER_ID);
+    expect(await screen.findByText('No hidden combinations')).toBeOnTheScreen();
+    expect(readDismissed(USER_ID)).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Restore hidden suggestions' })).toBeDisabled();
+    alert.mockRestore();
+  });
+
+  test('a failed restore keeps the count and says why', async () => {
+    jest.mocked(countDismissed).mockResolvedValue(2);
+    jest.mocked(restoreDismissed).mockResolvedValue({ ok: false, error: 'network' });
+    const alert = jest.spyOn(Alert, 'alert');
+    await openProfile();
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Restore hidden suggestions' }));
+    const buttons = (alert.mock.calls.at(-1) as [string, string, AlertButton[]])[2];
+    await act(async () => {
+      buttons.find((button) => button.text === 'Restore')?.onPress?.();
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByText("Couldn't restore them. Check your internet and try again.")).toBeOnTheScreen();
+    expect(screen.getByText('2 hidden combinations')).toBeOnTheScreen();
+    alert.mockRestore();
+  });
+});
+
+test('lists the daily AI uses under About', async () => {
+  jest.mocked(fetchQuotaStatus).mockResolvedValue(quotaStatus({ lucky: { used: 3, limit: 10, resetsAt: null } }));
+  await openProfile();
+
+  expect(await screen.findByLabelText('Outfit suggestions, 7 of 10 left')).toBeOnTheScreen();
+  const headers = screen.getAllByRole('header').map((header) => header.props.accessibilityLabel as string);
+  expect(headers.indexOf('Daily AI uses')).toBeGreaterThan(headers.indexOf('About'));
+});
+
+test('"Sign-in and security" follows the account, with the changes for an email account', async () => {
+  jest.mocked(fetchEmailChangeEnabled).mockResolvedValueOnce(true);
+  await openProfile();
+
+  expect(await screen.findByRole('button', { name: 'Change password' })).toBeOnTheScreen();
+  expect(await screen.findByRole('button', { name: 'Change email' })).toBeOnTheScreen();
+  const headers = screen.getAllByRole('header').map((header) => header.props.accessibilityLabel as string);
+  expect(headers.indexOf('Sign-in and security')).toBe(headers.indexOf('Account') + 1);
 });

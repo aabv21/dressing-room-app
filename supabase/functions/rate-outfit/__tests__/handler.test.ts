@@ -11,7 +11,7 @@ import {
   RATING_DIMENSIONS,
   RATING_LEVELS,
 } from '../../_shared/rating.ts';
-import type { FnEnv } from '../../_shared/userContext.ts';
+import type { FnEnv } from '../../_shared/env.ts';
 import { handleRate, type RatingResult } from '../handler.ts';
 import { fakeTime } from '../../_shared/__tests__/fakeTime.ts';
 
@@ -383,7 +383,7 @@ describe('rating', () => {
     expect(JSON.parse(calls.find((call) => call.route === 'quota')?.body ?? '')).toEqual({
       p_user_id: USER_ID,
       p_kind: 'rating',
-      p_limit: 50,
+      p_day: DATE,
     });
     const put = JSON.parse(calls.find((call) => call.route === 'cachePut')?.body ?? '') as Row;
     expect(put.user_id).toBe(USER_ID);
@@ -628,6 +628,16 @@ describe('swaps', () => {
       expect(state.outfit.map((piece) => piece.category)).toEqual(['t_shirt', 'jeans', shoesOf(state)]);
     }
     expect(cachedResults(w)).toEqual([{ ...(body as Row), degraded: false }]);
+  });
+
+  test('a garment taken out of suggestions is never a swap candidate', async () => {
+    const w = world({ jev: lowWith({ boots: jevAt(0.44), loafers: jevAt(0.42) }) });
+    const boots = w.garments.get(BOOTS);
+    if (boots === undefined) throw new Error('no boots');
+    w.garments.set(BOOTS, { ...boots, suggest: false });
+    const { body, calls } = await rate(w);
+    expect(body).toMatchObject({ swap: { fromId: SHOES, toId: LOAFERS, score: 42 } });
+    expect(count(calls, 'jev')).toBe(2);
   });
 
   test('when no candidate beats the score by 5, there is no swap and noBetterSwap is true', async () => {
@@ -1048,5 +1058,14 @@ describe('logging', () => {
       expect(spy).not.toHaveBeenCalled();
       spy.mockRestore();
     }
+  });
+});
+
+describe('the cache key', () => {
+  test('stays the key stored before the shared garment fingerprint, so no cached rating is lost', async () => {
+    const { calls } = await rate(world());
+    expect(calls.find((call) => call.route === 'cacheGet')?.url.searchParams.get('cache_key')).toBe(
+      'eq.310abbcbdf90a5937c58d0651e9b25f74afaa8d664080f9fb96f8db066654151',
+    );
   });
 });

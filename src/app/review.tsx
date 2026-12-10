@@ -1,34 +1,95 @@
-// Mockup 02 screen 3: the review queue. The AI has already filled in each garment; the user goes
-// through them one at a time and is only asked about what the AI doubted (`fieldsToAsk`). No tab
-// bar (the mockup's `.cta.nobar`): a root Stack screen registered inside the tabs guard.
+// The review queue: AI-filled garments one at a time, asking only what the AI doubted (`fieldsToAsk`).
 import { LinearGradient } from 'expo-linear-gradient';
-import { useIsFocused } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { Check } from 'lucide-react-native';
-import { useCallback, useMemo, useState } from 'react';
-import { AccessibilityInfo, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { useAuth } from '../auth/AuthProvider';
 import { GARMENT_FIELDS, type ClothingType, type GarmentField } from '../closet/catalog';
 import { useCloset, usePendingPolling } from '../closet/ClosetProvider';
-import { fieldsToAsk, isStalePending, reviewQueue } from '../closet/closetSelectors';
+import { fieldsToAsk, firstOutfitProgress, isStalePending, reviewQueue, sureGarments } from '../closet/closetSelectors';
+import { duplicateOf } from '../closet/duplicates';
+import { markFirstOutfitNoteDone } from '../closet/firstOutfitNote';
 import { ConfirmedRow, FieldEditor, fieldValuesOf } from '../closet/GarmentFields';
-import { confirmReview, type Garment } from '../closet/garmentRepository';
+import { confirmReview, deleteGarment, type Garment } from '../closet/garmentRepository';
 import { GarmentPhoto } from '../closet/GarmentPhoto';
 import { leaveToCloset } from '../closet/leaveToCloset';
 import { useNow } from '../closet/useNow';
 import { useI18n } from '../i18n';
 import type { RequestError } from '../lib/requestResult';
+import { pieceLabel } from '../outfits/outfitDisplay';
 import { useClothingType } from '../profile/useClothingType';
+import { formatResetTime } from '../quota/quotaRules';
+import { useQuota } from '../quota/quotaStore';
+import { announceForAccessibility } from '../ui/a11y';
 import { AnchoredCta } from '../ui/AnchoredCta';
+import { BackChevron } from '../ui/BackChevron';
 import { CtaBackdrop } from '../ui/CtaBackdrop';
 import { ScreenTitle, useScreenContentInsets } from '../ui/Screen';
-import { colors, gradients, radii, spacing } from '../ui/theme';
+import { SheetChoice } from '../ui/SheetChoice';
+import { colors, fontSizes, gradients, radii, spacing } from '../ui/theme';
 
 const CLOCK_TICK_MS = 30_000;
 const ERROR_ROOM = 56;
 
-// Mockup order: the basics as confirmed rows, then the questions, then the finer details.
+// The basics as confirmed rows, then the questions, then the finer details.
 const BASIC_FIELDS: readonly GarmentField[] = ['category', 'colors', 'seasons', 'formality'];
 const DETAIL_FIELDS: readonly GarmentField[] = GARMENT_FIELDS.filter((field) => !BASIC_FIELDS.includes(field));
+
+/** Never deletes by itself: "Delete this one" asks first, and takes only the new upload. */
+function DuplicateNote({
+  garment,
+  original,
+  busy,
+  onDeleting,
+  onKeep,
+}: {
+  garment: Garment;
+  original: Garment;
+  /** The card is being confirmed or deleted, or the batch is running. */
+  busy: boolean;
+  onDeleting: (deleting: boolean) => void;
+  onKeep: () => void;
+}): React.JSX.Element {
+  const { t } = useI18n();
+  const { removeLocal } = useCloset();
+  const [error, setError] = useState<RequestError | null>(null);
+  const remove = async (): Promise<void> => {
+    onDeleting(true);
+    setError(null);
+    const result = await deleteGarment(garment.user_id, garment.id);
+    if (result.ok) {
+      removeLocal(garment.id);
+      return;
+    }
+    onDeleting(false);
+    setError(result.error);
+    announceForAccessibility(t(`garment.deleteError.${result.error}`));
+  };
+  return (
+    <View style={styles.doubt}>
+      <Text style={styles.doubtText}>{t('review.duplicate', { piece: pieceLabel(original, t) })}</Text>
+      <SheetChoice label={t('review.duplicate.keep')} tone="plain" disabled={busy} onPress={onKeep} />
+      <SheetChoice
+        label={t('review.duplicate.delete')}
+        tone="quiet"
+        disabled={busy}
+        onPress={() => {
+          Alert.alert(t('garment.delete.title'), t('garment.delete.message'), [
+            { text: t('garment.delete.cancel'), style: 'cancel' },
+            { text: t('garment.delete.confirm'), style: 'destructive', onPress: () => void remove() },
+          ]);
+        }}
+      />
+      {error === null ? null : (
+        <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
+          {t(`garment.deleteError.${error}`)}
+        </Text>
+      )}
+    </View>
+  );
+}
 
 function ReviewCard(props: {
   garment: Garment;
@@ -38,9 +99,15 @@ function ReviewCard(props: {
   total: number;
   onSkip: () => void;
   onConfirmed: (id: string) => void;
+  /** The piece this one likely repeats, until the user says it's another. */
+  original: Garment | null;
+  onKeep: (id: string) => void;
+  /** "Confirm the N the AI was sure of", shown when at least two garments need no answer. */
+  batch: { count: number; running: boolean; failed: boolean; onPress: () => void } | null;
 }): React.JSX.Element {
-  const { garment, now, clothingType, index, total, onSkip, onConfirmed } = props;
-  const { t } = useI18n();
+  const { garment, now, clothingType, index, total, onSkip, onConfirmed, original, onKeep, batch } = props;
+  const { t, locale } = useI18n();
+  const extractionReset = useQuota('extraction')?.resetsAt ?? null;
   const insets = useScreenContentInsets('none');
   const { replaceLocal } = useCloset();
   // Fixed for this garment: answering a question doesn't turn it into a confirmed row mid-review.
@@ -49,6 +116,9 @@ function ReviewCard(props: {
   const [editing, setEditing] = useState<ReadonlySet<GarmentField>>(() => new Set());
   const [error, setError] = useState<RequestError | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  // One decision at a time: a piece being deleted can't be confirmed, and the other way round.
+  const busy = saving || deleting || batch?.running === true;
 
   const confirm = useCallback(async () => {
     setSaving(true);
@@ -60,13 +130,14 @@ function ReviewCard(props: {
       onConfirmed(garment.id);
     } else {
       setError(result.error);
-      AccessibilityInfo.announceForAccessibility(t(`closet.error.${result.error}`));
+      announceForAccessibility(t(`closet.error.${result.error}`));
     }
   }, [garment, values, replaceLocal, onConfirmed, t]);
 
   let notice: string | null = null;
   if (garment.extraction_status === 'over_quota') {
-    notice = t('review.overQuota');
+    // Extraction counts on the UTC day, so the server's reset instant is the one to show.
+    notice = extractionReset === null ? t('review.overQuota') : t('review.overQuota.at', { time: formatResetTime(extractionReset, locale) });
   } else if (garment.extraction_status === 'failed' || isStalePending(garment, now)) {
     notice = t('review.failed');
   }
@@ -99,6 +170,7 @@ function ReviewCard(props: {
         ]}
       >
         <View style={styles.titleRow}>
+          <BackChevron label={t('review.back')} onPress={leaveToCloset} />
           <ScreenTitle title={t('review.title')} />
           <Text style={styles.progressText}>{t('review.progress', { index, total })}</Text>
         </View>
@@ -110,8 +182,40 @@ function ReviewCard(props: {
             style={[styles.trackFill, { width: `${String((index / total) * 100)}%` }]}
           />
         </View>
+        {batch === null ? null : (
+          <View style={styles.batch}>
+            {batch.count >= 2 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: busy }}
+                disabled={busy}
+                onPress={batch.onPress}
+                style={({ pressed }) => [styles.batchButton, pressed || batch.running ? styles.batchButtonDim : null]}
+              >
+                <Check size={16} color={colors.accentText} />
+                <Text style={styles.batchLabel}>{t('review.confirmSure', { count: batch.count })}</Text>
+              </Pressable>
+            ) : null}
+            {batch.failed ? (
+              <Text style={styles.error} accessibilityRole="alert">
+                {t('review.confirmSure.error')}
+              </Text>
+            ) : null}
+          </View>
+        )}
         {notice === null ? null : <Text style={styles.notice}>{notice}</Text>}
         <GarmentPhoto garment={garment} />
+        {original === null ? null : (
+          <DuplicateNote
+            garment={garment}
+            original={original}
+            busy={busy}
+            onDeleting={setDeleting}
+            onKeep={() => {
+              onKeep(garment.id);
+            }}
+          />
+        )}
         <View>{BASIC_FIELDS.filter((field) => !asked.has(field)).map(row)}</View>
         {GARMENT_FIELDS.filter((field) => asked.has(field)).map((field) => (
           <View key={field} style={styles.doubt}>
@@ -132,22 +236,22 @@ function ReviewCard(props: {
       <CtaBackdrop />
       <AnchoredCta
         chrome="none"
-        // Next to the buttons, not at the end of the form, so it's on screen however far it scrolls.
+        // By the buttons, so it's on screen however far the form scrolls.
         {...(error === null
           ? {}
           : {
               notice: (
-                <Text style={styles.error} accessibilityRole="alert" testID="review-error">
+                <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite" testID="review-error">
                   {t(`closet.error.${error}`)}
                 </Text>
               ),
             })}
-        secondary={{ label: t('review.skip'), tone: 'ghost', onPress: onSkip, disabled: saving }}
+        secondary={{ label: t('review.skip'), tone: 'ghost', onPress: onSkip, disabled: busy }}
         primary={{
           label: t('review.confirm'),
           tone: 'commit',
           icon: Check,
-          disabled: saving || values.category === null,
+          disabled: busy || values.category === null,
           onPress: () => {
             void confirm();
           },
@@ -157,49 +261,64 @@ function ReviewCard(props: {
   );
 }
 
-function CaughtUp(): React.JSX.Element {
+/** Once the closet makes an outfit (the closet's goal rule), Today comes first. */
+function CaughtUp({ outfitReady }: { outfitReady: boolean }): React.JSX.Element {
   const { t } = useI18n();
+  const { userId } = useAuth();
   const insets = useScreenContentInsets('none');
+  const back = { label: t('review.done.back'), onPress: leaveToCloset };
   return (
     <LinearGradient colors={gradients.background} style={styles.fill}>
       <View style={[styles.content, { paddingTop: insets.top }]}>
-        <ScreenTitle title={t('review.title')} />
+        <View style={styles.titleRow}>
+          <BackChevron label={t('review.back')} onPress={leaveToCloset} />
+          <ScreenTitle title={t('review.title')} />
+        </View>
         <View style={styles.caughtUp}>
           <Text style={styles.caughtUpTitle}>{t('review.done.title')}</Text>
-          <Text style={styles.caughtUpBody}>{t('review.done.body')}</Text>
+          <Text style={styles.caughtUpBody}>{t(outfitReady ? 'review.done.bodyReady' : 'review.done.body')}</Text>
         </View>
       </View>
-      <AnchoredCta
-        chrome="none"
-        primary={{
-          label: t('review.done.back'),
-          tone: 'commit',
-          onPress: leaveToCloset,
-        }}
-      />
+      {outfitReady ? (
+        <AnchoredCta
+          chrome="none"
+          secondary={{ ...back, tone: 'ghost' }}
+          primary={{
+            label: t('review.done.today'),
+            tone: 'commit',
+            onPress: () => {
+              if (userId !== null) markFirstOutfitNoteDone(userId);
+              router.dismissTo('/');
+            },
+          }}
+        />
+      ) : (
+        <AnchoredCta chrome="none" primary={{ ...back, tone: 'commit' }} />
+      )}
     </LinearGradient>
   );
 }
 
 export default function ReviewScreen(): React.JSX.Element {
   usePendingPolling(useIsFocused());
-  const { garments } = useCloset();
+  const { t } = useI18n();
+  const { garments, replaceLocal } = useCloset();
   const clothingType = useClothingType();
   // A pending garment joins the queue once it turns stale (10 minutes).
   const now = useNow(CLOCK_TICK_MS);
-  // Confirmed here: dropped from the queue even if a refresh that started earlier brings back the
-  // unreviewed row, and counted so "3 of 12" keeps moving forward.
+  // Confirmed here: dropped even if an older refresh brings the unreviewed row back, and counted so
+  // "3 of 12" keeps moving forward.
   const [confirmed, setConfirmed] = useState<ReadonlySet<string>>(() => new Set());
-  // The garment on screen, pinned by id from its first render: a garment joining the queue ahead
-  // of it (polling: an extraction finishing, or a pending one turning stale) never swaps the card
-  // and its draft. Its `created_at` places the next one when it leaves the queue (confirmed here or
-  // gone elsewhere): the queue is oldest first, so the next is the first garment no older than it.
+  // Pinned by id so a garment joining the queue ahead of it (an extraction finishing, a pending one
+  // going stale) never swaps the card and its draft. When it leaves, the queue being oldest first,
+  // the next is the first garment no older than its `created_at`.
   const [pinned, setPinned] = useState<{ id: string; createdAt: number } | null>(null);
 
   const queue = useMemo(
     () => reviewQueue(garments, now).filter((g) => !confirmed.has(g.id)),
     [garments, now, confirmed],
   );
+  const outfitReady = useMemo(() => firstOutfitProgress(garments).complete, [garments]);
   let position = 0;
   if (pinned !== null) {
     const found = queue.findIndex((g) => g.id === pinned.id);
@@ -224,8 +343,70 @@ export default function ReviewScreen(): React.JSX.Element {
     setConfirmed((previous) => new Set(previous).add(id));
   }, []);
 
+  // The card on screen stays out of the batch: its draft may hold edits the batch would overwrite.
+  const currentId = current?.id;
+  const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
+  const onKeep = useCallback((id: string) => {
+    setKept((previous) => new Set(previous).add(id));
+  }, []);
+  const original = useMemo(
+    () => (current === undefined || kept.has(current.id) ? null : duplicateOf(current, garments)),
+    [current, kept, garments],
+  );
+  // A likely duplicate stays out too: the batch would confirm it before its note was ever seen.
+  const sure = useMemo(
+    () => sureGarments(queue, now).filter((g) => g.id !== currentId && (kept.has(g.id) || duplicateOf(g, garments) === null)),
+    [queue, now, currentId, kept, garments],
+  );
+  const [batchRunning, setBatchRunning] = useState(false);
+  const [batchFailed, setBatchFailed] = useState(false);
+  // A card confirmed by hand after a failed batch clears the batch's error.
+  const onCardConfirmed = useCallback(
+    (id: string) => {
+      setBatchFailed(false);
+      onConfirmed(id);
+    },
+    [onConfirmed],
+  );
+  // The ref locks a second tap before the running state renders; `mounted` drops a late result.
+  const batchLock = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  // One garment at a time, stopping at the first failure; the rest stays queued for a retry or the card.
+  const confirmSure = useCallback(async () => {
+    if (batchLock.current) return;
+    batchLock.current = true;
+    setBatchRunning(true);
+    setBatchFailed(false);
+    let saved = 0;
+    for (const g of sure) {
+      const values = fieldValuesOf(g);
+      const result = await confirmReview(g.id, values);
+      if (!result.ok) {
+        if (mounted.current) setBatchFailed(true);
+        break;
+      }
+      // Leaving Review doesn't stop the batch: the closet takes each one; only this screen's state waits.
+      replaceLocal({ ...g, ...values, reviewed_at: new Date().toISOString() });
+      if (mounted.current) onConfirmed(g.id);
+      saved += 1;
+    }
+    batchLock.current = false;
+    if (!mounted.current) return;
+    setBatchRunning(false);
+    // No live region carries the done message, so it's announced on both platforms.
+    AccessibilityInfo.announceForAccessibility(
+      saved === sure.length ? t('review.confirmSure.done', { count: saved }) : t('review.confirmSure.error'),
+    );
+  }, [sure, replaceLocal, onConfirmed, t]);
+
   if (current === undefined) {
-    return <CaughtUp />;
+    return <CaughtUp outfitReady={outfitReady} />;
   }
 
   return (
@@ -237,7 +418,14 @@ export default function ReviewScreen(): React.JSX.Element {
       index={confirmed.size + position + 1}
       total={confirmed.size + queue.length}
       onSkip={onSkip}
-      onConfirmed={onConfirmed}
+      onConfirmed={onCardConfirmed}
+      original={original}
+      onKeep={onKeep}
+      batch={
+        sure.length >= 2 || batchFailed
+          ? { count: sure.length, running: batchRunning, failed: batchFailed, onPress: () => void confirmSure() }
+          : null
+      }
     />
   );
 }
@@ -252,12 +440,35 @@ const styles = StyleSheet.create({
   },
   titleRow: {
     flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: spacing.sm,
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  batch: {
+    gap: spacing.xs,
+  },
+  batchButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: colors.accent,
+    backgroundColor: colors.glass[80],
+  },
+  batchButtonDim: {
+    opacity: 0.6,
+  },
+  batchLabel: {
+    color: colors.accentText,
+    fontSize: fontSizes.body,
+    fontWeight: '700',
   },
   progressText: {
     color: colors.muted,
-    fontSize: 14,
+    fontSize: fontSizes.body,
     fontWeight: '600',
   },
   track: {
@@ -278,18 +489,18 @@ const styles = StyleSheet.create({
     borderColor: colors.tintBorder,
     backgroundColor: colors.tint,
     color: colors.accentText,
-    fontSize: 14,
+    fontSize: fontSizes.body,
     fontWeight: '600',
   },
   editingRow: {
     gap: spacing.sm,
     paddingVertical: spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth * 2,
-    borderBottomColor: '#eee9f8',
+    borderBottomColor: colors.divider,
   },
   editingLabel: {
     color: colors.muted,
-    fontSize: 14,
+    fontSize: fontSizes.body,
   },
   doubt: {
     gap: spacing.sm,
@@ -301,7 +512,7 @@ const styles = StyleSheet.create({
   },
   doubtText: {
     color: colors.ink,
-    fontSize: 14,
+    fontSize: fontSizes.body,
   },
   doubtLead: {
     fontWeight: '700',
@@ -315,7 +526,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.errorTint,
     textAlign: 'center',
     color: colors.error,
-    fontSize: 14,
+    fontSize: fontSizes.body,
   },
   caughtUp: {
     marginTop: spacing.xl,
@@ -324,13 +535,13 @@ const styles = StyleSheet.create({
   },
   caughtUpTitle: {
     color: colors.ink,
-    fontSize: 20,
+    fontSize: fontSizes.headline,
     fontWeight: '800',
     textAlign: 'center',
   },
   caughtUpBody: {
     color: colors.muted,
-    fontSize: 14,
+    fontSize: fontSizes.body,
     textAlign: 'center',
   },
 });

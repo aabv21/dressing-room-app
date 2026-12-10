@@ -4,7 +4,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(9);
+select plan(11);
 
 select is(
   (select public from storage.buckets where id = 'garments'),
@@ -59,6 +59,19 @@ select is(
   (select count(*)::int from storage.objects where name = '22222222-2222-2222-2222-222222222222/b.webp'),
   0,
   'user A selecting user B''s existing object returns 0 rows'
+);
+
+-- A wishlist photo lives a folder further down, under the same first-folder rule.
+select lives_ok(
+  $$ insert into storage.objects (bucket_id, name, owner) values ('garments', '11111111-1111-1111-1111-111111111111/wishlist/aaaaaaaa-0000-0000-0000-000000000001/full.webp', '11111111-1111-1111-1111-111111111111') $$,
+  'user A can upload a wishlist photo under their own folder'
+);
+
+select throws_ok(
+  $$ insert into storage.objects (bucket_id, name, owner) values ('garments', '22222222-2222-2222-2222-222222222222/wishlist/aaaaaaaa-0000-0000-0000-000000000001/full.webp', '11111111-1111-1111-1111-111111111111') $$,
+  '42501',
+  null,
+  'user A cannot upload a wishlist photo under user B''s folder'
 );
 
 -- A's update targeting B's object affects 0 rows: RLS silently filters the

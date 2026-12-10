@@ -1,48 +1,15 @@
-// Sign in with Apple's server-to-server calls: the ES256 client secret, the authorization-code
-// exchange (`/auth/token`) that yields the refresh token and the Apple user it belongs to, and its
-// revocation (`/auth/revoke`) when the account is deleted. `signInWithIdToken` keeps no Apple refresh token, so `apple-token` exchanges
-// the code at sign-in and stores it (`public.apple_tokens`) for `delete-account` to revoke.
-//
-// Runtime-neutral: WebCrypto (`crypto.subtle`), `atob`/`btoa`, `URLSearchParams` and the injected
-// `fetch` only, so Jest drives it under Node and the Edge Functions run it under Deno.
+// Sign in with Apple's server calls: the ES256 client secret, the code exchange (`/auth/token`) and
+// the revocation (`/auth/revoke`); why they exist: docs/database.md, "Account deletion and data export".
 
-import { isRecord } from './extraction.ts';
+import type { AppleEnv } from './env.ts';
+import { isRecord } from './guards.ts';
+import { fetchWithDeadline } from './http.ts';
 
-/** The Apple key and app ids; null where a function is given none (the calls are then skipped). */
-export type AppleEnv = {
-  /** `APPLE_TEAM_ID`, the client secret's `iss`. */
-  teamId: string;
-  /** `APPLE_KEY_ID`, the client secret's `kid`. */
-  keyId: string;
-  /** `APPLE_PRIVATE_KEY`, the `.p8` file's PKCS#8 PEM (literal `\n`s are accepted). */
-  privateKey: string;
-  /** `APPLE_CLIENT_ID`, the app's bundle id: the client secret's `sub` and the `client_id`. */
-  clientId: string;
-  /** `APPLE_BASE_URL`; Apple itself unless a mock is set locally. */
-  baseUrl: string;
-};
-
-export const APPLE_DEFAULT_BASE_URL = 'https://appleid.apple.com';
 /** The client secret's `aud`: always Apple, whichever host the calls go to. */
 export const APPLE_AUDIENCE = 'https://appleid.apple.com';
 /** Each call signs a fresh secret, so it only has to outlive the request (Apple allows up to 6 months). */
 export const CLIENT_SECRET_TTL_S = 300;
 export const APPLE_TIMEOUT_MS = 10_000;
-
-const REQUIRED = ['APPLE_TEAM_ID', 'APPLE_KEY_ID', 'APPLE_PRIVATE_KEY', 'APPLE_CLIENT_ID'] as const;
-
-/**
- * The Apple env from the function's variables, or null when any of the four required ones is
- * missing, blank or an unresolved `env(...)` reference: a bare `supabase start` without the
- * variable the config names can pass that literal string through instead of leaving it unset.
- */
-export function appleEnvFrom(get: (name: string) => string | undefined): AppleEnv | null {
-  const values = REQUIRED.map((name) => get(name)?.trim() ?? '');
-  const [teamId = '', keyId = '', privateKey = '', clientId = ''] = values;
-  if (values.some((value) => value === '' || value.startsWith('env('))) return null;
-  const baseUrl = get('APPLE_BASE_URL')?.trim() ?? '';
-  return { teamId, keyId, privateKey, clientId, baseUrl: baseUrl === '' ? APPLE_DEFAULT_BASE_URL : baseUrl };
-}
 
 function base64url(bytes: Uint8Array): string {
   let binary = '';
@@ -63,10 +30,8 @@ function pkcs8Bytes(pem: string): Uint8Array<ArrayBuffer> {
 }
 
 /**
- * The client secret Apple's `/auth/token` and `/auth/revoke` take: a JWT signed with the `.p8` key
- * (ES256), header `{ alg, kid }`, claims `iss` (team), `sub` (bundle id), `aud`, `iat` and `exp`.
- * WebCrypto's ECDSA signature is already the raw `r || s` pair JWS wants. Throws when the key can't
- * be imported.
+ * The client secret: an ES256 JWT signed with the `.p8` key. WebCrypto's ECDSA signature is already
+ * the raw `r || s` pair JWS wants. Throws when the key can't be imported.
  */
 export async function appleClientSecret(env: AppleEnv, now: number): Promise<string> {
   const iat = Math.floor(now / 1000);
@@ -84,11 +49,7 @@ export async function appleClientSecret(env: AppleEnv, now: number): Promise<str
   return `${signingInput}.${base64url(new Uint8Array(signature))}`;
 }
 
-/**
- * POSTs a form to `{baseUrl}{path}` with a fresh client secret: whether Apple answered 2xx and its
- * JSON body (null when there is none). Null on any failure, the timeout (which covers reading the
- * body) included.
- */
+/** POSTs a form with a fresh client secret: 2xx-or-not and the JSON body; null on any failure or the timeout (body included). */
 async function postForm(
   env: AppleEnv,
   fetchFn: typeof fetch,
@@ -96,18 +57,18 @@ async function postForm(
   fields: Record<string, string>,
   now: number,
 ): Promise<{ ok: boolean; body: unknown } | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, APPLE_TIMEOUT_MS);
   try {
     const clientSecret = await appleClientSecret(env, now);
-    const response = await fetchFn(`${env.baseUrl.replace(/\/+$/, '')}${path}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ client_id: env.clientId, client_secret: clientSecret, ...fields }).toString(),
-      signal: controller.signal,
-    });
+    const response = await fetchWithDeadline(
+      fetchFn,
+      `${env.baseUrl}${path}`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_id: env.clientId, client_secret: clientSecret, ...fields }).toString(),
+      },
+      APPLE_TIMEOUT_MS,
+    );
     const text = await response.text();
     let body: unknown = null;
     try {
@@ -118,15 +79,12 @@ async function postForm(
     return { ok: response.ok, body };
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
 /**
- * The Apple user id (`sub`) of an id_token Apple issued for `clientId`; null when it isn't one (another
- * issuer or audience, no `sub`, or not a JWT). The signature isn't checked: this only reads the
- * id_token from `/auth/token`'s answer to this server's own call to Apple over TLS.
+ * The `sub` of an id_token Apple issued for `clientId`, else null. The signature isn't checked: the
+ * token comes from this server's own TLS call to `/auth/token`.
  */
 export function appleSubject(idToken: unknown, clientId: string): string | null {
   if (typeof idToken !== 'string') return null;
@@ -145,7 +103,7 @@ export function appleSubject(idToken: unknown, clientId: string): string | null 
   }
 }
 
-/** What a code exchange yields: the refresh token, and the Apple user it's for (null when the id_token doesn't say). */
+/** `appleUserId` is null when the id_token doesn't say. */
 export type AppleTokens = { refreshToken: string; subject: string | null };
 
 /** Exchanges a sign-in authorization code at `/auth/token`; null when Apple refuses or can't be reached. */

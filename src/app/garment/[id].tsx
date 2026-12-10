@@ -1,37 +1,46 @@
-// A garment's detail (spec §3.3 "Garment CRUD"): every attribute editable, the status, replacing
-// the photo and deleting. No mockup of its own: it reuses mockup 02 review's photo, chip editors and
-// anchored CTA. A root Stack screen inside the tabs guard, so there's no tab bar.
+// A garment's detail: every attribute, the price, brand, size and notes editable, the status, replacing
+// the photo, deleting, and its history. Reuses Review's photo, chip editors and anchored CTA.
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useIsFocused, useLocalSearchParams } from 'expo-router';
-import { Check, ChevronLeft, ImageIcon, Trash2 } from 'lucide-react-native';
+import { router, useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
+import { Check, ImageIcon, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { GARMENT_FIELDS } from '../../closet/catalog';
 import { useCloset, usePendingPolling } from '../../closet/ClosetProvider';
-import { isLivePending } from '../../closet/closetSelectors';
+import { isLivePending, isSold, isSuggestable } from '../../closet/closetSelectors';
 import { changedFields, FieldEditor, fieldValuesOf, type FieldValues } from '../../closet/GarmentFields';
+import { GarmentHistory } from '../../closet/GarmentHistory';
 import { GarmentPhoto } from '../../closet/GarmentPhoto';
-import { deleteGarment, updateGarment, type Garment } from '../../closet/garmentRepository';
+import { deleteGarment, updateGarment, type Garment, type GarmentPatch } from '../../closet/garmentRepository';
 import { leaveToCloset } from '../../closet/leaveToCloset';
+import { costPerWear, currencyChoices, deviceCurrency, formatMoney, parsePrice, priceOf, priceText } from '../../closet/price';
 import { useUploadQueue } from '../../closet/UploadQueueProvider';
 import { useNow } from '../../closet/useNow';
 import { formatWearCount, useI18n } from '../../i18n';
 import { Constants } from '../../lib/database.types';
 import type { RequestError } from '../../lib/requestResult';
 import { useClothingType } from '../../profile/useClothingType';
+import { announceForAccessibility } from '../../ui/a11y';
 import { AnchoredCta } from '../../ui/AnchoredCta';
+import { BackChevron } from '../../ui/BackChevron';
 import { ChipGroup } from '../../ui/ChipGroup';
 import { CtaBackdrop } from '../../ui/CtaBackdrop';
 import { ScreenTitle, useScreenContentInsets } from '../../ui/Screen';
-import { colors, gradients, layout, radii, spacing } from '../../ui/theme';
+import { SheetChoice } from '../../ui/SheetChoice';
+import { TextField } from '../../ui/TextField';
+import { colors, fontSizes, gradients, layout, radii, spacing } from '../../ui/theme';
 
 type GarmentStatus = Garment['status'];
 
 // Donating happens only from Stats' unused list, a deliberate action; the picker never offers it.
 const STATUSES = Constants.public.Enums.garment_status.filter((value) => value !== 'donated');
 const CLOCK_TICK_MS = 30_000;
+// The database's limits on the user's own words (docs/database.md), which the fields stop at.
+const BRAND_MAX = 60;
+const SIZE_MAX = 20;
+const NOTES_MAX = 500;
 // Room for a message shown above the buttons, so it never covers the last field.
 const ERROR_ROOM = 56;
 
@@ -41,6 +50,13 @@ function failureText(failure: Failure, t: ReturnType<typeof useI18n>['t']): stri
   return failure.action === 'delete' ? t(`garment.deleteError.${failure.error}`) : t(`closet.error.${failure.error}`);
 }
 
+/** An edited text field's new value: trimmed, null once cleared; undefined when it matches the stored one. */
+function changedText(draft: string | null, stored: string | null | undefined): string | null | undefined {
+  if (draft === null) return undefined;
+  const next = draft.trim() === '' ? null : draft.trim();
+  return next === (stored ?? null) ? undefined : next;
+}
+
 function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: () => void }): React.JSX.Element {
   const { t, locale } = useI18n();
   const insets = useScreenContentInsets('none');
@@ -48,8 +64,8 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
   const { replaceLocal } = useCloset();
   const { enqueueReplacement, pending: uploading, failed: uploadsFailed } = useUploadQueue();
 
-  // A pending garment counts as failed after 10 minutes; until then the AI may still overwrite
-  // the attributes, so they aren't editable yet and the closet keeps polling for the result.
+  // A pending garment counts as failed after 10 minutes; until then the AI may still overwrite the
+  // attributes, so they aren't editable and the closet keeps polling.
   const now = useNow(CLOCK_TICK_MS);
   const reading = isLivePending(garment, now);
   usePendingPolling(useIsFocused() && reading);
@@ -59,8 +75,7 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
   useEffect(() => {
     latest.current = garment;
   }, [garment]);
-  // False once the screen is gone or the garment deleted: a late save result must not bring the
-  // garment back into the closet through `replaceLocal`.
+  // False once the screen is gone or the garment deleted: a late save must not re-add it via `replaceLocal`.
   const active = useRef(true);
   useEffect(() => {
     active.current = true;
@@ -73,7 +88,7 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
   const report = useCallback(
     (next: Failure) => {
       setFailure(next);
-      AccessibilityInfo.announceForAccessibility(failureText(next, t));
+      announceForAccessibility(failureText(next, t));
     },
     [t],
   );
@@ -82,8 +97,49 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
   const stored = useMemo(() => fieldValuesOf(garment), [garment]);
   const [draft, setDraft] = useState<Partial<FieldValues>>({});
   const values = useMemo<FieldValues>(() => ({ ...stored, ...draft }), [stored, draft]);
-  const patch = useMemo(() => changedFields(stored, values), [stored, values]);
-  const dirty = Object.keys(patch).length > 0;
+  const fieldPatch = useMemo(() => changedFields(stored, values), [stored, values]);
+
+  // The price and its currency join the same Save; untouched (null) drafts follow the stored row.
+  const device = useMemo(() => deviceCurrency(), []);
+  const priced = useMemo(() => priceOf(garment), [garment]);
+  const storedPrice = priced?.price ?? null;
+  const storedCurrency = priced?.currency ?? null;
+  const [priceDraft, setPriceDraft] = useState<string | null>(null);
+  const [currencyDraft, setCurrencyDraft] = useState<string | null>(null);
+  const priceInput = priceDraft ?? priceText(storedPrice, locale);
+  const currency = currencyDraft ?? storedCurrency ?? device;
+  const parsedPrice = parsePrice(priceInput);
+  const priceInvalid = parsedPrice === 'invalid';
+  const pricePatch = useMemo<GarmentPatch>(() => {
+    if (parsedPrice === 'invalid') return {};
+    // No price, no currency: the database keeps the two together.
+    const nextCurrency = parsedPrice === null ? null : currency;
+    return parsedPrice === storedPrice && nextCurrency === storedCurrency
+      ? {}
+      : { price: parsedPrice, currency: nextCurrency };
+  }, [parsedPrice, currency, storedPrice, storedCurrency]);
+  const currencyOptions = useMemo(
+    () => currencyChoices(device, storedCurrency).map((code) => ({ value: code, label: code })),
+    [device, storedCurrency],
+  );
+
+  // Brand, size and notes join the same Save; a row cached by an older build has none of them.
+  const [brandDraft, setBrandDraft] = useState<string | null>(null);
+  const [sizeDraft, setSizeDraft] = useState<string | null>(null);
+  const [notesDraft, setNotesDraft] = useState<string | null>(null);
+  const textPatch = useMemo<GarmentPatch>(() => {
+    const brand = changedText(brandDraft, garment.brand);
+    const size = changedText(sizeDraft, garment.size);
+    const notes = changedText(notesDraft, garment.notes);
+    return {
+      ...(brand === undefined ? {} : { brand }),
+      ...(size === undefined ? {} : { size }),
+      ...(notes === undefined ? {} : { notes }),
+    };
+  }, [brandDraft, sizeDraft, notesDraft, garment.brand, garment.size, garment.notes]);
+
+  const patch = useMemo<GarmentPatch>(() => ({ ...fieldPatch, ...pricePatch, ...textPatch }), [fieldPatch, pricePatch, textPatch]);
+  const dirty = Object.keys(patch).length > 0 || priceInvalid;
   const onChange = useCallback(
     (next: FieldValues) => {
       setDraft(changedFields(stored, next));
@@ -106,12 +162,16 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
     }
     replaceLocal({ ...latest.current, ...patch });
     // Keeps only what changed again while the save was in flight.
-    setDraft((current) => changedFields({ ...stored, ...patch }, { ...stored, ...current }));
-  }, [garment.id, patch, stored, replaceLocal, report]);
+    setDraft((current) => changedFields({ ...stored, ...fieldPatch }, { ...stored, ...current }));
+    setPriceDraft((current) => (current === priceDraft ? null : current));
+    setCurrencyDraft((current) => (current === currencyDraft ? null : current));
+    setBrandDraft((current) => (current === brandDraft ? null : current));
+    setSizeDraft((current) => (current === sizeDraft ? null : current));
+    setNotesDraft((current) => (current === notesDraft ? null : current));
+  }, [garment.id, patch, fieldPatch, priceDraft, currencyDraft, brandDraft, sizeDraft, notesDraft, stored, replaceLocal, report]);
 
-  // The status saves on tap, one save at a time: the chips are disabled until it lands. The tapped
-  // chip shows at once; a failure goes back to the last confirmed status. A refresh that moves the
-  // stored status resets the confirmed one to it.
+  // The status saves on tap, one at a time (chips disabled until it lands). The tapped chip shows at
+  // once; a failure reverts to the last confirmed status, which a refresh resets to the stored one.
   const [statusSaving, setStatusSaving] = useState<GarmentStatus | null>(null);
   const [confirmedStatus, setConfirmedStatus] = useState({ stored: garment.status, value: garment.status });
   if (confirmedStatus.stored !== garment.status) {
@@ -137,13 +197,38 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
     },
     [garment.id, replaceLocal, report],
   );
+  // "Use in suggestions" saves on toggle like the status, and reverts the same way on a failure.
+  const [suggestSaving, setSuggestSaving] = useState<boolean | null>(null);
+  const storedSuggest = isSuggestable(garment);
+  const [confirmedSuggest, setConfirmedSuggest] = useState({ stored: storedSuggest, value: storedSuggest });
+  if (confirmedSuggest.stored !== storedSuggest) {
+    setConfirmedSuggest({ stored: storedSuggest, value: storedSuggest });
+  }
+  const suggest = suggestSaving ?? confirmedSuggest.value;
+  const changeSuggest = useCallback(
+    async (next: boolean) => {
+      setSuggestSaving(next);
+      setFailure(null);
+      const result = await updateGarment(garment.id, { suggest: next });
+      if (!active.current) {
+        return;
+      }
+      setSuggestSaving(null);
+      if (result.ok) {
+        setConfirmedSuggest((current) => ({ ...current, value: next }));
+        replaceLocal({ ...latest.current, suggest: next });
+      } else {
+        report({ action: 'save', error: result.error });
+      }
+    },
+    [garment.id, replaceLocal, report],
+  );
   const [deleting, setDeleting] = useState(false);
-  // One write at a time: a field save, a status save and a delete each wait for the others, so
-  // no two `replaceLocal` calls race from different snapshots and a late save can't re-add a
-  // deleted garment.
-  const busy = saving || statusSaving !== null;
+  // One write at a time (field save, status save, suggest save, delete), so no two `replaceLocal` calls
+  // race from different snapshots and a late save can't re-add a deleted garment.
+  const busy = saving || statusSaving !== null || suggestSaving !== null;
   // While the AI reads the photo the status waits too: any write moves `updated_at`, and the
-  // extraction's guarded write-back would then skip, losing what it read.
+  // extraction's guarded write-back would then skip.
   const statusLocked = busy || deleting || reading;
   const statusOptions = useMemo(
     () => STATUSES.map((value) => ({ value, label: t(`garment.status.${value}`), disabled: statusLocked })),
@@ -178,10 +263,17 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
     ]);
   }, [t, remove]);
 
+  // A back press, gesture or the chevron would drop the draft silently; a delete leaves on purpose.
+  usePreventRemove(dirty && !deleting, ({ repeat }) => {
+    Alert.alert(t('garment.discard.title'), t('garment.discard.message'), [
+      { text: t('garment.discard.keep'), style: 'cancel' },
+      { text: t('garment.discard.discard'), style: 'destructive', onPress: repeat },
+    ]);
+  });
+
   // The new photo uploads through the queue; this says so until the garment's photo version moves.
   const [replacedVersion, setReplacedVersion] = useState<number | null>(null);
-  // NOTE: the queue reports counts, not items, so any upload pending or given up stands in for this
-  // garment's replacement. Upgrade path: expose each garment's queue state from UploadQueueProvider.
+  // NOTE: the queue reports counts, so any pending upload stands in for this one; upgrade path: per-garment queue state.
   const replacing = replacedVersion === garment.photo_version && uploading > 0;
   const replaceFailed = replacedVersion === garment.photo_version && uploading === 0 && uploadsFailed > 0;
   const replacePhoto = useCallback(async () => {
@@ -211,7 +303,7 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
   let message: React.ReactNode = null;
   if (failure !== null) {
     message = (
-      <Text style={styles.error} accessibilityRole="alert">
+      <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
         {failureText(failure, t)}
       </Text>
     );
@@ -229,16 +321,7 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
         ]}
       >
         <View style={styles.header}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('garment.back')}
-            // Narrower than 44 pt so the title sits close to it; the slop keeps the 44 pt target.
-            hitSlop={{ left: 8, right: 6 }}
-            style={styles.backButton}
-            onPress={leaveToCloset}
-          >
-            <ChevronLeft size={22} color={colors.ink} />
-          </Pressable>
+          <BackChevron label={t('garment.back')} onPress={leaveToCloset} />
           <View style={styles.headerTitle}>
             <ScreenTitle title={title} />
           </View>
@@ -262,10 +345,20 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
         ) : null}
         <GarmentPhoto garment={garment} />
         <Text style={styles.wears}>{formatWearCount(garment.wear_count, locale)}</Text>
+        {priced === null ? null : (
+          <Text style={styles.costPerWear}>
+            {garment.wear_count === 0
+              ? t('garment.costPerWear.unworn', { amount: formatMoney(priced.price, priced.currency, locale) })
+              : t('garment.costPerWear', {
+                  amount: formatMoney(costPerWear(priced.price, garment.wear_count), priced.currency, locale),
+                  wears: formatWearCount(garment.wear_count, locale),
+                })}
+          </Text>
+        )}
         <View style={styles.section}>
           <Text style={styles.label}>{t('garment.status')}</Text>
           {garment.status === 'donated' ? (
-            <Text style={styles.donated}>{t('garment.status.donated')}</Text>
+            <Text style={styles.donated}>{t(isSold(garment) ? 'garment.status.sold' : 'garment.status.donated')}</Text>
           ) : (
             <ChipGroup
               options={statusOptions}
@@ -282,6 +375,22 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
             />
           )}
         </View>
+        <View style={styles.suggestRow}>
+          <View style={styles.suggestText}>
+            <Text style={styles.label}>{t('garment.suggest')}</Text>
+            <Text style={styles.suggestHint}>{t('garment.suggest.hint')}</Text>
+          </View>
+          <Switch
+            accessibilityLabel={t('garment.suggest')}
+            accessibilityHint={t('garment.suggest.hint')}
+            value={suggest}
+            disabled={statusLocked}
+            trackColor={{ true: colors.accent, false: colors.track }}
+            onValueChange={(next) => {
+              void changeSuggest(next);
+            }}
+          />
+        </View>
         {reading ? <Text style={styles.notice}>{t('garment.reading')}</Text> : null}
         {GARMENT_FIELDS.map((field) => (
           <View key={field} style={styles.section}>
@@ -297,11 +406,72 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
             />
           </View>
         ))}
+        <View style={styles.section}>
+          <TextField
+            label={t('garment.price')}
+            value={priceInput}
+            onChangeText={setPriceDraft}
+            keyboardType="decimal-pad"
+            maxLength={16}
+            hint={t('garment.price.hint')}
+            error={priceInvalid ? t('garment.price.invalid') : undefined}
+          />
+          <Text style={styles.label}>{t('garment.currency')}</Text>
+          <ChipGroup
+            options={currencyOptions}
+            selected={[currency]}
+            multiple={false}
+            accessibilityLabel={t('garment.currency')}
+            onChange={(next) => {
+              // Like the status: tapping the chosen currency again keeps it.
+              const picked = next[0];
+              if (picked !== undefined) {
+                setCurrencyDraft(picked);
+              }
+            }}
+          />
+        </View>
+        <View style={styles.section}>
+          <TextField
+            label={t('garment.brand')}
+            value={brandDraft ?? garment.brand ?? ''}
+            onChangeText={setBrandDraft}
+            maxLength={BRAND_MAX}
+            autoCapitalize="words"
+          />
+          <TextField
+            label={t('garment.size')}
+            value={sizeDraft ?? garment.size ?? ''}
+            onChangeText={setSizeDraft}
+            maxLength={SIZE_MAX}
+            autoCapitalize="characters"
+          />
+          <TextField
+            label={t('garment.notes')}
+            value={notesDraft ?? garment.notes ?? ''}
+            onChangeText={setNotesDraft}
+            maxLength={NOTES_MAX}
+            autoCapitalize="sentences"
+            multiline
+            hint={t('garment.notes.hint')}
+          />
+        </View>
+        {garment.status === 'donated' ? null : (
+          <SheetChoice
+            label={t('garment.sell')}
+            tone="plain"
+            disabled={reading || deleting}
+            onPress={() => {
+              router.push(`/sell/${garment.id}`);
+            }}
+          />
+        )}
+        <GarmentHistory garment={garment} />
       </ScrollView>
       <CtaBackdrop />
       <AnchoredCta
         chrome="none"
-        // By the buttons, not at the end of the form, so it's on screen however far it scrolls.
+        // By the buttons, so it's on screen however far the form scrolls.
         {...(message === null ? {} : { notice: message })}
         secondary={{
           label: t('garment.replacePhoto'),
@@ -316,7 +486,7 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
           label: t('garment.save'),
           tone: 'commit',
           icon: Check,
-          disabled: !dirty || missingCategory || reading || busy || deleting,
+          disabled: !dirty || priceInvalid || missingCategory || reading || busy || deleting,
           onPress: () => {
             void save();
           },
@@ -397,12 +567,6 @@ const styles = StyleSheet.create({
     minHeight: layout.minHitTarget,
     justifyContent: 'center',
   },
-  backButton: {
-    width: 30,
-    minHeight: layout.minHitTarget,
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-  },
   deleteButton: {
     alignItems: 'flex-end',
   },
@@ -411,22 +575,44 @@ const styles = StyleSheet.create({
   },
   wears: {
     color: colors.muted,
-    fontSize: 14,
+    fontSize: fontSizes.body,
+    fontWeight: '600',
+  },
+  costPerWear: {
+    color: colors.ink,
+    fontSize: fontSizes.body,
     fontWeight: '600',
   },
   section: {
     gap: spacing.sm,
     paddingVertical: spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth * 2,
-    borderBottomColor: '#eee9f8',
+    borderBottomColor: colors.divider,
   },
   label: {
     color: colors.muted,
-    fontSize: 14,
+    fontSize: fontSizes.body,
+  },
+  // The switch sits beside its label and hint; the text wraps at a large text size instead of pushing it off.
+  suggestRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth * 2,
+    borderBottomColor: colors.divider,
+  },
+  suggestText: {
+    flex: 1,
+    gap: 2,
+  },
+  suggestHint: {
+    color: colors.muted,
+    fontSize: fontSizes.bodySmall,
   },
   donated: {
     color: colors.ink,
-    fontSize: 15,
+    fontSize: fontSizes.body,
     fontWeight: '700',
   },
   notice: {
@@ -437,7 +623,7 @@ const styles = StyleSheet.create({
     borderColor: colors.tintBorder,
     backgroundColor: colors.tint,
     color: colors.accentText,
-    fontSize: 14,
+    fontSize: fontSizes.body,
     fontWeight: '600',
   },
   hint: {
@@ -449,7 +635,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.tint,
     textAlign: 'center',
     color: colors.accentText,
-    fontSize: 14,
+    fontSize: fontSizes.body,
   },
   error: {
     alignSelf: 'center',
@@ -460,7 +646,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.errorTint,
     textAlign: 'center',
     color: colors.error,
-    fontSize: 14,
+    fontSize: fontSizes.body,
   },
   notFound: {
     flex: 1,
@@ -470,13 +656,13 @@ const styles = StyleSheet.create({
   },
   notFoundTitle: {
     color: colors.ink,
-    fontSize: 20,
+    fontSize: fontSizes.headline,
     fontWeight: '800',
     textAlign: 'center',
   },
   notFoundBody: {
     color: colors.muted,
-    fontSize: 14,
+    fontSize: fontSizes.body,
     textAlign: 'center',
   },
 });

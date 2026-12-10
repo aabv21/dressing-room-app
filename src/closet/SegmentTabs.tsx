@@ -1,15 +1,16 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { colors, layout, radii, textScale } from '../ui/theme';
+import { androidRipple, pressedStyle, tapHaptic } from '../ui/feedback';
+import { colors, fontSizes, layout, radii, textScale } from '../ui/theme';
 
 const SEGMENT_HEIGHT = 34;
 const PADDING = 3;
-// The pill stays mockup-thin; hitSlop tops each segment up to the 44 pt minimum.
+// The pill stays thin; hitSlop tops each segment up to the 44 pt minimum.
 const VERTICAL_SLOP = (layout.minHitTarget - SEGMENT_HEIGHT) / 2;
 
 export type SegmentOption<T extends string> = { value: T; label: string };
 
-/** Mockup 04's `.seg`: a pill segmented control (Items | Stats | Diary), one tab per option. */
+/** A pill segmented control (Items | Stats | Diary), one tab per option. */
 export function SegmentTabs<T extends string>(props: {
   options: readonly SegmentOption<T>[];
   value: T;
@@ -33,10 +34,12 @@ export function SegmentTabs<T extends string>(props: {
             hitSlop={{ top: VERTICAL_SLOP, bottom: VERTICAL_SLOP, left: 0, right: 0 }}
             onPress={() => {
               if (!selected) {
+                tapHaptic('selection');
                 onChange(option.value);
               }
             }}
-            style={[styles.segment, selected ? styles.segmentOn : null]}
+            android_ripple={androidRipple}
+            style={({ pressed }) => [styles.segment, selected ? styles.segmentOn : null, pressed && Platform.OS === 'ios' && pressedStyle]}
           >
             <Text
               style={[styles.label, selected ? styles.labelOn : null]}
@@ -58,8 +61,8 @@ const styles = StyleSheet.create({
     padding: PADDING,
     borderRadius: radii.pill,
     borderWidth: 1,
-    borderColor: '#ffffff',
-    backgroundColor: 'rgba(255,255,255,0.7)',
+    borderColor: colors.surface,
+    backgroundColor: colors.glass[70],
   },
   segment: {
     flex: 1,
@@ -69,14 +72,14 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
   },
   segmentOn: {
-    backgroundColor: colors.commit,
+    backgroundColor: colors.selected,
   },
   label: {
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
     fontWeight: '700',
     color: colors.muted,
   },
   labelOn: {
-    color: '#ffffff',
+    color: colors.onFill,
   },
 });

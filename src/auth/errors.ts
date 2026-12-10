@@ -4,8 +4,12 @@ export type AuthErrorKey =
   | 'auth.error.invalidCredentials'
   | 'auth.error.emailInUse'
   | 'auth.error.weakPassword'
+  | 'auth.error.samePassword'
+  | 'auth.error.sameEmail'
+  | 'auth.error.emailInvalid'
   | 'auth.error.invalidCode'
   | 'auth.error.rateLimited'
+  | 'auth.error.tooManyCodes'
   | 'auth.error.network'
   | 'auth.error.cancelled'
   | 'auth.error.unknown';
@@ -15,6 +19,9 @@ const CODE_TO_KEY: Readonly<Record<string, AuthErrorKey>> = {
   user_already_exists: 'auth.error.emailInUse',
   email_exists: 'auth.error.emailInUse',
   weak_password: 'auth.error.weakPassword',
+  same_password: 'auth.error.samePassword',
+  reauthentication_not_valid: 'auth.error.invalidCode',
+  email_address_invalid: 'auth.error.emailInvalid',
   otp_expired: 'auth.error.invalidCode',
   invalid_otp: 'auth.error.invalidCode',
   over_email_send_rate_limit: 'auth.error.rateLimited',

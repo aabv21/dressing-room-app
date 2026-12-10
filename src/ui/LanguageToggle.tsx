@@ -3,17 +3,15 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalePreference } from '../i18n/I18nProvider';
 import type { Locale } from '../i18n';
 import { useI18n } from '../i18n';
-import { colors, layout, radii } from './theme';
+import { colors, fontSizes, layout, radii } from './theme';
 
 const SEGMENTS: readonly Locale[] = ['es', 'en'];
 
 const MIN_HIT_TARGET = layout.minHitTarget;
 
 /**
- * A two-segment ES/EN control (mockup 03, top right). Choosing a language sets an explicit
- * preference via `useLocalePreference`, overriding the device-locale default until the user picks
- * again (there's no "follow system" segment here; Profile pairs it with a "Use device language"
- * option). `onChange` fires only when the preference actually changes, e.g. so Profile can save it.
+ * ES/EN: sets an explicit preference over the device locale (Profile adds "Use device language").
+ * `onChange` fires only when the preference actually changes, e.g. so Profile can save it.
  */
 export function LanguageToggle(props: { onChange?: (locale: Locale) => void } = {}): React.JSX.Element {
   const { onChange } = props;
@@ -53,7 +51,7 @@ export function LanguageToggle(props: { onChange?: (locale: Locale) => void } = 
 const styles = StyleSheet.create({
   track: {
     flexDirection: 'row',
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.hairline,
     borderRadius: radii.pill,
@@ -71,11 +69,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.commit,
   },
   label: {
-    fontSize: 11,
+    fontSize: fontSizes.micro,
     fontWeight: '700',
     color: colors.muted,
   },
   labelOn: {
-    color: '#ffffff',
+    color: colors.onFill,
   },
 });

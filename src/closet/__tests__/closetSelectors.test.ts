@@ -1,8 +1,12 @@
+import { isCompleteOutfit } from '../../../supabase/functions/_shared/outfitRules.ts';
 import { translate, type MessageKey } from '../../i18n';
 import type { Garment } from '../garmentRepository';
 import {
   categoryCounts,
+  donatedGarments,
   fieldsToAsk,
+  sureGarments,
+  firstOutfitProgress,
   isLivePending,
   isStalePending,
   reviewQueue,
@@ -223,4 +227,97 @@ test('categoryCounts counts active garments in the slot', () => {
 
   expect(categoryCounts(garments, 'bottom')).toEqual(new Map([['jeans', 2], ['skirt', 1]]));
   expect(categoryCounts(garments, 'all')).toEqual(new Map([['jeans', 2], ['skirt', 1], ['t_shirt', 1]]));
+});
+
+describe('sureGarments', () => {
+  const sure = (id: string, overrides: Partial<Garment> = {}): Garment =>
+    garment({
+      id,
+      extraction_status: 'done',
+      category: 'jeans',
+      colors: ['navy'],
+      formality: 2,
+      seasons: ['spring'],
+      uncertain_fields: [],
+      ...overrides,
+    });
+
+  test('keeps only garments with nothing to ask, in queue order', () => {
+    const queue = [
+      sure('a'),
+      sure('b', { uncertain_fields: ['fit'] }),
+      sure('c', { extraction_status: 'failed' }),
+      sure('d', { colors: [] }),
+      sure('e'),
+    ];
+    expect(sureGarments(queue, NOW).map((g) => g.id)).toEqual(['a', 'e']);
+  });
+
+  test('an over-quota or stale pending garment is never sure, even with its fields filled', () => {
+    const queue = [
+      sure('over', { extraction_status: 'over_quota' }),
+      sure('stale', { extraction_status: 'pending', created_at: createdAgo(10 * MINUTE + 1) }),
+      sure('done'),
+    ];
+    expect(sureGarments(queue, NOW).map((g) => g.id)).toEqual(['done']);
+  });
+
+  test('a garment with no category is never sure', () => {
+    expect(sureGarments([sure('a', { category: null })], NOW)).toEqual([]);
+  });
+});
+
+describe('firstOutfitProgress', () => {
+  const piece = (category: NonNullable<Garment['category']>, overrides: Partial<Garment> = {}): Garment =>
+    garment({ category, extraction_status: 'done', ...overrides });
+
+  test('a top, a bottom and shoes complete the first outfit', () => {
+    expect(firstOutfitProgress([piece('t_shirt'), piece('jeans'), piece('sneakers')])).toEqual({
+      top: true,
+      bottom: true,
+      onePiece: false,
+      shoes: true,
+      complete: true,
+    });
+  });
+
+  test('a dress and shoes complete it without a top or a bottom', () => {
+    expect(firstOutfitProgress([piece('dress'), piece('heels')]).complete).toBe(true);
+  });
+
+  test('a top and shoes are not enough', () => {
+    expect(firstOutfitProgress([piece('t_shirt'), piece('sneakers')]).complete).toBe(false);
+  });
+
+  test('complete agrees with the functions\' complete-outfit rule for every mix of slots', () => {
+    const pieces = [
+      { slot: 'top', garment: piece('t_shirt') },
+      { slot: 'bottom', garment: piece('jeans') },
+      { slot: 'one_piece', garment: piece('dress') },
+      { slot: 'shoes', garment: piece('sneakers') },
+    ] as const;
+    for (let mask = 0; mask < 2 ** pieces.length; mask += 1) {
+      const chosen = pieces.filter((_, index) => (mask & (1 << index)) !== 0);
+      expect(firstOutfitProgress(chosen.map((entry) => entry.garment)).complete).toBe(
+        isCompleteOutfit(chosen.map((entry) => entry.slot)),
+      );
+    }
+  });
+
+  test('donated and uncategorized pieces do not count', () => {
+    const progress = firstOutfitProgress([piece('t_shirt'), piece('jeans', { status: 'donated' }), garment({ category: null })]);
+    expect(progress).toMatchObject({ top: true, bottom: false, complete: false });
+  });
+});
+
+describe('donatedGarments', () => {
+  test('keeps only donated garments, in closet order', () => {
+    const closet = [
+      garment({ id: 'a', status: 'donated' }),
+      garment({ id: 'b', status: 'available' }),
+      garment({ id: 'c', status: 'laundry' }),
+      garment({ id: 'd', status: 'donated' }),
+    ];
+    expect(donatedGarments(closet).map((g) => g.id)).toEqual(['a', 'd']);
+  });
 });

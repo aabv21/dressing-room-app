@@ -1,30 +1,31 @@
-// For you (spec §3.7): 3–5 "what you're missing" ideas from the `for-you` function, each with how
-// many of the user's pieces it combines with, a line (Claude's, or a template rendered here) and
-// "Search in stores", which opens a web search for it in the system browser. Cards follow mockups
-// 01 and 04 (white rounded cards, accent pills).
+// For you: 3–5 "what you're missing" ideas from `for-you`, each with how many pieces it combines with,
+// a line (Claude's or a template) and "Search in stores" (the region's stores, in the system browser).
+import { getLocales } from 'expo-localization';
 import { router } from 'expo-router';
-import { RotateCw, Search, Shirt, Sparkles, TriangleAlert, WifiOff } from 'lucide-react-native';
+import { MessageCircle, RotateCw, Search, Shirt, ShoppingBag, Sparkles, TriangleAlert, WifiOff } from 'lucide-react-native';
+import { useMemo, useState } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { PALETTE_HEX } from '../../closet/catalog';
-import { isMessageKey, pluralKey, useI18n, type Locale } from '../../i18n';
+import { isMessageKey, pluralKey, useI18n } from '../../i18n';
 import type { AiError } from '../../outfits/aiClient';
 import { pieceLabel } from '../../outfits/outfitDisplay';
+import { StoreSheet } from '../../outfits/StoreSheet';
+import { storeLinksFor, type StoreLink } from '../../outfits/storeLinks';
 import type { ForYouCard } from '../../outfits/types';
 import { useForYou } from '../../outfits/useForYou';
+import { QuotaLine } from '../../quota/QuotaLine';
 import type { CtaAction } from '../../ui/AnchoredCta';
 import { Screen } from '../../ui/Screen';
-import { colors, layout, radii, spacing } from '../../ui/theme';
+import { useWaitStage } from '../../ui/useWaitStage';
+import { ListenButton } from '../../voice/ListenButton';
+import { ideaSpeech } from '../../voice/speechText';
+import { colors, fontSizes, layout, radii, shadows, spacing } from '../../ui/theme';
 
 type Translate = ReturnType<typeof useI18n>['t'];
 
 const SEARCH_HEIGHT = 40;
 const SWATCH_HEX = new Map(Object.entries(PALETTE_HEX));
-
-/** The Google search for an idea, in the app's language (global constraints' "Store search"). */
-function storeSearchUrl(searchQuery: string, locale: Locale): string {
-  return `https://www.google.com/search?q=${encodeURIComponent(searchQuery)}&hl=${locale}`;
-}
 
 /** Claude's line, else the template key rendered here; null for a key this app version doesn't know. */
 function lineText(idea: ForYouCard, t: Translate): string | null {
@@ -44,6 +45,16 @@ function IdeaCard({ idea }: { idea: ForYouCard }): React.JSX.Element {
   const line = lineText(idea, t);
   const swatch = idea.colors[0] === undefined ? undefined : SWATCH_HEX.get(idea.colors[0]);
   const search = t('forYou.search');
+  const [storesOpen, setStoresOpen] = useState(false);
+  // NOTE: the region is read when the card renders, not on an OS change; upgrade: expo-localization's `useLocales()` if a traveler's stores ever lag.
+  const links = useMemo(() => storeLinksFor(getLocales()[0].regionCode, idea.searchQuery, locale), [idea.searchQuery, locale]);
+  const open = (link: StoreLink): void => {
+    setStoresOpen(false);
+    // A device with no browser (or one that refuses) rejects: say so rather than doing nothing.
+    Linking.openURL(link.url).catch(() => {
+      Alert.alert(t('forYou.openFailed'));
+    });
+  };
   return (
     <View style={styles.card}>
       <View style={styles.cardHeader}>
@@ -53,6 +64,7 @@ function IdeaCard({ idea }: { idea: ForYouCard }): React.JSX.Element {
           accessibilityElementsHidden
         />
         <Text style={styles.name}>{name}</Text>
+        <ListenButton text={ideaSpeech({ name, line })} />
       </View>
       <Text style={styles.combines}>
         {t('forYou.combines', { n: idea.combinesWith })}{' '}
@@ -64,24 +76,33 @@ function IdeaCard({ idea }: { idea: ForYouCard }): React.JSX.Element {
         accessibilityLabel={`${search}, ${name}`}
         hitSlop={{ top: (layout.minHitTarget - SEARCH_HEIGHT) / 2, bottom: (layout.minHitTarget - SEARCH_HEIGHT) / 2 }}
         onPress={() => {
-          // A device with no browser (or one that refuses) rejects: say so rather than doing nothing.
-          Linking.openURL(storeSearchUrl(idea.searchQuery, locale)).catch(() => {
-            Alert.alert(t('forYou.openFailed'));
-          });
+          setStoresOpen(true);
         }}
         style={({ pressed }) => [styles.search, pressed ? styles.pressed : null]}
       >
         <Search size={14} color={colors.accentText} strokeWidth={2.5} />
         <Text style={styles.searchLabel}>{search}</Text>
       </Pressable>
+      <StoreSheet
+        visible={storesOpen}
+        piece={name}
+        links={links}
+        onPick={open}
+        onClose={() => {
+          setStoresOpen(false);
+        }}
+      />
     </View>
   );
 }
 
 function LoadingCards(): React.JSX.Element {
   const { t } = useI18n();
+  const stage = useWaitStage(true);
+  const label = stage === 'start' ? t('forYou.loading') : t(`wait.${stage}`);
   return (
-    <View style={styles.cards} accessible accessibilityLabel={t('forYou.loading')} accessibilityLiveRegion="polite">
+    <View style={styles.cards} accessible accessibilityLabel={label} accessibilityLiveRegion="polite">
+      {stage === 'start' ? null : <Text style={styles.waitText}>{label}</Text>}
       {[0, 1, 2].map((row) => (
         <View key={row} style={styles.card}>
           <View style={styles.cardHeader}>
@@ -96,7 +117,7 @@ function LoadingCards(): React.JSX.Element {
   );
 }
 
-/** A small line above the cards when they're the last good ones, because the latest fetch failed. */
+/** Shown when the cards are the last good ones because the latest fetch failed. */
 function Note({ error }: { error: AiError }): React.JSX.Element {
   const { t } = useI18n();
   let Icon = TriangleAlert;
@@ -112,6 +133,37 @@ function Note({ error }: { error: AiError }): React.JSX.Element {
     <View style={styles.note} accessible accessibilityLiveRegion="polite">
       <Icon size={13} color={colors.muted} />
       <Text style={styles.noteText}>{text}</Text>
+    </View>
+  );
+}
+
+/** "Ask your stylist" and "Should I buy it?": reachable whatever state the ideas are in. */
+function HeaderEntries(): React.JSX.Element {
+  const { t } = useI18n();
+  return (
+    <View style={styles.headerRow}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('stylist.entry')}
+        onPress={() => {
+          router.push('/stylist');
+        }}
+        style={({ pressed }) => [styles.entry, pressed ? styles.pressed : null]}
+      >
+        <MessageCircle size={14} color={colors.accentText} strokeWidth={2.5} />
+        <Text style={styles.searchLabel}>{t('stylist.entry')}</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('buyCheck.entry')}
+        onPress={() => {
+          router.push('/buy-check');
+        }}
+        style={({ pressed }) => [styles.entry, pressed ? styles.pressed : null]}
+      >
+        <ShoppingBag size={14} color={colors.accentText} strokeWidth={2.5} />
+        <Text style={styles.searchLabel}>{t('buyCheck.entry')}</Text>
+      </Pressable>
     </View>
   );
 }
@@ -162,8 +214,9 @@ export default function ForYouScreen(): React.JSX.Element {
   }
 
   return (
-    <Screen title={t('screen.forYou')} {...(primary === undefined ? {} : { cta: { primary } })}>
+    <Screen title={t('screen.forYou')} headerAccessory={<HeaderEntries />} {...(primary === undefined ? {} : { cta: { primary } })}>
       <Text style={styles.intro}>{t('forYou.intro')}</Text>
+      {forYou.error === 'over_quota' || forYou.failed === 'over_quota' ? null : <QuotaLine kind="for_you" />}
       {forYou.failed === null ? null : <Note error={forYou.failed} />}
       {body}
     </Screen>
@@ -171,9 +224,13 @@ export default function ForYouScreen(): React.JSX.Element {
 }
 
 const styles = StyleSheet.create({
+  waitText: {
+    color: colors.muted,
+    fontSize: fontSizes.bodySmall,
+  },
   intro: {
     color: colors.muted,
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
     lineHeight: 18,
     marginTop: -2,
   },
@@ -181,13 +238,13 @@ const styles = StyleSheet.create({
     gap: spacing.sm + 2,
   },
   card: {
-    backgroundColor: 'rgba(255,255,255,0.85)',
+    backgroundColor: colors.glass[85],
     borderWidth: 1,
-    borderColor: '#ffffff',
+    borderColor: colors.surface,
     borderRadius: radii.cell + 4,
     padding: spacing.sm + 4,
     gap: spacing.sm - 2,
-    boxShadow: '0 6px 18px rgba(60, 30, 120, 0.06)',
+    boxShadow: shadows.card,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -199,18 +256,18 @@ const styles = StyleSheet.create({
     height: 30,
     borderRadius: 9,
     borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.12)',
-    backgroundColor: '#ffffff',
+    borderColor: colors.swatchEdgeSoft,
+    backgroundColor: colors.surface,
   },
   name: {
     flex: 1,
     color: colors.ink,
-    fontSize: 15,
+    fontSize: fontSizes.body,
     fontWeight: '800',
   },
   combines: {
     color: colors.muted,
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
     lineHeight: 18,
   },
   gain: {
@@ -218,8 +275,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   line: {
-    color: '#4a4656',
-    fontSize: 14,
+    color: colors.inkSoft,
+    fontSize: fontSizes.body,
     lineHeight: 19,
   },
   search: {
@@ -231,15 +288,33 @@ const styles = StyleSheet.create({
     gap: 6,
     borderRadius: radii.pill,
     borderWidth: 1,
-    borderColor: '#e3d8ff',
-    backgroundColor: '#ffffff',
+    borderColor: colors.accentBorder,
+    backgroundColor: colors.surface,
   },
   pressed: {
     backgroundColor: colors.tint,
   },
+  headerRow: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    gap: spacing.sm,
+  },
+  entry: {
+    minHeight: layout.minHitTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: spacing.sm + 4,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.accentBorder,
+    backgroundColor: colors.surface,
+  },
   searchLabel: {
     color: colors.accentText,
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
     fontWeight: '700',
   },
   note: {
@@ -251,11 +326,11 @@ const styles = StyleSheet.create({
   noteText: {
     flex: 1,
     color: colors.muted,
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
   },
   message: {
     color: colors.ink,
-    fontSize: 16,
+    fontSize: fontSizes.title,
     fontWeight: '600',
     lineHeight: 22,
     textAlign: 'center',

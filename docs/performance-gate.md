@@ -22,7 +22,7 @@ renders 500 fixture thumbnails in a `ClosetGrid` (FlashList + expo-image), with:
     ("Image cache cleared · stats reset", or a failure message if the clear didn't succeed).
   - The HUD only counts frames while the grid is actively scrolling (`onScrollActiveChange`) — it
     is not a free-running FPS counter.
-- the Gallery and Burst mode CTAs, both present but disabled (fixture mode has no real upload flow).
+- the Gallery and Take photos CTAs, both present but disabled (fixture mode has no real upload flow).
 
 The refresh rate (`Hz`) in the HUD is **inferred from the measured median frame time**, not read
 from the OS — e.g. a median near 8.3 ms infers 120 Hz, near 16.7 ms infers 60 Hz. Use whatever the
@@ -153,5 +153,5 @@ as final.
   after trying these, **stop**. Record the final result in the table above and bring the owner the
   native SwiftUI + Jetpack Compose alternative (spec §5.1) before building anything further.
 
-**Deferred to the integration session:** the same protocol on a family Android phone, if
+**Deferred to the owner runbook's live checks:** the same protocol on a family Android phone, if
 one is available, using `pnpm expo run:android --device --variant release`.

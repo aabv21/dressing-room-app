@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import type { BottomTabBarProps } from 'expo-router/tabs';
+import { StyleSheet } from 'react-native';
 
 import { GlassTabBar } from '../GlassTabBar';
 
@@ -88,4 +89,40 @@ test('only the selected tab shows its lens', async () => {
   const opacity = (route: string) => (screen.getByTestId(`tab-lens-${route}`).props.style as { opacity?: number }[]).at(-1)?.opacity;
   expect(opacity('closet')).toBe(1);
   expect(['index', 'build', 'for-you', 'profile'].map(opacity)).toEqual([0, 0, 0, 0]);
+});
+
+test('pressing a tab is a selection tick', async () => {
+  const Haptics = jest.requireMock<typeof import('expo-haptics')>('expo-haptics');
+  jest.mocked(Haptics.selectionAsync).mockClear();
+  await render(
+    <GlassTabBar
+      {...({
+        state: { index: 1, routes },
+        emitter: { emit: jest.fn(() => ({ defaultPrevented: false })) },
+        navigateToTab: jest.fn(),
+        descriptors: {},
+        insets: { top: 0, bottom: 0, left: 0, right: 0 },
+      } as unknown as BottomTabBarProps)}
+    />,
+  );
+  await fireEvent.press(screen.getByRole('tab', { name: 'Build' }));
+  expect(Haptics.selectionAsync).toHaveBeenCalledTimes(1);
+});
+
+test("each tab is at least 48 pt tall, Android's minimum touch target", async () => {
+  await render(
+    <GlassTabBar
+      {...({
+        state: { index: 0, routes },
+        emitter: { emit: () => ({ defaultPrevented: false }) },
+        navigateToTab: jest.fn(),
+        descriptors: {},
+        insets: { top: 0, bottom: 0, left: 0, right: 0 },
+      } as unknown as BottomTabBarProps)}
+    />,
+  );
+  for (const tab of screen.getAllByRole('tab')) {
+    const { height } = StyleSheet.flatten(tab.props.style) as { height: number };
+    expect(height).toBeGreaterThanOrEqual(48);
+  }
 });

@@ -1,9 +1,10 @@
 # Database: schema, RLS and storage
 
-The local backend is Supabase (Postgres 17) run via `pnpm db:*` scripts (see `AGENTS.md`). This
-document covers the `public.profiles`, `public.garments` and `public.usage_counters` tables, their
-enums, the signup trigger, row level security, the `garments` storage bucket, and what account
-deletion and data export do to them. See
+The local backend is Supabase (Postgres 17) run via `pnpm db:*` scripts (see [`local-stack.md`](local-stack.md)). This
+document covers every table in `public` (profiles, garments, outfits and wears, the planner, push
+tokens, the server-only caches and counters, crash reports and the app config), their enums,
+triggers and RPCs, row level security, the `garments` storage bucket, and what account deletion and
+data export do to them. See
 `docs/testing.md` for how these are exercised by pgTAP and the integration Jest project.
 
 ## Tables and enums
@@ -30,7 +31,10 @@ every client write is an update — see [Writing a profile](#writing-a-profile-u
 | `city_lat`                 | `double precision`    | nullable; CHECK -90–90; must be null iff `city_lon` is null      |
 | `city_lon`                 | `double precision`    | nullable; CHECK -180–180; must be null iff `city_lat` is null    |
 | `language`                 | `app_language`        | nullable; null means "follow the device"                        |
+| `timezone`                 | `text`                | nullable; the phone's IANA zone, stored by the app when it changes; the trigger `profiles_check_timezone` refuses (`23514`) a name `pg_timezone_names` doesn't list ([Laundry](#laundry)) |
 | `onboarding_completed_at`  | `timestamptz`         | nullable; CHECK requires `clothing_type` to be set when non-null |
+| `laundry_auto`             | `boolean`             | `not null default true`; whether a wear moves a garment to the laundry ([Laundry](#laundry)) |
+| `wash_after_top`, `wash_after_bottom`, `wash_after_one_piece`, `wash_after_outerwear`, `wash_after_shoes`, `wash_after_bag`, `wash_after_headwear`, `wash_after_accessory` | `smallint` | wears before a garment of that slot goes to the laundry; defaults 2, 4, 2, 8 and null (never) for the other four; CHECK 1–30 or null |
 | `created_at`, `updated_at` | `timestamptz`         | `not null default now()`; `updated_at` set and `created_at` kept by triggers on update |
 
 ### Enums (exact values)
@@ -75,6 +79,16 @@ desc)` backs the closet grid's per-user, newest-first query.
 | `wear_count`                 | `integer`                  | `not null default 0`; CHECK `>= 0`; server/function-only (Plan 4)    |
 | `last_worn_at`                | `timestamptz`              | nullable; server/function-only (Plan 4)                             |
 | `pinned_on`                   | `date`                     | nullable; client-writable (Plan 5)                                   |
+| `wears_since_wash`            | `integer`                  | `not null default 0`; CHECK `>= 0`; server-only; wears since the garment last left the laundry for available ([Laundry](#laundry)) |
+| `washed_at`                   | `timestamptz`              | nullable; server-only; when it last left the laundry for available    |
+| `laundry_wear_id`             | `uuid`                     | nullable; server-only; the wear that moved it to the laundry, while it's still there (no foreign key) |
+| `count_from`                  | `timestamptz`              | `not null default now()`; server-only; when `wears_since_wash` began counting (the migration's time for older rows) |
+| `counted_since`               | `date`                     | `not null`; server-only; the user's calendar day `wears_since_wash` counts from: the last wash's, else the one counting began on |
+| `suggest`                     | `boolean`                  | `not null default true`; client-writable; false keeps the piece out of suggested outfits |
+| `price`                       | `numeric(10,2)`            | nullable; CHECK `>= 0`; client-writable; what the user paid, for cost per wear; a store link prefills the page's price |
+| `currency`                    | `text`                     | nullable; CHECK `~ '^[A-Z]{3}$'` (an ISO 4217 code); client-writable; set exactly when `price` is (CHECK `(price is null) = (currency is null)`) |
+| `brand`, `size`, `notes`      | `text`                     | nullable; CHECK 1–60, 1–20 and 1–500 characters; client-writable; the user's own words, null when empty, never sent to an AI provider; a store link prefills `brand` and puts the product's name in `notes` (garments have no name column), and never stores the link |
+| `sold`                        | `boolean`                  | `not null default false`; client-writable; CHECK `not sold or status = 'donated'`; the user marked it sold ([below](#a-sold-garment)) |
 | `created_at`, `updated_at`   | `timestamptz`              | `not null default now()`; kept/set by the same triggers as `profiles` |
 
 Enums added here (exact values):
@@ -102,6 +116,15 @@ Enums added here (exact values):
 - `garment_field`: `category`, `colors`, `pattern`, `material`, `formality`, `seasons`, `warmth`,
   `fit`, `occasions` — the subset of fields extraction can mark `uncertain_fields` for review.
 
+#### A sold garment
+
+"Mark as sold" writes `{ status: 'donated', sold: true }`: a flag on `donated`, not a fifth status. Every rule
+that drops a donated garment (suggestions, the unused list, counts, review, the push claim) drops a sold
+one with no change, while a new enum value would make every deployed function throw on it (`garmentFrom`
+refuses an unknown status) until all were redeployed. The `garments_clear_sold` trigger (before an update
+of `status`, when it leaves `donated`) sets `sold` back to false, so a Restore, an older app's included,
+needs only the status.
+
 **Slot (`top`, `bottom`, `one_piece`, `outerwear`, `shoes`, `bag`, `headwear`, `accessory`) is
 derived in TypeScript, not a database column or enum.** `supabase/functions/_shared/catalog.ts`'s
 `CATEGORY_SLOT`/`slotOf()` map every `garment_category` to its slot, and `categoriesFor(clothingType)`
@@ -116,15 +139,26 @@ generated `Constants.public.Enums.*`.
 One outfit is a set of garments, logged either through a wear (`public.log_wear()`) or saved on its
 own (`public.save_outfit()`). `public.outfits (id uuid primary key default gen_random_uuid(),
 user_id uuid not null default auth.uid() references auth.users on delete cascade, saved_at
-timestamptz, created_at timestamptz not null default now())` — `saved_at` is null unless the outfit
-was explicitly saved. `public.outfit_items (outfit_id uuid references public.outfits on delete
+timestamptz, created_at timestamptz not null default now(), score smallint check (score between 0
+and 100), name text check (name = btrim(name, E' \t\r\n') and char_length(name) between 1 and 40),
+occasion public.occasion)` —
+`saved_at` is null unless the outfit was explicitly saved, and `score` is the rating shown when it was
+saved (null for a worn outfit, or one an older build saved). `name` and `occasion`
+(`20261212130000_saved_outfit_names.sql`) are a saved outfit's optional name (the app trims it and
+sends null for a blank one; the check refuses `''`, a name of spaces and one padded with spaces, tabs
+or line breaks) and the occasion picked in Build or on Rate when it was
+saved; both null otherwise. `public.outfit_items (outfit_id uuid references public.outfits on delete
 cascade, garment_id uuid references public.garments on delete cascade, primary key (outfit_id,
 garment_id))` is the join table between an outfit and its garments; it has no `user_id` of its own,
 so its policies check the referenced outfit/garment instead. `public.wears (id uuid primary key
 default gen_random_uuid(), user_id uuid not null default auth.uid() references auth.users on delete
 cascade, outfit_id uuid not null references public.outfits on delete cascade, worn_on date not
 null, occasion public.occasion, score smallint check (score between 0 and 100), created_at
-timestamptz not null default now())` is one row per logged wear of an outfit.
+timestamptz not null default clock_timestamp(), photo_updated_at timestamptz)` is one row per logged wear of an
+outfit. `photo_updated_at` is set while the wear has an outfit photo (see [the bucket](#storagebuckets--storageobjects-garments-bucket)),
+and `wears_worn_on_not_future` (`worn_on <= (created_at at time zone 'utc')::date + 1`) keeps every
+wear at most a day after the UTC date it was logged on, which is still today east of UTC; how far
+back a wear may be is the app's rule, since the offline queue can send an old day late.
 
 Indexes: `outfits_user_id_idx` on `outfits (user_id)`; on `outfit_items`, `outfit_items_garment_id_idx`
 on `outfit_items (garment_id)` — no separate index on `outfit_id` alone, since the primary key
@@ -133,14 +167,21 @@ on `outfit_items (garment_id)` — no separate index on `outfit_id` alone, since
 user's wears by date, `src/stats/wearsRepository.ts`'s `listWears`, and every other lookup by
 `user_id`, which is why `20261109151326_drop_redundant_wears_user_id_idx.sql` dropped the plain
 `wears (user_id)` index Plan 4 also created) and `wears_outfit_id_idx` on `wears (outfit_id)` (backs the wear-count trigger's and
-the RPCs' per-outfit lookups).
+the RPCs' per-outfit lookups). `outfits_user_id_saved_at_idx` on `outfits (user_id, saved_at desc)
+where saved_at is not null` backs the Closet's Saved list; it's partial, so worn outfits add nothing
+to it (`20261121120000_suggestion_feedback.sql`).
 
 **Clients never insert or update these tables directly in the documented path** —
-`public.log_wear()` and `public.save_outfit()` (below) are the RPCs the app calls. Clients may
-`select` all three (own rows only) and `delete` their own `wears` rows (Plan 5's diary undo); there
-is no delete policy on `outfits` or `outfit_items` (and `delete` is revoked outright on both — see
-"RLS and storage rules" below), and no update policy anywhere on any of the three (`update` is
-revoked outright on all three). Because both RPCs are `security invoker`, the privilege to insert is
+`public.log_wear()`, `public.save_outfit()` and `public.update_saved_outfit()` (below) are the RPCs
+the app calls; the direct writes are a wear's `photo_updated_at` and a saved outfit's `name` and
+`occasion` (the Saved list's Rename). Clients may `select` all three
+(own rows only), `delete` their own `wears` rows (Plan 5's diary undo) and `delete` their own saved
+outfits that no wear points at (the Saved list's Delete; its `outfit_items` go with it through the
+FK cascade). `outfit_items` has no delete policy (`delete` is revoked outright on it — see "RLS and
+storage rules" below) and no update (revoked outright); on `outfits` only `name` and `occasion` are
+granted back for update, under `outfits_update_saved_own` (own rows with `saved_at is not null`, in
+`using` and `with check`), so a worn outfit, someone else's, its score or its `saved_at` can't be
+changed. Because both RPCs are `security invoker`, the privilege to insert is
 still there — gated by each table's own insert policy — so a direct client insert of the caller's
 own row is technically possible; it's just never the app's path, and it carries its own self-only
 integrity gaps (see "RLS and storage rules" below). See [Logging a wear](#logging-a-wear) and
@@ -153,22 +194,102 @@ references public.outfits on delete cascade`'s cascade into `wears` and fires
 `wears_maintain_counts` for each deleted wear. By the time that trigger runs, the `outfit_items`
 rows it would join through to find "which garments" are already gone, so its `where … and g.id in
 (select oi.garment_id from public.outfit_items oi where oi.outfit_id = old.outfit_id)` matches
-nothing and no garment's `wear_count`/`last_worn_at` moves. There is no client path to delete an
-`outfits` row (no delete policy, and delete is revoked outright — see above), so this can't happen.
-Diary's Delete (`deleteWear`) deletes only the `wears` row, through `wears_delete_own`, and the
-trigger lowers the counts; the outfit stays. Any future outfit deletion must delete its `wears`
-rows first and only then the `outfits` row — never the other order.
+nothing and no garment's `wear_count`/`last_worn_at` moves. The only client path to delete an
+`outfits` row, `outfits_delete_saved_own`, allows it only for a saved outfit that no `wears` row
+references, so this can't happen: `save_outfit()` never creates a wear, and `log_wear()` always
+creates a new, unsaved outfit. Diary's Delete (`deleteWear`) deletes only the `wears` row, through
+`wears_delete_own`, and the trigger lowers the counts; the outfit stays. Any future deletion of a
+worn outfit must delete its `wears` rows first and only then the `outfits` row — never the other
+order.
 
-### `public.rating_cache`, `public.lucky_cache`, `public.weather_cache` (Plan 4), `public.for_you_cache` (Plan 5)
+### `public.dismissed_outfits`
 
-Server-only caches for the `rate-outfit`, `lucky-list` and `for-you` Edge Functions (the first two
+The combinations the user asked Today not to suggest again ("Not for me" → "Don't suggest this
+combination"; `20261121120000_suggestion_feedback.sql`). `(user_id uuid not null default auth.uid()
+references auth.users on delete cascade, outfit_key text not null, created_at timestamptz not null
+default now())`, primary key `(user_id, outfit_key)`, which leads with `user_id` and so serves the
+per-user read without another index. `outfit_key` is the app's outfit identity: the garment ids
+sorted and joined by commas (`outfitIdentity` in `src/outfits/wornToday.ts`); a check constraint
+holds it to 2–6 lowercase uuids. `lucky-list` reads the caller's rows with the user's token and
+leaves those combinations out of its candidates ([`ai.md`](ai.md#the-lucky-list-function)). A
+deleted garment leaves its keys behind; they never match again, and the cascade from `auth.users`
+removes them with the account.
+
+### `public.planned_outfits`
+
+The outfit planner (`20261122120000_planner_trips.sql`): at most one outfit per user and day, up to
+14 days ahead. `(id uuid primary key default gen_random_uuid(), user_id uuid not null default
+auth.uid() references auth.users on delete cascade, planned_on date not null, garment_ids uuid[] not
+null, occasion public.occasion, created_at timestamptz not null default now())`, unique `(user_id,
+planned_on)` (which leads with `user_id`, so it serves the per-user reads by day without another
+index), and a check holding `garment_ids` to 2–6 ids. An array can't carry a foreign key, so a
+deleted garment's id stays in a plan; the app wears and shows only the pieces still there. A plan is
+not a wear: nothing touches `wears` or the counts until Today's "I'll wear it" calls `log_wear`.
+`prune_expired_caches()` deletes a plan 30 days after its day.
+
+The app writes through `public.plan_outfit()` ([below](#planning-an-outfit)); the policies check the
+same rules on a direct write.
+
+### `public.saved_trips`
+
+A trip the user saved from "Pack for a trip", with the `trip-plan` answer as shown (`result`).
+Nothing is stored unless the user taps Save. `(id uuid primary key default gen_random_uuid(),
+user_id uuid not null default auth.uid() references auth.users on delete cascade, city text not
+null, start_on date not null, end_on date not null, occasion public.occasion, result jsonb not null,
+created_at timestamptz not null default now())`. Checks: the trimmed city 1–100 characters, `end_on`
+from `start_on` to 9 days after it (10 days at most), and `result` a JSON object of at most 64 KiB
+(`pg_column_size`; a 10-day plan is a few KiB). The `saved_trips_limit` trigger (`security definer`,
+execute revoked from clients) refuses a user's 51st trip with `23514` (`saved_trips: at most 50
+saved trips per user`), holding a per-user advisory lock so two concurrent saves can't both pass
+the count; the app lists the newest 50. Index
+`saved_trips_user_id_created_at_idx` on `(user_id, created_at desc)` backs the saved list.
+
+### `public.wishlist_items`
+
+A piece the user checked with "Should I buy it?" and saved (`20261214120100_wishlist_resale.sql`). Nothing
+is stored unless the user taps Save. Columns: `id`, which the app generates once per check, so a retried
+save finds its own row; `user_id` (cascade); the nine attributes typed like `garments`' (`category` not
+null), with the same checks; `price` with `currency` (both or neither), `brand` (1–60 characters) and
+`note` (1–200); the check's last result, `verdict` (enum `buy_verdict`: `buy`, `think`, `skip`),
+`duplicate_ids` (at most 3; no foreign key is possible on an array, so the app ignores ids no longer in the
+closet), `new_outfits` (`>= 0`) and `checked_at`; `created_at` and `updated_at`. Its photo is
+`{uid}/wishlist/{id}/{full,thumb}.webp`.
+
+The `wishlist_items_limit` trigger (`security definer`, execute revoked from clients) refuses a user's
+201st item with `23514`, after refusing another user's row with `42501` (so the limit never tells their
+count), under a per-user advisory lock. `wishlist_items_user_id_created_at_idx` on `(user_id, created_at
+desc)` backs the list and the count.
+
+### `public.push_tokens`
+
+One opted-in phone per row for the server's two notices (`20261125120000_push_notifications.sql`):
+`(user_id uuid not null default auth.uid() references auth.users on delete cascade, token text not
+null, platform text not null, review_ready boolean not null default false, weekly boolean not null
+default false, last_review_push_at timestamptz, updated_at timestamptz not null default now(),
+device_secret_hash text not null, primary key (user_id, token))`. Checks: `platform in ('ios',
+'android')`, the token `^(ExponentPushToken|ExpoPushToken)\[.+\]$` and at most 255 characters, and
+`device_secret_hash` 64 lowercase hex characters. `push_tokens_token_idx` on `(token)` serves the
+server's lookups by token alone (a dead token, a takeover, `push-unregister`). The row goes when
+both switches are off, on sign-out, and with the account (the cascade).
+
+- `device_secret_hash` is the SHA-256 of the phone's own random secret (256 bits, kv
+  `push.deviceSecret`), so only that phone can register or unregister its token
+  ([Push notifications](#push-notifications)).
+- `last_review_push_at` is server-only: the 60-minute window between "ready to review" pushes.
+- `updated_at` is stamped by the `push_tokens_stamp` trigger with `clock_timestamp()` on a
+  registration (an insert, or an update of the token, platform or choices), never by a claim.
+- Not exported with the token: `export-data` reads every other column but the hash.
+
+### `public.rating_cache`, `public.lucky_cache`, `public.weather_cache` (Plan 4), `public.for_you_cache` (Plan 5), `public.trip_cache`
+
+Server-only caches for the `rate-outfit`, `lucky-list`, `for-you` and `trip-plan` Edge Functions (the first two
 share `weather_cache` through `_shared/userContext.ts`'s weather helper); no client ever reads or
-writes them. `public.rating_cache`, `public.lucky_cache` and `public.for_you_cache` share
-the same shape: `(user_id uuid references auth.users on delete cascade, cache_key text, result jsonb
+writes them. `public.rating_cache`, `public.lucky_cache`, `public.for_you_cache` and
+`public.trip_cache` share the same shape: `(user_id uuid references auth.users on delete cascade, cache_key text, result jsonb
 not null, created_at timestamptz not null default now())`, primary key `(user_id, cache_key)`.
 `public.weather_cache` is not user-scoped (weather is shared across users at the same place and
 hour): `(location_key text not null, hour timestamptz not null, payload jsonb not null)`, primary key
-`(location_key, hour)`. All four have RLS enabled with **no policies at all** and `revoke all` from
+`(location_key, hour)`. All five have RLS enabled with **no policies at all** and `revoke all` from
 both `anon` and `authenticated` — same "no API surface" pattern as `usage_counters` below, except
 nothing reads or writes them through a `security definer` function either; only `service_role` (the
 Edge Functions) ever touches them, bypassing RLS entirely as that role.
@@ -188,6 +309,9 @@ below. Each limit carries a margin, since the functions write `created_at` with 
 | `rating_cache`, `lucky_cache` | A `degraded: true` result for 1 hour (`DEGRADED_TTL_MS`); any other result has no age limit | Degraded and over 2 hours old, or any row over 30 days old |
 | `weather_cache` | Only the current UTC hour | `hour` over 2 days old |
 | `for_you_cache` | 7 days (`FOR_YOU_TTL_MS`), degraded for 1 hour; on a spent quota the same key's expired entry, else the user's newest entry under any key | Over 8 days old and not the user's newest row (each user's newest row stays, whatever its age; an older row for a key that comes back after 8 days is gone, so a spent quota then gets the newest row instead, as `cachePrune` already does) |
+| `trip_cache` | 6 hours (`TRIP_TTL_MS`), degraded for 1 hour | Over 7 hours old (`20261122120000_planner_trips.sql`) |
+| `planned_outfits` (not a cache) | Today's plan and the 13 days after it | `planned_on` over 30 days before the UTC date, as the privacy policies say |
+| `client_errors`, `client_error_drops` (not caches) | Read only by the owner's `pnpm errors` | `created_at` / `hour` over 30 days old (`20261209120000_client_errors.sql`), as the privacy policies say |
 | `cron.job_run_details` (this job's rows) | pg_cron never deletes run history | `end_time` over 30 days old |
 
 A rating or lucky list older than 30 days is simply recomputed (one quota use) the next time its
@@ -212,31 +336,114 @@ export" below for how the row is written and used.
 
 ### `public.usage_counters`
 
-Backs the extraction quota (100 per user per UTC day — `EXTRACTION_DAILY_LIMIT` in
-`supabase/functions/extract-attributes/handler.ts`), the Plan 4 rating quota (50 per user per UTC
-day), the Plan 4 feeling-lucky quota (10 per user per UTC day) and the Plan 5 For-you quota (1 per
-user per UTC day, counting cache misses only).
+Backs the extraction quota (100 per user per UTC day), the rating quota (50 per user per day), the
+feeling-lucky quota (10 per user per day), the For-you quota (1 per user per day, counting cache
+misses only), the trip quota (5 per user per day), the buy-check quota (5 per user per day), the
+stylist quota (20 messages per user per day) and the store-link quota (20 links per user per day, no
+AI: every page `import-link` fetches). The limits live in `public.quota_limits` (below), not
+in the functions. All but extraction count the user's local day (see `quota_day` below), so they
+reset at the user's midnight wherever they live.
 `(user_id uuid references auth.users on delete cascade, day date, kind quota_kind, count integer
-not null default 0 check (count >= 0))`, primary key `(user_id, day, kind)`. `quota_kind` has four
+not null default 0 check (count >= 0))`, primary key `(user_id, day, kind)`. `quota_kind` has eight
 values: `extraction` (Plan 3), `rating`/`lucky` (Plan 4, added by `alter type … add value` in
-`20261108120000_outfits_wears_caches.sql`) and `for_you` (Plan 5, added the same way in
-`20261109000000_insights_account.sql` — each `add value` is its own statement, and the new value
+`20261108120000_outfits_wears_caches.sql`), `for_you` (Plan 5, added the same way in
+`20261109000000_insights_account.sql`), `trip` (`20261122120000_planner_trips.sql`), `buy_check`
+(`20261123120000_buy_check_quota.sql`), `stylist` (`20261124120000_stylist_quota.sql`),
+`link_import` (`20261213120000_link_import_quota_kind.sql`) and `resale_draft`
+(`20261214120000_resale_draft_quota_kind.sql`), these two alone in their files because the next one
+seeds their limit, each the same way — each `add value` is its own statement, and the new value
 isn't referenced anywhere else in that migration, so it commits in the same transaction as the rest
 of it; Postgres only forbids using a brand new enum value in the same transaction that added it, not
 adding it). RLS is enabled with **no policies at all** and `revoke all` from
 both `anon` and `authenticated` — the table has no API surface of its own; every read and write goes
-through `public.consume_quota()`.
+through `public.consume_quota()` and `public.quota_status()`.
 
-`public.consume_quota(p_user_id uuid, p_kind public.quota_kind, p_limit integer) returns boolean` is
-`security definer` with `set search_path = ''`, `execute` revoked from `public`, `anon` and
+`public.quota_limits (kind quota_kind primary key, daily_limit integer not null check (daily_limit >=
+1))` (`20261212120000_quota_status.sql`) holds each kind's daily limit, seeded with the values above
+(the functions' former constants), plus `link_import` = 20 (`20261213120100_link_import.sql`) and `resale_draft` = 10
+(`20261214120100_wishlist_resale.sql`). A table rather than constants in SQL: the owner can raise a limit
+for a demo day from the SQL editor with no deploy, as with `app_config`
+([`owner-runbook.md`](owner-runbook.md#changing-an-ai-quota)). RLS with no policies and `revoke all`
+from `anon` and `authenticated`; only the two definer functions read it. pgTAP pins one row per
+`quota_kind` value, so a new kind without a limit fails CI.
+
+`public.quota_day(p_day date) returns date` (stable, no client execute) is the day a counter counts on:
+`p_day` when it is within one day of the UTC date (every time zone is), else, or for null, the UTC day.
+NOTE: changing the device date can spread one user's calls over up to 3 day counters in 24 h,
+acceptable at these limits; upgrade path: count on `profiles.timezone`'s day.
+
+`public.consume_quota(p_user_id uuid, p_kind quota_kind, p_day date default null)` is what every
+function calls: `security definer`, `search_path = ''`, executable only by `service_role`. It reads the
+kind's `daily_limit` (no row: `false`), then upserts the counter for `(p_user_id, quota_day(p_day),
+p_kind)` the same way as below and returns whether it moved. Rating, the lucky list, For you,
+`trip-plan`, `buy-check` and `stylist` pass the app's local day; `extract-attributes` passes null (its
+trigger has no client day), so extraction counts on the UTC day.
+
+`public.quota_status(p_local_day date) returns table (kind quota_kind, used integer, daily_limit
+integer, resets_at timestamptz)` is the app's read: `security definer` (the counters and the limits
+have no client grant), `search_path = ''`, executable by `authenticated` only, and only ever the
+caller's (`auth.uid()`) counters. One row per kind with a stored limit; `used` is 0 without a counter
+and is the raw count (the app clamps what's left at 0 when the owner lowers a limit under it). It reads
+the same counter `consume_quota` spends: `quota_day(p_local_day)`, or the UTC day for extraction.
+`resets_at` is null when that counter is the caller's local day (it resets at their midnight), and the
+next UTC midnight for extraction or when `p_local_day` was over a day from UTC.
+
+The older `consume_quota` overloads below take the limit as an argument. NOTE: they stay for
+functions deployed before `20261212120000_quota_status.sql`; drop them in the next migration once
+every function is redeployed.
+
+`public.consume_quota()`'s limit-taking signatures ([`api.md`](api.md#rpcs)) are `security definer` with
+`set search_path = ''`, `execute` revoked from `public`, `anon` and
 `authenticated`, and granted only to `service_role` — only the Edge Functions call it (extraction,
-rating, lucky list and For you), never a client. It returns `false` immediately if `p_limit < 1`; otherwise it upserts the row for
+rating, lucky list, For you, trips, buy checks and the stylist), never a client. It returns `false` immediately if `p_limit < 1`; otherwise it upserts the row for
 `(p_user_id, today in UTC, p_kind)`, incrementing `count` only `where count < p_limit`, and returns
 whether a row was actually written (an `on conflict … do update … where …` whose `where` excludes
 the conflicting row makes `returning` produce no row, not a row holding `false` — the function
 reads that absence as `false` via `coalesce`). Each call therefore does at most one state change:
 either the counter moves up by one and the function returns `true`, or nothing changes and it
 returns `false`.
+
+The 4-argument limit-taking `consume_quota` (`20261120120000_quota_local_day.sql`) is the same with
+the day given, using the same ±1-day rule `quota_day` now holds; the 3-argument one counts on the UTC
+day.
+
+### `public.client_errors`, `public.client_error_drops`
+
+Crash reports from the app, kept in this project instead of a third-party service
+(`20261209120000_client_errors.sql`). `client_errors`: `(id bigint identity primary key, user_id uuid
+references auth.users on delete cascade, message text not null, stack text, route text, app_version
+text, update_id text, platform text, created_at timestamptz not null default now())`, with length
+checks matching the RPC's truncation (`message` 1–500, `stack` ≤4000, `route` ≤200, `app_version` and
+`platform` ≤40, `update_id` ≤64). `user_id` is null for a signed-out caller. Indexes:
+`(user_id, created_at)` for the per-user and anon counts (a btree serves `user_id is null`) and
+`(created_at)` for the signed-in ceiling and the cleanup.
+
+`client_error_drops`: `(hour timestamptz, reason text, count integer)`, primary key `(hour, reason)`,
+`reason` one of `anon_cap`, `user_cap`, `global_cap` and `count > 0`: how many reports each limit
+turned away in each UTC hour, so a full pool shows up in `pnpm errors` instead of looking like a quiet
+day. It has no `user_id`.
+
+Both have RLS with no policies and `revoke all` from `anon` and `authenticated`: no client reads or
+writes them. Rows arrive only through `report_client_error()` ([Crash reports](#crash-reports)); the
+owner reads them with `pnpm errors` ([`owner-runbook.md`](owner-runbook.md#crash-reports)), and
+`prune_expired_caches()` deletes both after 30 days. Account deletion cascades a user's reports.
+
+### `public.app_config`
+
+One row of app-wide settings (`20261209130000_app_config.sql`): `(id boolean primary key default true
+check (id), min_app_version text not null check (min_app_version ~ '^[0-9]+\.[0-9]+\.[0-9]+$'))`. The
+always-true key allows exactly one row. `min_app_version` is the oldest app version the server still
+supports, seeded `1.0.0` (every build before 1.2.0 reports it), so no installed app is blocked until
+the owner raises it ([`owner-runbook.md`](owner-runbook.md#raising-the-minimum-version)). RLS with no
+policies and `revoke all` from `anon` and `authenticated`; clients read it only through
+`min_app_version()` and `email_change_enabled()`.
+
+`email_change_enabled boolean not null default false` (`20261212140000_email_change_flag.sql`) decides
+whether the app offers "Change email"; it stays false until the hosted Auth refuses a change confirmed
+by the new address's code alone ([`owner-runbook.md`](owner-runbook.md#2-hosted-project),
+[`red-team.md`](red-team.md#parked)). `public.email_change_enabled() returns boolean` reads it like
+`min_app_version()`: `stable`, `security definer`, `search_path = ''`, executable by `anon` and
+`authenticated`, false without a row. pgTAP: `email_change_flag.test.sql`.
 
 ## RLS and storage rules
 
@@ -274,7 +481,13 @@ insert, update on public.garments from authenticated` (removing Supabase's defau
 privileges), the client gets back only:
 
 - `grant insert (id)` plus `grant insert (user_id)` (migration `…_garments_insert_user_id.sql`)
-  — a client insert supplies `id` and may state `user_id` (default `auth.uid()`); every other
+  — a client insert supplies `id` and may state `user_id` (default `auth.uid()`); and
+  `grant insert (price, currency, brand, notes)` (`20261213120100_link_import.sql`), so a garment
+  added from a store link carries what the page said in the same insert (a retried commit stays a
+  no-op), under the columns' own checks; and `grant insert (category, colors, pattern, material,
+  formality, seasons, warmth, fit, occasions)` (`20261214120100_wishlist_resale.sql`), so a bought wishlist
+  item arrives with what its check read ([Extraction trigger](#extraction-trigger)). `size`, `sold` and
+  `extraction_status` stay out. Every other
   column takes its own default (`status = 'available'`, `extraction_status = 'pending'`, empty
   arrays, `photo_version = 1`, `wear_count = 0`, …). The app always states the owner it queued the
   photo for, so `garments_insert_own`'s `with check (user_id = (select auth.uid()))` rejects
@@ -284,15 +497,30 @@ privileges), the client gets back only:
 - `grant update (category, colors, pattern, material, formality, seasons, warmth, fit, occasions,
   status, photo_version, reviewed_at)` — the client can edit a garment's attributes and status, but
   **can never write** `user_id`, `extraction_status`, `uncertain_fields`, `wear_count`,
-  `last_worn_at`, `created_at` or `updated_at`. Attempting to `set extraction_status = …` (or any
+  `last_worn_at`, `wears_since_wash`, `washed_at`, `laundry_wear_id`, `count_from`, `counted_since`, `created_at` or
+  `updated_at`. Attempting to `set extraction_status = …` (or any
   other ungranted column) in the same `update` statement as a granted column raises `42501` for the
   whole statement, even if the row would otherwise be the caller's own — a column-privilege
   violation is checked before row filtering, so it fails the same way regardless of which row is
   targeted.
 - `grant update (pinned_on)` (Plan 5, `20261109000000_insights_account.sql`) — the client can also
-  set `pinned_on` on their own garment. Unused-for-6-months' "Wear it" sets it to tomorrow's local
+  set `pinned_on` on their own garment. Unused-for-6-months' "Suggest tomorrow" sets it to tomorrow's local
   date; `lucky-list` includes the garment in that day's outfits when any complete outfit with it
   passes the rules. Nothing clears it automatically — the day simply passes.
+- `grant update (sold)` (`20261214120100_wishlist_resale.sql`): "Mark as sold", together with `status =
+  'donated'` ([A sold garment](#a-sold-garment)).
+- `grant update (suggest)` (`20261121120000_suggestion_feedback.sql`) — Today's "Don't suggest
+  this piece" sets it to false, and the garment detail's "Use in suggestions" switch sets it either
+  way. `lucky-list` and `for-you` build no outfit with a garment whose `suggest` is false.
+- `grant update (brand, size, notes)` (`20261211120000_diary_build_detail.sql`) — the garment
+  detail's own-words fields: trimmed, null once cleared (the length CHECKs reject an empty string).
+  The closet search matches brand and notes; the Edge Functions' garment read (`GARMENT_COLUMNS`)
+  never asks for them, so they never reach Claude or TypeSafe.
+- `grant update (price, currency)` (`20261121130000_garment_price.sql`) — the garment detail's
+  optional price. Both change in the same update: the pair CHECK rejects a price without its
+  currency, and the app clears both together. Cost per wear (`price / max(wear_count, 1)`) is
+  computed on the device; nothing on the server reads the price, and amounts in different
+  currencies are never summed ([`app.md`](app.md#the-closet-srccloset)).
 
 `created_at`/`updated_at` follow the same pair of trigger functions `profiles` uses:
 `garments_set_updated_at` (`public.set_updated_at()`) sets `updated_at = now()` before every
@@ -304,16 +532,24 @@ back over whatever an update sends — both revoked from direct `execute` by cli
 
 RLS is enabled on all three, all comparing against `(select auth.uid())`:
 
-- `outfits` — `outfits_select_own` (select), `outfits_insert_own` (insert, `with check`). No update
-  or delete policy, and (see below) `update`/`delete` are also revoked at the table-privilege level.
+- `outfits` — `outfits_select_own` (select), `outfits_insert_own` (insert, `with check`) and
+  `outfits_delete_saved_own` (delete): own, `saved_at is not null`, and `not exists` a `wears` row
+  for it, which keeps the cascade trap above out of reach. `outfits_update_saved_own` (update): own
+  and `saved_at is not null` in both `using` and `with check`; `update` is revoked at the
+  table-privilege level (see below) and granted back on `name` and `occasion` only
+  (`20261212130000_saved_outfit_names.sql`), so the Saved list's Rename can change those two and a
+  score, `saved_at` or worn outfit still can't be; `delete` was revoked too until
+  `20261121120000_suggestion_feedback.sql` granted it back for this policy.
 - `outfit_items` — `outfit_items_select_own` (select) via `exists (select 1 from public.outfits o
   where o.id = outfit_id and o.user_id = (select auth.uid()))`; `outfit_items_insert_own` (insert,
   `with check`) requiring both the referenced outfit and the referenced garment to be the caller's.
   No update or delete policy, and `update`/`delete` are revoked at the table-privilege level too.
 - `wears` — `wears_select_own` (select), `wears_insert_own` (insert, `with check`),
-  `wears_delete_own` (delete). No update policy, and `update` is revoked at the table-privilege
-  level (see below) — unlike `outfits`/`outfit_items`, `delete` stays granted, since
-  `wears_delete_own` is a real policy (Plan 5's diary undo).
+  `wears_delete_own` (delete) and `wears_update_own` (update, own rows). `update` is revoked at the
+  table-privilege level (see below) and granted back on one column, `photo_updated_at`
+  (`20261211120000_diary_build_detail.sql`), so a client can set or clear a wear's photo and nothing
+  else: changing the day, occasion, score or outfit still raises `42501`. `delete` stays granted,
+  since `wears_delete_own` is a real policy (Plan 5's diary undo).
   `wears_insert_own`'s `with check` requires **both** `user_id = (select auth.uid())` **and**
   `exists (select 1 from public.outfits o where o.id = outfit_id and o.user_id = (select
   auth.uid()))` — checking `user_id` alone would let a caller insert a wear naming their own
@@ -329,10 +565,13 @@ not what blocks `update`/`delete` here.** Supabase's default ACL (`pg_default_ac
 policy for either, an `update` with no matching row count (not a `42501`) rather than a policy
 error, exactly like `garments_rls.test.sql`'s cross-user update/delete demonstrates for a table that
 *does* have other policies. Since there is no legitimate update path on any of the three tables, and
-no delete path on `outfits`/`outfit_items`, the migration also runs `revoke update, delete on
-public.outfits, public.outfit_items from authenticated` and `revoke update on public.wears from
-authenticated` — so a client `update` anywhere, or a `delete` on `outfits`/`outfit_items`, raises
-`42501` (a real privilege error) rather than silently touching zero rows. There is no column-grant
+no delete path on `outfit_items`, the migrations run `revoke update, delete on public.outfits,
+public.outfit_items from authenticated` and `revoke update on public.wears from authenticated` —
+so a client `update` anywhere, or a `delete` on `outfit_items`, raises `42501` (a real privilege
+error) rather than silently touching zero rows. `20261121120000_suggestion_feedback.sql` grants
+`delete` on `outfits` back for `outfits_delete_saved_own`, so deleting a worn outfit (or someone
+else's) now matches zero rows instead of raising, and `20261212130000_saved_outfit_names.sql` grants
+`update (name, occasion)` back on `outfits` for `outfits_update_saved_own`. There is no column-grant
 narrowing here the way `garments` has: `insert` stays at the row-policy level because
 `public.log_wear()`/`public.save_outfit()` are `security invoker` and rely on the caller's own
 insert privilege and policies (see below) — the policies above are the only gate on insert, and
@@ -348,22 +587,72 @@ part), so this is a self-inflicted data-integrity gap, never a cross-tenant one 
 it's the reason `log_wear()`/`save_outfit()` are documented as the only intended path rather than
 merely "a convenience."
 
-### `public.rating_cache`, `public.lucky_cache`, `public.weather_cache` (Plan 4), `public.for_you_cache`, `public.apple_tokens` (Plan 5)
+### `public.dismissed_outfits`
 
-RLS is enabled with **zero policies** on all five, and `revoke all on <table> from anon,
+RLS is enabled with three policies for `authenticated`, all comparing `user_id = (select
+auth.uid())`: `dismissed_outfits_select_own`, `dismissed_outfits_insert_own` (`with check`) and
+`dismissed_outfits_delete_own`. `revoke all from anon`, and `revoke update, truncate, trigger,
+references from authenticated`: a dismissal is added or removed, never edited, so an update raises
+`42501` instead of matching zero rows.
+
+### `public.planned_outfits`
+
+Four policies for `authenticated`: `planned_outfits_select_own` and `planned_outfits_delete_own`
+compare `user_id = (select auth.uid())`; `planned_outfits_insert_own` (`with check`) and
+`planned_outfits_update_own` (`using` own, `with check` own) also require
+`public.planned_outfit_allowed(planned_on, garment_ids)`: a day from the UTC date − 1 to + 14 (every
+time zone's local today to today + 13 fits; the app holds its local day to the exact 14 days) and
+distinct garments that are all the caller's own (`security invoker`, so it counts garments under
+the caller's RLS; `execute` for `authenticated` only). The policies check `now()` only on a write,
+so an old row stays readable and deletable. `revoke all from anon`; `revoke truncate, trigger,
+references from authenticated`. RLS runs before the check constraint, so a single garment raises
+`23514` and a foreign one `42501`.
+
+### `public.saved_trips`
+
+`saved_trips_select_own`, `saved_trips_insert_own` (`with check`) and `saved_trips_delete_own`, all
+comparing `user_id = (select auth.uid())`. `revoke all from anon`; `revoke update, truncate,
+trigger, references from authenticated`: a saved trip is kept or deleted, never edited.
+
+### `public.wishlist_items`
+
+`wishlist_items_select_own`, `_insert_own`, `_update_own` and `_delete_own`, all comparing `user_id = (select
+auth.uid())`. `revoke all from anon`. Insert is granted on every column the save writes (not `checked_at` or
+the row's times); update on `verdict`, `duplicate_ids`, `new_outfits` and `checked_at`, which `buy-check`
+rewrites with the caller's token, and on `price`, `currency`, `brand` and `note`, for a retried save that finds its
+earlier row. The attributes are never updated: there is no edit screen.
+
+### `public.push_tokens`
+
+`push_tokens_select_own` and `push_tokens_delete_own`, comparing `user_id = (select auth.uid())`.
+`revoke all from anon`; `revoke select, insert, update, truncate, trigger, references from
+authenticated`, then `grant select` on every column but `device_secret_hash`: clients read their own
+choices and delete their own rows, and write only through `register_push_token()`. A direct insert or
+update raises `42501`, and so does selecting the hash, even on the caller's own row.
+
+### `public.rating_cache`, `public.lucky_cache`, `public.weather_cache` (Plan 4), `public.for_you_cache`, `public.apple_tokens` (Plan 5), `public.trip_cache`
+
+RLS is enabled with **zero policies** on all six, and `revoke all on <table> from anon,
 authenticated` — same "no RLS-mediated access path at all" pattern as `usage_counters` below, except
 nothing reads or writes them through a `security definer` function either: only `service_role`
-(`rate-outfit`, `lucky-list` and `for-you` for the caches; `apple-token` and
+(`rate-outfit`, `lucky-list`, `for-you` and `trip-plan` for the caches; `apple-token` and
 `delete-account` for `apple_tokens`) ever touches them, bypassing RLS entirely as that role. A
 direct `select`/`insert`/`update`/`delete` from `authenticated` or `anon` is rejected by the table
 grant revoke before RLS is even consulted.
 
+### `public.client_errors`, `public.client_error_drops`, `public.app_config`
+
+RLS is enabled with **zero policies** on all three, and `revoke all` from `anon` and `authenticated`.
+Clients reach them only through `security definer` functions: `report_client_error()` writes the first
+two, `min_app_version()` reads the third. pgTAP: `client_errors.test.sql`, `app_config.test.sql`.
+
 ### `public.usage_counters`
 
 RLS is enabled with **zero policies**, and `revoke all on public.usage_counters from anon,
-authenticated` — this table has no RLS-mediated access path at all; it is only ever touched inside
-`public.consume_quota()`, which runs as its definer (effectively `postgres`) and therefore bypasses
-RLS entirely. A direct `select`/`insert`/`update`/`delete` from `authenticated` or `anon` is
+authenticated` (and on `public.quota_limits`) — these tables have no RLS-mediated access path at all;
+they are only ever touched inside `public.consume_quota()` and `public.quota_status()`, which run as
+their definer (effectively `postgres`) and therefore bypass RLS entirely; `quota_status` filters on
+`auth.uid()` itself. A direct `select`/`insert`/`update`/`delete` from `authenticated` or `anon` is
 rejected by the table grant revoke before RLS is even consulted.
 
 ### `storage.buckets` / `storage.objects` (`garments` bucket)
@@ -375,7 +664,12 @@ migrations:
 - `file_size_limit = 2097152` (2 MiB)
 - `allowed_mime_types = ['image/webp', 'image/png', 'image/jpeg']`
 
-Object paths are namespaced per user: `<user_id>/<anything>`. Four policies on `storage.objects`
+Object paths are namespaced per user: `<user_id>/<anything>`: a garment's photos at
+`{uid}/{garmentId}/{full,thumb}.webp` and a diary outfit photo at
+`{uid}/wears/{wearId}/{full,thumb}.webp` (uploaded by the Diary without the background cut-out, the
+full image up to 1280 px), and a wishlist item's at `{uid}/wishlist/{itemId}/{full,thumb}.webp`. The app
+deletes an outfit or wishlist photo before its row, so a failure
+part-way leaves the row to retry, never a photo nobody can see. Four policies on `storage.objects`
 (select, insert, update, delete) all require:
 
 ```sql
@@ -389,17 +683,18 @@ folder-name check runs server-side on every request.
 The Edge Functions reach the bucket only through `supabase/functions/_shared/photoStore.ts`, always
 with the service role (which bypasses these policies, so every caller passes a uid it has verified):
 
-- `photoPath(uid, garmentId, 'full' | 'thumb')` builds `{uid}/{garmentId}/{kind}.webp` and throws
-  when either id isn't a uuid;
+- `photoPath(uid, garmentId, 'full' | 'thumb')` builds `{uid}/{garmentId}/{kind}.webp`, and
+  `wearPhotoPath(uid, wearId, kind)` `{uid}/wears/{wearId}/{kind}.webp`, `wishlistPhotoPath(uid, itemId, kind)`
+  `{uid}/wishlist/{itemId}/{kind}.webp`; each throws when an id isn't a uuid;
 - `listUserObjects` lists everything under `{uid}/` at any depth (1000 entries a page, the garment
   folders 5 at a time), and `removeObjects` removes paths 1000 per call;
-- `signedUrl` signs one path, `signedUrls` up to 500 paths per call;
+- `signedUrls` signs up to 500 paths per call;
 - `downloadObject` reads an object's bytes.
 
-A missing object is `null` from `signedUrl` and `downloadObject` (and simply absent from
-`signedUrls`'s map). Storage reports one as a 404, or, in the version the local stack runs, as a
-400 whose body says `"statusCode": "404"`; both count as missing. Any other failure throws. No other
-function file builds a `/storage/v1/` URL; `_shared/__tests__/photoStore.test.ts` fails if one does.
+A missing object is `null` from `downloadObject` and simply absent from `signedUrls`'s map. Storage
+reports one as a 404, or, in the version the local stack runs, as a 400 whose body says
+`"statusCode": "404"`; both count as missing. Any other failure throws, and every call stops after
+10 s. No other function file builds a `/storage/v1/` URL; `_shared/__tests__/photoStore.test.ts` fails if one does.
 
 ### Writing a profile: update, never a partial upsert
 
@@ -427,6 +722,11 @@ from `public`, `anon` and `authenticated`. It reads two secrets from `vault.decr
 - `extract_webhook_secret` — the shared secret the function checks in the `x-webhook-secret`
   header (its `EXTRACT_WEBHOOK_SECRET`).
 
+The trigger fires only `when (new.extraction_status = 'pending')` (`20261214120100_wishlist_resale.sql`): a
+garment inserted with a category (a bought wishlist item) is marked `done` by the
+`garments_prefilled_extraction` trigger before the insert, so it asks for no reading, and it still goes to
+review.
+
 With both present it calls `net.http_post` (the `pg_net` extension, created `with schema
 extensions`; its functions live in the `net` schema) with body `{"garment_id": <id>}` and a 5 s
 timeout. If either secret is missing it does nothing, so inserts keep working on a project that
@@ -449,7 +749,7 @@ function keeps running, finishes its own 30 s Claude timeout and writes the resu
 the db container, where `127.0.0.1:54421` is the container itself, so the URL uses Kong's container
 name on the stack's Docker network. `integration/extraction.int.test.ts` proves the whole path.
 
-**Hosted values** are set by hand in the owner's integration session, never from a file in this
+**Hosted values** are set by hand from the owner runbook (`docs/owner-runbook.md`), never from a file in this
 repo:
 
 ```sql
@@ -458,16 +758,108 @@ select vault.create_secret('<random secret, e.g. openssl rand -hex 32>', 'extrac
 ```
 
 and the function's own secrets with
-`supabase secrets set --project-ref <ref> EXTRACT_WEBHOOK_SECRET=<same random secret> ANTHROPIC_API_KEY=<key>`,
-run from an empty directory: from the repo, the CLI also pushes `config.toml`'s local-only
-`[edge_runtime.secrets]` (AGENTS.md). `ANTHROPIC_BASE_URL` stays unset there, so the function uses
+`supabase secrets set EXTRACT_WEBHOOK_SECRET=<same random secret> ANTHROPIC_API_KEY=<key> --remote=<ref>`,
+run from an empty directory: from the repo, the CLI may also push `config.toml`'s local-only
+`[edge_runtime.secrets]` ([`owner-runbook.md`](owner-runbook.md#setting-a-hosted-secret)). `ANTHROPIC_BASE_URL` stays unset there, so the function uses
 `https://api.anthropic.com`.
+
+### Push notifications
+
+The server's two notices to opted-in phones, sent through Expo's push service
+([`api.md`](api.md#extract-attributes)); the table is [`push_tokens`](#publicpush_tokens).
+
+**`public.register_push_token(p_token, p_platform, p_review_ready, p_weekly, p_device_secret)`**
+is the only client write: `security definer`, `set search_path = ''`, execute granted to
+`authenticated` only. It takes the caller from `auth.uid()`, refuses (`22023`) a token outside the
+format, a platform other than `ios` or `android`, or a secret that isn't 32 to 128 hex characters
+(128 to 512 bits), and hashes the secret with `extensions.digest(…, 'sha256')`. Holding a per-token
+advisory lock, it then:
+
+- refuses with `42501` when another account holds the token under a **different** hash: someone who
+  only knows the token can neither register nor take it over;
+- deletes the other accounts' rows for the token when they hold the **same** hash: that phone, with
+  a new account signed in, takes the token over cleanly;
+- upserts the caller's row with both choices and the hash. The caller's own row may change hash: a
+  reinstall can keep the token but not the secret.
+
+A phone that gets `42501` for its own token (it lost its secret: restored app data, a kv reset) or a
+user whose token someone else registered first reclaims it by proving receipt of a push
+(`push_claims` below).
+
+NOTE: whoever holds the unlocked phone holds its secret and its pushes; upgrade path: OS-backed device
+attestation, if the app ever holds data worth it.
+
+**`public.push_claims`** (`token text, user_id uuid references auth.users on delete cascade,
+code_hash text not null, nonce_hash text not null, created_at, expires_at timestamptz not null,
+attempts smallint not null default 0 check (attempts between 0 and 5), primary key (token,
+user_id)`, index on `user_id`) is a reclaim in flight: the SHA-256 of a code the `push-claim` function
+pushed to the token, and of the nonce the claiming phone made, which the push echoes so a phone
+answers only its own claim's code. Keyed by account too, so one account's open claim never blocks
+another's. **`public.push_claim_starts`**
+(`id identity primary key, token, user_id … on delete cascade, started_at`, indexes on
+`(user_id, started_at)` and `(token, started_at)`) logs each start that sent a code, for the limits.
+Both have RLS on with no policies and `revoke all` from `anon` and `authenticated`, like the caches.
+Three `security definer` RPCs, `service_role` only:
+
+- `start_push_claim(p_user_id, p_token, p_code_hash, p_nonce_hash)`, under the same per-token
+  advisory lock as `register_push_token`, answers false (and logs nothing) for a token no row holds
+  (it can simply be registered) or one the caller already holds, and false when a limit is reached:
+  a start by that account on that token in the last 10 minutes, 5 starts by the account in the last
+  hour across tokens, or 6 distinct other accounts already claiming the token in the last hour (a
+  spam guard for the phone). Otherwise it starts or replaces the caller's claim for 10 minutes with
+  0 attempts, logs the start and answers true.
+- `push_claim_attempt(p_user_id, p_token, p_nonce_hash)` adds one to the caller's own unexpired claim
+  with that nonce while under 5 attempts and answers its `code_hash` (the function compares in
+  constant time), else null; a code carrying another claim's nonce spends nothing. It takes no lock:
+  `finish_push_claim` re-checks the claim under the token's lock.
+- `finish_push_claim(p_user_id, p_token, p_platform, p_review_ready, p_weekly, p_device_secret)`,
+  under the token's lock, deletes the caller's own unexpired claim, and only if it did: deletes every other claim on the
+  token and its other rows, and upserts the caller's row with the new secret's hash and both choices,
+  all in one transaction.
+
+NOTE: the per-token cap is a spam guard, so locking a token's claims for an hour takes the token plus 6
+accounts (Auth rate-limits sign-ups); upgrade path: a per-device quota, if it ever happens.
+
+`prune_expired_caches()` (redefined by this migration, the rest unchanged) deletes expired claims and
+starts over an hour old daily.
+
+**`public.claim_review_push(p_user_id)`** (`security definer`, `service_role` only; `extract-attributes`
+calls it after each matched write-back) answers nothing while the user has a live extraction
+(`pending`, unreviewed, not donated, created under 10 minutes ago, the app's stale timeout) or no
+unreviewed `done` garment. Otherwise it counts the review queue (unreviewed, not donated) and, in one
+`update … returning`, stamps `last_review_push_at = now()` on each `review_ready` row not pushed in
+the last 60 minutes (a token has one holder; the check that no other account registered it later
+stays as defense in depth); it returns those tokens with the
+profile language (`'en'` when unset) and the count. The update is the claim: a concurrent call waits
+on the row lock and then sees the new time, so two garments finishing together push once.
+
+**`public.weekly_summary_targets()`** (`security definer`, `stable`, `service_role` only) returns one
+row per `weekly` token (a token has one holder; the newest-holder check stays as defense in depth) with the profile language, `outfits` (wears with
+`worn_on` in the 7 UTC days ending today) and `unused` (Stats' rule: not donated, added over 182 days
+ago, never worn or last worn over 182 days ago); a user with both at 0 is left out.
+
+**The weekly job.** `public.request_weekly_summary()` (`security definer`, owned by `postgres`,
+execute revoked from clients) reads `weekly_summary_url` and `weekly_summary_secret` from the Vault
+and `net.http_post`s `{}` with `x-webhook-secret` and a 30 s timeout; without either value it does
+nothing, and any error is a warning carrying only the SQLSTATE, as in the extraction trigger. The
+pg_cron job `weekly-summary` runs it on Sundays at 13:00 UTC (`0 13 * * 0`). Its run history stays
+in `cron.job_run_details` (52 rows a year; `prune_expired_caches()` only prunes its own job's).
+
+**Local values** come from `supabase/seed.sql`: `weekly_summary_secret = 'local-only-not-a-secret'`
+(matching `WEEKLY_SUMMARY_SECRET` in `config.toml`) and `weekly_summary_url =
+'http://supabase_kong_dressing-room-app:8000/functions/v1/weekly-summary'`. **Hosted values** are set
+by hand ([`owner-runbook.md`](owner-runbook.md#3-secrets-keys-and-spend-caps)):
+
+```sql
+select vault.create_secret('https://<project-ref>.supabase.co/functions/v1/weekly-summary', 'weekly_summary_url');
+select vault.create_secret('<random secret, e.g. openssl rand -hex 32>', 'weekly_summary_secret');
+```
 
 ### Logging a wear
 
-`public.log_wear(p_wear_id uuid, p_garment_ids uuid[], p_worn_on date, p_occasion public.occasion
-default null, p_score smallint default null) returns uuid` is the documented, and only intended,
-way to log a wear. It is `security invoker` with `set search_path = ''`, `execute` revoked from
+`public.log_wear()` (its signature, return value and error codes are in
+[`api.md`](api.md#rpcs)) is the documented, and only intended, way to log a wear. It is
+`security invoker` with `set search_path = ''`, `execute` revoked from
 `public` and `anon`, granted to `authenticated` only. Being `security invoker` (not `security
 definer`) is deliberate: the actual inserts into `outfits`, `outfit_items` and `wears` run as the
 calling role, so they're still gated by those tables' own insert policies — the function doesn't
@@ -499,12 +891,27 @@ the function falls through to step 4's insert, whose primary key conflict on `we
 fresh random uuid per tap), but the behavior is still "raise," never "silently attach to or
 overwrite someone else's wear."
 
-`public.save_outfit(p_garment_ids uuid[]) returns uuid` is the sibling RPC for saving a combination
+`public.save_outfit()` is the sibling RPC for saving a combination
 without logging a wear: same garment-array validation and ownership check as steps 2–3 above (not
 idempotent — it has no caller-supplied id to check against), but it inserts only `outfits` (with
-`saved_at = now()`) and `outfit_items`, no `wears` row, and returns the outfit id instead. Calling
+`saved_at = now()`, the optional `p_score` (the rating the app showed), `p_name` and `p_occasion`) and
+`outfit_items`, no `wears` row, and returns the outfit id instead. Its signature is
+`(p_garment_ids uuid[], p_score smallint default null, p_name text default null, p_occasion occasion
+default null)`; `20261212130000_saved_outfit_names.sql` dropped the 2-argument one so PostgREST never
+sees two candidates, and older builds' calls resolve through the defaults. Calling
 it never creates a `wears` row and never fires `wears_maintain_counts`, so it never changes any
 garment's `wear_count`/`last_worn_at`.
+
+`public.update_saved_outfit(p_outfit_id uuid, p_garment_ids uuid[], p_score smallint default null,
+p_name text default null, p_occasion occasion default null) returns uuid` is "Save changes" on a saved
+outfit adjusted in Build. It validates the garments like `save_outfit` (`22023`, `42501`), then
+deletes the saved outfit and re-inserts it with the same `id`, `saved_at` and `created_at` (so it
+keeps its place in Saved), the new items and `p_score`, and `p_name`/`p_occasion` or, when null, the
+ones it had (a client clears them by renaming), so an older caller never wipes them. The delete
+runs under `outfits_delete_saved_own`, so an id that isn't one of the caller's saved, never-worn
+outfits (deleted elsewhere, worn, someone else's) reaches no row and the function raises `P0002`
+with nothing written. `security invoker`, `search_path = ''`, execute for `authenticated` only: no
+table gains an update grant for it.
 
 Because both are `security invoker`, `authenticated` keeps `insert` on `outfits`, `outfit_items` and
 `wears`, gated by each table's own insert policy (see "RLS and storage rules" above). A client can
@@ -513,6 +920,17 @@ rows that pass those same policies (the caller's own `user_id`, their own outfit
 garment); see "RLS and storage rules" above for the self-only integrity gaps that direct path still
 has. The RPCs are the app's only path in practice: they're the one place the array validation, the
 idempotency check and the all-or-nothing multi-table insert live.
+
+### Planning an outfit
+
+`public.plan_outfit(p_planned_on date, p_garment_ids uuid[], p_occasion occasion default null)
+returns uuid` follows `save_outfit`: `security invoker` (so the table's policies gate the write
+too), `search_path = ''`, `execute` for `authenticated` only. It raises `22023` for a null array,
+fewer than 2 or more than 6 ids or a duplicate, and for a day outside the UTC date − 1 to + 14;
+`42501` when the caller's RLS shows fewer garments than were sent (a foreign or deleted id). It then
+inserts or, on `(user_id, planned_on)`, replaces that day's garments and occasion (and `created_at`),
+returning the row's id: a second plan for a day keeps its id. The app removes a plan with a plain
+delete of its own row.
 
 ### Wear count maintenance (trigger)
 
@@ -526,8 +944,10 @@ can — see the garments column grants above) and `execute` is revoked from `pub
   belonging to the same user as the wear** (`g.user_id = new.user_id`) gets `wear_count =
   wear_count + 1`, and `last_worn_at` moves forward to the wear's `worn_on` if that's later than
   what's stored (`greatest(coalesce(last_worn_at, worn_on), worn_on)`, so a `null` `last_worn_at`
-  is always replaced). This also bumps `updated_at` on every affected garment — see the note
+  is always replaced, and a past day logged later never moves it back). This also bumps `updated_at` on every affected garment — see the note
   below, "Logging a wear bumps garments.updated_at," before keying any cache on that column.
+- **Both ways it also keeps the laundry count** (`wears_since_wash`, `laundry_wear_id`); see
+  [Laundry](#laundry).
 - **On delete:** every garment referenced by the deleted wear's outfit **and belonging to the same
   user as the wear** (`g.user_id = old.user_id`) gets `wear_count = greatest(wear_count - 1, 0)`
   (never negative), and `last_worn_at` is recomputed from scratch as the max `worn_on` across that
@@ -574,6 +994,68 @@ garment's `updated_at` forward. Both caches must hash each garment's *rating-rel
 outfit — a quota-counted recompute (`rating`/`lucky` consume_quota) on an action that changed
 nothing about how any of those garments should be rated.
 
+### Laundry
+
+`20261210120000_laundry.sql`. A garment counts its wears since it was last washed, and goes to the
+laundry on its own when the count reaches its slot's threshold.
+
+- **The thresholds** are the profile's `wash_after_<slot>` columns, one per slot of the app catalog
+  (`top`, `bottom`, `one_piece`, `outerwear`, `shoes`, `bag`, `headwear`, `accessory`), with the
+  defaults as column defaults (2, 4, 2, 8, then never), so `add column` filled every existing row and
+  the app keeps no copy. Null is "never". The catalog has no underwear, socks or activewear category,
+  and leggings stay a bottom. `laundry_auto` (default true, existing users included) turns the move
+  off; the count goes on either way. Profile's Laundry section writes them like any profile column.
+- **`public.garment_slot(garment_category) returns text`** (`immutable`, `search_path = ''`) mirrors
+  `CATEGORY_SLOT` in `_shared/catalog.ts`; `integration/laundry.int.test.ts` compares the two for
+  every category. Execute for `service_role` only (that test). **`public.wears_before_wash(p_user_id,
+  p_category) returns smallint`** (`stable`) answers the caller's threshold for the category's slot,
+  or null when `laundry_auto` is off, the slot is "never" or the category is null. No client execute.
+- **A wear** (`maintain_wear_counts()` on insert, so inside `log_wear`'s transaction, and the same
+  for a wear queued offline and sent later) adds 1 to `wears_since_wash` of every garment in the
+  outfit that `counts_since_wash()` puts it in. A garment that is `available` and reaches
+  `wears_before_wash` goes to `laundry`, and `laundry_wear_id` records the wear; a lent garment, or
+  one already in the laundry, only counts.
+- **Which wears are in the count** (`20261211120000_diary_build_detail.sql`):
+  `public.counts_since_wash(wears, garments) returns boolean` (`immutable`, no client execute) asks two
+  things. The wear's day is `counted_since` or later, so a past day logged after a wash doesn't count;
+  and the wear was logged (`created_at`) at or after the later of `count_from` and `washed_at`, which
+  tells apart a wear and a wash on the same day.
+- **The day is the user's own.** `counted_since` is `public.user_day(user_id, timestamptz)` (`stable`, no
+  client execute) at the moment of the wash, or of the garment's insert (trigger
+  `garments_start_wash_count`): that instant's calendar day in `profiles.timezone`. Washed at 09:00 in
+  Bogotá, Madrid or Tokyo, yesterday doesn't count and today does. The app stores the phone's zone at
+  sign-in or launch when it changed (`syncTimeZone` in `src/auth/AuthProvider.tsx`).
+- **It's stored, not derived,** so the zone may change between logging a wear and deleting it (a trip)
+  and both compare with the same day. One column holds both the wash's day and the day counting began,
+  because only the later one is ever compared and a wash always comes after.
+- **Limits.** With no zone stored (a phone not yet updated, or one that names none) the day is the one at
+  UTC−12, the earliest anywhere: today's wear is never skipped, but the day before a morning wash may
+  still count. And a wear logged right after flying west across midnight from where the piece was washed
+  can be dated before the wash, so it adds nothing. Either way it's one wear early or late.
+- **Overlapping requests.** The trigger's update reads the garment itself, so a wear that waits on a wash
+  holding the row is tested again on what the wash left. `washed_at` and `wears.created_at` use
+  `clock_timestamp()`, not `now()` (a transaction's start): the wash is stamped once it holds the row,
+  so it's later than every wear already counted.
+- **Deleting a wear** (Today's Undo, Diary's Delete) lowers `wears_since_wash` by 1 (floor 0) when
+  `counts_since_wash()` still says it's in the count: never for one from before the migration, the
+  garment or the last wash, nor for a past day that didn't count. A garment whose
+  `laundry_wear_id` is that wear and is still in the laundry goes back to `available`, and its
+  `laundry_wear_id` is cleared, so no wash is recorded.
+- **Washing** is any client update from `laundry` to `available` (the garment detail, a bulk update,
+  Laundry day, the first-move note's Undo): `public.track_laundry()` (`before update` trigger
+  `garments_track_laundry`, execute revoked) sets the count to 0, `washed_at` to
+  `clock_timestamp()` and `counted_since` to that moment's day for the user. Because
+  a client can't write `laundry_wear_id`, an update that clears it is the wear trigger taking its own
+  move back, which the reset skips, whether or not the count could drop. `lent → available` keeps the
+  count; leaving the laundry for any status clears `laundry_wear_id`.
+- **No backfill:** every count started at 0 on deploy, and `count_from` (the migration's time for
+  existing rows) keeps a deleted older wear from lowering it; a count rebuilt from the wear history
+  would send garments washed long ago to the laundry.
+- **No new index:** every new path filters by a primary key (the outfit's garment ids, the
+  profile's `user_id`, a bulk update's ids).
+
+pgTAP: `supabase/tests/laundry.test.sql`; past days in `supabase/tests/diary_build_detail.test.sql`.
+
 ### Signup trigger
 
 `public.handle_new_user()` is `security definer` with `set search_path = ''` (every name inside it
@@ -603,11 +1085,50 @@ transaction as the `update` (as the table owner).
 ### Keep-alive
 
 Supabase pauses a free project after 7 days without activity. `public.keep_alive()` returns
-`now()` and reads no table. It's the one function `anon` may execute, granted explicitly so that
+`now()` and reads no table. `anon` may execute it (granted explicitly, like `report_client_error()` and
+`min_app_version()` below, the only other two) so that
 `.github/workflows/keepalive.yml` can call it daily with the public anon key. Without users for a
 week, the hosted project still sees activity. The workflow reads the repository variables
-`SUPABASE_URL` and `SUPABASE_ANON_KEY` (AGENTS.md's Owner session). pgTAP:
+`SUPABASE_URL` and `SUPABASE_ANON_KEY` ([`owner-runbook.md`](owner-runbook.md#2-hosted-project)). pgTAP:
 `supabase/tests/keep_alive.test.sql`.
+
+### Crash reports
+
+`public.report_client_error(p_message text, p_stack text default null, p_route text default null,
+p_app_version text default null, p_update_id text default null, p_platform text default null) returns
+void` (`20261209120000_client_errors.sql`) is `security definer`, owned by `postgres`, with
+`search_path = ''`; `execute` is revoked from `public` and granted to `anon` and `authenticated`, since a
+crash on Welcome is worth knowing about too. The app calls it from `src/lib/errorReport.ts`
+([`app.md`](app.md#crash-reports-srcliberrorreportts)). It:
+
+1. returns at once for a null or blank message;
+2. counts the caller's pool for the last hour, holding a transaction advisory lock on that pool first
+   so concurrent calls can't pass a cap:
+   - **signed out** (`auth.uid()` null): one pool shared by every anon caller (lock
+     `client_errors:anon`), 30 an hour. Nothing a signed-out client sends (a device id, a forwarded
+     IP) tells callers apart without letting an attacker rotate it, and only Welcome, sign-in and the
+     reset code are signed out, so a shared pool bounds anon spam exactly;
+   - **signed in**: 20 an hour per user (lock `client_errors:user:<uid>`), then a ceiling of 2,000 an
+     hour for every signed-in user together (lock `client_errors:signed_in`), which counts signed-in
+     rows only. The locks are always taken in that order, so two calls can't deadlock;
+   - so anon spam can never use up signed-in capacity, and one user at the limit never blocks another;
+3. on a full pool, upserts `client_error_drops` for the UTC hour and the reason (`anon_cap`,
+   `user_cap` or `global_cap`, adding 1 to an existing row) and returns;
+4. otherwise inserts the report with `user_id = auth.uid()`, every field cut to its column limit;
+5. answers void either way: the app has nothing to do with a refusal, and a spammer learns nothing. A
+   deleted account's still-valid token hits the foreign key, which the function catches and answers
+   void too.
+
+45 concurrent anon calls against an empty pool stored exactly 30 and counted 15 drops locally.
+pgTAP: `supabase/tests/client_errors.test.sql`; integration: `integration/clientErrors.int.test.ts`.
+
+### Minimum app version
+
+`public.min_app_version() returns text` (`20261209130000_app_config.sql`) is a `stable`,
+`security definer` SQL function with `search_path = ''` that answers `app_config.min_app_version`.
+`anon` and `authenticated` may execute it: the app checks it at launch, signed in or not
+([`app.md`](app.md#updates-and-the-minimum-version)), and it answers one public version string.
+pgTAP: `supabase/tests/app_config.test.sql`; integration: `integration/appConfig.int.test.ts`.
 
 ### Account deletion and data export (Plan 5)
 
@@ -624,22 +1145,23 @@ inside them, never in `src/`.
   `auth.identities` with provider `apple` (read with the service role through
   `GET /auth/v1/admin/users/{uid}`). Only then does it upsert `public.apple_tokens (user_id,
   refresh_token)` with the service role; otherwise it stores nothing and revokes the new token, best
-  effort. It answers 200 with an outcome word (`stored`, `skipped` without the `APPLE_*` secrets,
-  `invalid`, `exchange_failed`, `identity_mismatch`, `lookup_failed`, `store_failed`); the token
-  never leaves the server.
+  effort. It answers 200 with an outcome word ([`api.md`](api.md#apple-token)); the token never leaves
+  the server.
 - **`delete-account`** — in this order:
   0. confirms the caller with `GET /auth/v1/user` and the caller's own token, before anything
      irreversible; only Auth's `user_not_found` means an earlier attempt already finished, so it
      sweeps `garments/{uid}/` once more (a photo that landed while that attempt's answer was lost)
      and answers `deleted`, with no revoke or user deletion; any other failure, a bare 404
      included, answers 500;
-  1. with the service role, lists every object under `garments/{uid}/` (Storage's list, 1000 entries
-     a page, the garment folders 5 at a time) and only then removes them, 1000 paths per call;
+  1. with the service role, lists every object under `garments/{uid}/` at any depth, outfit photos
+     included (Storage's list, 1000 entries a page, the garment folders 5 at a time) and only then
+     removes them, 1000 paths per call;
   2. revokes the `apple_tokens` refresh token with Apple, if there is one — a failed revoke (or a
      failed read of the row) is logged as `revoke_failed` and never blocks the deletion;
   3. with the service role, `DELETE /auth/v1/admin/users/{uid}`, after which every public table cascades away:
      `profiles`, `garments` (and through them `outfit_items`), `outfits`, `wears`,
-     `usage_counters`, `rating_cache`, `lucky_cache`, `for_you_cache` and `apple_tokens` all
+     `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items`, `push_tokens`, `push_claims`, `push_claim_starts`, `client_errors`, `usage_counters`, `rating_cache`,
+     `lucky_cache`, `for_you_cache`, `trip_cache` and `apple_tokens` all
      reference `auth.users` with `on delete cascade` (pinned by `insights_account.test.sql`).
   4. once this call has deleted the user, sweeps `garments/{uid}/` one last time, best effort:
      another device (or a token that is still valid) can upload between steps 1 and 3, because the
@@ -654,52 +1176,24 @@ inside them, never in `src/`.
   verified JWT's `sub`. Storage objects are removed first because nothing cascades into
   `storage.objects`.
 
-  The app (`src/account/`) first writes the kv marker `account.deleting.<uid>`, then pauses its
-  upload queue (a stage in flight finishes), so no photo lands after the listing, and sends the
-  session's access token explicitly. It reports the account deleted only on
-  `{ outcome: 'deleted' }`, or on a 401 for which Auth's `GET /user` with that same token answers
-  `user_not_found` (a retry after a lost 200). Any other 401 (an expired token,
-  `session_not_found`, a refresh token that's gone) or no session at all doesn't prove the account
-  is gone, so the app tells the user to sign in again and then delete the account again
-  (`reauth`), and signs out locally, keeping the queue and the kv entries (the marker turns
-  `reauth`). Signing in doesn't finish anything by itself: the check below sees the account still
-  there and removes the marker, and the user taps "Delete account" again. On a deletion the app
-  clears the queue, signs out locally, clears every kv key under the user's id (the marker
-  included) and refuses that user's later kv writes for the rest of the process, so a request still
-  in flight can't write them back; then it removes the data exports from the cache directory and
-  clears expo-image's memory and disk caches. Either sign-out happens only while the stored session
-  is still that user's (or there is none): an answer that arrives after another account signed in
-  never signs it out, and the Profile tab's Sign out is disabled while a deletion runs.
-  Any other failure (network, a 500, a gateway 502/504) may come after the server already deleted
-  the user, so the marker stays: the user stays signed in, is told the deletion couldn't be
-  confirmed and that photo uploads are paused, and can tap again.
-
-  While the marker exists that user's queue never runs. The marker holds its state and the time it
-  was written (`deleting:<ms>` / `reauth:<ms>`). Any value whose state is `deleting` or `reauth`
-  counts, whatever its time; a missing or malformed time, or one more than the settle window in the
-  future, is stamped anew at the next check, so the window below starts over instead of being
-  skipped.
-  A launch, sign-in, return to the foreground or reconnect with the marker present only asks Auth,
-  with that session's token, whether the account still exists, and never deletes anything without a
-  tap: `user_not_found` gets the same local cleanup and sign-out as a confirmed deletion; the same
-  user, more than 10 minutes after the marker (the function may still be sweeping storage after the
-  app's 45 s timeout, up to the Edge Functions wall clock), removes the marker and lets the queue
-  run; anything else keeps the marker for the next check. A session that ends while the marker says
-  `deleting` (supabase-js signs out by itself once the account is gone) drops that account's kv
-  data and records the kv request `queue.purge.<uid>` (the queue store isn't loaded at that point).
-  The next upload queue provider to mount, for whichever user signs in next, clears that account's
-  queued rows and photo copies and then drops the request; a failed clear keeps it for the next
-  mount. Until then the photos never upload without that user's session. If that same account signs
-  in again before another account does, its session shows the account still exists, so the
-  request is only dropped and its queue runs as before. The request survives the account's kv cleanup until it has been carried out.
-- **`export-data`** — reads `profiles`, `garments`, `outfits` (with `items:outfit_items(garment_id)`)
-  and `wears` with the caller's own token, so RLS applies, in pages (at most 1000 rows each, the
+  What the app does around the call (the marker, the paused queue, `reauth`, the local cleanup and
+  the later checks) is in [`app.md`](app.md#account-deletion-on-the-device).
+- **`export-data`** — reads `profiles` and `garments` (every column, so `price`, `currency`, `brand`,
+  `size`, `notes`, the time zone, the wash thresholds and the laundry columns too), `outfits` (with
+  `items:outfit_items(garment_id)`),
+  `wears`, `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items` and `push_tokens` (every column but
+  the token and its secret's hash) with the caller's own token, so RLS applies, in pages (at most 1000 rows each, the
   `max_rows` cap) until a page comes back empty, and drops any row whose `user_id` isn't the
   caller's. Each page starts after the rows already received, so a lower hosted `max_rows` still
-  reads every row. Photo URLs are signed with the service role for 7 days,
-  only for `{uid}/{garmentId}/{full,thumb}.webp` paths built from the caller's own garments (a
-  missing variant is `null`, and a garment with no photo at all is left out of `photos`). The answer
-  is `{ exportedAt, profile, garments, outfits, wears, photos: [{ garmentId, full, thumb }] }`.
+  reads every row. Photo URLs are signed with the service role for 7 days, only for
+  `{uid}/{garmentId}/{full,thumb}.webp` paths built from the caller's own garments and
+  `{uid}/wears/{wearId}/{full,thumb}.webp` paths of the caller's own wears whose `photo_updated_at` is
+  set, and `{uid}/wishlist/{itemId}/{full,thumb}.webp` of the caller's own wishlist items (a missing variant is
+  `null`, and a garment, wear or item with no photo at all is left out of `photos`, `wearPhotos` and
+  `wishlistPhotos`). The answer's
+  shape is in [`api.md`](api.md#export-data). It leaves out `client_errors`: crash reports are kept
+  only to fix errors, are scrubbed on the phone and go after 30 days, as the privacy policies say,
+  though a message may quote what the user typed and the route can carry a garment id.
 
 NOTE: locally the signed export URLs start with the Edge Runtime's internal `SUPABASE_URL`
 (`http://kong:8000`), so they only open after swapping in `http://127.0.0.1:54421`; hosted, it's the
@@ -758,7 +1252,7 @@ is not installed by default in the local Postgres image; rather than ship it as 
 would install its ~1000 functions into every environment, including the hosted database), each test
 file enables it for itself as its first statement after `begin;`
 (`create extension if not exists pgtap with schema extensions;`) and the closing `rollback;` removes
-it again. `supabase test db` (CLI 2.122.0) also manages this on its own, so the per-file statement
+it again. `supabase test db` also manages this on its own, so the per-file statement
 is a belt-and-suspenders guard, not the only thing making pgtap available.
 
 Tests impersonate a user without needing a real JWT, by setting the two GUCs PostgREST reads:
@@ -776,264 +1270,12 @@ Test users are created by inserting directly into `auth.users` with explicit, fi
 the test transaction; the insert fires the signup trigger, and the rollback at the end of the file
 discards both the user and its profile row — no cleanup step is needed.
 
-- `profiles_rls.test.sql` — cross-user isolation: A sees only A's row, A's update targeting B's row
-  changes nothing, A can't insert (for anyone, nor upsert their own row), A's delete of their own
-  row removes nothing, and the anon role can't read the table at all.
-- `storage_rls.test.sql` — bucket configuration (private, 2 MiB, three MIME types) plus the same
-  cross-user isolation for `storage.objects`.
-- `profiles_constraints.test.sql` — every CHECK constraint rejects an out-of-range or malformed
-  value (`height_cm = 300`, `waist_cm = 10`, an 11-character `top_size`, an 81-character or blank
-  `city_name`, `city_lat` without `city_lon`, onboarding completed with a null `clothing_type`) and
-  accepts a fully valid row; updating one coordinate of a stored pair passes.
-- `profiles_onboarding_clock.test.sql` — completing onboarding (by update, or by an insert as the
-  table owner) stores the server's `now()`, not the client-sent time; a second completion or a null
-  keeps the original time.
-- `profiles_write_rules.test.sql` — a client update can't change `created_at`.
-- `garments_rls.test.sql` — cross-user isolation: B selects, updates or deletes A's garment and
-  gets 0 rows/no effect, B can't insert a row claiming A as owner, and the anon role can't read the
-  table at all.
-- `garments_rules.test.sql` — every CHECK constraint (`formality`, `warmth`, 4 colors,
-  `photo_version`) rejects an out-of-range value; an insert with only `id` gets `user_id` from the
-  caller and defaults `status`/`extraction_status`; an insert stating the caller's own `user_id`
-  succeeds, another user's raises `42501`, and inserting `extraction_status` raises `42501`; a
-  client can't update `extraction_status`, `wear_count` or `user_id`; an update leaves
-  `created_at` unchanged and moves `updated_at`.
-- `usage_quota.test.sql` — `consume_quota` returns `true` up to `p_limit` and `false` after (and
-  stays refused for that user and kind); a different user is tracked independently; `p_limit 0` always returns `false`; calling the
-  function or reading `usage_counters` directly as `authenticated` raises a policy error.
-- `garment_extraction_trigger.test.sql` — `garments_request_extraction` exists, fires only `after
-  insert … for each row` and calls `request_garment_extraction()`, which is `security definer` and
-  not executable by `authenticated`; with both Vault secrets set (test values, inside the
-  transaction) an insert queues one `net.http_request_queue` POST carrying the garment id, the
-  secret header and the 5 s timeout; with them deleted, an insert still succeeds and queues nothing;
-  with a URL pg_net rejects (so queueing the request raises), the insert still succeeds and keeps
-  its row.
-- `outfits_wears.test.sql` — `log_wear` for A with 3 garments creates one outfit, 3 `outfit_items`
-  and one wear (returning the caller-supplied wear id), and sets `wear_count`/`last_worn_at` on all
-  3 garments; **calling it again with the same wear id is idempotent** (a retry after a lost
-  response must not log the wear twice): it returns the same id, logs no additional wear or outfit,
-  and the counts stay put; a second, distinct `log_wear` reusing 2 of the 3 garments bumps those to
-  `wear_count` 2 and moves `last_worn_at` to the later date; **A deleting that second wear as
-  `authenticated` (not `postgres`)** restores both garments to `wear_count` 1 and falls
-  `last_worn_at` back to the remaining wear's date (not null, since each is still in the first wear)
-  — proving the `security definer` trigger fires correctly for a real client-issued delete, not just
-  one run as the table owner; deleting a garment's only remaining wear drops its `last_worn_at` to
-  null; `log_wear` by B referencing A's garment raises `42501`; a single garment or a duplicate id
-  raises `22023` for both `log_wear` and `save_outfit`; `save_outfit` by A referencing B's garment
-  raises `42501`; `save_outfit` stamps `saved_at`, creates no `wears` row and never changes any
-  garment's `wear_count`; B selecting A's outfits or wears returns 0 rows; **B selecting A's
-  `outfit_items` by `outfit_id` or by `garment_id` returns 0 rows** (asserted directly against
-  `outfit_items`, not through a join with `outfits` that would pass even under a vacuous
-  `using (true)` policy); **an authenticated `update` on `outfits`, `outfit_items` or `wears` now raises
-  `42501`** (a real privilege error, since update is revoked outright — see "RLS and storage rules"
-  above), and so does an authenticated `delete` on `outfits`/`outfit_items`; **B deleting A's wear
-  by id removes 0 rows** and leaves A's wear and counts unchanged; **`log_wear` by B reusing A's
-  wear id raises `23505`**, leaving A's wear A's and logging nothing for B; deleting a garment
-  cascades its `outfit_items` rows. Also the cross-tenant direct-insert paths: B inserting a `wears`
-  row with their own `user_id` but A's `outfit_id` raises `42501` and leaves A's `wear_count`
-  unchanged; B inserting an `outfit_items` row into A's outfit (even naming B's own garment) raises
-  `42501`; B inserting an `outfit_items` row naming A's garment (even into B's own outfit) raises
-  `42501`.
-- `ai_caches.test.sql` — `authenticated` and `anon` can neither select nor insert
-  `rating_cache`/`lucky_cache`/`weather_cache` (select and insert are both checked for **both**
-  roles, so an unrevoked insert path on either role can't pass silently); `consume_quota(A, 'rating',
-  1)` returns `true` then `false`; `consume_quota(A, 'lucky', 1)` still returns `true` even though
-  `'rating'` is exhausted for the same user — the two `quota_kind` values are tracked independently.
-- `schema_hygiene.test.sql` — checklist rules checked across the whole `public` schema, so a new
-  table or function can't miss one silently: no trigger function is executable by `anon` or
-  `authenticated`, and no index is a leading-column prefix of another index on the same table (the
-  longer one already serves its lookups, so the shorter one is only a write cost).
-- `insights_account.test.sql` (Plan 5) — the client can set their own `pinned_on` and `status =
-  'donated'` on `garments`; `authenticated` and `anon` can neither select nor insert
-  `apple_tokens`/`for_you_cache`; `consume_quota(A, 'for_you', 1)` returns `true` then `false`, same
-  independence as the other kinds; **the cascade assertion**, checked generically against
-  `pg_constraint`/`pg_attribute` rather than one hand-written assertion per table: every `public`
-  table with a `user_id` column (`profiles`, `garments`, `outfits`, `wears`, `usage_counters`,
-  `rating_cache`, `lucky_cache`, `for_you_cache`, `apple_tokens` — a second assertion pins this exact
-  set, so a future table quietly dropping or renaming `user_id` fails loudly instead of shrinking the
-  checked set) has a foreign key to `auth.users` with `confdeltype = 'c'` (`ON DELETE CASCADE`); and,
-  with a full fixture (a garment, an outfit, an outfit item, a wear, a usage counter and all three
-  user-scoped caches) built for a second user as `postgres` (bypassing RLS), deleting that
-  `auth.users` row leaves 0 matching rows in every one of those tables.
-
-- `cache_cleanup.test.sql` — `prune_expired_caches()` with rows on each side of every limit: a
-  rating or lucky row over 30 days old and a degraded one over 2 hours old go, while a 29-day-old
-  row, a degraded one 90 minutes old and a non-object `result` stay; a weather hour 3 days old goes
-  and one a day old stays; a For you row 10 days old goes unless it is the user's newest (a user's
-  only row, 20 days old, stays), and one 5 days old stays; the job's run history over 30 days old
-  goes. The job `prune-expired-caches` exists once, runs `select public.prune_expired_caches()` at
-  `0 4 * * *` and stays single when scheduled again under the same name. The function is `security
-  definer`, owned by `postgres`, with an empty `search_path`; `public` has no execute grant, and
-  `anon` and `authenticated` can't execute it (a call raises `42501`).
+Every test file and what it pins is listed in [`testing.md`](testing.md#pgtap-supabaseteststestsql).
 
 See `docs/testing.md` for how this suite fits alongside the Jest projects, and which commands need
 Docker.
 
 ## Hosted backups
 
-The hosted project is on Supabase's free tier, which has no downloadable backups, so the owner's Mac
-takes one every night with `pnpm backup` (`scripts/backup.ts`), scheduled by launchd. Backups hold
-real family data. They are written only to `~/dressing-room-backups/`, never inside this repository,
-and never to GitHub, whose Actions artifacts aren't private on a public repo. `BACKUP_DIR` must be a
-folder of its own: the script refuses one inside the repository, and also the home folder or the
-filesystem root, since each run tightens the folder to `0700`.
-
-### What a backup holds
-
-Each run writes `~/dressing-room-backups/<UTC time>/`, for example `2026-11-09T03-30-00Z/`:
-
-- `schema.sql`: `pnpm exec supabase db dump --db-url <BACKUP_DB_URL without its password>`, with
-  the password in `PGPASSWORD`: the schema of the project's own schemas (`public`), as it was at
-  backup time.
-- `data.sql`: the same command with `--data-only --use-copy`, which holds the rows of `public`,
-  `auth` (users, identities, sessions) and `storage.objects`. It leaves out `storage.buckets`, since
-  the `garments` bucket row comes from a migration and would collide on restore. It also leaves out
-  Storage's vector tables, which the `postgres` role can't write and this project doesn't use, and
-  pg_net's transient queue and responses. The CLI's data dump leaves out the `cron` schema on its
-  own (checked against the local stack with the job scheduled), so a restore never collides with
-  the `prune-expired-caches` job the migrations create. The dump starts with `SET session_replication_role =
-  replica`, so no trigger fires on restore: no signup profile, no extraction request, and no
-  second wear count.
-- `garments/<user id>/<garment id>/{full,thumb}.webp`: every object in the `garments` bucket,
-  listed and downloaded with the service role through Storage's REST API.
-- `manifest.json`: `createdAt`, plus each file's `path`, `size` and `sha256`.
-
-A backup is credential material, not only personal data. `auth.users` holds bcrypt password
-hashes, `auth.sessions` and `auth.refresh_tokens` hold live refresh tokens, and
-`public.apple_tokens` holds Sign in with Apple refresh tokens in plaintext. So every file is `0600`
-and every folder `0700`. The script runs under `umask 077`, the plist sets `Umask` 63 (`077`), and
-each run re-tightens the backup root to `0700`. Keep FileVault on. Time Machine copies
-`~/dressing-room-backups` too, so back up to an encrypted Time Machine disk, or exclude the folder
-with `tmutil addexclusion ~/dressing-room-backups`.
-
-A run writes into `<UTC time>.partial/` and renames it only once every step has succeeded. It then
-deletes all but the newest 14 complete backups. If any step fails (the dump, a refused key, or one
-object's download), the run exits 1 and leaves its `.partial` folder for inspection. It starts no
-new download after the first one fails, and it deletes no complete backup. Each run starts by
-deleting `.partial` folders more than 7 days old, judged by the time in their name. It also logs
-the newest complete backup's name and age, so even a failing job's log shows how old the last good
-backup is. The log has outcome words only: the database URL, its password and the service-role key
-are redacted. The password never reaches a command line,
-where `ps` would show it: the dump gets `BACKUP_DB_URL` without it and the password in
-`PGPASSWORD`.
-
-The backup doesn't hold the Vault secrets (`extract_attributes_url`, `extract_webhook_secret`) or
-the function secrets. Those are set by hand (see `AGENTS.md`'s "Local backend").
-
-### Setup (owner's Mac)
-
-The dump runs `pg_dump` in Docker, so OrbStack must be running when the job fires at 03:30: set
-it to open at login.
-
-1. Put the settings in a file only you can read, outside the repo, for example
-   `~/.config/dressing-room/backup.env` (`chmod 600`):
-
-   ```bash
-   BACKUP_DB_URL=postgresql://postgres.<ref>:<percent-encoded password>@<pooler host>:5432/postgres
-   SUPABASE_URL=https://<ref>.supabase.co
-   SUPABASE_SERVICE_ROLE_KEY=<service-role key>
-   # BACKUP_DIR=~/dressing-room-backups   (the default)
-   ```
-
-   `BACKUP_DB_URL` is the session pooler's connection string (Dashboard → Connect → Session
-   pooler), since the free tier's direct connection is IPv6 only. Percent-encode the password's
-   special characters (`@` as `%40`, `%` as `%25`, `/` as `%2F`); a URL that doesn't parse, or a
-   password that isn't valid percent-encoding, is refused with that hint and never echoed.
-
-2. Run it once by hand: `node --env-file="$HOME/.config/dressing-room/backup.env" scripts/backup.ts`.
-   It prints `backup: complete <UTC time>`.
-
-3. Schedule it. Copy `scripts/launchd/com.aabv21.dressing-room-backup.plist.example` to
-   `~/Library/LaunchAgents/com.aabv21.dressing-room-backup.plist` and replace the `/ABSOLUTE/PATH`
-   placeholders. Use a stable `node` path (not a per-shell fnm path), and put `node`, `pnpm` and
-   `docker` on the plist's `PATH`. Then load it:
-
-   ```bash
-   plutil -lint ~/Library/LaunchAgents/com.aabv21.dressing-room-backup.plist
-   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.aabv21.dressing-room-backup.plist
-   launchctl kickstart -p gui/$(id -u)/com.aabv21.dressing-room-backup   # one run now
-   tail ~/Library/Logs/dressing-room-backup.log
-   ```
-
-   The job runs at 03:30 every day. If the Mac was asleep, it runs when the Mac wakes. If the log
-   shows `EPERM` or `Operation not permitted` for the repository path, macOS is blocking launchd's
-   `node` from `~/Documents`. Give that `node` binary Full Disk Access, or run the job from a clone
-   outside `~/Documents`.
-
-### Restore
-
-Restore into a database that already has the migrations: a fresh local stack (`pnpm db:reset`), or
-a new hosted project after `pnpm exec supabase link --project-ref <ref>` and
-`pnpm exec supabase db push`. `schema.sql` is the record of the schema at backup time. Compare it
-with the migrations if they may have changed since then. Don't apply it on top of them.
-
-You need `psql`. Install it with `brew install libpq`, which is keg-only, so put
-`$(brew --prefix libpq)/bin` on `PATH`. For a local target without it, run
-`docker exec -i supabase_db_dressing-room-app psql -U postgres -d postgres --single-transaction
---variable ON_ERROR_STOP=1 --quiet < "$BACKUP/data.sql"` instead of step 2.
-
-No secret goes on a command line, where `ps` would show it. The database URL has no password, since
-`psql` reads it from `PGPASSWORD`. `curl` reads the key headers from stdin (`-K-`), and `printf` is
-a shell builtin, not a process. Steps 1 to 3 are chained with `&&`, so a failed check, a `psql` error
-or a failed upload stops everything after it. Run this from the repository root, in zsh or bash:
-
-```bash
-BACKUP=~/dressing-room-backups/<UTC time>
-TARGET_DB_URL='postgresql://postgres.<ref>@<pooler host>:5432/postgres'   # no password in it
-SUPABASE_URL='https://<ref>.supabase.co'
-read -rs PGPASSWORD && export PGPASSWORD   # the target database's password
-read -rs SERVICE_KEY                       # the target's service-role key
-
-# 1. Check the backup first: every size and sha256 in manifest.json.
-# 2. The rows, in one transaction. Any error rolls the whole restore back.
-# 3. The photos. data.sql already restored their storage.objects rows; this uploads the bytes over
-#    them, and stops at the first upload that fails.
-# Each step runs only if the one before it succeeded.
-node scripts/backup.ts --verify "$BACKUP" &&
-  psql --single-transaction --variable ON_ERROR_STOP=1 --quiet \
-    --dbname "$TARGET_DB_URL" --file "$BACKUP/data.sql" &&
-  (cd "$BACKUP/garments" && find . -type f -print0 | while IFS= read -r -d '' f; do
-    printf 'header = "apikey: %s"\nheader = "Authorization: Bearer %s"\n' "$SERVICE_KEY" "$SERVICE_KEY" |
-      curl -K- -fsS -o /dev/null -X POST -H 'x-upsert: true' -H 'content-type: image/webp' \
-        --data-binary "@$f" "$SUPABASE_URL/storage/v1/object/garments/${f#./}" ||
-      { echo "photo upload failed: ${f#./}" >&2; exit 1; }
-  done) && echo 'restore complete'
-
-# 4. Spot-check row counts against the source.
-psql --dbname "$TARGET_DB_URL" -Atc "select 'auth.users', count(*) from auth.users
-  union all select 'profiles', count(*) from public.profiles
-  union all select 'garments', count(*) from public.garments
-  union all select 'storage.objects', count(*) from storage.objects
-  union all select 'outfits', count(*) from public.outfits
-  union all select 'outfit_items', count(*) from public.outfit_items
-  union all select 'wears', count(*) from public.wears
-  union all select 'sum(wear_count)', coalesce(sum(wear_count), 0) from public.garments"
-```
-
-For a local target, `TARGET_DB_URL` is `postgresql://postgres@127.0.0.1:54422/postgres`, with
-`PGPASSWORD=postgres` (a local-only value). `SUPABASE_URL` is `http://127.0.0.1:54421`, and
-`SERVICE_KEY` is `SUPABASE_SERVICE_ROLE_KEY` from `.env.local` (`pnpm env:local`). On a hosted
-target, set the Vault and function secrets again afterwards.
-
-This procedure was tested against the local stack, as written above, in zsh. Two fictional
-`@example.com` users had 6 garments, 12 photos, 2 outfits and 4 wears. The steps were `pnpm backup`
-with the local URLs and a `BACKUP_DIR` outside the repo, then `pnpm db:reset`, then steps 1 to 4,
-with the two `read`s replaced by assignments. The restored counts matched the source, and so did
-content digests of `garments`, `profiles`, `wears`, `auth.users` and `storage.objects`. Every
-downloaded photo matched its `manifest.json` sha256, and a restored user could sign in with their
-password and read their 3 garments through RLS. A tampered photo made step 1 fail, and an upload to
-a wrong URL stopped step 3 at the first photo. Once the `pg_cron` job existed, a data dump of the
-local stack held no `cron` rows, and step 2 restored it into a freshly reset stack, which kept its
-single `prune-expired-caches` job.
-
-### Local dump
-
-To keep a copy of the local database while developing, run the same script against the local
-stack, with a `BACKUP_DIR` outside the repo, since manual testing can leave real account data in it.
-Restore it with the steps above:
-
-```bash
-set -a; source .env.local; set +a
-BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
-  BACKUP_DIR=~/dressing-room-local-backups pnpm backup
-```
+The nightly backup of the hosted project, what it holds, its setup and the tested restore are in
+[`owner-runbook.md`](owner-runbook.md#7-backups).

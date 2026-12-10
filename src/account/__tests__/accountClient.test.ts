@@ -4,6 +4,7 @@ jest.mock('../../lib/supabase', () => ({
 
 import {
   AuthApiError,
+  type AuthError,
   AuthRetryableFetchError,
   AuthSessionMissingError,
   FunctionsFetchError,
@@ -119,7 +120,7 @@ describe('deleteAccount', () => {
       expect(getUser).toHaveBeenCalledWith(TOKEN);
     });
 
-    test.each([
+    test.each<[string, AuthError]>([
       ['session_not_found', new AuthApiError('Session not found', 403, 'session_not_found')],
       ['refresh_token_not_found', new AuthApiError('Invalid Refresh Token', 400, 'refresh_token_not_found')],
       ['a missing session', new AuthSessionMissingError()],
@@ -197,7 +198,14 @@ describe('exportData', () => {
     garments: [],
     outfits: [],
     wears: [],
+    dismissedOutfits: [],
+    plannedOutfits: [],
+    savedTrips: [],
+    pushPreferences: [],
     photos: [],
+    wearPhotos: [],
+    wishlistItems: [],
+    wishlistPhotos: [],
   };
 
   test("returns the function's document", async () => {
@@ -211,6 +219,13 @@ describe('exportData', () => {
     ['an HTTP error', { data: null, error: httpError(500) }, 'unknown'],
     ['a network error', { data: null, error: new FunctionsFetchError(new TypeError('x')) }, 'network'],
     ['an empty body', { data: null, error: null }, 'unknown'],
+    ['a body of another shape (a newer function)', { data: { kind: 'surprise' }, error: null }, 'unknown'],
+    ['a document missing its rows', { data: { ...EXPORT, garments: undefined }, error: null }, 'unknown'],
+    ['a document without its dismissed outfits', { data: { ...EXPORT, dismissedOutfits: undefined }, error: null }, 'unknown'],
+    ['a document without its plans (an older function)', { data: { ...EXPORT, plannedOutfits: undefined }, error: null }, 'unknown'],
+    ['a document without its saved trips', { data: { ...EXPORT, savedTrips: undefined }, error: null }, 'unknown'],
+    ['a document without its notification preferences (an older function)', { data: { ...EXPORT, pushPreferences: undefined }, error: null }, 'unknown'],
+    ['a document without its outfit photos (an older function)', { data: { ...EXPORT, wearPhotos: undefined }, error: null }, 'unknown'],
   ] as const)('%s is a failure', async (_label, answer, expected) => {
     const { client } = fakeClient(() => Promise.resolve(answer));
 

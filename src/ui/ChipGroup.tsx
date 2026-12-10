@@ -1,24 +1,23 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { colors, layout, radii } from './theme';
+import { androidRipple, pressedStyle, tapHaptic } from './feedback';
+import { colors, fontSizes, layout, radii } from './theme';
 
 const CHIP_HEIGHT = 36;
-// The visible chip stays mockup-sized (`.chip`); hitSlop tops the tap area up to the 44pt minimum.
+// The visible chip stays small; hitSlop tops the tap area up to the 44pt minimum.
 const VERTICAL_SLOP = (layout.minHitTarget - CHIP_HEIGHT) / 2;
 
 export type ChipOption<T extends string> = {
   value: T;
   label: string;
-  /** A color dot before the label (mockup 02's palette chips). */
+  /** A color dot before the label. */
   swatch?: string;
   disabled?: boolean;
 };
 
 /**
- * A wrap of pill chips (mockup 03 screen 4's `.chips`). `multiple` (default) toggles each value;
- * otherwise it behaves as a radio group where tapping the selected chip clears it. `tone="accent"`
- * is mockup 02 review's `.pick` (violet selection, bold labels); `stretch` gives every chip an equal
- * share of the row, as `.pick` does for its three choices.
+ * Pill chips. `multiple` (default) toggles each value; otherwise a radio group where tapping the
+ * selected chip clears it. `tone="accent"`: violet outlines and bold labels; `stretch`: equal shares.
  */
 export function ChipGroup<T extends string>(props: {
   options: readonly ChipOption<T>[];
@@ -73,14 +72,17 @@ export function ChipGroup<T extends string>(props: {
             disabled={disabled}
             hitSlop={{ top: VERTICAL_SLOP, bottom: VERTICAL_SLOP, left: 2, right: 2 }}
             onPress={() => {
+              tapHaptic('selection');
               toggle(option.value);
             }}
-            style={[
+            android_ripple={androidRipple}
+            style={({ pressed }) => [
               styles.chip,
               accent ? styles.chipAccent : null,
               stretch ? styles.stretch : null,
-              isOn ? (accent ? styles.chipAccentOn : styles.chipOn) : null,
+              isOn ? styles.chipOn : null,
               disabled ? styles.disabled : null,
+              pressed && Platform.OS === 'ios' && pressedStyle,
             ]}
           >
             {option.swatch === undefined ? null : (
@@ -113,21 +115,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.hairline,
     borderRadius: radii.pill,
   },
   chipOn: {
-    backgroundColor: colors.commit,
-    borderColor: colors.commit,
+    backgroundColor: colors.selected,
+    borderColor: colors.selected,
   },
   chipAccent: {
     borderColor: colors.tintBorder,
-  },
-  chipAccentOn: {
-    backgroundColor: colors.accentText,
-    borderColor: colors.accentText,
   },
   stretch: {
     flexGrow: 1,
@@ -141,17 +139,17 @@ const styles = StyleSheet.create({
     height: 12,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.15)',
+    borderColor: colors.swatchEdge,
   },
   label: {
     color: colors.ink,
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
   },
   labelAccent: {
     fontWeight: '700',
   },
   labelOn: {
-    color: '#ffffff',
+    color: colors.onFill,
     fontWeight: '700',
   },
 });

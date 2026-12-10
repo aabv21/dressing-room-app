@@ -1,16 +1,38 @@
-// Mockup 01 screen 3's `.ring`: the score as an arc stroked in the ai gradient over a light track,
-// with the percentage and the label in the middle.
+// The score as an arc in the ai gradient over a light track, with the percentage and label inside.
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import Svg, { Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 
 import { useI18n } from '../i18n';
-import { colors, gradients, textScale } from '../ui/theme';
+import { colors, fontSizes, gradients, textScale } from '../ui/theme';
 
 const SIZE = 112;
 const STROKE = 10;
 const GRADIENT_ID = 'scoreRingAi';
 const NUMBER_LINE = 32;
 const CAPTION_LINE = 16;
+/** How long the number and arc take to count up to the score. */
+export const COUNT_UP_MS = 700;
+
+/** The number shown while it counts up from 0 (ease-out); the score at once with Reduce Motion on. */
+function useCountUp(value: number): number {
+  const reducedMotion = useReducedMotion();
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    if (reducedMotion) return undefined;
+    const start = Date.now();
+    let frame = requestAnimationFrame(function tick() {
+      const progress = Math.min(1, (Date.now() - start) / COUNT_UP_MS);
+      setShown(Math.round(value * (1 - (1 - progress) ** 3)));
+      if (progress < 1) frame = requestAnimationFrame(tick);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [value, reducedMotion]);
+  return reducedMotion ? value : shown;
+}
 
 type Geometry = {
   size: number;
@@ -55,16 +77,16 @@ function AiGradient(): React.JSX.Element {
 }
 
 /**
- * The score (0–100) as a progress ring, drawn at its final value (it never animates). The ring and
- * its number are one accessible progressbar named "Score", whose value carries the score, so a
- * screen reader says it once; the caption under the number (the label, e.g. "Looks good") sits
- * outside it, so it's read as its own text instead of being lost inside the progressbar.
+ * Counts up to the score (at once with Reduce Motion). Ring and number are one progressbar named
+ * "Score" whose value is the final score from the start, read once; the caption (e.g. "Looks good")
+ * sits outside it so it's read as its own text.
  */
 export function ScoreRing({ score, caption }: { score: number; caption: string }): React.JSX.Element {
   const { t } = useI18n();
   const g = useGeometry();
   const value = Math.min(100, Math.max(0, Math.round(score)));
-  const percent = `${String(value)}%`;
+  const shown = useCountUp(value);
+  const percent = `${String(shown)}%`;
   return (
     <View style={[styles.box, { width: g.size, height: g.size }]} testID="score-ring">
       <View
@@ -77,7 +99,7 @@ export function ScoreRing({ score, caption }: { score: number; caption: string }
         <Svg width={g.size} height={g.size} style={StyleSheet.absoluteFill}>
           <AiGradient />
           <Circle cx={g.center} cy={g.center} r={g.radius} stroke={colors.track} strokeWidth={g.stroke} fill="none" />
-          {value === 0 ? null : (
+          {shown === 0 ? null : (
             <Circle
               testID="score-ring-arc"
               cx={g.center}
@@ -87,8 +109,8 @@ export function ScoreRing({ score, caption }: { score: number; caption: string }
               strokeWidth={g.stroke}
               strokeLinecap="round"
               strokeDasharray={`${String(g.circumference)} ${String(g.circumference)}`}
-              strokeDashoffset={g.circumference * (1 - value / 100)}
-              // Starts the arc at 12 o'clock, like the mockup's conic gradient.
+              strokeDashoffset={g.circumference * (1 - shown / 100)}
+              // Starts the arc at 12 o'clock.
               transform={`rotate(-90 ${String(g.center)} ${String(g.center)})`}
               fill="none"
             />
@@ -157,13 +179,13 @@ const styles = StyleSheet.create({
   },
   number: {
     color: colors.ink,
-    fontSize: 28,
+    fontSize: fontSizes.display,
     fontWeight: '900',
     lineHeight: NUMBER_LINE,
   },
   caption: {
     color: colors.muted,
-    fontSize: 12,
+    fontSize: fontSizes.caption,
     lineHeight: CAPTION_LINE,
     textAlign: 'center',
   },

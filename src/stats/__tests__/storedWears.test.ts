@@ -26,6 +26,21 @@ test('a malformed value reads as null', () => {
   expect(readStoredWears(USER)).toBeNull();
 });
 
+test('a wear stored with its photo time reads back with it, and one stored before photos reads too', () => {
+  const withPhoto = { ...wear('w2', '2026-11-07'), photoAt: '2026-11-07T21:00:00+00:00' };
+  storeWears(USER, '2025-11-08', '2026-11-08', [withPhoto, wear('w1', '2026-10-01')]);
+
+  expect(readStoredWears(USER)?.wears).toEqual([withPhoto, wear('w1', '2026-10-01')]);
+});
+
+test('a stored photo time that isn\'t a string reads as no record', () => {
+  kvSet(
+    storedWearsKey(USER),
+    JSON.stringify({ from: '2025-11-08', to: '2026-11-08', wears: [{ ...wear('w1', '2026-10-01'), photoAt: 42 }] }),
+  );
+  expect(readStoredWears(USER)).toBeNull();
+});
+
 test('wearsInRange returns null for a range starting before the stored one and filters inside it', () => {
   const stored = {
     from: '2025-11-08',

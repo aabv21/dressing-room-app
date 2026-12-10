@@ -1,9 +1,9 @@
-// Pure stats derivations for the Stats and Diary segments: everything here is computed from
-// garments and wears already in memory, with no I/O and no AI cost (design spec §3.6).
+// Pure Stats and Diary derivations from garments and wears in memory: no I/O, no AI cost.
 
 import { PALETTE_HEX, slotOf, type GarmentColor } from '../closet/catalog';
 import { COUNTED_COLORS, isActive } from '../closet/closetSelectors';
 import type { Garment } from '../closet/garmentRepository';
+import { costPerWear, priceOf } from '../closet/price';
 import { addDays, periodRange, type Period } from './periods';
 import type { WearWithItems } from './wearsRepository';
 
@@ -16,10 +16,7 @@ export function activeGarments(garments: readonly Garment[]): Garment[] {
   return garments.filter(isActive);
 }
 
-/**
- * Ties within a stat are broken by what the row shows: garments have no name, and a row reads
- * "category · first color", so two pieces of one category still sort by their shown color.
- */
+/** Ties break by what the row shows ("category · first color"), since garments have no name. */
 function sortKey(garment: Garment): string {
   return `${garment.category ?? ''}|${garment.colors[0] ?? ''}`;
 }
@@ -42,9 +39,8 @@ function streakFrom(daysWithWear: ReadonlySet<string>, today: string): number {
 }
 
 /**
- * The period's headline numbers. `wears` is every wear this user ever logged (unfiltered): the
- * period's `[from, to]` range (from `periodRange`) scopes `wornPct`, `outfits` and `avgScore`,
- * while the streak looks at the full history so it can count back past the period's start.
+ * `wears` is the full, unfiltered history: the period's range scopes `wornPct`, `outfits` and
+ * `avgScore`, while the streak counts back past the period's start.
  */
 export function kpis(garments: readonly Garment[], wears: readonly WearWithItems[], period: Period, today: string): Kpis {
   const { from, to } = periodRange(period, today);
@@ -70,37 +66,43 @@ export function kpis(garments: readonly Garment[], wears: readonly WearWithItems
   return { wornPct, outfits: inPeriod.length, avgScore, streak };
 }
 
-/** The top `limit` active garments by wear count within the period, ties broken by name, descending. */
-export function mostWorn(
+/** The top `limit` of `garments` by their count in `wears`, descending, ties broken by name; unworn ones are left out. */
+export function rankByWears(
   garments: readonly Garment[],
   wears: readonly WearWithItems[],
-  limit = MOST_WORN_LIMIT,
+  limit: number,
 ): { garment: Garment; count: number }[] {
-  const active = activeGarments(garments);
-  const activeById = new Map(active.map((g) => [g.id, g]));
+  const byId = new Map(garments.map((g) => [g.id, g]));
   const counts = new Map<string, number>();
   for (const wear of wears) {
     for (const id of wear.garmentIds) {
-      if (activeById.has(id)) {
+      if (byId.has(id)) {
         counts.set(id, (counts.get(id) ?? 0) + 1);
       }
     }
   }
   return [...counts.entries()]
-    .map(([id, count]) => ({ garment: activeById.get(id), count }))
+    .map(([id, count]) => ({ garment: byId.get(id), count }))
     .filter((entry): entry is { garment: Garment; count: number } => entry.garment !== undefined)
     .sort((a, b) => b.count - a.count || sortKey(a.garment).localeCompare(sortKey(b.garment)))
     .slice(0, limit);
 }
 
+/** Stats' most worn: `rankByWears` among the active garments. */
+export function mostWorn(
+  garments: readonly Garment[],
+  wears: readonly WearWithItems[],
+  limit = MOST_WORN_LIMIT,
+): { garment: Garment; count: number }[] {
+  return rankByWears(activeGarments(garments), wears, limit);
+}
+
 export type ColorShare = { color: GarmentColor | 'other'; pct: number; hex: string };
 
-const OTHER_HEX = '#d4d0dc';
+/** The swatch for the colors grouped as "other". */
+export const OTHER_HEX = '#d4d0dc';
 
-/**
- * Rounds shares so they sum to 100 (the largest-remainder method): each share gets its floor,
- * then the leftover points go to the entries with the biggest fractional part, largest first.
- */
+/** Rounds shares to sum to 100 (largest remainder: floors, then leftovers to the biggest fractions). */
 function roundSharesTo100(counts: readonly number[], total: number): number[] {
   if (total === 0) {
     return counts.map(() => 0);
@@ -216,6 +218,50 @@ export function unusedSixMonths(garments: readonly Garment[], today: string): Ga
     const neverOrLongAgo = g.last_worn_at === null || g.last_worn_at.slice(0, 10) < cutoff;
     return createdOldEnough && neverOrLongAgo;
   });
+}
+
+export type CurrencyValue = {
+  currency: string;
+  /** The worn piece with the lowest cost per wear. */
+  best: { garment: Garment; costPerWear: number } | null;
+  /** The most expensive piece never worn. */
+  forgotten: { garment: Garment; price: number } | null;
+};
+
+/**
+ * Stats' cost per wear card, one group per currency so amounts are never mixed, the groups with
+ * the most priced pieces first. A never-worn piece can't be the best value (its cost per wear is
+ * its whole price); it's the forgotten one instead.
+ */
+export function costPerWearByCurrency(garments: readonly Garment[]): CurrencyValue[] {
+  const groups = new Map<string, { count: number; value: CurrencyValue }>();
+  const byName = (a: Garment, b: Garment): number => sortKey(a).localeCompare(sortKey(b));
+  for (const g of activeGarments(garments)) {
+    const priced = priceOf(g);
+    if (priced === null) continue;
+    let group = groups.get(priced.currency);
+    if (group === undefined) {
+      group = { count: 0, value: { currency: priced.currency, best: null, forgotten: null } };
+      groups.set(priced.currency, group);
+    }
+    group.count += 1;
+    const { value } = group;
+    if (g.wear_count > 0) {
+      const cost = costPerWear(priced.price, g.wear_count);
+      if (value.best === null || cost < value.best.costPerWear || (cost === value.best.costPerWear && byName(g, value.best.garment) < 0)) {
+        value.best = { garment: g, costPerWear: cost };
+      }
+    } else if (
+      value.forgotten === null ||
+      priced.price > value.forgotten.price ||
+      (priced.price === value.forgotten.price && byName(g, value.forgotten.garment) < 0)
+    ) {
+      value.forgotten = { garment: g, price: priced.price };
+    }
+  }
+  return [...groups.values()]
+    .sort((a, b) => b.count - a.count || a.value.currency.localeCompare(b.value.currency))
+    .map((group) => group.value);
 }
 
 /** Groups wears by local day, each day's list kept in the input's (newest-first) order. */

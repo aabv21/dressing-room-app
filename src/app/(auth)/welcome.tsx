@@ -1,64 +1,63 @@
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import type { TextInputInstance } from 'react-native';
-import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 
 import { signInWithApple, signInWithGoogle, signUpWithEmail } from '../../auth/authService';
-import { isValidEmail } from '../../auth/validation';
+import { isValidEmail, MIN_PASSWORD_LENGTH } from '../../auth/validation';
 import { useI18n } from '../../i18n';
+import { privacyPolicyUrl } from '../../lib/links';
 import { announceForAccessibility } from '../../ui/a11y';
 import { LanguageToggle } from '../../ui/LanguageToggle';
 import { LinkText } from '../../ui/LinkText';
 import { Screen } from '../../ui/Screen';
 import { SocialButton } from '../../ui/SocialButton';
-import { colors, spacing } from '../../ui/theme';
+import { colors, fontSizes, spacing } from '../../ui/theme';
 import { TextField } from '../../ui/TextField';
 
-const MIN_PASSWORD_LENGTH = 8;
 
 export default function WelcomeScreen() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [fieldError, setFieldError] = useState<string | undefined>(undefined);
+  const [emailError, setEmailError] = useState<string | undefined>(undefined);
+  const [passwordError, setPasswordError] = useState<string | undefined>(undefined);
   const [socialError, setSocialError] = useState<string | undefined>(undefined);
   const [checkEmail, setCheckEmail] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [socialSubmitting, setSocialSubmitting] = useState(false);
   const passwordRef = useRef<TextInputInstance>(null);
 
-  function showFieldError(message: string): void {
-    setFieldError(message);
+  function showFieldError(field: 'email' | 'password', message: string): void {
+    (field === 'email' ? setEmailError : setPasswordError)(message);
     announceForAccessibility(message);
   }
 
   async function handleCreateAccount(): Promise<void> {
-    setFieldError(undefined);
+    setEmailError(undefined);
+    setPasswordError(undefined);
     setCheckEmail(false);
     const trimmedEmail = email.trim();
     if (trimmedEmail === '') {
-      showFieldError(t('auth.error.emailRequired'));
+      showFieldError('email', t('auth.error.emailRequired'));
       return;
     }
     if (!isValidEmail(trimmedEmail)) {
-      showFieldError(t('auth.error.emailInvalid'));
+      showFieldError('email', t('auth.error.emailInvalid'));
       return;
     }
     if (password.length < MIN_PASSWORD_LENGTH) {
-      showFieldError(t('auth.error.weakPassword'));
+      showFieldError('password', t('auth.error.weakPassword'));
       return;
     }
     setSubmitting(true);
     try {
       const result = await signUpWithEmail(trimmedEmail, password);
       if (!result.ok) {
-        showFieldError(t(result.error));
+        showFieldError(result.error === 'auth.error.emailInUse' ? 'email' : 'password', t(result.error));
         return;
       }
-      // `needsConfirmation` is only true once the integration session turns
-      // Supabase email confirmations on — locally and in v1 (confirmations off) `signUp` already
-      // returns a session, `AuthProvider`'s `onAuthStateChange` picks it up, and the root guard
-      // navigates on its own with no message needed here.
+      // With email confirmations off, `signUp` already returns a session and the root guard navigates.
       if (result.needsConfirmation) {
         setCheckEmail(true);
         announceForAccessibility(t('auth.checkEmail'));
@@ -98,7 +97,7 @@ export default function WelcomeScreen() {
   }
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen
         title={t('auth.welcome.title')}
         titleVariant="hero"
@@ -165,6 +164,7 @@ export default function WelcomeScreen() {
             passwordRef.current?.focus();
           }}
           submitBehavior="submit"
+          error={emailError}
           testID="welcome-email"
         />
         <TextField
@@ -181,7 +181,8 @@ export default function WelcomeScreen() {
           onSubmitEditing={() => {
             void handleCreateAccount();
           }}
-          error={fieldError}
+          error={passwordError}
+          hint={t('auth.field.passwordHint')}
           testID="welcome-password"
         />
         {checkEmail ? (
@@ -208,6 +209,16 @@ export default function WelcomeScreen() {
             {t('auth.haveAccount')}
           </LinkText>
         </View>
+        <View style={styles.policyRow}>
+          <LinkText
+            style={styles.policy}
+            onPress={() => {
+              Linking.openURL(privacyPolicyUrl(locale)).catch(() => undefined);
+            }}
+          >
+            {t('about.privacy')}
+          </LinkText>
+        </View>
       </Screen>
     </KeyboardAvoidingView>
   );
@@ -224,7 +235,7 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     color: colors.muted,
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
   },
   socialSection: {
     gap: spacing.sm,
@@ -241,7 +252,7 @@ const styles = StyleSheet.create({
   },
   dividerLabel: {
     color: colors.muted,
-    fontSize: 12,
+    fontSize: fontSizes.caption,
   },
   footerRow: {
     flexDirection: 'row',
@@ -252,20 +263,28 @@ const styles = StyleSheet.create({
   link: {
     color: colors.accent,
     fontWeight: '700',
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
   },
   muted: {
     color: colors.muted,
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
+  },
+  policyRow: {
+    alignItems: 'center',
+  },
+  policy: {
+    color: colors.muted,
+    fontSize: fontSizes.caption,
+    textDecorationLine: 'underline',
   },
   checkEmail: {
     color: colors.accent,
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
     fontWeight: '600',
   },
   socialError: {
     color: colors.error,
-    fontSize: 12,
+    fontSize: fontSizes.caption,
     fontWeight: '600',
   },
 });

@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useI18n, type Locale } from '../i18n';
 import { inferRefreshRateHz, type FrameStats } from './frameStats';
+import { colors, fontSizes } from '../ui/theme';
 
 const LINE_HEIGHT = 14;
 const PADDING_VERTICAL = 6;
@@ -34,11 +35,9 @@ async function clearImageCaches(): Promise<boolean> {
 }
 
 /**
- * On-device perf readout for the performance gate build. Not part of the shipped UI: only rendered
- * when `EXPO_PUBLIC_PERF_FIXTURES_URL` is set, see `src/app/(tabs)/closet.tsx`.
- *
- * Tap resets the stats. Long-press also clears expo-image's memory and disk caches, so a cold
- * pass can be repeated without reinstalling (the disk cache survives reinstalls).
+ * The performance gate's readout, shown only with `EXPO_PUBLIC_PERF_FIXTURES_URL` set. Tap resets
+ * the stats; long-press also clears expo-image's memory and disk caches, so a cold pass repeats
+ * without a reinstall (the disk cache survives one).
  */
 export function PerfHud(props: { stats: FrameStats; onReset: () => void }): React.JSX.Element {
   const { stats, onReset } = props;
@@ -98,13 +97,13 @@ const styles = StyleSheet.create({
     height: PERF_HUD_HEIGHT,
     paddingHorizontal: 12,
     paddingVertical: PADDING_VERTICAL,
-    backgroundColor: 'rgba(20,19,23,0.85)',
+    backgroundColor: colors.hud,
     justifyContent: 'center',
     zIndex: 10,
   },
   text: {
-    color: '#ffffff',
-    fontSize: 11,
+    color: colors.onFill,
+    fontSize: fontSizes.micro,
     lineHeight: LINE_HEIGHT,
     fontWeight: '600',
     textAlign: 'center',

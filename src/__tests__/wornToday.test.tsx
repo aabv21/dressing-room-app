@@ -22,6 +22,8 @@ const SKIRT = '00000000-0000-4000-8000-000000000004';
 
 const mockParams: { ids?: string } = {};
 const mockFocus = { focused: true };
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => true) },
   useIsFocused: () => mockFocus.focused,
@@ -46,13 +48,25 @@ jest.mock('../closet/ClosetProvider', () => ({
 jest.mock('../outfits/aiClient', () => ({
   fetchLuckyList: jest.fn(),
   rateOutfit: jest.fn(),
-  localDate: () => '2026-11-08',
 }));
+jest.mock('../lib/localDate', () => ({ localDate: () => '2026-11-08' }));
 
 jest.mock('../outfits/outfitRepository', () => ({ logWear: jest.fn(), saveOutfit: jest.fn() }));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
+jest.mock('../planner/plannedOutfits', () => require('../test/plannerClientsMock'));
+jest.mock('../outfits/suggestionFeedback', () => ({ dismissOutfit: jest.fn(), stopSuggesting: jest.fn() }));
+jest.mock('../stats/wearsRepository', () => ({ deleteWear: jest.fn() }));
+// Reduce Motion on, so the rating's ring shows its score at once.
+jest.mock('react-native-reanimated', () => ({
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
+  ...(require('../test/reanimatedMock') as Record<string, unknown>),
+  useReducedMotion: () => true,
+}));
 
 jest.mock('expo-crypto', () => ({ randomUUID: jest.fn() }));
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/garmentRepositoryMock.ts
+jest.mock('../closet/garmentRepository', () => require('../test/garmentRepositoryMock'));
 jest.mock('../profile/profileRepository', () => ({ getProfile: jest.fn() }));
 
 const FIRST: LuckyOutfit = { garmentIds: [SNEAKERS, JEANS, TOP], score: 88, freshThisWeek: false };

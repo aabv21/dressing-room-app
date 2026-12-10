@@ -1,23 +1,28 @@
 /** @jest-environment node */
 // supabase/functions/_shared/__tests__/userContext.test.ts
 import {
+  cacheFresh,
   cacheGet,
   cachePut,
   cacheRead,
   consumeQuota,
-  type FnEnv,
   getLocalWeather,
-  getWeather,
+  DISMISSED_PAGE,
+  GARMENT_COLUMNS,
+  isIsoDate,
+  loadDismissed,
   loadGarments,
   loadProfile,
   mapLimit,
   POSTGREST_TIMEOUT_MS,
+  PROFILE_COLUMNS,
   type ProfileRow,
   runClaude,
   runJev,
   sha256Hex,
-  userIdFromJwt,
 } from '../userContext.ts';
+import type { FnEnv } from '../env.ts';
+import { userIdFromJwt } from '../http.ts';
 
 const { jest } = import.meta;
 
@@ -96,6 +101,21 @@ describe('userIdFromJwt', () => {
     ['a payload that is an array', `Bearer ${token([USER_ID])}`],
   ])('%s → null', (_label, header) => {
     expect(userIdFromJwt(header)).toBeNull();
+  });
+});
+
+describe('isIsoDate', () => {
+  test('takes a real calendar date written YYYY-MM-DD', () => {
+    expect(isIsoDate('2026-11-08')).toBe(true);
+    expect(isIsoDate('0001-01-01')).toBe(true);
+  });
+
+  test.each([['2026-02-30'], ['2026-1-08'], ['20261108'], [20261108], [null]])('refuses %p', (value) => {
+    expect(isIsoDate(value)).toBe(false);
+  });
+
+  test('refuses year 0000, which Postgres has no date for', () => {
+    expect(isIsoDate('0000-12-31')).toBe(false);
   });
 });
 
@@ -213,6 +233,8 @@ describe('loadProfile and loadGarments', () => {
       fit: 'regular',
       status: 'available',
       last_worn_at: null,
+      wear_count: 4,
+      suggest: false,
       updated_at: '2026-11-02T00:00:00Z',
       pinned_on: null,
       name: 'my jeans',
@@ -228,6 +250,18 @@ describe('loadProfile and loadGarments', () => {
 
     await loadGarments(ENV, fetch, AUTH);
     expect(calls[1]?.url.searchParams.has('id')).toBe(false);
+  });
+
+  test.each([
+    ['missing', undefined],
+    ['negative', -1],
+    ['not a number', 'many'],
+  ])('loadGarments reads a wear_count that is %s as 0', async (_label, value) => {
+    const row = { id: GARMENT_A, category: 'jeans', status: 'available', updated_at: '2026-11-02T00:00:00Z', wear_count: value };
+    const { fetch, calls } = fakeFetch(() => json(200, [row]));
+    const [garment] = await loadGarments(ENV, fetch, AUTH);
+    expect(garment?.wear_count).toBe(0);
+    expect(calls[0]?.url.searchParams.get('select')).toContain('wear_count');
   });
 
   test('loadGarments throws on a database error', async () => {
@@ -300,7 +334,61 @@ describe('loadProfile and loadGarments', () => {
   });
 });
 
-describe('getWeather', () => {
+describe('loadDismissed', () => {
+  const keyOf = (n: number): string => `${GARMENT_A},${String(n).padStart(12, '0').replace(/^/, '00000000-0000-4000-8000-')}`;
+
+  /** A PostgREST `dismissed_outfits` read over `total` rows that honors limit and offset, capped at `maxRows`. */
+  function dismissedTable(total: number, maxRows = DISMISSED_PAGE) {
+    return fakeFetch(({ url }) => {
+      const offset = Number(url.searchParams.get('offset') ?? '0');
+      const limit = Math.min(Number(url.searchParams.get('limit') ?? String(maxRows)), maxRows);
+      const end = Math.min(total, offset + limit);
+      return json(200, Array.from({ length: Math.max(0, end - offset) }, (_, i) => ({ outfit_key: keyOf(offset + i) })));
+    });
+  }
+
+  test('reads every page, not only the first 1,000 rows', async () => {
+    const { fetch, calls } = dismissedTable(2500);
+
+    const keys = await loadDismissed(ENV, fetch, AUTH);
+
+    expect(keys.size).toBe(2500);
+    expect(keys.has(keyOf(2499))).toBe(true);
+    expect(calls.map(({ url }) => url.searchParams.get('offset'))).toEqual(['0', '1000', '2000', '2500']);
+    for (const { url, headers } of calls) {
+      expect(url.pathname).toBe('/rest/v1/dismissed_outfits');
+      expect(url.searchParams.get('select')).toBe('outfit_key');
+      expect(url.searchParams.get('order')).toBe('outfit_key');
+      expect(url.searchParams.get('limit')).toBe(String(DISMISSED_PAGE));
+      expect(headers.get('authorization')).toBe(AUTH);
+    }
+  });
+
+  test('a smaller server cap still reads everything, paging by the rows received', async () => {
+    const { fetch } = dismissedTable(1200, 500);
+
+    expect((await loadDismissed(ENV, fetch, AUTH)).size).toBe(1200);
+  });
+
+  test('no dismissals is one request', async () => {
+    const { fetch, calls } = dismissedTable(0);
+
+    expect((await loadDismissed(ENV, fetch, AUTH)).size).toBe(0);
+    expect(calls).toHaveLength(1);
+  });
+
+  test('a failed page throws, so the caller answers 500 instead of suggesting dismissed outfits', async () => {
+    let n = 0;
+    const { fetch } = fakeFetch(() => {
+      n += 1;
+      return n === 1 ? json(200, Array.from({ length: DISMISSED_PAGE }, (_, i) => ({ outfit_key: keyOf(i) }))) : json(500, {});
+    });
+
+    await expect(loadDismissed(ENV, fetch, AUTH)).rejects.toThrow();
+  });
+});
+
+describe('getLocalWeather', () => {
   const MADRID = { city_name: 'Madrid', city_lat: 40.4168, city_lon: -3.7038 };
 
   test('a cache hit for the current UTC hour makes no Open-Meteo call', async () => {
@@ -310,7 +398,7 @@ describe('getWeather', () => {
       }
       throw new Error(`unexpected ${call.url.href}`);
     });
-    expect(await getWeather(ENV, fetch, MADRID, NOW)).toEqual(RAINY_COLD);
+    expect((await getLocalWeather(ENV, fetch, MADRID, NOW)).weather).toEqual(RAINY_COLD);
     expect(calls.some(isOpenMeteo)).toBe(false);
     const [read] = calls;
     expect(read?.url.searchParams.get('location_key')).toBe('eq.40.42,-3.70');
@@ -326,7 +414,7 @@ describe('getWeather', () => {
       if (call.url.origin === ENV.openMeteoUrl && call.url.pathname === '/v1/forecast') return json(200, FORECAST);
       throw new Error(`unexpected ${call.url.href}`);
     });
-    expect(await getWeather(ENV, fetch, MADRID, NOW)).toEqual(RAINY_COLD);
+    expect((await getLocalWeather(ENV, fetch, MADRID, NOW)).weather).toEqual(RAINY_COLD);
     const forecast = calls.find((call) => call.url.pathname === '/v1/forecast');
     expect(forecast?.url.searchParams.get('latitude')).toBe('40.4168');
     const upsert = calls.find((call) => call.method === 'POST');
@@ -349,7 +437,7 @@ describe('getWeather', () => {
       throw new Error(`unexpected ${call.url.href}`);
     });
     const located = await getLocalWeather(ENV, fetch, { city_name: 'Buenos Aires', city_lat: null, city_lon: null }, NOW);
-    expect(located).toEqual({ weather: RAINY_COLD, lat: -34.6 });
+    expect(located).toEqual({ weather: RAINY_COLD, lat: -34.6, failed: false });
     expect(calls.find((call) => call.url.pathname === '/v1/search')?.url.searchParams.get('name')).toBe('Buenos Aires');
     expect(calls.find((call) => call.url.pathname === '/v1/forecast')?.url.searchParams.get('latitude')).toBe('-34.6');
     expect(calls.find((call) => call.url.pathname === '/rest/v1/weather_cache')?.url.searchParams.get('location_key')).toBe(
@@ -363,8 +451,30 @@ describe('getWeather', () => {
       if (call.url.pathname === '/v1/search') return json(200, { results: [] });
       throw new Error(`unexpected ${call.url.href}`);
     });
-    await expect(getWeather(ENV, fetch, { city_name: 'Nowhere', city_lat: null, city_lon: null }, NOW)).resolves.toBeNull();
+    const answer = await getLocalWeather(ENV, fetch, { city_name: 'Nowhere', city_lat: null, city_lon: null }, NOW);
+    expect(answer.weather).toBeNull();
+    // A city the geocoder doesn't know won't be found an hour later either.
+    expect(answer.failed).toBe(false);
     expect(calls.some((call) => call.url.pathname === '/v1/forecast')).toBe(false);
+  });
+
+  test.each([
+    ['answers 504', () => json(504, {})],
+    ['is unreachable or times out', () => Promise.reject(new TypeError('fetch failed'))],
+  ])('a geocoder that %s gives null marked failed, with no forecast call', async (_label, geocode) => {
+    const { fetch, calls } = fakeFetch((call) => {
+      if (call.url.pathname === '/rest/v1/weather_cache') return json(200, []);
+      if (call.url.pathname === '/v1/search') return geocode();
+      throw new Error(`unexpected ${call.url.href}`);
+    });
+    const answer = await getLocalWeather(ENV, fetch, { city_name: 'Lima', city_lat: null, city_lon: null }, NOW);
+    expect(answer).toEqual({ weather: null, lat: null, failed: true });
+    expect(calls.some((call) => call.url.pathname === '/v1/forecast')).toBe(false);
+  });
+
+  test('a cache hit is not failed', async () => {
+    const { fetch } = fakeFetch(() => json(200, [{ payload: { weather: RAINY_COLD, lat: 40.42, lon: -3.7 } }]));
+    expect((await getLocalWeather(ENV, fetch, MADRID, NOW)).failed).toBe(false);
   });
 
   test('no city gives null with no call at all', async () => {
@@ -374,6 +484,7 @@ describe('getWeather', () => {
     expect(await getLocalWeather(ENV, fetch, { city_name: null, city_lat: null, city_lon: null }, NOW)).toEqual({
       weather: null,
       lat: null,
+      failed: false,
     });
     expect(calls).toHaveLength(0);
   });
@@ -388,7 +499,7 @@ describe('getWeather', () => {
       if (call.url.pathname === '/v1/forecast') return forecast();
       throw new Error(`unexpected ${call.url.href}`);
     });
-    expect(await getWeather(ENV, fetch, MADRID, NOW)).toBeNull();
+    expect(await getLocalWeather(ENV, fetch, MADRID, NOW)).toEqual({ weather: null, lat: 40.4168, failed: true });
     expect(calls.some((call) => call.method === 'POST')).toBe(false);
   });
 
@@ -398,7 +509,7 @@ describe('getWeather', () => {
       if (call.url.pathname === '/v1/forecast') return json(200, FORECAST);
       throw new Error(`unexpected ${call.url.href}`);
     });
-    expect(await getWeather(ENV, fetch, MADRID, NOW)).toEqual(RAINY_COLD);
+    expect((await getLocalWeather(ENV, fetch, MADRID, NOW)).weather).toEqual(RAINY_COLD);
   });
 
   test('a malformed cached payload counts as a miss', async () => {
@@ -409,19 +520,23 @@ describe('getWeather', () => {
       if (call.url.pathname === '/v1/forecast') return json(200, FORECAST);
       throw new Error(`unexpected ${call.url.href}`);
     });
-    expect(await getWeather(ENV, fetch, MADRID, NOW)).toEqual(RAINY_COLD);
+    expect((await getLocalWeather(ENV, fetch, MADRID, NOW)).weather).toEqual(RAINY_COLD);
     expect(calls.some((call) => call.url.pathname === '/v1/forecast')).toBe(true);
   });
 });
 
 describe('consumeQuota and the caches', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   test('consumeQuota calls the rpc with the service role', async () => {
     const { fetch, calls } = fakeFetch(() => json(200, false));
-    expect(await consumeQuota(ENV, fetch, USER_ID, 'rating', 50)).toBe(false);
+    expect(await consumeQuota(ENV, fetch, USER_ID, 'rating', '2026-11-08')).toBe(false);
     const [call] = calls;
     expect(call?.url.pathname).toBe('/rest/v1/rpc/consume_quota');
     expect(call?.method).toBe('POST');
-    expect(JSON.parse(call?.body ?? '')).toEqual({ p_user_id: USER_ID, p_kind: 'rating', p_limit: 50 });
+    expect(JSON.parse(call?.body ?? '')).toEqual({ p_user_id: USER_ID, p_kind: 'rating', p_day: '2026-11-08' });
     expect(call?.headers.get('authorization')).toBe(`Bearer ${ENV.serviceRoleKey}`);
   });
 
@@ -429,13 +544,13 @@ describe('consumeQuota and the caches', () => {
     'consumeQuota refuses a 200 whose body is %s, not exactly true',
     async (_label, body) => {
       const { fetch } = fakeFetch(() => json(200, body));
-      expect(await consumeQuota(ENV, fetch, USER_ID, 'rating', 50)).toBe(false);
+      expect(await consumeQuota(ENV, fetch, USER_ID, 'rating', '2026-11-08')).toBe(false);
     },
   );
 
   test('consumeQuota throws when the rpc fails', async () => {
     const { fetch } = fakeFetch(() => json(500, { message: 'boom' }));
-    await expect(consumeQuota(ENV, fetch, USER_ID, 'lucky', 10)).rejects.toThrow();
+    await expect(consumeQuota(ENV, fetch, USER_ID, 'lucky', '2026-11-08')).rejects.toThrow();
   });
 
   test('cacheGet returns the cached result, null on a miss or an error', async () => {
@@ -454,35 +569,37 @@ describe('consumeQuota and the caches', () => {
 
   test('a degraded entry is a hit for an hour, then a miss; any other entry never expires', async () => {
     const now = Date.parse('2026-11-08T10:00:00Z');
+    jest.useFakeTimers({ now, doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
     const minutesAgo = (minutes: number): string => new Date(now - minutes * 60_000).toISOString();
     const entry = (result: unknown, createdAt: unknown) =>
       fakeFetch(() => json(200, [{ result, created_at: createdAt }])).fetch;
     const degraded = { score: 70, degraded: true };
 
-    expect(await cacheGet(ENV, entry(degraded, minutesAgo(59)), 'rating_cache', USER_ID, 'k', now)).toEqual(degraded);
-    expect(await cacheGet(ENV, entry(degraded, minutesAgo(61)), 'rating_cache', USER_ID, 'k', now)).toBeNull();
-    expect(await cacheGet(ENV, entry(degraded, null), 'lucky_cache', USER_ID, 'k', now)).toBeNull();
+    expect(await cacheGet(ENV, entry(degraded, minutesAgo(59)), 'rating_cache', USER_ID, 'k')).toEqual(degraded);
+    expect(await cacheGet(ENV, entry(degraded, minutesAgo(61)), 'rating_cache', USER_ID, 'k')).toBeNull();
+    expect(await cacheGet(ENV, entry(degraded, null), 'lucky_cache', USER_ID, 'k')).toBeNull();
     const fine = { score: 80, degraded: false };
-    expect(await cacheGet(ENV, entry(fine, minutesAgo(5 * 24 * 60)), 'rating_cache', USER_ID, 'k', now)).toEqual(fine);
-    expect(await cacheGet(ENV, entry({ score: 80 }, minutesAgo(5 * 24 * 60)), 'rating_cache', USER_ID, 'k', now)).toEqual({
+    expect(await cacheGet(ENV, entry(fine, minutesAgo(5 * 24 * 60)), 'rating_cache', USER_ID, 'k')).toEqual(fine);
+    expect(await cacheGet(ENV, entry({ score: 80 }, minutesAgo(5 * 24 * 60)), 'rating_cache', USER_ID, 'k')).toEqual({
       score: 80,
     });
   });
 
-  test('with a max age, any entry older than it (or of unknown age) is a miss', async () => {
+  test('with a max age (For you\'s read), any entry older than it (or of unknown age) is stale', async () => {
     const now = Date.parse('2026-11-08T10:00:00Z');
     const daysAgo = (days: number): string => new Date(now - days * 86_400_000).toISOString();
-    const entry = (result: unknown, createdAt: unknown) =>
-      fakeFetch(() => json(200, [{ result, created_at: createdAt }])).fetch;
     const week = 7 * 86_400_000;
+    const fresh = async (result: unknown, createdAt: unknown): Promise<unknown> => {
+      const row = await cacheRead(ENV, fakeFetch(() => json(200, [{ result, created_at: createdAt }])).fetch, 'for_you_cache', USER_ID, 'k');
+      return row !== null && cacheFresh(row, now, week) ? row.result : null;
+    };
     const fine = { ideas: [], degraded: false };
 
-    expect(await cacheGet(ENV, entry(fine, daysAgo(6.9)), 'for_you_cache', USER_ID, 'k', now, week)).toEqual(fine);
-    expect(await cacheGet(ENV, entry(fine, daysAgo(7.1)), 'for_you_cache', USER_ID, 'k', now, week)).toBeNull();
-    expect(await cacheGet(ENV, entry(fine, null), 'for_you_cache', USER_ID, 'k', now, week)).toBeNull();
+    expect(await fresh(fine, daysAgo(6.9))).toEqual(fine);
+    expect(await fresh(fine, daysAgo(7.1))).toBeNull();
+    expect(await fresh(fine, null)).toBeNull();
     // The degraded hour still applies inside the max age.
-    const degraded = { ideas: [], degraded: true };
-    expect(await cacheGet(ENV, entry(degraded, daysAgo(0.5)), 'for_you_cache', USER_ID, 'k', now, week)).toBeNull();
+    expect(await fresh({ ideas: [], degraded: true }, daysAgo(0.5))).toBeNull();
   });
 
   test('cacheRead returns the stored row with its age whatever it is, null on a miss or an error', async () => {
@@ -501,8 +618,8 @@ describe('consumeQuota and the caches', () => {
 
   test('consumeQuota passes the for_you kind through', async () => {
     const { fetch, calls } = fakeFetch(() => json(200, true));
-    expect(await consumeQuota(ENV, fetch, USER_ID, 'for_you', 1)).toBe(true);
-    expect(JSON.parse(calls[0]?.body ?? '')).toEqual({ p_user_id: USER_ID, p_kind: 'for_you', p_limit: 1 });
+    expect(await consumeQuota(ENV, fetch, USER_ID, 'for_you', '2026-11-08')).toBe(true);
+    expect(JSON.parse(calls[0]?.body ?? '')).toEqual({ p_user_id: USER_ID, p_kind: 'for_you', p_day: '2026-11-08' });
   });
 
   test('cachePut upserts with the service role and reports failure instead of throwing', async () => {
@@ -617,4 +734,14 @@ describe('runJev and runClaude', () => {
     await jest.advanceTimersByTimeAsync(1);
     expect(await pending).toBeNull();
   });
+});
+
+test("the AI's garment read never asks for the user's own words: brand, size or notes", () => {
+  expect(GARMENT_COLUMNS.split(',')).not.toEqual(expect.arrayContaining(['brand']));
+  expect(GARMENT_COLUMNS.split(',')).not.toEqual(expect.arrayContaining(['size']));
+  expect(GARMENT_COLUMNS.split(',')).not.toEqual(expect.arrayContaining(['notes']));
+});
+
+test("the AI's profile read never asks for the time zone", () => {
+  expect(PROFILE_COLUMNS.split(',')).not.toContain('timezone');
 });

@@ -1,7 +1,7 @@
 // integration/auth.int.test.ts
 //
 // Exercises authService against a locally running Supabase stack (see helpers.ts for the
-// `.env.local` + client setup, and AGENTS.md's "Local backend" section for the `db:*` scripts).
+// `.env.local` + client setup, and docs/local-stack.md for the `db:*` scripts).
 // Run with `pnpm db:start && pnpm db:reset && pnpm env:local && pnpm test:int`.
 
 import {
@@ -90,6 +90,20 @@ describe('password reset', () => {
 
     const oldPasswordSignIn = await signInWithEmail(email, 'OldPassword123!', anonClient());
     expect(oldPasswordSignIn).toEqual({ ok: false, error: 'auth.error.invalidCredentials' });
+  });
+
+  test('a second request inside the resend window still reads as sent, so GoTrue\'s wording stays recognized', async () => {
+    const email = uniqueEmail('reset-resend-window');
+    const userId = await createUser(email, 'ResendWindow1!');
+    createdUserIds.push(userId);
+    const client = anonClient();
+
+    expect(await requestPasswordReset(email, client)).toEqual({ ok: true });
+    // Back to back, inside `[auth.email].max_frequency`: GoTrue refuses with its window wording.
+    const raw = await client.auth.resetPasswordForEmail(email);
+    expect(raw.error?.code).toBe('over_email_send_rate_limit');
+    expect(raw.error?.message).toMatch(/only request this after/);
+    expect(await requestPasswordReset(email, client)).toEqual({ ok: true });
   });
 
   test('a wrong code gives invalidCode and leaves the password unchanged', async () => {

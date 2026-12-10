@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // supabase/functions/export-data/__tests__/handler.test.ts
-import type { SupabaseEnv } from '../../_shared/userContext.ts';
+import type { SupabaseEnv } from '../../_shared/env.ts';
 import { handleExportData, SIGNED_URL_TTL_S } from '../handler.ts';
 
 const { jest } = import.meta;
@@ -39,16 +39,51 @@ const OUTFITS: Row[] = [
     items: [{ garment_id: idOf(1) }, { garment_id: idOf(2) }],
   },
 ];
-const WEARS: Row[] = [{ id: idOf(201), user_id: USER_ID, outfit_id: idOf(101), worn_on: '2026-11-01', occasion: 'office', score: 82 }];
+const DISMISSED: Row[] = [{ user_id: USER_ID, outfit_key: `${idOf(1)},${idOf(2)}`, created_at: '2026-11-02T09:00:00Z' }];
+const PLANNED: Row[] = [
+  { id: idOf(301), user_id: USER_ID, planned_on: '2026-11-12', garment_ids: [idOf(1), idOf(2)], occasion: null, created_at: '2026-11-09T08:00:00Z' },
+];
+const TRIPS: Row[] = [
+  { id: idOf(401), user_id: USER_ID, city: 'Lisbon', start_on: '2026-12-01', end_on: '2026-12-03', occasion: null, result: { kind: 'ok' }, created_at: '2026-11-09T08:30:00Z' },
+];
+// The stored row holds the token; the export must never carry it.
+const PUSH: Row[] = [
+  { user_id: USER_ID, token: 'ExponentPushToken[secret]', platform: 'android', review_ready: true, weekly: false, last_review_push_at: null, updated_at: '2026-11-09T09:00:00Z' },
+];
+const PUSH_PREFERENCES: Row[] = [
+  { user_id: USER_ID, platform: 'android', review_ready: true, weekly: false, last_review_push_at: null, updated_at: '2026-11-09T09:00:00Z' },
+];
+const WISHLIST: Row[] = [
+  { id: idOf(501), user_id: USER_ID, category: 'jeans', note: 'Wait for the sale', verdict: 'think', new_outfits: 4 },
+];
+const WEARS: Row[] = [
+  { id: idOf(201), user_id: USER_ID, outfit_id: idOf(101), worn_on: '2026-11-01', occasion: 'office', score: 82, photo_updated_at: null },
+  { id: idOf(202), user_id: USER_ID, outfit_id: idOf(101), worn_on: '2026-11-02', occasion: null, score: null, photo_updated_at: '2026-11-02T20:00:00Z' },
+];
 
 const FOREIGN = {
   profile: { user_id: OTHER_ID, clothing_type: 'masculine' },
   garment: { id: idOf(9), user_id: OTHER_ID, category: 'shirt', colors: ['blue'], status: 'available' },
   outfit: { id: idOf(109), user_id: OTHER_ID, saved_at: null, created_at: '2026-11-01T08:00:00Z', items: [{ garment_id: idOf(9) }] },
-  wear: { id: idOf(209), user_id: OTHER_ID, outfit_id: idOf(109), worn_on: '2026-11-01', occasion: null, score: null },
+  wear: { id: idOf(209), user_id: OTHER_ID, outfit_id: idOf(109), worn_on: '2026-11-01', occasion: null, score: null, photo_updated_at: '2026-11-01T20:00:00Z' },
+  planned: { id: idOf(309), user_id: OTHER_ID, planned_on: '2026-11-12', garment_ids: [idOf(9), idOf(10)], occasion: null },
+  trip: { id: idOf(409), user_id: OTHER_ID, city: 'Porto', start_on: '2026-12-01', end_on: '2026-12-02', occasion: null, result: {} },
+  push: { user_id: OTHER_ID, token: 'ExponentPushToken[other]', platform: 'ios', review_ready: true, weekly: true },
+  wishlist: { id: idOf(509), user_id: OTHER_ID, category: 'shirt', verdict: 'buy', new_outfits: 12 },
+  dismissed: { user_id: OTHER_ID, outfit_key: `${idOf(9)},${idOf(10)}`, created_at: '2026-11-02T09:00:00Z' },
 };
 
-type Tables = { profiles: Row[]; garments: Row[]; outfits: Row[]; wears: Row[] };
+type Tables = {
+  profiles: Row[];
+  garments: Row[];
+  outfits: Row[];
+  wears: Row[];
+  dismissed_outfits: Row[];
+  planned_outfits: Row[];
+  saved_trips: Row[];
+  push_tokens: Row[];
+  wishlist_items: Row[];
+};
 
 type World = {
   tables: Tables;
@@ -64,21 +99,41 @@ type Call = { url: URL; method: string; headers: Headers; body: string };
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-function world(overrides: Partial<World> = {}): World {
+function world(overrides: Partial<Omit<World, 'tables'>> & { tables?: Partial<Tables> } = {}): World {
+  const { tables, ...rest } = overrides;
   return {
-    tables: { profiles: [PROFILE], garments: GARMENTS, outfits: OUTFITS, wears: WEARS },
+    tables: { profiles: [PROFILE], garments: GARMENTS, outfits: OUTFITS, wears: WEARS, dismissed_outfits: DISMISSED,
+      planned_outfits: PLANNED,
+      saved_trips: TRIPS,
+      push_tokens: PUSH,
+      wishlist_items: WISHLIST,
+      ...tables,
+    },
     // Garment 3 has no photo yet; garment 2 has only its full-size one.
     objects: new Set([
       `${USER_ID}/${idOf(1)}/full.webp`,
       `${USER_ID}/${idOf(1)}/thumb.webp`,
       `${USER_ID}/${idOf(2)}/full.webp`,
+      `${USER_ID}/wears/${idOf(202)}/full.webp`,
+      `${USER_ID}/wears/${idOf(202)}/thumb.webp`,
+      `${USER_ID}/wishlist/${idOf(501)}/full.webp`,
+      `${USER_ID}/wishlist/${idOf(501)}/thumb.webp`,
+      `${OTHER_ID}/wishlist/${idOf(509)}/full.webp`,
       `${OTHER_ID}/${idOf(9)}/full.webp`,
+      `${OTHER_ID}/wears/${idOf(209)}/full.webp`,
     ]),
-    ...overrides,
+    ...rest,
   };
 }
 
-const TABLES = ['profiles', 'garments', 'outfits', 'wears'] as const;
+const TABLES = ['profiles', 'garments', 'outfits', 'wears', 'dismissed_outfits', 'planned_outfits', 'saved_trips', 'push_tokens', 'wishlist_items'] as const;
+
+/** PostgREST's projection for a plain column list (`*` and embeds are answered whole). */
+function project(rows: Row[], select: string | null): Row[] {
+  if (select === null || select.includes('*') || select.includes('(')) return rows;
+  const columns = select.split(',');
+  return rows.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => columns.includes(key))));
+}
 
 const hrefOf = (input: RequestInfo | URL): string => (typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
 
@@ -97,7 +152,7 @@ function fakeFetch(state: World): { fetch: typeof fetch; calls: Call[] } {
       const rows = state.tables[table];
       const limit = Math.min(Number(url.searchParams.get('limit') ?? rows.length), state.maxRows ?? Infinity);
       const offset = Number(url.searchParams.get('offset') ?? 0);
-      return json(200, rows.slice(offset, offset + limit));
+      return json(200, project(rows.slice(offset, offset + limit), url.searchParams.get('select')));
     }
     if (url.origin === ENV.supabaseUrl && url.pathname === '/storage/v1/object/sign/garments' && method === 'POST') {
       if (state.failSign === true) return json(500, { error: 'boom' });
@@ -142,27 +197,94 @@ type Export = {
   garments: Row[];
   outfits: Row[];
   wears: Row[];
+  dismissedOutfits: Row[];
+  plannedOutfits: Row[];
+  savedTrips: Row[];
+  pushPreferences: Row[];
   photos: { garmentId: string; full: string | null; thumb: string | null }[];
+  wearPhotos: { wearId: string; full: string | null; thumb: string | null }[];
+  wishlistItems: Row[];
+  wishlistPhotos: { itemId: string; full: string | null; thumb: string | null }[];
 };
 
 describe('export-data', () => {
-  test('answers every section: the profile, garments, outfits with items, wears and signed photo URLs', async () => {
+  test('answers every section: the profile, garments, outfits with items, wears, dismissed outfits, plans, saved trips and signed photo URLs', async () => {
     const { fetch: fetchFn } = fakeFetch(world());
 
     const response = await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW });
 
     expect(response.status).toBe(200);
     const body = (await response.json()) as Export;
-    expect(Object.keys(body).sort()).toEqual(['exportedAt', 'garments', 'outfits', 'photos', 'profile', 'wears']);
+    expect(Object.keys(body).sort()).toEqual([
+      'dismissedOutfits',
+      'exportedAt',
+      'garments',
+      'outfits',
+      'photos',
+      'plannedOutfits',
+      'profile',
+      'pushPreferences',
+      'savedTrips',
+      'wearPhotos',
+      'wears',
+      'wishlistItems',
+      'wishlistPhotos',
+    ]);
     expect(body.exportedAt).toBe('2026-11-09T12:00:00.000Z');
     expect(body.profile).toEqual(PROFILE);
     expect(body.garments).toEqual(GARMENTS);
     expect(body.outfits).toEqual(OUTFITS);
     expect(body.wears).toEqual(WEARS);
+    expect(body.dismissedOutfits).toEqual(DISMISSED);
+    expect(body.plannedOutfits).toEqual(PLANNED);
+    expect(body.savedTrips).toEqual(TRIPS);
+    expect(body.pushPreferences).toEqual(PUSH_PREFERENCES);
     expect(body.photos).toEqual([
       { garmentId: idOf(1), full: signed(`${USER_ID}/${idOf(1)}/full.webp`), thumb: signed(`${USER_ID}/${idOf(1)}/thumb.webp`) },
       { garmentId: idOf(2), full: signed(`${USER_ID}/${idOf(2)}/full.webp`), thumb: null },
     ]);
+    expect(body.wearPhotos).toEqual([
+      {
+        wearId: idOf(202),
+        full: signed(`${USER_ID}/wears/${idOf(202)}/full.webp`),
+        thumb: signed(`${USER_ID}/wears/${idOf(202)}/thumb.webp`),
+      },
+    ]);
+  });
+
+  test('exports the wishlist with its signed photos, and never another user’s', async () => {
+    const { fetch: fetchFn, calls } = fakeFetch(world({ tables: { wishlist_items: [...WISHLIST, FOREIGN.wishlist] } }));
+
+    const response = await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW });
+
+    const body = (await response.json()) as Export;
+    expect(body.wishlistItems).toEqual(WISHLIST);
+    const path = `${USER_ID}/wishlist/${idOf(501)}`;
+    expect(body.wishlistPhotos).toEqual([{ itemId: idOf(501), full: signed(`${path}/full.webp`), thumb: signed(`${path}/thumb.webp`) }]);
+    expect(calls.map(({ body: sent }) => sent).join()).not.toContain(idOf(509));
+  });
+
+  test('signs an outfit photo only for a wear that has one, under wears/<wear id>/', async () => {
+    const { fetch: fetchFn, calls } = fakeFetch(world());
+
+    await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW });
+
+    const signedPaths = calls
+      .filter(({ url }) => url.pathname.startsWith('/storage/'))
+      .flatMap(({ body: sent }) => (JSON.parse(sent) as { paths: string[] }).paths);
+    expect(signedPaths).toEqual(expect.arrayContaining([`${USER_ID}/wears/${idOf(202)}/full.webp`, `${USER_ID}/wears/${idOf(202)}/thumb.webp`]));
+    expect(signedPaths.some((path) => path.includes(idOf(201)))).toBe(false);
+  });
+
+  test('exports the notification preferences without the push token', async () => {
+    const { fetch: fetchFn, calls } = fakeFetch(world());
+
+    const response = await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW });
+
+    const text = await response.text();
+    expect(text).not.toContain('ExponentPushToken');
+    const read = calls.find(({ url }) => url.pathname === '/rest/v1/push_tokens');
+    expect(read?.url.searchParams.get('select')?.split(',')).not.toContain('token');
   });
 
   test('reads the rows with the caller token and signs only paths under the caller, for 7 days, with the service role', async () => {
@@ -200,6 +322,10 @@ describe('export-data', () => {
         garments: [...GARMENTS, FOREIGN.garment],
         outfits: [...OUTFITS, FOREIGN.outfit],
         wears: [FOREIGN.wear, ...WEARS],
+        dismissed_outfits: [FOREIGN.dismissed, ...DISMISSED],
+        planned_outfits: [FOREIGN.planned, ...PLANNED],
+        saved_trips: [...TRIPS, FOREIGN.trip],
+        push_tokens: [FOREIGN.push, ...PUSH],
       },
     });
     const { fetch: fetchFn, calls } = fakeFetch(state);
@@ -213,10 +339,15 @@ describe('export-data', () => {
     const body = JSON.parse(text) as Export;
     expect(body.profile).toEqual(PROFILE);
     expect(body.garments).toEqual(GARMENTS);
+    expect(body.dismissedOutfits).toEqual(DISMISSED);
+    expect(body.plannedOutfits).toEqual(PLANNED);
+    expect(body.savedTrips).toEqual(TRIPS);
+    expect(body.pushPreferences).toEqual(PUSH_PREFERENCES);
     const signedPaths = calls
       .filter(({ url }) => url.pathname.startsWith('/storage/'))
       .flatMap(({ body: sent }) => (JSON.parse(sent) as { paths: string[] }).paths);
     expect(signedPaths.some((path) => path.includes(idOf(9)))).toBe(false);
+    expect(signedPaths.some((path) => path.includes(idOf(209)))).toBe(false);
   });
 
   test('pages through more than 1000 rows', async () => {
@@ -247,7 +378,11 @@ describe('export-data', () => {
   });
 
   test('answers a null profile and empty sections for a brand-new account, signing nothing', async () => {
-    const { fetch: fetchFn, calls } = fakeFetch(world({ tables: { profiles: [], garments: [], outfits: [], wears: [] } }));
+    const { fetch: fetchFn, calls } = fakeFetch(
+      world({
+        tables: { profiles: [], garments: [], outfits: [], wears: [], dismissed_outfits: [], planned_outfits: [], saved_trips: [], push_tokens: [], wishlist_items: [] },
+      }),
+    );
 
     const response = await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW });
 
@@ -258,12 +393,19 @@ describe('export-data', () => {
       garments: [],
       outfits: [],
       wears: [],
+      dismissedOutfits: [],
+      plannedOutfits: [],
+      savedTrips: [],
+      pushPreferences: [],
       photos: [],
+      wearPhotos: [],
+      wishlistItems: [],
+      wishlistPhotos: [],
     });
     expect(calls.some(({ url }) => url.pathname.startsWith('/storage/'))).toBe(false);
   });
 
-  test.each([['garments'], ['wears']] as const)('answers 500 when the %s read fails', async (table) => {
+  test.each([['garments'], ['wears'], ['dismissed_outfits'], ['planned_outfits'], ['saved_trips'], ['push_tokens'], ['wishlist_items']] as const)('answers 500 when the %s read fails', async (table) => {
     const { fetch: fetchFn } = fakeFetch(world({ failTable: table }));
 
     const response = await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW });

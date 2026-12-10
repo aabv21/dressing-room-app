@@ -1,25 +1,22 @@
-// integration/mockAnthropic.ts
-//
-// A stand-in for the Anthropic Messages API, so the local `extract-attributes` Edge Function can run
-// end to end without a real key. The local Edge Runtime points `ANTHROPIC_BASE_URL` at
-// `http://host.docker.internal:54499` (see `supabase/config.toml`), so this listens on every
-// interface, not only loopback: the request comes from inside a container.
+// Mock Anthropic Messages API for the local functions. It listens on every interface since the Edge
+// Runtime calls from a container (docs/local-stack.md#mock-claude).
 
 import { readFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
 
-/**
- * What the next `/v1/messages` calls get: a status and JSON body (sent after `delayMs`, if given),
- * or no answer at all.
- */
+/** What the next `/v1/messages` calls get: a status and JSON body (after `delayMs`, if given), or no answer. */
 export type MockReply = { status: number; body: unknown; delayMs?: number } | { hang: true };
 
 export type MockAnthropic = {
   /** Sets the reply for every following call, until changed again. */
   respondWith(next: MockReply): void;
+  /** Answers the next calls with these replies in order (a tool round, then the answer), then `respondWith`'s again. */
+  respondWithSequence(next: readonly MockReply[]): void;
   /** How many `POST /v1/messages` calls have arrived so far. */
   calls(): number;
+  /** Every `POST /v1/messages` body so far, parsed (null when it wasn't JSON). */
+  requests(): unknown[];
   close(): Promise<void>;
 };
 
@@ -32,18 +29,28 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
 
 export function startMockAnthropic(port = 54499): Promise<MockAnthropic> {
   let reply: MockReply = DEFAULT_REPLY;
+  let queue: MockReply[] = [];
   let callCount = 0;
+  const bodies: unknown[] = [];
 
   const server = createServer((request, response) => {
-    // Drain the body (the base64 photo) so the client never blocks on a full socket buffer.
-    request.resume();
+    // Read the whole body (a base64 photo, or a chat) so the client never blocks on a full socket buffer.
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
     request.on('end', () => {
       if (request.method !== 'POST' || request.url !== '/v1/messages') {
         sendJson(response, 404, { type: 'error', error: { type: 'not_found_error', message: 'not found' } });
         return;
       }
       callCount += 1;
-      const current = reply;
+      try {
+        bodies.push(JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown);
+      } catch {
+        bodies.push(null);
+      }
+      const current = queue.shift() ?? reply;
       if ('hang' in current) return;
       if (current.delayMs === undefined) {
         sendJson(response, current.status, current.body);
@@ -63,7 +70,11 @@ export function startMockAnthropic(port = 54499): Promise<MockAnthropic> {
         respondWith(next) {
           reply = next;
         },
+        respondWithSequence(next) {
+          queue = [...next];
+        },
         calls: () => callCount,
+        requests: () => [...bodies],
         close: () =>
           new Promise<void>((resolveClose, rejectClose) => {
             // Hung requests would otherwise keep `close()` waiting forever.
@@ -78,11 +89,7 @@ export function startMockAnthropic(port = 54499): Promise<MockAnthropic> {
   });
 }
 
-/**
- * `node integration/mockAnthropic.ts --serve <fixture>`: keeps the mock running for a manual
- * simulator check, answering every call with `supabase/functions/_shared/__tests__/fixtures/
- * claude-<fixture>.json` (e.g. `ok`, `low-confidence`). Stop it with Ctrl-C.
- */
+/** `node integration/mockAnthropic.ts --serve <fixture>`: answers every call with `claude-<fixture>.json` until Ctrl-C. */
 async function serveFromCli(argv: readonly string[]): Promise<void> {
   const fixture = argv[argv.indexOf('--serve') + 1];
   if (fixture === undefined || !/^[a-z-]+$/.test(fixture)) {
@@ -90,7 +97,6 @@ async function serveFromCli(argv: readonly string[]): Promise<void> {
   }
   const url = new URL(`../supabase/functions/_shared/__tests__/fixtures/claude-${fixture}.json`, import.meta.url);
   // The name is checked above and resolved inside the repo's fixtures folder.
-  // eslint-disable-next-line security/detect-non-literal-fs-filename
   const body: unknown = JSON.parse(await readFile(url, 'utf8'));
   const mock = await startMockAnthropic();
   mock.respondWith({ status: 200, body });

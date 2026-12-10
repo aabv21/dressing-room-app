@@ -1,21 +1,42 @@
-// The garment detail screen: edit any attribute, change the status, replace the photo, delete.
-// Rendered directly with the closet, queue, repository and profile seams mocked.
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+// The garment detail screen: edit any attribute, brand, size and notes, change the status, replace the
+// photo, delete; and its history (last worn, times worn, diary days, outfits it's in). Rendered
+// directly with the closet, queue, repository, history and profile seams mocked.
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { Alert, type AlertButton } from 'react-native';
 
 import GarmentDetailScreen from '../app/garment/[id]';
 import { usePendingPolling } from '../closet/ClosetProvider';
+import { garmentWearSummary } from '../closet/garmentWears';
 import { deleteGarment, updateGarment, type Garment } from '../closet/garmentRepository';
+import { I18nProvider } from '../i18n/I18nProvider';
+import { kvRemove, kvSet } from '../lib/kv';
+import { listSavedOutfits } from '../outfits/savedOutfits';
+import { plansKey } from '../planner/planCache';
 import { garment } from '../test/garmentFixture';
 
 const mockParams: { id: string } = { id: 'g-1' };
+// The latest `usePreventRemove` pair; `attemptRemove()` plays a back press, gesture or swipe (camera.test's pattern).
+let mockPreventRemoveCallback: ((options: { repeat: () => void }) => void) | undefined;
 jest.mock('expo-router', () => ({
-  router: { back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => true) },
+  router: { back: jest.fn(), replace: jest.fn(), push: jest.fn(), dismissTo: jest.fn(), canGoBack: jest.fn(() => true) },
   useLocalSearchParams: () => mockParams,
   useIsFocused: jest.fn(() => true),
+  usePreventRemove: (preventRemove: boolean, callback?: (options: { repeat: () => void }) => void) => {
+    mockPreventRemoveCallback = preventRemove ? callback : undefined;
+    return () => {
+      mockPreventRemoveCallback = undefined;
+    };
+  },
 }));
+
+/** A removal attempt; returns whether the screen blocked it. */
+function attemptRemove(repeat: () => void = jest.fn()): boolean {
+  if (mockPreventRemoveCallback === undefined) return false;
+  mockPreventRemoveCallback({ repeat });
+  return true;
+}
 
 const mockCloset: { garments: Garment[]; status: 'loading' | 'ready' | 'offline' } = { garments: [], status: 'ready' };
 const mockReplaceLocal = jest.fn();
@@ -60,6 +81,10 @@ jest.mock('../auth/AuthProvider', () => ({
   useAuth: () => ({ userId: 'user-1' }),
 }));
 
+jest.mock('../lib/localDate', () => ({ localDate: () => '2026-12-10' }));
+jest.mock('../closet/garmentWears', () => ({ garmentWearSummary: jest.fn() }));
+jest.mock('../outfits/savedOutfits', () => ({ listSavedOutfits: jest.fn() }));
+
 jest.mock('../profile/profileRepository', () => ({
   getProfile: jest.fn(() => Promise.resolve({ clothing_type: 'everything' })),
 }));
@@ -67,6 +92,8 @@ jest.mock('../profile/profileRepository', () => ({
 const mockedUpdateGarment = jest.mocked(updateGarment);
 const mockedDeleteGarment = jest.mocked(deleteGarment);
 const mockedCanGoBack = jest.mocked(router.canGoBack);
+const mockedSummary = jest.mocked(garmentWearSummary);
+const mockedSaved = jest.mocked(listSavedOutfits);
 
 function jeans(overrides: Partial<Garment> = {}): Garment {
   return garment({
@@ -98,6 +125,9 @@ beforeEach(() => {
   mockQueue.pending = 0;
   mockQueue.failed = 0;
   mockedCanGoBack.mockReturnValue(true);
+  mockedSummary.mockResolvedValue({ days: [], thisMonth: 0 });
+  mockedSaved.mockResolvedValue([]);
+  kvRemove(plansKey('user-1'));
 });
 
 async function renderDetail(): Promise<void> {
@@ -118,7 +148,7 @@ function confirmEveryAlert(): jest.SpyInstance {
 test('shows the garment: title, full photo cached by version, wear count and status', async () => {
   await renderDetail();
 
-  expect(screen.getByRole('header', { name: 'JEANS' })).toBeOnTheScreen();
+  expect(screen.getByRole('header', { name: 'Jeans' })).toBeOnTheScreen();
   expect(screen.getByLabelText('Garment photo').props.source).toEqual([
     expect.objectContaining({ uri: 'https://signed/user-1/g-1/full.webp', cacheKey: 'g-1:full:2' }),
   ]);
@@ -190,6 +220,51 @@ test('a status that fails to save reverts and shows the message', async () => {
   expect(mockReplaceLocal).not.toHaveBeenCalled();
 });
 
+test('the "Use in suggestions" switch is on by default and saves suggest at once', async () => {
+  mockedUpdateGarment.mockResolvedValue({ ok: true });
+  await renderDetail();
+
+  const toggle = screen.getByRole('switch', { name: 'Use in suggestions' });
+  expect(toggle).toBeChecked();
+  await fireEvent(toggle, 'valueChange', false);
+
+  expect(mockedUpdateGarment).toHaveBeenCalledWith('g-1', { suggest: false });
+  await waitFor(() => {
+    expect(mockReplaceLocal).toHaveBeenCalledWith({ ...jeans(), suggest: false });
+  });
+  expect(screen.getByRole('switch', { name: 'Use in suggestions' })).not.toBeChecked();
+});
+
+test('a row cached by an older build (no suggest field) shows the switch on', async () => {
+  mockCloset.garments = [{ ...jeans(), suggest: undefined } as unknown as Garment];
+  await renderDetail();
+
+  expect(screen.getByRole('switch', { name: 'Use in suggestions' })).toBeChecked();
+});
+
+test('a garment taken out of suggestions can be put back', async () => {
+  mockCloset.garments = [jeans({ suggest: false })];
+  mockedUpdateGarment.mockResolvedValue({ ok: true });
+  await renderDetail();
+
+  const toggle = screen.getByRole('switch', { name: 'Use in suggestions' });
+  expect(toggle).not.toBeChecked();
+  await fireEvent(toggle, 'valueChange', true);
+
+  expect(mockedUpdateGarment).toHaveBeenCalledWith('g-1', { suggest: true });
+});
+
+test('a suggestions switch that fails to save reverts and shows the message', async () => {
+  mockedUpdateGarment.mockResolvedValue({ ok: false, error: 'network' });
+  await renderDetail();
+
+  await fireEvent(screen.getByRole('switch', { name: 'Use in suggestions' }), 'valueChange', false);
+
+  expect(await screen.findByText(NETWORK_ERROR)).toBeOnTheScreen();
+  expect(screen.getByRole('switch', { name: 'Use in suggestions' })).toBeChecked();
+  expect(mockReplaceLocal).not.toHaveBeenCalled();
+});
+
 test('the selected status can not be cleared', async () => {
   await renderDetail();
 
@@ -249,7 +324,7 @@ test('a failed delete keeps the screen and shows the message', async () => {
   await fireEvent.press(screen.getByRole('button', { name: 'Delete garment' }));
 
   expect(await screen.findByText("Couldn't delete. Check your internet and try again.")).toBeOnTheScreen();
-  expect(screen.getByRole('header', { name: 'JEANS' })).toBeOnTheScreen();
+  expect(screen.getByRole('header', { name: 'Jeans' })).toBeOnTheScreen();
   expect(mockRemoveLocal).not.toHaveBeenCalled();
   expect(router.back).not.toHaveBeenCalled();
   alert.mockRestore();
@@ -547,5 +622,313 @@ describe('donated: not offered by the status picker', () => {
     expect(screen.getByText('Donated')).toBeOnTheScreen();
     expect(screen.queryByRole('radio', { name: 'Available' })).not.toBeOnTheScreen();
     expect(screen.queryByRole('radiogroup', { name: 'Status' })).not.toBeOnTheScreen();
+  });
+});
+
+describe('leaving with unsaved edits', () => {
+  test('an unchanged garment leaves without asking', async () => {
+    await renderDetail();
+    expect(attemptRemove()).toBe(false);
+  });
+
+  test('asks first: Keep editing stays, Discard leaves', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await renderDetail();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Striped' }));
+
+    const repeat = jest.fn();
+    expect(attemptRemove(repeat)).toBe(true);
+    expect(alert).toHaveBeenCalledWith('Discard your changes?', expect.any(String), expect.any(Array));
+    const buttons = alert.mock.calls[0]?.[2] ?? [];
+    buttons.find((button) => button.style === 'cancel')?.onPress?.();
+    expect(repeat).not.toHaveBeenCalled();
+    expect(buttons.find((button) => button.style === 'cancel')?.text).toBe('Keep editing');
+    buttons.find((button) => button.style === 'destructive')?.onPress?.();
+    expect(repeat).toHaveBeenCalledTimes(1);
+    alert.mockRestore();
+  });
+
+  test('a delete turns the guard off, so leaving after it never asks', async () => {
+    const alert = confirmEveryAlert();
+    let finish: (result: { ok: true }) => void = () => undefined;
+    mockedDeleteGarment.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await renderDetail();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Striped' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete garment' }));
+
+    expect(attemptRemove()).toBe(false);
+    finish({ ok: true });
+    await waitFor(() => {
+      expect(router.back).toHaveBeenCalled();
+    });
+    alert.mockRestore();
+  });
+});
+
+describe('price and cost per wear', () => {
+  test('a priced garment shows its price, its currency and the cost per wear', async () => {
+    mockCloset.garments = [jeans({ price: 30, currency: 'USD', wear_count: 12 })];
+    await renderDetail();
+
+    expect(screen.getByLabelText('Price')).toHaveDisplayValue('30');
+    expect(screen.getByRole('radio', { name: 'USD' })).toBeChecked();
+    expect(screen.getByText('Cost per wear: $2.50 after 12 wears')).toBeOnTheScreen();
+  });
+
+  test('a row cached by an older build (no price fields) shows an empty price and no cost per wear', async () => {
+    mockCloset.garments = [{ ...jeans(), price: undefined, currency: undefined } as unknown as Garment];
+    await renderDetail();
+
+    expect(screen.getByLabelText('Price')).toHaveDisplayValue('');
+    expect(screen.queryByText(/^Cost per wear/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  test('a never-worn priced garment costs its price per wear', async () => {
+    mockCloset.garments = [jeans({ price: 30, currency: 'USD', wear_count: 0 })];
+    await renderDetail();
+
+    expect(screen.getByText('Cost per wear: $30.00, never worn')).toBeOnTheScreen();
+  });
+
+  test('an unpriced garment shows no cost per wear and offers the common currencies', async () => {
+    await renderDetail();
+
+    expect(screen.queryByText(/^Cost per wear/)).toBeNull();
+    for (const code of ['USD', 'COP', 'MXN', 'EUR', 'VES', 'ARS', 'CLP', 'PEN', 'BRL']) {
+      expect(screen.getByRole('radio', { name: code })).toBeOnTheScreen();
+    }
+  });
+
+  test("Save sends a typed price with the device's currency", async () => {
+    mockedUpdateGarment.mockResolvedValue({ ok: true });
+    await renderDetail();
+
+    await fireEvent.changeText(screen.getByLabelText('Price'), '49,90');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(mockReplaceLocal).toHaveBeenCalledWith({ ...jeans(), price: 49.9, currency: 'USD' });
+    });
+    expect(mockedUpdateGarment).toHaveBeenCalledWith('g-1', { price: 49.9, currency: 'USD' });
+  });
+
+  test('a picked currency is saved with the price', async () => {
+    mockedUpdateGarment.mockResolvedValue({ ok: true });
+    await renderDetail();
+
+    await fireEvent.changeText(screen.getByLabelText('Price'), '120.000');
+    await fireEvent.press(screen.getByRole('radio', { name: 'COP' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(mockedUpdateGarment).toHaveBeenCalledWith('g-1', { price: 120000, currency: 'COP' });
+    });
+  });
+
+  test('changing only the currency of a priced garment saves both', async () => {
+    mockedUpdateGarment.mockResolvedValue({ ok: true });
+    mockCloset.garments = [jeans({ price: 30, currency: 'USD' })];
+    await renderDetail();
+
+    await fireEvent.press(screen.getByRole('radio', { name: 'EUR' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(mockedUpdateGarment).toHaveBeenCalledWith('g-1', { price: 30, currency: 'EUR' });
+    });
+  });
+
+  test('clearing the price clears the currency too', async () => {
+    mockedUpdateGarment.mockResolvedValue({ ok: true });
+    mockCloset.garments = [jeans({ price: 30, currency: 'USD' })];
+    await renderDetail();
+
+    await fireEvent.changeText(screen.getByLabelText('Price'), '');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(mockedUpdateGarment).toHaveBeenCalledWith('g-1', { price: null, currency: null });
+    });
+  });
+
+  test('picking a currency with no price has nothing to save', async () => {
+    await renderDetail();
+
+    await fireEvent.press(screen.getByRole('radio', { name: 'COP' }));
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  test('a price that is not a number disables Save and says why', async () => {
+    await renderDetail();
+
+    await fireEvent.changeText(screen.getByLabelText('Price'), '12a');
+
+    expect(screen.getByText('Enter a price like 49.90.')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  test('a typed price counts as an unsaved edit', async () => {
+    await renderDetail();
+    expect(attemptRemove()).toBe(false);
+
+    await fireEvent.changeText(screen.getByLabelText('Price'), '10');
+
+    expect(attemptRemove()).toBe(true);
+  });
+
+  test('in Spanish: the field, the decimal comma and the cost per wear', async () => {
+    kvSet('locale-preference', 'es');
+    mockCloset.garments = [jeans({ price: 30, currency: 'USD', wear_count: 12 })];
+    try {
+      await render(
+        <I18nProvider>
+          <GarmentDetailScreen />
+        </I18nProvider>,
+      );
+      expect(await screen.findByLabelText('Precio')).toHaveDisplayValue('30');
+      expect(screen.getByText(/^Costo por uso: 2,50\sUS\$ tras 12 usos$/)).toBeOnTheScreen();
+
+      await fireEvent.changeText(screen.getByLabelText('Precio'), 'abc');
+      expect(screen.getByText('Escribe un precio como 49,90.')).toBeOnTheScreen();
+    } finally {
+      kvSet('locale-preference', 'system');
+    }
+  });
+});
+
+describe('the history: last worn, times worn, diary days and outfits', () => {
+  const worn = { wear_count: 30, last_worn_at: '2026-12-07T00:00:00+00:00' };
+
+  test('shows when it was last worn, this month and all time, its diary days and the outfits it is in', async () => {
+    mockCloset.garments = [jeans(worn)];
+    mockedSummary.mockResolvedValue({ days: ['2026-12-07', '2026-12-03'], thisMonth: 14 });
+    mockedSaved.mockResolvedValue([{ id: 'o-1', savedAt: '2026-12-03T15:00:00Z', score: null, garmentIds: ['g-1', 'g-2'], name: null, occasion: null }]);
+    kvSet(plansKey('user-1'), JSON.stringify([{ id: 'p-1', day: '2026-12-11', garmentIds: ['g-1', 'g-3'], occasion: null }]));
+    await renderDetail();
+
+    expect(screen.getByText('3 days ago · December 7')).toBeOnTheScreen();
+    expect(screen.getByText('All time: 30 wears')).toBeOnTheScreen();
+    expect(await screen.findByText('This month: 14 wears')).toBeOnTheScreen();
+    expect(mockedSummary).toHaveBeenCalledWith('g-1', '2026-12-01');
+    const history = screen.getByTestId('garment-history');
+    expect(within(history).getAllByRole('button').map((row) => row.props.accessibilityLabel as string)).toEqual([
+      'Monday, December 7',
+      'Thursday, December 3',
+    ]);
+    const outfits = await screen.findByTestId('garment-outfits');
+    expect(await within(outfits).findByRole('button', { name: 'Saved December 3' })).toBeOnTheScreen();
+    expect(within(outfits).getAllByRole('button').map((row) => row.props.accessibilityLabel as string)).toEqual([
+      'Planned for Fri, Dec 11',
+      'Saved December 3',
+    ]);
+  });
+
+  test('a diary day opens the Diary on it; a planned day the planner; a saved outfit the Saved list', async () => {
+    mockCloset.garments = [jeans(worn)];
+    mockedSummary.mockResolvedValue({ days: ['2026-12-07'], thisMonth: 1 });
+    mockedSaved.mockResolvedValue([{ id: 'o-1', savedAt: '2026-12-03T15:00:00Z', score: null, garmentIds: ['g-1', 'g-2'], name: null, occasion: null }]);
+    kvSet(plansKey('user-1'), JSON.stringify([{ id: 'p-1', day: '2026-12-11', garmentIds: ['g-1', 'g-3'], occasion: null }]));
+    await renderDetail();
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Monday, December 7' }));
+    expect(router.dismissTo).toHaveBeenCalledWith({ pathname: '/closet', params: { segment: 'diary', day: '2026-12-07' } });
+    await fireEvent.press(screen.getByRole('button', { name: 'Planned for Fri, Dec 11' }));
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/plan', params: { day: '2026-12-11' } });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Saved December 3' }));
+    expect(router.dismissTo).toHaveBeenCalledWith({ pathname: '/closet', params: { segment: 'saved' } });
+  });
+
+  test.each([
+    ['2026-12-10T00:00:00+00:00', 'Today · December 10'],
+    ['2026-12-09T00:00:00+00:00', 'Yesterday · December 9'],
+  ])('last worn %s reads "%s"', async (lastWornAt, text) => {
+    mockCloset.garments = [jeans({ wear_count: 4, last_worn_at: lastWornAt })];
+    await renderDetail();
+
+    expect(screen.getByText(text)).toBeOnTheScreen();
+  });
+
+  test('a never-worn piece says so, with nothing in the diary or in an outfit', async () => {
+    mockCloset.garments = [jeans({ wear_count: 0, last_worn_at: null })];
+    await renderDetail();
+
+    expect(screen.getByText('All time: never worn')).toBeOnTheScreen();
+    expect(await screen.findByText('Not in your diary yet.')).toBeOnTheScreen();
+    expect(await screen.findByText('Not in a saved or planned outfit yet.')).toBeOnTheScreen();
+  });
+
+  test('offline, the diary days say they could not load', async () => {
+    mockedSummary.mockRejectedValue(new Error('offline'));
+    await renderDetail();
+
+    expect(await screen.findByText("Couldn't load the wear history. Check your internet.")).toBeOnTheScreen();
+  });
+});
+
+describe('brand, size and notes', () => {
+  test('show the stored values, with their length limits', async () => {
+    mockCloset.garments = [jeans({ brand: 'Levi’s', size: '32x34', notes: 'Hem taken up' })];
+    await renderDetail();
+
+    expect(screen.getByLabelText('Brand')).toHaveProp('value', 'Levi’s');
+    expect(screen.getByLabelText('Brand')).toHaveProp('maxLength', 60);
+    expect(screen.getByLabelText('Size')).toHaveProp('value', '32x34');
+    expect(screen.getByLabelText('Size')).toHaveProp('maxLength', 20);
+    expect(screen.getByLabelText('Notes')).toHaveProp('value', 'Hem taken up');
+    expect(screen.getByLabelText('Notes')).toHaveProp('maxLength', 500);
+    expect(screen.getByLabelText('Notes')).toHaveProp('multiline', true);
+  });
+
+  test('Save sends them trimmed, and a cleared field as null', async () => {
+    mockCloset.garments = [jeans({ notes: 'Hem taken up' })];
+    mockedUpdateGarment.mockResolvedValue({ ok: true });
+    await renderDetail();
+
+    await fireEvent.changeText(screen.getByLabelText('Brand'), '  Zara ');
+    await fireEvent.changeText(screen.getByLabelText('Size'), 'M');
+    await fireEvent.changeText(screen.getByLabelText('Notes'), '   ');
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(mockReplaceLocal).toHaveBeenCalledWith({ ...jeans({ notes: 'Hem taken up' }), brand: 'Zara', size: 'M', notes: null });
+    });
+    expect(mockedUpdateGarment).toHaveBeenCalledWith('g-1', { brand: 'Zara', size: 'M', notes: null });
+  });
+
+  test('typing the stored value again (or only spaces around it) has nothing to save', async () => {
+    mockCloset.garments = [jeans({ brand: 'Zara' })];
+    await renderDetail();
+
+    await fireEvent.changeText(screen.getByLabelText('Brand'), ' Zara ');
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+});
+
+describe('selling the piece', () => {
+  test('Sell it opens its listing', async () => {
+    await renderDetail();
+    await fireEvent.press(screen.getByRole('button', { name: 'Sell it' }));
+    expect(router.push).toHaveBeenCalledWith('/sell/g-1');
+  });
+
+  test('a sold piece says so and can\'t be sold again', async () => {
+    mockCloset.garments = [jeans({ status: 'donated', sold: true })];
+    await renderDetail();
+    expect(screen.getByText('Sold')).toBeOnTheScreen();
+    expect(screen.queryByText('Donated')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sell it' })).toBeNull();
+  });
+
+  test('a piece still being read waits: a draft needs its attributes', async () => {
+    mockCloset.garments = [jeans({ extraction_status: 'pending', reviewed_at: null, created_at: new Date().toISOString() })];
+    await renderDetail();
+    expect(screen.getByRole('button', { name: 'Sell it' })).toBeDisabled();
   });
 });

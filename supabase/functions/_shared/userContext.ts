@@ -1,14 +1,11 @@
-// What the user-called functions share: who is calling, the caller's profile and garments (read
-// with the caller's own token, so RLS applies), today's weather (cached per location and UTC hour),
-// the daily quota, the result caches (service role), the Jev and Claude calls with their timeouts,
-// and a concurrency-limited map. The account functions (`apple-token`, `delete-account`,
-// `export-data`) use only the caller and the PostgREST helpers, with `SupabaseEnv`.
-//
-// Runtime-neutral: every effect goes through the injected `fetch`, and only web-standard globals
-// (`crypto.subtle`, `atob`, `TextEncoder`, `AbortController`) are used, so Jest drives it under
-// Node and the Edge Functions run it under Deno.
+// Shared by the user-called functions: profile and garments (caller's token, so RLS applies),
+// weather (cached per location and UTC hour), quota, result caches (service role), model calls.
 
 import {
+  AGE_GROUPS,
+  type AgeGroup,
+  BODY_TYPES,
+  type BodyType,
   type ClothingType,
   GARMENT_CATEGORIES,
   GARMENT_COLORS,
@@ -18,14 +15,14 @@ import {
   type Season,
   SEASONS,
   slotOf,
+  type Style,
+  STYLES,
 } from './catalog.ts';
-import { isRecord } from './extraction.ts';
+import type { ClaudeEnv, GeocodingEnv, JevEnv, ServiceEnv, SupabaseEnv, WeatherEnv } from './env.ts';
+import { isRecord, UUID } from './guards.ts';
+import { fetchWithDeadline, userIdFromJwt } from './http.ts';
 import type { GarmentStatus, RuleGarment } from './outfitRules.ts';
 import {
-  AGE_GROUPS,
-  type AgeGroup,
-  BODY_TYPES,
-  type BodyType,
   buildJevRequest,
   composeRating,
   heightBucket,
@@ -35,8 +32,6 @@ import {
   type RatingLabel,
   RATING_LEVELS,
   type RatingState,
-  type Style,
-  STYLES,
 } from './rating.ts';
 import {
   forecastUrl,
@@ -44,25 +39,11 @@ import {
   locationKey,
   parseForecast,
   parseGeocode,
+  parsePlace,
   type WeatherBand,
   type WeatherCondition,
   type WeatherSummary,
 } from './weather.ts';
-
-export type FnEnv = {
-  supabaseUrl: string;
-  anonKey: string;
-  serviceRoleKey: string;
-  typesafeApiKey: string;
-  typesafeBaseUrl: string;
-  anthropicApiKey: string;
-  anthropicBaseUrl: string;
-  openMeteoUrl: string;
-  geocodingUrl: string;
-};
-
-/** The part of `FnEnv` every function has: the project URL and its two keys. */
-export type SupabaseEnv = Pick<FnEnv, 'supabaseUrl' | 'anonKey' | 'serviceRoleKey'>;
 
 type FetchFn = typeof fetch;
 
@@ -71,47 +52,18 @@ export const CLAUDE_TIMEOUT_MS = 20_000;
 export const WEATHER_TIMEOUT_MS = 5_000;
 /** Every PostgREST call; the database answers in milliseconds, so this only bounds a hung connection. */
 export const POSTGREST_TIMEOUT_MS = 8_000;
-/** At most this many Jev requests at once per function invocation. */
+/** Per function invocation. */
 export const MAX_CONCURRENT_JEV = 5;
 const ANTHROPIC_VERSION = '2023-06-01';
 
-export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** A real calendar date written `YYYY-MM-DD` (the client's local day, as the functions take it). */
+/** A real calendar date written `YYYY-MM-DD` from year 0001 on (Postgres has no year 0). */
 export function isIsoDate(value: unknown): value is string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false;
   const parsed = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
-/** A PostgREST or RPC call answered with something other than success. */
 export class UpstreamError extends Error {}
-
-const trimSlash = (url: string): string => url.replace(/\/+$/, '');
-
-// --- Caller ------------------------------------------------------------------------------------
-
-/**
- * The `sub` of the bearer token, without verifying the signature: with `verify_jwt` on, the
- * gateway has already verified it before the function runs. Null for anything that isn't a
- * bearer JWT whose `sub` is a uuid (the anon and service-role keys have no `sub`).
- */
-export function userIdFromJwt(authHeader: string | null): string | null {
-  if (authHeader === null) return null;
-  const [scheme, jwt, ...rest] = authHeader.trim().split(/\s+/);
-  if (scheme?.toLowerCase() !== 'bearer' || jwt === undefined || rest.length > 0) return null;
-  const [, payload] = jwt.split('.');
-  if (payload === undefined || payload === '') return null;
-  try {
-    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
-    const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='));
-    const claims: unknown = JSON.parse(new TextDecoder().decode(Uint8Array.from(binary, (char) => char.charCodeAt(0))));
-    if (!isRecord(claims) || typeof claims.sub !== 'string' || !UUID.test(claims.sub)) return null;
-    return claims.sub.toLowerCase();
-  } catch {
-    return null;
-  }
-}
 
 // --- PostgREST ---------------------------------------------------------------------------------
 
@@ -121,32 +73,15 @@ export function userHeaders(env: SupabaseEnv, auth: string): Record<string, stri
 }
 
 /** Headers for a request made with the service role, which bypasses RLS. */
-export function serviceHeaders(env: Pick<SupabaseEnv, 'serviceRoleKey'>): Record<string, string> {
+export function serviceHeaders(env: Pick<ServiceEnv, 'serviceRoleKey'>): Record<string, string> {
   return { apikey: env.serviceRoleKey, authorization: `Bearer ${env.serviceRoleKey}` };
 }
 
-/**
- * Runs one PostgREST call (the request and reading its body) under `POSTGREST_TIMEOUT_MS`, so a hung
- * database connection can't hold a function to its wall clock; the abort rejects the call.
- */
-async function withDeadline<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, POSTGREST_TIMEOUT_MS);
-  try {
-    return await run(controller.signal);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-export function restJson(fetchFn: FetchFn, url: string, init: RequestInit): Promise<unknown> {
-  return withDeadline(async (signal) => {
-    const response = await fetchFn(url, { ...init, signal });
-    if (!response.ok) throw new UpstreamError(`HTTP ${String(response.status)}`);
-    return (await response.json()) as unknown;
-  });
+/** One call's JSON answer, bounded by `timeoutMs` (a hung connection can't hold the function); throws on non-2xx. */
+export async function restJson(fetchFn: FetchFn, url: string, init: RequestInit, timeoutMs = POSTGREST_TIMEOUT_MS): Promise<unknown> {
+  const response = await fetchWithDeadline(fetchFn, url, init, timeoutMs);
+  if (!response.ok) throw new UpstreamError(`HTTP ${String(response.status)}`);
+  return (await response.json()) as unknown;
 }
 
 export async function restRows(fetchFn: FetchFn, url: string, headers: Record<string, string>): Promise<unknown[]> {
@@ -155,16 +90,18 @@ export async function restRows(fetchFn: FetchFn, url: string, headers: Record<st
   return rows as unknown[];
 }
 
-/** POST with `Prefer: resolution=merge-duplicates`: an insert that updates the row on a primary-key conflict. */
+/** An insert that updates the row on a primary-key conflict. */
 export async function upsert(
-  env: SupabaseEnv,
+  env: ServiceEnv,
   fetchFn: FetchFn,
   table: string,
   row: Record<string, unknown>,
 ): Promise<boolean> {
   try {
-    const response = await withDeadline((signal) =>
-      fetchFn(`${env.supabaseUrl}/rest/v1/${table}`, {
+    const response = await fetchWithDeadline(
+      fetchFn,
+      `${env.supabaseUrl}/rest/v1/${table}`,
+      {
         method: 'POST',
         headers: {
           ...serviceHeaders(env),
@@ -172,8 +109,8 @@ export async function upsert(
           prefer: 'resolution=merge-duplicates,return=minimal',
         },
         body: JSON.stringify(row),
-        signal,
-      }),
+      },
+      POSTGREST_TIMEOUT_MS,
     );
     return response.ok;
   } catch {
@@ -208,9 +145,8 @@ export type ProfileRow = {
 export const PROFILE_COLUMNS = 'clothing_type,body_type,height_cm,age_group,styles,city_name,city_lat,city_lon,updated_at';
 
 /**
- * The profile fields an outfit result depends on, for the cache keys. `updated_at` would move with
- * any profile save (a language toggle included) and throw away cached results that still hold,
- * whose recompute spends quota; the city's name only labels the weather, so it's left out too.
+ * The profile fields an outfit result depends on, for the cache keys: not `updated_at` (a language
+ * toggle would throw away results and spend quota) nor the city name (it only labels the weather).
  */
 export function profileIdentity(profile: ProfileRow | null): string {
   if (profile === null) return 'null';
@@ -241,8 +177,8 @@ export function profileFrom(row: Record<string, unknown>): ProfileRow {
   };
 }
 
-/** The caller's profile, read with the caller's token; null when the row doesn't exist. */
-export async function loadProfile(env: FnEnv, fetchFn: FetchFn, auth: string): Promise<ProfileRow | null> {
+/** Null when the row doesn't exist. */
+export async function loadProfile(env: SupabaseEnv, fetchFn: FetchFn, auth: string): Promise<ProfileRow | null> {
   const userId = userIdFromJwt(auth);
   if (userId === null) return null;
   const rows = await restRows(
@@ -256,7 +192,8 @@ export async function loadProfile(env: FnEnv, fetchFn: FetchFn, auth: string): P
 
 // --- Garments ----------------------------------------------------------------------------------
 
-export const GARMENT_COLUMNS = 'id,category,colors,pattern,formality,seasons,warmth,fit,status,last_worn_at,updated_at,pinned_on';
+export const GARMENT_COLUMNS =
+  'id,category,colors,pattern,formality,seasons,warmth,fit,status,last_worn_at,wear_count,suggest,updated_at,pinned_on';
 const GARMENT_STATUSES = ['available', 'laundry', 'lent', 'donated'] as const satisfies readonly GarmentStatus[];
 
 /** `pinned_on`, read as a plain `YYYY-MM-DD` the way the lucky-list cache key and request dates are compared. */
@@ -279,17 +216,17 @@ export function garmentFrom(row: unknown): RuleGarment {
     fit: oneOf(GARMENT_FITS, row.fit),
     status,
     last_worn_at: stringOrNull(row.last_worn_at),
+    wear_count: typeof row.wear_count === 'number' && Number.isInteger(row.wear_count) && row.wear_count > 0 ? row.wear_count : 0,
+    // Only an explicit false opts out: the column is `not null default true`.
+    suggest: row.suggest !== false,
     updated_at: row.updated_at,
     pinned_on: pinnedOnOf(row.pinned_on),
   };
 }
 
-/**
- * The caller's garments (only `ids` when given), read with the caller's token: RLS hides other
- * users' garments, so a foreign or deleted id is simply absent from the result.
- */
+/** The caller's garments (only `ids` when given); RLS drops a foreign or deleted id silently. */
 export async function loadGarments(
-  env: FnEnv,
+  env: SupabaseEnv,
   fetchFn: FetchFn,
   auth: string,
   ids?: readonly string[],
@@ -302,6 +239,26 @@ export async function loadGarments(
     userHeaders(env, auth),
   );
   return rows.map(garmentFrom);
+}
+
+/** PostgREST's `max_rows` (1000 here); paging by the rows received reads all under a smaller hosted cap too. */
+export const DISMISSED_PAGE = 1000;
+
+/**
+ * The caller's dismissed outfit keys (sorted garment ids joined by commas), read under RLS page by
+ * page until an empty one, as export-data reads its tables; a failed page throws.
+ */
+export async function loadDismissed(env: SupabaseEnv, fetchFn: FetchFn, auth: string): Promise<Set<string>> {
+  const keys = new Set<string>();
+  const base = `${env.supabaseUrl}/rest/v1/dismissed_outfits?select=outfit_key&order=outfit_key&limit=${String(DISMISSED_PAGE)}`;
+  for (let offset = 0; ; ) {
+    const page = await restRows(fetchFn, `${base}&offset=${String(offset)}`, userHeaders(env, auth));
+    if (page.length === 0) return keys;
+    for (const row of page) {
+      if (isRecord(row) && typeof row.outfit_key === 'string') keys.add(row.outfit_key);
+    }
+    offset += page.length;
+  }
 }
 
 // --- Weather -----------------------------------------------------------------------------------
@@ -339,7 +296,7 @@ function cachedWeatherFrom(payload: unknown): { weather: WeatherSummary; lat: nu
 }
 
 async function readWeatherCache(
-  env: FnEnv,
+  env: ServiceEnv,
   fetchFn: FetchFn,
   key: string,
   hour: string,
@@ -357,120 +314,131 @@ async function readWeatherCache(
   }
 }
 
-/** GET a JSON body with a timeout; null on a non-2xx answer, a network error or the timeout. */
+/** Null on a non-2xx answer, a network error or the timeout. */
 async function fetchJson(fetchFn: FetchFn, url: string, init: RequestInit, timeoutMs: number): Promise<unknown> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, timeoutMs);
   try {
-    const response = await fetchFn(url, { ...init, signal: controller.signal });
+    const response = await fetchWithDeadline(fetchFn, url, init, timeoutMs);
     if (!response.ok) return null;
     return (await response.json()) as unknown;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
+/** A typed city's latitude from Open-Meteo's geocoding, or null when it can't be found or the call fails. */
+export async function geocodedLatitude(env: GeocodingEnv, fetchFn: FetchFn, cityName: string): Promise<number | null> {
+  try {
+    const body = await fetchJson(fetchFn, geocodeUrl(`${env.geocodingUrl}/v1/search`, cityName.trim()), {}, WEATHER_TIMEOUT_MS);
+    return parseGeocode(body)?.lat ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export type Place = { lat: number; lon: number; name: string; country: string | null };
+
 /**
- * Today's weather at the profile's city plus the latitude the season's hemisphere comes from
- * (the profile's, else the geocoded one; null when unknown). Reads `weather_cache` for the
- * current UTC hour first; on a miss it geocodes a city without coordinates, fetches the forecast
- * and upserts the cache (best effort: a failed write still returns the weather). No city, a
- * city that can't be geocoded, or any Open-Meteo failure gives `weather: null`, never a throw.
+ * A typed city's best match with its name in `language`: `not_found` when the geocoder answers with
+ * no result, `failed` on an error status, a network error or the timeout.
+ */
+export async function geocodePlace(
+  env: GeocodingEnv,
+  fetchFn: FetchFn,
+  cityName: string,
+  language: string,
+): Promise<Place | 'not_found' | 'failed'> {
+  const body = await fetchJson(fetchFn, geocodeUrl(`${env.geocodingUrl}/v1/search`, cityName.trim(), language), {}, WEATHER_TIMEOUT_MS);
+  if (body === null) return 'failed';
+  return parsePlace(body) ?? 'not_found';
+}
+
+/**
+ * Today's weather plus the season's latitude (the profile's, else geocoded), via `weather_cache`
+ * for the UTC hour (a failed cache write still returns the weather). No city, no geocode or any
+ * Open-Meteo failure gives `weather: null`, never a throw; `failed` says a call errored, timed out
+ * or answered unreadably (worth retrying soon), not that the city is unknown or unset.
  */
 export async function getLocalWeather(
-  env: FnEnv,
+  env: ServiceEnv & WeatherEnv,
   fetchFn: FetchFn,
   profile: WeatherProfile,
   now: Date = new Date(),
-): Promise<{ weather: WeatherSummary | null; lat: number | null }> {
+): Promise<{ weather: WeatherSummary | null; lat: number | null; failed: boolean }> {
   let lat = profile.city_lat;
   const key = locationKey({ name: profile.city_name, lat: profile.city_lat, lon: profile.city_lon });
-  if (key === null) return { weather: null, lat };
+  if (key === null) return { weather: null, lat, failed: false };
   try {
     const hour = utcHour(now);
     const cached = await readWeatherCache(env, fetchFn, key, hour);
-    if (cached !== null) return { weather: cached.weather, lat: lat ?? cached.lat };
+    if (cached !== null) return { weather: cached.weather, lat: lat ?? cached.lat, failed: false };
 
     let coords = profile.city_lat !== null && profile.city_lon !== null ? { lat: profile.city_lat, lon: profile.city_lon } : null;
     if (coords === null && profile.city_name !== null) {
       const body = await fetchJson(
         fetchFn,
-        geocodeUrl(`${trimSlash(env.geocodingUrl)}/v1/search`, profile.city_name.trim()),
+        geocodeUrl(`${env.geocodingUrl}/v1/search`, profile.city_name.trim()),
         {},
         WEATHER_TIMEOUT_MS,
       );
+      if (body === null) return { weather: null, lat, failed: true };
       coords = parseGeocode(body);
     }
-    if (coords === null) return { weather: null, lat };
+    if (coords === null) return { weather: null, lat, failed: false };
     lat = coords.lat;
 
     const forecast = await fetchJson(
       fetchFn,
-      forecastUrl(`${trimSlash(env.openMeteoUrl)}/v1/forecast`, coords.lat, coords.lon),
+      forecastUrl(`${env.openMeteoUrl}/v1/forecast`, coords.lat, coords.lon),
       {},
       WEATHER_TIMEOUT_MS,
     );
     const weather = parseForecast(forecast);
-    if (weather === null) return { weather: null, lat };
+    if (weather === null) return { weather: null, lat, failed: true };
 
     await upsert(env, fetchFn, 'weather_cache', {
       location_key: key,
       hour,
       payload: { weather, lat: coords.lat, lon: coords.lon },
     });
-    return { weather, lat };
+    return { weather, lat, failed: false };
   } catch {
-    return { weather: null, lat };
+    return { weather: null, lat, failed: true };
   }
-}
-
-/** `getLocalWeather` without the latitude. */
-export async function getWeather(
-  env: FnEnv,
-  fetchFn: FetchFn,
-  profile: WeatherProfile,
-  now: Date = new Date(),
-): Promise<WeatherSummary | null> {
-  return (await getLocalWeather(env, fetchFn, profile, now)).weather;
 }
 
 // --- Quota and result caches -------------------------------------------------------------------
 
 /**
- * `public.consume_quota` for the caller; throws when the RPC itself fails.
- * NOTE: two identical requests that both miss the cache at once both spend quota and both call the
- * model (a double tap the app's busy locks already prevent). Upgrade path: an advisory lock on the
- * cache key around the miss.
+ * `public.consume_quota` on `day`, the app's local day (the database falls back to the UTC day when
+ * it's over a day off or null), against the limit stored in `public.quota_limits`; throws when the RPC
+ * fails. The app's busy locks stop double taps.
+ * NOTE: concurrent identical misses both spend quota and call the model; upgrade: an advisory lock on the cache key.
  */
 export async function consumeQuota(
-  env: FnEnv,
+  env: ServiceEnv,
   fetchFn: FetchFn,
   userId: string,
-  kind: 'rating' | 'lucky' | 'for_you',
-  limit: number,
+  kind: 'rating' | 'lucky' | 'for_you' | 'trip' | 'buy_check' | 'stylist' | 'extraction' | 'link_import' | 'resale_draft',
+  day: string | null,
 ): Promise<boolean> {
   const allowed = await restJson(fetchFn, `${env.supabaseUrl}/rest/v1/rpc/consume_quota`, {
     method: 'POST',
     headers: { ...serviceHeaders(env), 'content-type': 'application/json' },
-    body: JSON.stringify({ p_user_id: userId, p_kind: kind, p_limit: limit }),
+    body: JSON.stringify({ p_user_id: userId, p_kind: kind, p_day: day }),
   });
   return allowed === true;
 }
 
-export type ResultCache = 'rating_cache' | 'lucky_cache' | 'for_you_cache';
+export type ResultCache = 'rating_cache' | 'lucky_cache' | 'for_you_cache' | 'trip_cache';
 
-/** How long a result marked `degraded: true` (a fallback, a skipped or failed step) is served from the cache. */
+/** How long a `degraded: true` result (a fallback, a skipped or failed step) is served from the cache. */
 export const DEGRADED_TTL_MS = 60 * 60 * 1000;
 
 /** A stored cache row: the result as stored (marker included) and its `created_at` in ms, null when unreadable. */
 export type CacheRow = { result: unknown; createdAt: number | null };
 
 /** The first row a cache read answered, or null when there is none or any request fails. */
-async function firstCacheRow(fetchFn: FetchFn, url: string, env: FnEnv): Promise<CacheRow | null> {
+async function firstCacheRow(fetchFn: FetchFn, url: string, env: ServiceEnv): Promise<CacheRow | null> {
   try {
     const [row] = await restRows(fetchFn, url, serviceHeaders(env));
     if (!isRecord(row) || row.result === undefined || row.result === null) return null;
@@ -483,7 +451,7 @@ async function firstCacheRow(fetchFn: FetchFn, url: string, env: FnEnv): Promise
 
 /** The stored row for `key` whatever its age, or null on a miss or any error. */
 export function cacheRead(
-  env: FnEnv,
+  env: ServiceEnv,
   fetchFn: FetchFn,
   table: ResultCache,
   userId: string,
@@ -498,7 +466,7 @@ export function cacheRead(
 
 /** The user's most recently written row, whatever its key or age; null when there is none or on any error. */
 export function cacheReadNewest(
-  env: FnEnv,
+  env: ServiceEnv,
   fetchFn: FetchFn,
   table: ResultCache,
   userId: string,
@@ -510,11 +478,7 @@ export function cacheReadNewest(
   );
 }
 
-/**
- * True when a row still counts as a hit: no older than `maxAgeMs`, and no older than
- * `DEGRADED_TTL_MS` when its result is marked `degraded: true`. A row of unknown age is fresh only
- * when neither limit applies to it.
- */
+/** A hit: within `maxAgeMs`, and `DEGRADED_TTL_MS` when degraded; an unknown age is fresh only with neither limit. */
 export function cacheFresh(row: CacheRow, now: number, maxAgeMs: number = Number.POSITIVE_INFINITY): boolean {
   const degraded = isRecord(row.result) && row.result.degraded === true;
   const limit = Math.min(maxAgeMs, degraded ? DEGRADED_TTL_MS : Number.POSITIVE_INFINITY);
@@ -523,32 +487,20 @@ export function cacheFresh(row: CacheRow, now: number, maxAgeMs: number = Number
 }
 
 /**
- * The cached `result`, or null on a miss or any error (a failed read just recomputes). A result
- * marked `degraded: true` counts as a miss once it is older than `DEGRADED_TTL_MS` (or its age is
- * unknown), so a better answer is tried again; any other result expires only after `maxAgeMs`
- * (never by default). The marker is returned as stored; callers strip it before
- * answering.
+ * The cached `result`, or null on a miss or any error (a failed read just recomputes). A degraded
+ * result expires after `DEGRADED_TTL_MS` (or of unknown age); others never do. Callers strip the marker.
  */
-export async function cacheGet(
-  env: FnEnv,
-  fetchFn: FetchFn,
-  table: ResultCache,
-  userId: string,
-  key: string,
-  now: number = Date.now(),
-  maxAgeMs: number = Number.POSITIVE_INFINITY,
-): Promise<unknown> {
+export async function cacheGet(env: ServiceEnv, fetchFn: FetchFn, table: ResultCache, userId: string, key: string): Promise<unknown> {
   const row = await cacheRead(env, fetchFn, table, userId, key);
-  return row !== null && cacheFresh(row, now, maxAgeMs) ? row.result : null;
+  return row !== null && cacheFresh(row, Date.now()) ? row.result : null;
 }
 
 /**
- * Upserts a cached result; false (never a throw) when the write fails. `created_at` is written
- * explicitly: a merge-duplicates upsert only updates the columns sent, so a recomputed entry
- * would otherwise keep its old age and a degraded one would never be served.
+ * False (never a throw) when the write fails. `created_at` is sent explicitly: a merge-duplicates
+ * upsert only updates the columns sent, so a recomputed entry would keep its old age.
  */
 export function cachePut(
-  env: FnEnv,
+  env: ServiceEnv,
   fetchFn: FetchFn,
   table: ResultCache,
   userId: string,
@@ -566,7 +518,7 @@ export function cachePut(
 
 /** Deletes the user's rows under every key but `keep`; best effort, so a failure is ignored. */
 export async function cachePrune(
-  env: FnEnv,
+  env: ServiceEnv,
   fetchFn: FetchFn,
   table: ResultCache,
   userId: string,
@@ -574,12 +526,11 @@ export async function cachePrune(
 ): Promise<void> {
   try {
     const filter = `user_id=eq.${userId}&cache_key=neq.${encodeURIComponent(keep)}`;
-    await withDeadline((signal) =>
-      fetchFn(`${env.supabaseUrl}/rest/v1/${table}?${filter}`, {
-        method: 'DELETE',
-        headers: { ...serviceHeaders(env), prefer: 'return=minimal' },
-        signal,
-      }),
+    await fetchWithDeadline(
+      fetchFn,
+      `${env.supabaseUrl}/rest/v1/${table}?${filter}`,
+      { method: 'DELETE', headers: { ...serviceHeaders(env), prefer: 'return=minimal' } },
+      POSTGREST_TIMEOUT_MS,
     );
   } catch {
     // A row left behind is only an older entry; the next write prunes it again.
@@ -594,10 +545,10 @@ export async function sha256Hex(text: string): Promise<string> {
 // --- Models ------------------------------------------------------------------------------------
 
 /** The System One response body, or null on a non-2xx answer, a network error or 10 s passing. */
-export function runJev(env: Pick<FnEnv, 'typesafeApiKey' | 'typesafeBaseUrl'>, fetchFn: FetchFn, request: unknown): Promise<unknown> {
+export function runJev(env: JevEnv, fetchFn: FetchFn, request: unknown): Promise<unknown> {
   return fetchJson(
     fetchFn,
-    `${trimSlash(env.typesafeBaseUrl)}/v1/systemone`,
+    `${env.typesafeBaseUrl}/v1/systemone`,
     {
       method: 'POST',
       headers: { authorization: `Bearer ${env.typesafeApiKey}`, 'content-type': 'application/json' },
@@ -607,19 +558,16 @@ export function runJev(env: Pick<FnEnv, 'typesafeApiKey' | 'typesafeBaseUrl'>, f
   );
 }
 
-/**
- * The Messages API response body, or null on a non-2xx answer, a network error or `timeoutMs`
- * (default 20 s) passing.
- */
+/** The Messages API response body, or null on a non-2xx answer, a network error or `timeoutMs` passing. */
 export function runClaude(
-  env: FnEnv,
+  env: ClaudeEnv,
   fetchFn: FetchFn,
   request: unknown,
   timeoutMs: number = CLAUDE_TIMEOUT_MS,
 ): Promise<unknown> {
   return fetchJson(
     fetchFn,
-    `${trimSlash(env.anthropicBaseUrl)}/v1/messages`,
+    `${env.anthropicBaseUrl}/v1/messages`,
     {
       method: 'POST',
       headers: {
@@ -648,13 +596,12 @@ export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (t:
 // --- Rating ------------------------------------------------------------------------------------
 
 /**
- * The `RatingState` for an outfit, picking each field explicitly: a profile row (or a garment
- * row) carrying more columns than these never leaks them to a model. Pieces without a category
- * are skipped; callers reject such outfits first.
+ * The `RatingState`, picking each field explicitly so extra profile or garment columns never reach
+ * a model. Pieces without a category are skipped; callers reject such outfits first.
  */
 export function ratingState(
   profile: ProfileRow | null,
-  context: { occasion: Occasion | null; weather: WeatherSummary | null; season: Season },
+  context: { occasion: Occasion | null; weather: WeatherSummary | null; season: Season | null },
   outfit: readonly RuleGarment[],
 ): RatingState {
   const clothingType = profile?.clothing_type ?? null;
@@ -694,7 +641,7 @@ export function composeAnswers(parsed: RatingAnswers, weather: WeatherSummary | 
 
 /** One Jev rating of `state`, or null when Jev fails, times out or answers something unparseable. */
 export async function jevRating(
-  env: FnEnv,
+  env: JevEnv,
   fetchFn: FetchFn,
   state: RatingState,
   rand: () => number,

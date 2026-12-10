@@ -1,4 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { useEffect } from 'react';
+import { Text } from 'react-native';
 
 import { ClosetGrid } from '../ClosetGrid';
 
@@ -7,7 +9,7 @@ jest.mock('@shopify/flash-list', () => require('../../test/flashListMock'));
 
 test('empty closet shows the friendly empty state', async () => {
   await render(<ClosetGrid items={[]} />);
-  expect(screen.getByText('Add your 10 favorites to get started.')).toBeOnTheScreen();
+  expect(screen.getByText('Take photos of a top, a bottom and shoes to start.')).toBeOnTheScreen();
 });
 
 test('cells spell out wear counts', async () => {
@@ -115,7 +117,7 @@ test('a leading tile alone still renders the grid instead of the empty state', a
   await render(<ClosetGrid items={[]} leadingTile={{ label: 'Processing 1 photo…' }} />);
 
   expect(screen.getByText('Processing 1 photo…')).toBeOnTheScreen();
-  expect(screen.queryByText('Add your 10 favorites to get started.')).not.toBeOnTheScreen();
+  expect(screen.queryByText('Take photos of a top, a bottom and shoes to start.')).not.toBeOnTheScreen();
 });
 
 test('selectedIds marks the chosen cells with a ring and as selected; without it no cell is', async () => {
@@ -136,7 +138,7 @@ test('selectedIds marks the chosen cells with a ring and as selected; without it
 test('emptyText replaces the closet empty state', async () => {
   await render(<ClosetGrid items={[]} emptyText="No shoes available." />);
   expect(screen.getByText('No shoes available.')).toBeOnTheScreen();
-  expect(screen.queryByText('Add your 10 favorites to get started.')).not.toBeOnTheScreen();
+  expect(screen.queryByText('Take photos of a top, a bottom and shoes to start.')).not.toBeOnTheScreen();
 });
 
 test('the badge and wear count over a thumbnail are capped for large text, and iOS shows the cell enlarged on a long press', async () => {
@@ -151,4 +153,46 @@ test('the badge and wear count over a thumbnail are capped for large text, and i
   const cell = screen.getByRole('button', { name: 'Jeans, In the laundry, 2 wears' });
   expect(cell).toHaveProp('accessibilityShowsLargeContentViewer', true);
   expect(cell).toHaveProp('accessibilityLargeContentTitle', 'Jeans, In the laundry, 2 wears');
+});
+
+test('pressing a cell is a selection tick and still reports the item', async () => {
+  const Haptics = jest.requireMock<typeof import('expo-haptics')>('expo-haptics');
+  jest.mocked(Haptics.selectionAsync).mockClear();
+  const onPressItem = jest.fn();
+  await render(<ClosetGrid items={[{ id: 'a', thumbUri: '', wearCount: 6, label: 'Heels' }]} onPressItem={onPressItem} />);
+  await fireEvent.press(screen.getByLabelText('Heels, 6 wears'));
+  expect(Haptics.selectionAsync).toHaveBeenCalledTimes(1);
+  expect(onPressItem).toHaveBeenCalledWith('a');
+});
+
+test('a long press on a cell reports it', async () => {
+  const onLongPressItem = jest.fn();
+  await render(
+    <ClosetGrid
+      items={[{ id: 'a', thumbUri: '', wearCount: 0, label: 'Blouse' }]}
+      onPressItem={jest.fn()}
+      onLongPressItem={onLongPressItem}
+    />,
+  );
+
+  await fireEvent(screen.getByLabelText('Blouse, never worn'), 'longPress');
+
+  expect(onLongPressItem).toHaveBeenCalledWith('a');
+});
+
+test('the header stays mounted when a filter leaves no cell, so a search field keeps its focus', async () => {
+  let mounts = 0;
+  function Header(): React.JSX.Element {
+    useEffect(() => {
+      mounts += 1;
+    }, []);
+    return <Text>Header</Text>;
+  }
+  const header = <Header />;
+  const view = await render(<ClosetGrid items={[{ id: 'a', thumbUri: '', wearCount: 0, label: 'Blouse' }]} header={header} />);
+
+  await view.rerender(<ClosetGrid items={[]} header={header} emptyText="Nothing matches." />);
+
+  expect(screen.getByText('Nothing matches.')).toBeOnTheScreen();
+  expect(mounts).toBe(1);
 });

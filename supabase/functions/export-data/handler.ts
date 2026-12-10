@@ -1,25 +1,23 @@
-// The `export-data` Edge Function's request handler: everything the signed-in caller owns, as one
-// JSON document `{ exportedAt, profile, garments, outfits (each with its items), wears, photos }`.
-// The rows are read with the caller's own token, so RLS applies (and any row that still isn't the
-// caller's is dropped); the photo URLs are signed for 7 days with the service role, through
-// `_shared/photoStore.ts`, only for `{uid}/{garmentId}/{full,thumb}.webp` paths built from the
-// caller's own garments.
-// Runtime-neutral: every effect goes through the injected `fetch`, so Jest drives it under Node and
-// `index.ts` serves it under Deno. Logs carry only an outcome word.
-//
-// NOTE: the signed URLs start with the function's `SUPABASE_URL`: the public project URL when
-// hosted, but the Edge Runtime's internal gateway address on the local stack, so a local export's
-// links only open after swapping in the local API URL. Upgrade path: a public-URL function secret.
+// Everything the caller owns as one JSON document (docs/database.md, "Account deletion and data
+// export"). Logs carry only an outcome word.
 
-import { isRecord } from '../_shared/extraction.ts';
-import { PHOTO_KINDS, photoPath, signedUrls } from '../_shared/photoStore.ts';
-import { restRows, type SupabaseEnv, userHeaders, userIdFromJwt, UUID } from '../_shared/userContext.ts';
+// NOTE: local exports' signed URLs use the internal gateway `SUPABASE_URL`; upgrade: a public-URL function secret.
+
+import type { SupabaseEnv } from '../_shared/env.ts';
+import { isRecord, UUID } from '../_shared/guards.ts';
+import { callerOf, reply } from '../_shared/http.ts';
+import { PHOTO_KINDS, photoPath, signedUrls, wearPhotoPath, wishlistPhotoPath } from '../_shared/photoStore.ts';
+import { restRows, userHeaders } from '../_shared/userContext.ts';
 
 export type ExportDataDeps = { env: SupabaseEnv; fetch: typeof fetch; now?: () => number };
 
 type Row = Record<string, unknown>;
 
 export type ExportPhoto = { garmentId: string; full: string | null; thumb: string | null };
+
+export type ExportWearPhoto = { wearId: string; full: string | null; thumb: string | null };
+
+export type ExportWishlistPhoto = { itemId: string; full: string | null; thumb: string | null };
 
 export type DataExport = {
   exportedAt: string;
@@ -28,25 +26,28 @@ export type DataExport = {
   /** Each outfit row with `items: [{ garment_id }]`. */
   outfits: Row[];
   wears: Row[];
+  /** The combinations the user asked Today not to suggest again. */
+  dismissedOutfits: Row[];
+  /** One planned outfit per day (`garment_ids` may name a garment deleted since). */
+  plannedOutfits: Row[];
+  /** Saved trips with the plan's snapshot (`result`). */
+  savedTrips: Row[];
+  /** Each phone's notification choices, without its push token. */
+  pushPreferences: Row[];
   photos: ExportPhoto[];
+  /** Each diary outfit photo, by its wear. */
+  wearPhotos: ExportWearPhoto[];
+  /** Pieces saved from "Should I buy it?", with the check's last result. */
+  wishlistItems: Row[];
+  wishlistPhotos: ExportWishlistPhoto[];
 };
 
 export const SIGNED_URL_TTL_S = 7 * 24 * 60 * 60;
-/**
- * PostgREST answers at most `max_rows` (1000 here) rows per request, so every table is read in pages
- * until one comes back empty; the offset advances by the rows received, so a smaller hosted
- * `max_rows` still reads every row.
- */
+// Every push_tokens column but the token, which is a delivery address, not the user's data.
+const PUSH_PREFERENCE_COLUMNS = 'user_id,platform,review_ready,weekly,last_review_push_at,updated_at';
+
+/** PostgREST's `max_rows` (1000 here); paging by rows received still reads all under a smaller hosted cap. */
 export const PAGE = 1000;
-
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-}
-
-function reply(outcome: 'exported' | 'invalid' | 'error', status: number, body: unknown): Response {
-  console.info(JSON.stringify({ outcome }));
-  return json(status, body);
-}
 
 /** Every row of `table` the caller can read, `user_id = caller` and in a stable `order`, page by page. */
 async function readAll(
@@ -71,48 +72,80 @@ async function readAll(
   }
 }
 
+const uuidsOf = (rows: readonly Row[]): string[] =>
+  rows.flatMap((row) => (typeof row.id === 'string' && UUID.test(row.id) ? [row.id] : []));
+
+/** One batch of signatures: the garments' photos, the outfit photos of the wears that have one, the wishlist's. */
 async function photosOf(
   env: SupabaseEnv,
   fetchFn: typeof fetch,
   userId: string,
   garments: readonly Row[],
-): Promise<ExportPhoto[]> {
-  const ids = garments.flatMap((garment) => (typeof garment.id === 'string' && UUID.test(garment.id) ? [garment.id] : []));
-  const urls = await signedUrls(
-    env,
-    fetchFn,
-    ids.flatMap((id) => PHOTO_KINDS.map((kind) => photoPath(userId, id, kind))),
-    SIGNED_URL_TTL_S,
-  );
-  return ids.flatMap((garmentId) => {
+  wears: readonly Row[],
+  wishlist: readonly Row[],
+): Promise<{ photos: ExportPhoto[]; wearPhotos: ExportWearPhoto[]; wishlistPhotos: ExportWishlistPhoto[] }> {
+  const garmentIds = uuidsOf(garments);
+  const wearIds = uuidsOf(wears.filter((wear) => typeof wear.photo_updated_at === 'string'));
+  const itemIds = uuidsOf(wishlist);
+  const paths = [
+    ...garmentIds.flatMap((id) => PHOTO_KINDS.map((kind) => photoPath(userId, id, kind))),
+    ...wearIds.flatMap((id) => PHOTO_KINDS.map((kind) => wearPhotoPath(userId, id, kind))),
+    ...itemIds.flatMap((id) => PHOTO_KINDS.map((kind) => wishlistPhotoPath(userId, id, kind))),
+  ];
+  const urls = await signedUrls(env, fetchFn, paths, SIGNED_URL_TTL_S);
+  const photos = garmentIds.flatMap((garmentId) => {
     const full = urls.get(photoPath(userId, garmentId, 'full')) ?? null;
     const thumb = urls.get(photoPath(userId, garmentId, 'thumb')) ?? null;
     return full === null && thumb === null ? [] : [{ garmentId, full, thumb }];
   });
+  const wearPhotos = wearIds.flatMap((wearId) => {
+    const full = urls.get(wearPhotoPath(userId, wearId, 'full')) ?? null;
+    const thumb = urls.get(wearPhotoPath(userId, wearId, 'thumb')) ?? null;
+    return full === null && thumb === null ? [] : [{ wearId, full, thumb }];
+  });
+  const wishlistPhotos = itemIds.flatMap((itemId) => {
+    const full = urls.get(wishlistPhotoPath(userId, itemId, 'full')) ?? null;
+    const thumb = urls.get(wishlistPhotoPath(userId, itemId, 'thumb')) ?? null;
+    return full === null && thumb === null ? [] : [{ itemId, full, thumb }];
+  });
+  return { photos, wearPhotos, wishlistPhotos };
 }
 
 export async function handleExportData(request: Request, deps: ExportDataDeps): Promise<Response> {
   const now = deps.now ?? Date.now;
   if (request.method !== 'POST') return reply('invalid', 405, { error: 'method_not_allowed' });
-  const auth = request.headers.get('authorization');
-  const userId = userIdFromJwt(auth);
-  if (auth === null || userId === null) return reply('invalid', 401, { error: 'unauthorized' });
+  const caller = callerOf(request);
+  if (caller === null) return reply('invalid', 401, { error: 'unauthorized' });
+  const { auth, userId } = caller;
 
   const { env, fetch: fetchFn } = deps;
   try {
-    const [profiles, garments, outfits, wears] = await Promise.all([
+    const [profiles, garments, outfits, wears, dismissedOutfits, plannedOutfits, savedTrips, pushPreferences, wishlistItems] = await Promise.all([
       readAll(env, fetchFn, auth, userId, 'profiles', '*', 'user_id'),
       readAll(env, fetchFn, auth, userId, 'garments', '*', 'created_at,id'),
       readAll(env, fetchFn, auth, userId, 'outfits', '*,items:outfit_items(garment_id)', 'created_at,id'),
       readAll(env, fetchFn, auth, userId, 'wears', '*', 'worn_on,created_at,id'),
+      readAll(env, fetchFn, auth, userId, 'dismissed_outfits', '*', 'created_at,outfit_key'),
+      readAll(env, fetchFn, auth, userId, 'planned_outfits', '*', 'planned_on,id'),
+      readAll(env, fetchFn, auth, userId, 'saved_trips', '*', 'created_at,id'),
+      readAll(env, fetchFn, auth, userId, 'push_tokens', PUSH_PREFERENCE_COLUMNS, 'updated_at,platform'),
+      readAll(env, fetchFn, auth, userId, 'wishlist_items', '*', 'created_at,id'),
     ]);
+    const { photos, wearPhotos, wishlistPhotos } = await photosOf(env, fetchFn, userId, garments, wears, wishlistItems);
     const body: DataExport = {
       exportedAt: new Date(now()).toISOString(),
       profile: profiles[0] ?? null,
       garments,
       outfits,
       wears,
-      photos: await photosOf(env, fetchFn, userId, garments),
+      dismissedOutfits,
+      plannedOutfits,
+      savedTrips,
+      pushPreferences,
+      photos,
+      wearPhotos,
+      wishlistItems,
+      wishlistPhotos,
     };
     return reply('exported', 200, body);
   } catch {

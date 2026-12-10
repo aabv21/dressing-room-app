@@ -4,14 +4,15 @@
 // the screen as the real provider does.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
-import { Alert } from 'react-native';
+import { AccessibilityInfo, Alert } from 'react-native';
 
 import BuildScreen from '../app/(tabs)/build';
 import ClosetScreen from '../app/(tabs)/closet';
-import { updateGarment, type Garment } from '../closet/garmentRepository';
-import { kvRemove } from '../lib/kv';
+import { deleteGarment, updateGarment, type Garment } from '../closet/garmentRepository';
+import { I18nProvider } from '../i18n/I18nProvider';
+import { kvRemove, kvSet } from '../lib/kv';
 import { enqueueWear, wearQueueKey } from '../outfits/wearQueue';
-import { localDate } from '../outfits/aiClient';
+import { localDate } from '../lib/localDate';
 import { readStoredWears, storedWearsKey, storeWears } from '../stats/storedWears';
 import { listWears, type WearWithItems } from '../stats/wearsRepository';
 import { garment } from '../test/garmentFixture';
@@ -27,15 +28,21 @@ jest.mock('../perf/useFrameStats', () => ({
   }),
 }));
 jest.mock('expo-router', () => ({
-  router: { push: jest.fn() },
+  useNavigation: () => ({ setParams: jest.fn(), isFocused: () => true }),
+  router: { push: jest.fn(), setParams: jest.fn() },
   useIsFocused: jest.fn(() => true),
+  useLocalSearchParams: () => ({}),
 }));
 jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: jest.fn() }));
-jest.mock('../outfits/aiClient', () => ({ localDate: jest.fn(() => '2026-11-08') }));
+jest.mock('../lib/localDate', () => ({ localDate: jest.fn(() => '2026-11-08') }));
 jest.mock('../stats/wearsRepository', () => ({ listWears: jest.fn() }));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/savedClientsMock.ts
+jest.mock('../outfits/savedOutfits', () => require('../test/savedClientsMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/outfitClientsMock.ts
+jest.mock('../outfits/outfitRepository', () => require('../test/outfitClientsMock'));
 // The Diary segment reads the signed-in user (its deletes clear Today's worn record).
 jest.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ userId: 'user-1' }) }));
-jest.mock('../closet/garmentRepository', () => ({ updateGarment: jest.fn() }));
+jest.mock('../closet/garmentRepository', () => ({ updateGarment: jest.fn(), deleteGarment: jest.fn() }));
 
 const mockStore: { garments: Garment[]; listeners: Set<() => void> } = { garments: [], listeners: new Set() };
 function mockSetGarments(next: Garment[]): void {
@@ -62,7 +69,9 @@ jest.mock('../closet/ClosetProvider', () => {
         replaceLocal: (g: Garment) => {
           mockSetGarments(mockStore.garments.map((entry) => (entry.id === g.id ? g : entry)));
         },
-        removeLocal: () => undefined,
+        removeLocal: (id: string) => {
+          mockSetGarments(mockStore.garments.filter((entry) => entry.id !== id));
+        },
       };
     },
     usePendingPolling: jest.fn(),
@@ -134,6 +143,7 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
 
 const mockedListWears = jest.mocked(listWears);
 const mockedUpdate = jest.mocked(updateGarment);
+const mockedDelete = jest.mocked(deleteGarment);
 const mockedPush = jest.mocked(router.push);
 const mockedLocalDate = jest.mocked(localDate);
 
@@ -143,6 +153,7 @@ beforeEach(() => {
   mockSetGarments(CLOSET);
   mockedListWears.mockResolvedValue(history());
   mockedUpdate.mockResolvedValue({ ok: true });
+  mockedDelete.mockResolvedValue({ ok: true });
   mockedLocalDate.mockReturnValue('2026-11-08');
   kvRemove(storedWearsKey('user-1'));
   kvRemove(wearQueueKey('user-1'));
@@ -197,6 +208,16 @@ describe('stats', () => {
     expect(screen.getByText('average outfit score')).toBeOnTheScreen();
     expect(screen.getByText('7 days')).toBeOnTheScreen();
     expect(screen.getByText('in a row')).toBeOnTheScreen();
+  });
+
+  test('opens the recap, also while the history is loading', async () => {
+    mockedListWears.mockReturnValue(new Promise(() => undefined));
+    await render(<ClosetScreen />);
+    await fireEvent.press(tab('Stats'));
+
+    await fireEvent.press(screen.getByRole('link', { name: 'Your monthly and yearly recap' }));
+
+    expect(mockedPush).toHaveBeenCalledWith('/recap');
   });
 
   test('switching the period rescopes the KPIs from the same year of history', async () => {
@@ -268,11 +289,17 @@ describe('stats', () => {
     expect(header).toHaveStyle({ flexWrap: 'wrap' });
   });
 
-  test('an unused row keeps its label and buttons on one line at the default text size', async () => {
+  test('at the default text size the three buttons sit under the label, which keeps the row\'s width', async () => {
     await openStats();
     const row = screen.getByTestId(`unused-row-${OLD_COAT}`);
-    expect(row).toHaveStyle({ flexDirection: 'row' });
+    expect(row).toHaveStyle({ flexDirection: 'column' });
+    expect(within(row).getByText('Coat · Green')).toHaveStyle({ flex: 1 });
     expect(within(row).getByText('Coat · Green')).toHaveProp('numberOfLines', 1);
+    const minis = screen.getByTestId(`unused-minis-${OLD_COAT}`);
+    expect(minis).toHaveStyle({ flexDirection: 'row', flexWrap: 'wrap' });
+    expect(within(minis).getAllByRole('button')).toHaveLength(3);
+    expect(within(minis).queryByText('Coat · Green')).toBeNull();
+    expect(screen.getByTestId(`donated-minis-${DONATED_TEE}`)).toHaveStyle({ flexWrap: 'wrap' });
   });
 
   test('at the largest text sizes an unused row puts its label on its own line, with the buttons wrapping under it', async () => {
@@ -282,7 +309,7 @@ describe('stats', () => {
     expect(row).toHaveStyle({ flexDirection: 'column' });
     expect(within(row).getByText('Coat · Green').props.numberOfLines).toBeUndefined();
     expect(screen.getByTestId(`unused-minis-${OLD_COAT}`)).toHaveStyle({ flexWrap: 'wrap' });
-    expect(within(row).getByRole('button', { name: 'Wear it, Coat · Green' })).toBeOnTheScreen();
+    expect(within(row).getByRole('button', { name: 'Suggest tomorrow, Coat · Green' })).toBeOnTheScreen();
     expect(within(row).getByRole('button', { name: 'Donate, Coat · Green' })).toBeOnTheScreen();
   });
 
@@ -293,7 +320,7 @@ describe('stats', () => {
     expect(screen.getByLabelText('Top, 1')).toBeOnTheScreen();
     expect(screen.getByLabelText('Bottom, 2')).toBeOnTheScreen();
     expect(screen.getByLabelText('Shoes, 1')).toBeOnTheScreen();
-    expect(screen.getByLabelText('Over, 1')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Outerwear, 1')).toBeOnTheScreen();
 
     const insight = screen.getByRole('link', {
       name: 'Tip: One more top that matches would take you from 2 to 4 possible outfits. → For you',
@@ -306,9 +333,10 @@ describe('stats', () => {
     await openStats();
     expect(screen.getByText('Unused for 6 months')).toBeOnTheScreen();
     expect(screen.getByText('Coat · Green')).toBeOnTheScreen();
-    expect(screen.queryByText('T-shirt · Black')).not.toBeOnTheScreen();
+    // The donated tee is listed under Donated, never as unused.
+    expect(screen.queryByTestId(`unused-row-${DONATED_TEE}`)).not.toBeOnTheScreen();
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Wear it, Coat · Green' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Suggest tomorrow, Coat · Green' }));
 
     expect(mockedUpdate).toHaveBeenCalledWith(OLD_COAT, { pinned_on: '2026-11-09' });
     expect(await screen.findByText('Pinned for tomorrow ✓')).toBeOnTheScreen();
@@ -317,13 +345,13 @@ describe('stats', () => {
   test('a pinned row keeps Donate', async () => {
     await openStats();
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Wear it, Coat · Green' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Suggest tomorrow, Coat · Green' }));
 
     expect(await screen.findByText('Pinned for tomorrow ✓')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Donate, Coat · Green' })).toBeOnTheScreen();
   });
 
-  test('a lent or uncategorized row offers no "Wear it", only Donate', async () => {
+  test('a lent or uncategorized row offers no "Suggest tomorrow", only Donate', async () => {
     const old = { ...done, created_at: '2026-01-10T12:00:00.000Z' } as const;
     mockSetGarments([
       garment({ ...old, id: OLD_COAT, category: 'coat', colors: ['green'], status: 'lent' }),
@@ -332,7 +360,7 @@ describe('stats', () => {
     await openStatsLoaded();
 
     expect(screen.getByText('Lent out')).toBeOnTheScreen();
-    expect(screen.queryByRole('button', { name: /^Wear it/ })).not.toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /^Suggest tomorrow/ })).not.toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Donate, Coat · Green' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: /^Donate, .* · Red$/ })).toBeOnTheScreen();
   });
@@ -341,7 +369,7 @@ describe('stats', () => {
     await openStats();
     mockedLocalDate.mockReturnValue('2026-11-09');
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Wear it, Coat · Green' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Suggest tomorrow, Coat · Green' }));
 
     expect(mockedUpdate).toHaveBeenCalledWith(OLD_COAT, { pinned_on: '2026-11-10' });
     expect(await screen.findByText('Pinned for tomorrow ✓')).toBeOnTheScreen();
@@ -356,7 +384,7 @@ describe('stats', () => {
     );
     await openStats();
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Wear it, Coat · Green' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Suggest tomorrow, Coat · Green' }));
     // A refresh lands while the pin is in flight.
     await act(async () => {
       mockSetGarments(mockStore.garments.map((g) => (g.id === OLD_COAT ? { ...g, wear_count: 3 } : g)));
@@ -383,14 +411,19 @@ describe('stats', () => {
     const buttons = alert.mock.calls[0]?.[2] ?? [];
     expect(buttons.map((button) => button.text)).toEqual(['Cancel', 'Donate']);
 
+    const before = Date.now();
     await act(async () => {
       buttons.find((button) => button.text === 'Donate')?.onPress?.();
       await Promise.resolve();
     });
 
     expect(mockedUpdate).toHaveBeenCalledWith(OLD_COAT, { status: 'donated' });
+    // The recap reads the day a piece left from its row, which here is still the local one.
+    const row = mockStore.garments.find((g) => g.id === OLD_COAT);
+    expect(row?.status).toBe('donated');
+    expect(Date.parse(row?.updated_at ?? '')).toBeGreaterThanOrEqual(before);
     await waitFor(() => {
-      expect(screen.queryByText('Coat · Green')).not.toBeOnTheScreen();
+      expect(screen.queryByTestId(`unused-row-${OLD_COAT}`)).not.toBeOnTheScreen();
     });
     expect(screen.queryByText('Unused for 6 months')).not.toBeOnTheScreen();
   });
@@ -416,10 +449,10 @@ describe('stats', () => {
     mockedUpdate.mockResolvedValue({ ok: false, error: 'network' });
     await openStats();
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Wear it, Coat · Green' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Suggest tomorrow, Coat · Green' }));
 
     expect(await screen.findByText("Couldn't save. Check your internet and try again.")).toBeOnTheScreen();
-    expect(screen.getByRole('button', { name: 'Wear it, Coat · Green' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Suggest tomorrow, Coat · Green' })).toBeOnTheScreen();
     expect(screen.queryByText('Pinned for tomorrow ✓')).not.toBeOnTheScreen();
   });
 
@@ -479,12 +512,15 @@ describe('stats', () => {
     expect(readStoredWears('user-1')).toEqual({ from: '2025-11-08', to: '2026-11-08', wears: history() });
   });
 
-  test('a failed history fetch shows an error line', async () => {
-    mockedListWears.mockRejectedValue(new Error('offline'));
+  test('a failed history fetch shows an error line with a retry that reads it again', async () => {
+    mockedListWears.mockRejectedValueOnce(new Error('offline'));
     await render(<ClosetScreen />);
     await fireEvent.press(tab('Stats'));
 
     expect(await screen.findByText("Couldn't load your outfit history. Check your internet and try again.")).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('60%')).toBeOnTheScreen();
+    expect(mockedListWears).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -495,7 +531,7 @@ describe('donated garments', () => {
     expect(screen.queryByTestId(`grid-cell-${DONATED_TEE}`)).not.toBeOnTheScreen();
     expect(screen.getByRole('radio', { name: 'All 5' })).toBeOnTheScreen();
     expect(screen.getByRole('radio', { name: 'Tops 1' })).toBeOnTheScreen();
-    expect(screen.getByText('5/10')).toBeOnTheScreen();
+    expect(screen.queryByText('Your first outfit')).not.toBeOnTheScreen();
   });
 
   test('are gone from Build', async () => {
@@ -503,5 +539,256 @@ describe('donated garments', () => {
 
     expect(screen.getByRole('button', { name: 'Blouse, 7 wears' })).toBeOnTheScreen();
     expect(screen.queryByLabelText(/^T-shirt/)).not.toBeOnTheScreen();
+  });
+});
+
+describe('undoing a donation, and the Donated list', () => {
+  const garmentNamed = (id: string): Garment | undefined => mockStore.garments.find((g) => g.id === id);
+
+  async function donateCoat(): Promise<void> {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await fireEvent.press(screen.getByRole('button', { name: 'Donate, Coat · Green' }));
+    const buttons = alert.mock.calls[0]?.[2] ?? [];
+    await act(async () => {
+      buttons.find((button) => button.text === 'Donate')?.onPress?.();
+      await Promise.resolve();
+    });
+    alert.mockRestore();
+    await screen.findByText('Donated: Coat · Green.');
+  }
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test('Undo right after Donate puts the coat back where it was', async () => {
+    await openStats();
+    await donateCoat();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+
+    expect(mockedUpdate).toHaveBeenLastCalledWith(OLD_COAT, { status: 'available' });
+    expect(await screen.findByTestId(`unused-row-${OLD_COAT}`)).toBeOnTheScreen();
+    expect(garmentNamed(OLD_COAT)?.status).toBe('available');
+    expect(screen.queryByText('Donated: Coat · Green.')).not.toBeOnTheScreen();
+  });
+
+  test('a lent coat comes back lent', async () => {
+    mockSetGarments(CLOSET.map((g) => (g.id === OLD_COAT ? { ...g, status: 'lent' } : g)));
+    await openStats();
+    await donateCoat();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+
+    expect(mockedUpdate).toHaveBeenLastCalledWith(OLD_COAT, { status: 'lent' });
+    await waitFor(() => {
+      expect(garmentNamed(OLD_COAT)?.status).toBe('lent');
+    });
+  });
+
+  test('Undo goes after 5 seconds', async () => {
+    jest.useFakeTimers();
+    await openStats();
+    await donateCoat();
+
+    await act(async () => {
+      jest.advanceTimersByTime(5000);
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeOnTheScreen();
+    expect(garmentNamed(OLD_COAT)?.status).toBe('donated');
+  });
+
+  test('a failed undo says so, also to a screen reader, and offers Undo again; the retry puts it back lent', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+    mockSetGarments(CLOSET.map((g) => (g.id === OLD_COAT ? { ...g, status: 'lent' } : g)));
+    await openStats();
+    await donateCoat();
+    mockedUpdate.mockResolvedValueOnce({ ok: false, error: 'network' });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+
+    expect(await screen.findByText("Couldn't save. Check your internet and try again.")).toBeOnTheScreen();
+    expect(announce).toHaveBeenCalledWith("Couldn't save. Check your internet and try again.");
+    expect(garmentNamed(OLD_COAT)?.status).toBe('donated');
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Undo' }));
+    expect(mockedUpdate).toHaveBeenLastCalledWith(OLD_COAT, { status: 'lent' });
+    await waitFor(() => {
+      expect(garmentNamed(OLD_COAT)?.status).toBe('lent');
+    });
+    announce.mockRestore();
+  });
+
+  test('the Donated card lists donated garments, the newest donation too', async () => {
+    await openStats();
+    const card = (): ReturnType<typeof screen.getByTestId> => screen.getByTestId('donated-card');
+
+    expect(within(card()).getByRole('header', { name: 'Donated' })).toBeOnTheScreen();
+    expect(within(card()).getByRole('button', { name: 'Restore, T-shirt · Black' })).toBeOnTheScreen();
+    expect(within(card()).getByRole('button', { name: 'Delete for good, T-shirt · Black' })).toBeOnTheScreen();
+    await donateCoat();
+    expect(within(card()).getByRole('button', { name: 'Restore, Coat · Green' })).toBeOnTheScreen();
+  });
+
+  test('Restore puts the garment back in the closet and in suggestions', async () => {
+    await openStats();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Restore, T-shirt · Black' }));
+
+    expect(mockedUpdate).toHaveBeenCalledWith(DONATED_TEE, { status: 'available' });
+    await waitFor(() => {
+      expect(screen.queryByTestId('donated-card')).not.toBeOnTheScreen();
+    });
+    // What Today's list keeps: available and in suggestions.
+    expect(garmentNamed(DONATED_TEE)).toMatchObject({ status: 'available', suggest: true });
+  });
+
+  test('a failed restore says so, also to a screen reader, and keeps the row', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+    mockedUpdate.mockResolvedValueOnce({ ok: false, error: 'network' });
+    await openStats();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Restore, T-shirt · Black' }));
+
+    expect(await screen.findByText("Couldn't save. Check your internet and try again.")).toBeOnTheScreen();
+    expect(announce).toHaveBeenCalledWith("Couldn't save. Check your internet and try again.");
+    announce.mockRestore();
+    expect(screen.getByRole('button', { name: 'Restore, T-shirt · Black' })).toBeOnTheScreen();
+  });
+
+  test('Delete for good confirms, deletes it with its photo and drops the row', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await openStats();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete for good, T-shirt · Black' }));
+    expect(alert).toHaveBeenCalledWith('Delete this garment?', "Its photo is deleted too. This can't be undone.", expect.any(Array));
+    expect(mockedDelete).not.toHaveBeenCalled();
+    const buttons = alert.mock.calls[0]?.[2] ?? [];
+    expect(buttons.map((button) => button.text)).toEqual(['Cancel', 'Delete']);
+    await act(async () => {
+      buttons.find((button) => button.text === 'Delete')?.onPress?.();
+      await Promise.resolve();
+    });
+
+    expect(mockedDelete).toHaveBeenCalledWith('user-1', DONATED_TEE);
+    await waitFor(() => {
+      expect(garmentNamed(DONATED_TEE)).toBeUndefined();
+    });
+    expect(screen.queryByTestId('donated-card')).not.toBeOnTheScreen();
+    alert.mockRestore();
+  });
+
+  test('a failed delete keeps the row and says why, also to a screen reader', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    mockedDelete.mockResolvedValueOnce({ ok: false, error: 'network' });
+    await openStats();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete for good, T-shirt · Black' }));
+    const buttons = alert.mock.calls[0]?.[2] ?? [];
+    await act(async () => {
+      buttons.find((button) => button.text === 'Delete')?.onPress?.();
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByText("Couldn't delete. Check your internet and try again.")).toBeOnTheScreen();
+    expect(announce).toHaveBeenCalledWith("Couldn't delete. Check your internet and try again.");
+    expect(garmentNamed(DONATED_TEE)).toBeDefined();
+    alert.mockRestore();
+    announce.mockRestore();
+  });
+});
+
+describe('cost per wear', () => {
+  const priced = (id: string, price: number, currency: string) => (g: Garment) =>
+    g.id === id ? { ...g, price, currency } : g;
+
+  test('shows the best value and the forgotten priced piece, each opening its garment', async () => {
+    mockSetGarments(CLOSET.map(priced(JEANS, 42, 'USD')).map(priced(OLD_COAT, 150, 'USD')));
+    await openStats();
+
+    expect(screen.getByRole('header', { name: 'Cost per wear' })).toBeOnTheScreen();
+    expect(screen.getByText('Best value: Jeans · Blue, $2.00 per wear')).toBeOnTheScreen();
+    expect(screen.getByText('Forgotten: Coat · Green, $150.00 and never worn')).toBeOnTheScreen();
+    // One currency: no currency heading.
+    expect(screen.queryByText('USD')).not.toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('link', { name: 'Best value: Jeans · Blue, $2.00 per wear' }));
+    expect(mockedPush).toHaveBeenCalledWith(`/garment/${JEANS}`);
+    await fireEvent.press(screen.getByRole('link', { name: 'Forgotten: Coat · Green, $150.00 and never worn' }));
+    expect(mockedPush).toHaveBeenCalledWith(`/garment/${OLD_COAT}`);
+  });
+
+  test('keeps each currency apart, under its code', async () => {
+    mockSetGarments(CLOSET.map(priced(JEANS, 42, 'USD')).map(priced(SNEAKERS, 280000, 'COP')));
+    await openStats();
+
+    expect(screen.getByText('USD')).toBeOnTheScreen();
+    expect(screen.getByText('COP')).toBeOnTheScreen();
+    expect(screen.getByText('Best value: Jeans · Blue, $2.00 per wear')).toBeOnTheScreen();
+    expect(screen.getByText(/^Best value: Sneakers · White, COP\s20,000 per wear$/)).toBeOnTheScreen();
+  });
+
+  test('no priced garment, no card', async () => {
+    await openStats();
+
+    expect(screen.queryByText('Cost per wear')).not.toBeOnTheScreen();
+  });
+
+  test('a donated priced garment does not count', async () => {
+    mockSetGarments(CLOSET.map(priced(DONATED_TEE, 5, 'USD')));
+    await openStats();
+
+    expect(screen.queryByText('Cost per wear')).not.toBeOnTheScreen();
+  });
+
+  test('in Spanish', async () => {
+    kvSet('locale-preference', 'es');
+    mockSetGarments(CLOSET.map(priced(JEANS, 42, 'USD')).map(priced(OLD_COAT, 150, 'USD')));
+    try {
+      await render(
+        <I18nProvider>
+          <ClosetScreen />
+        </I18nProvider>,
+      );
+      await fireEvent.press(screen.getByRole('tab', { name: 'Estadísticas' }));
+
+      expect(await screen.findByRole('header', { name: 'Costo por uso' })).toBeOnTheScreen();
+      expect(screen.getByText(/^Mejor valor: .+, 2,00\sUS\$ por uso$/)).toBeOnTheScreen();
+      expect(screen.getByText(/^Olvidada: .+, 150,00\sUS\$ y sin usar$/)).toBeOnTheScreen();
+    } finally {
+      kvSet('locale-preference', 'system');
+    }
+  });
+});
+
+describe('selling a piece', () => {
+  test('each unused piece offers Sell it beside Donate, opening its listing', async () => {
+    await openStats();
+    const row = within(screen.getByTestId(`unused-row-${OLD_COAT}`));
+    expect(row.getByRole('button', { name: 'Donate, Coat · Green' })).toBeOnTheScreen();
+    await fireEvent.press(row.getByRole('button', { name: 'Sell it, Coat · Green' }));
+    expect(mockedPush).toHaveBeenCalledWith(`/sell/${OLD_COAT}`);
+    expect(mockedUpdate).not.toHaveBeenCalled();
+  });
+
+  test('a sold piece is listed with the donated ones, tagged, and restored like them', async () => {
+    mockSetGarments(CLOSET.map((g) => (g.id === DONATED_TEE ? { ...g, sold: true } : g)));
+    await openStats();
+    expect(within(screen.getByTestId('donated-card')).getByRole('header', { name: 'Donated and sold' })).toBeOnTheScreen();
+    const row = within(screen.getByTestId(`donated-row-${DONATED_TEE}`));
+    expect(row.getByText('Sold')).toBeOnTheScreen();
+    await fireEvent.press(row.getByRole('button', { name: /^Restore/ }));
+    expect(mockedUpdate).toHaveBeenCalledWith(DONATED_TEE, { status: 'available' });
+    await waitFor(() => {
+      expect(screen.queryByTestId('donated-card')).toBeNull();
+    });
+  });
+
+  test('with nothing sold, the card has no tag', async () => {
+    await openStats();
+    expect(within(screen.getByTestId('donated-card')).queryByText('Sold')).toBeNull();
   });
 });

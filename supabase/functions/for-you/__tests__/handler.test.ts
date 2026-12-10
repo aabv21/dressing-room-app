@@ -16,8 +16,8 @@ import {
 } from '../../_shared/forYou.ts';
 import { type RuleGarment, seasonOf } from '../../_shared/outfitRules.ts';
 import { RATING_LEVELS } from '../../_shared/rating.ts';
-import type { FnEnv } from '../../_shared/userContext.ts';
-import { FOR_YOU_DAILY_LIMIT, type ForYouCard, handleForYou } from '../handler.ts';
+import type { FnEnv } from '../../_shared/env.ts';
+import { type ForYouCard, handleForYou } from '../handler.ts';
 import { fakeTime } from '../../_shared/__tests__/fakeTime.ts';
 
 const { jest } = import.meta;
@@ -59,6 +59,8 @@ const garment = (n: number, category: GarmentCategory | null, extra: Row = {}): 
   fit: 'regular',
   status: 'available',
   last_worn_at: null,
+  wear_count: 0,
+  suggest: true,
   updated_at: '2026-11-01T00:00:00Z',
   pinned_on: null,
   ...extra,
@@ -89,7 +91,8 @@ const PROFILE: Row = {
   updated_at: '2026-11-01T00:00:00Z',
 };
 
-type RouteName = 'closet' | 'profile' | 'quota' | 'cacheGet' | 'cacheNewest' | 'cachePut' | 'cachePrune' | 'jev' | 'claude';
+type RouteName = 'closet' | 'profile' | 'quota' | 'cacheGet' | 'cacheNewest' | 'cachePut' | 'cachePrune' | 'jev' | 'claude'
+  | 'geocode';
 type Call = { route: RouteName; url: URL; body: string | undefined };
 type FitState = { user: Row; outfit: { category: string; colors: string[] }[] };
 
@@ -99,6 +102,7 @@ function routeOf(method: string, url: URL): RouteName {
   if (url.pathname === '/rest/v1/garments' && method === 'GET') return 'closet';
   if (url.pathname === '/rest/v1/profiles' && method === 'GET') return 'profile';
   if (url.pathname === '/rest/v1/rpc/consume_quota' && method === 'POST') return 'quota';
+  if (url.origin === ENV.geocodingUrl && url.pathname === '/v1/search' && method === 'GET') return 'geocode';
   if (url.pathname === '/rest/v1/for_you_cache') {
     if (method === 'GET') return url.searchParams.has('cache_key') ? 'cacheGet' : 'cacheNewest';
     return method === 'DELETE' ? 'cachePrune' : 'cachePut';
@@ -210,6 +214,8 @@ function fakeFetch(w: World) {
         return json(200, w.profile === null ? [] : [w.profile]);
       case 'quota':
         return json(200, w.quota);
+      case 'geocode':
+        return json(200, { results: [{ latitude: 40.4168, longitude: -3.7038 }] });
       case 'cacheGet': {
         const key = (url.searchParams.get('cache_key') ?? '').replace(/^eq\./, '');
         const row = w.cache.get(key);
@@ -267,6 +273,38 @@ function forYouRequest(
 }
 
 type OkBody = { kind: 'ok'; ideas: ForYouCard[] };
+
+describe('a city typed without coordinates', () => {
+  const typed = { ...PROFILE, city_name: 'Madrid', city_lat: null, city_lon: null };
+
+  test('is geocoded, so a temperate city keeps its season', async () => {
+    const { body, calls } = await forYou(world({ profile: typed }));
+    expect(count(calls, 'geocode')).toBe(1);
+    expect(body).toMatchObject({ kind: 'ok' });
+  });
+
+  test('a profile with coordinates is not geocoded', async () => {
+    const { calls } = await forYou(world());
+    expect(count(calls, 'geocode')).toBe(0);
+  });
+});
+
+describe('the quota day', () => {
+  const quotaDay = (calls: readonly { route: string; body?: string | undefined }[]): unknown =>
+    (JSON.parse(calls.find((call) => call.route === 'quota')?.body ?? '{}') as { p_day?: unknown }).p_day;
+
+  test("counts on the app's local day when it sends one", async () => {
+    const { calls } = await forYou(world(), forYouRequest({ language: 'en', date: '2026-11-09' }));
+    expect(quotaDay(calls)).toBe('2026-11-09');
+  });
+
+  test('falls back to the UTC day without a date or with an invalid one (older apps)', async () => {
+    for (const body of [{ language: 'en' }, { language: 'en', date: 'nope' }]) {
+      const { calls } = await forYou(world(), forYouRequest(body));
+      expect(quotaDay(calls)).toBe('2026-11-08');
+    }
+  });
+});
 
 async function forYou(w: World, request: Request = forYouRequest(), now = NOW) {
   const fake = fakeFetch(w);
@@ -426,8 +464,7 @@ describe('the ideas', () => {
     expect(jevPeak()).toBeLessThanOrEqual(5);
     expect(count(calls, 'claude')).toBe(1);
     const quota = calls.find((call) => call.route === 'quota');
-    expect(JSON.parse(quota?.body ?? '{}')).toEqual({ p_user_id: USER_ID, p_kind: 'for_you', p_limit: FOR_YOU_DAILY_LIMIT });
-    expect(FOR_YOU_DAILY_LIMIT).toBe(1);
+    expect(JSON.parse(quota?.body ?? '{}')).toEqual({ p_user_id: USER_ID, p_kind: 'for_you', p_day: '2026-11-08' });
 
     expect(body).not.toHaveProperty('degraded');
     expect(cachedResults(w)).toEqual([{ ...(body as OkBody), degraded: false }]);
@@ -559,6 +596,15 @@ describe('donated garments', () => {
     const { body: withDonated } = await forYou(world({ garments: [...closet(), ...donated] }));
     const { body: without } = await forYou(world());
     expect(withDonated).toEqual(without);
+  });
+
+  test('unsuggesting a garment changes the key, and its archetype stays owned', async () => {
+    const w = world();
+    await forYou(w);
+    w.garments = closet().map((row) => (row.category === 'sneakers' ? { ...row, suggest: false } : row));
+    const { body, calls } = await forYou(w);
+    expect(count(calls, 'quota')).toBe(1);
+    expect(ids(body)).not.toContain('white-sneakers');
   });
 
   test('donating a garment changes the key; editing a donated one does not', async () => {
@@ -908,5 +954,14 @@ describe('logging', () => {
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
+  });
+});
+
+describe('the cache key', () => {
+  test('is pinned, so only a deliberate change (a CACHE_VERSION bump) drops the stored answers', async () => {
+    const { calls } = await forYou(world());
+    expect(calls.find((call) => call.route === 'cacheGet')?.url.searchParams.get('cache_key')).toBe(
+      'eq.57455162c9524b4d62c85569373b7a987616257c5228cbcdd915c39fd0f0f66a',
+    );
   });
 });

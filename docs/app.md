@@ -1,0 +1,1114 @@
+# The app: modules under `src/`
+
+What each client module does and how the pieces fit. The endpoints they call are in
+[`api.md`](api.md); the tests for each are in [`testing.md`](testing.md).
+
+## Routes (`src/app/`)
+
+Expo Router routes: every file is a screen, and `_layout.tsx` files define navigators. Non-route
+code (components, hooks, utils) stays outside `src/app/`.
+
+- `(auth)/`: Welcome, Sign in and Forgot password. `(onboarding)/`: the clothing, body and style
+  steps.
+- `(tabs)/`: the five tabs. `index.tsx` is Today, `closet.tsx` the Closet, `build.tsx` Build,
+  `for-you.tsx` For you and `profile.tsx` the Profile.
+- The root Stack in `_layout.tsx` registers, inside the signed-in guard and without the tab bar:
+  `camera`, `review`, `garment/[id]`, `rate` (pushed from Today and Build as
+  `/rate?ids=<comma-separated garment ids>[&occasion=<occasion>][&saved=<saved outfit id>]`), `city` (Today's city, a modal
+  sheet), `plan` (the planner, pushed from Today as `/plan`, and from Build as
+  `/plan?day=<YYYY-MM-DD>&ids=<garment ids>`), `trip` ("Pack for a trip", pushed from Today),
+  `buy-check` ("Should I buy it?", pushed from For you's header and Today's "More ideas"), `wishlist` (pushed
+  from that check), `sell/[id]` ("Sell it", pushed from Stats' unused pieces and the garment detail) and `stylist` ("Ask your stylist",
+  pushed from the same two), `laundry` (Laundry day, pushed from the closet's banner and from
+  Today's laundry cause), `recap` ([the recap](#the-recap), pushed from Stats and Today's card), `change-password` and `change-email` (pushed from Profile's
+  [Sign-in and security](#sign-in-and-security-srcauth)), and `add-link` ("Add from a store link",
+  pushed from the closet's "Add from…" and by the share sheet, which hands it the shared text in memory;
+  [below](#add-from-a-store-link-srclinkimport)), and `add-shared` (a photo shared from another app,
+  shown before it's added; [below](#the-share-sheet-srcshare)).
+- The root `_layout.tsx` also exports the `ErrorBoundary` expo-router wraps it in ([Crash
+  reports](#crash-reports-srcliberrorreportts)), mounts the update banner and checks the minimum version
+  at launch ([Updates](#updates-and-the-minimum-version)).
+- Leaving never drops work silently: the camera with unsent shots and the garment detail with
+  unsaved edits ask first through `usePreventRemove` (Discard / Keep editing), and Android's back on
+  Forgot password's code step returns to the email step. `review`, `rate` and the garment detail
+  share the `BackChevron` beside their title.
+
+## Shared UI (`src/ui/`)
+
+Components not tied to one route: `Screen` (the scrolling screen with its anchored CTA and keyboard
+handling; `ScreenTitle` shows the title upper-cased but gives screen readers the words as written), `AnchoredCta`, `ChipGroup`, `GlassTabBar`, `OptionCard`, `TextField`, `layout.ts`
+(`useBottomChrome`, `useLargeText`), `BottomSheet` (React Native's `Modal` sliding up, or fading in with Reduce Motion on, with a title over a `scrim`, at most 90% of the screen tall; a tap outside or the back button closes it; on iOS it rises above the keyboard for a sheet with a field; For you's stores, the share sheet, Rate's save sheet and Saved's Rename use it), `SheetChoice` (a sheet's full-width 48 pt choice), `MiniButton` (a row's small action with a 44 pt target: Stats' pieces and the wishlist), `LinkText` (a 44 pt text link, or with `role="button"` a text action), `ActionNotice` and `UndoNotice` (an action's error, queued note or Undo button above the
+anchored buttons), `a11y.ts` (iOS screen-reader announcements; Android hears the live regions) and
+`theme.ts`: the color tokens (components hard-code no color, so a dark palette can follow), the
+`fontSizes` type scale (11 pt at the smallest, 15 pt body) and the shadows. `ErrorScreen` (the
+root `ErrorBoundary`'s "Something went wrong" with Try again), `UpdateBanner` ("An update is ready."
+with Restart and Later) and `UpdateRequired` (the blocking "Update Dressing Room") belong to the root
+layout. `useWaitStage` times an
+AI wait, so Today, the rating and For you say "Still thinking…" at 6 s and "Almost there…" at 20 s. A chosen chip or segment
+is filled with the `selected` violet, which Build's active slot row takes as its border. `feedback.ts` holds `tapHaptic` (a light impact
+for commit actions, a selection tick for choices, silent on a device without haptics) and the
+pressed styles. `charts/` holds the Stats charts: `KpiTile`, `HorizontalBars` (most worn; bars grow
+with reanimated unless reduced motion is on, rows tappable) and `ProportionBar` (the colors, real
+garment hexes, each segment and legend entry tappable).
+
+## Translations (`src/i18n/`)
+
+`en.ts` is the source of truth and `es.ts` the only other table (neutral Latin American Spanish).
+The app speaks to the user in the second person, never as "I" or "we"; only button labels in the
+user's own voice ("I'll wear it", "Export my data") say "I" or "my".
+`I18nProvider` follows the device language, with an in-app override.
+
+## The closet (`src/closet/`)
+
+- **`ClosetProvider`** (`useCloset`): the garments, signed thumbnail URLs, an offline copy in kv
+  `closet.v1.<userId>`, and `usePendingPolling`, a 5 s refresh while an extraction is pending. It
+  also refreshes on foreground and reconnect.
+- **`UploadQueueProvider`** (`useUploadQueue`): enqueue, counts, retry/discard, and
+  `pause`/`clear`/`resume` for account deletion. It runs the queue on mount, enqueue, foreground,
+  reconnect and at the next backoff, never while the user's account deletion is unconfirmed
+  (`account.deleting.<userId>`); then, on mount, foreground and reconnect it only verifies the
+  deletion with `confirmPendingDeletion`, never deleting without a tap. On mount it also clears
+  every other account's queue that has a `queue.purge.<id>` request (`upload/queuePurge.ts`).
+- **"Add from…"** (`AddSourceSheet.tsx`): the closet's secondary button, beside Take photos, opens a
+  sheet with "Photos from your gallery" (up to 30, `useGalleryImport`'s `pickFromGallery`), "A
+  screenshot" (`pickScreenshot`: one photo through `expo-image-picker`'s `allowsEditing` crop, free on
+  Android and square on iOS, enqueued like any pick) and "A store link" (pushes `/add-link`). A picker
+  opens over the sheet, which closes once photos are chosen (or not), as in the Diary.
+- Both providers wrap the signed-in navigator in `src/app/_layout.tsx`, keyed by user. Both drop
+  late results once their user is gone, and the queue steps refuse to upload or commit an item under
+  another account's session (a retryable `SessionMismatchError`).
+- **`closetSelectors.ts`**: the pure derivations: active vs donated garments, stale pending, the
+  review queue, the fields review asks about, slot and category counts, and the grid cells with the
+  slot, category and color filters (a category chip row appears when the slot holds more than one
+  category).
+- **The Closet tab's segments** (`SegmentTabs.tsx`): Items (the grid, with `GoalCard`'s first-outfit
+  goal), Stats (`StatsSegment.tsx`: period chips, KPI tiles, most worn, colors, balance, cost per wear,
+  the unused-for-6-months list with Suggest tomorrow and Donate, computed by `src/stats/`, and the
+  Donated card) and Diary
+  (`DiarySegment.tsx`: a Monday-first month calendar with each worn day's thumbnail; a tapped day's
+  wears with their pieces, occasion and score, an outfit photo each and Delete; "Add a past day") and
+  Saved (`SavedSegment.tsx`: the saved
+  outfits newest first, each titled with its name, else "Saved {date}" (a named one shows the date and
+  its occasion under the name), and its score; occasion chips filter the list, offering only the
+  occasions saved outfits have (none while none has one; a retag that empties the chosen one lets it
+  go); a pencil button ("Rename {name}") opens `SavedNameSheet.tsx`, the name (40 characters, trimmed,
+  blank clears it) and the occasion, saved with `renameSavedOutfit` and shown at once in the list and
+  its stored copy; Edit in Build, Rate (`/rate?ids=…&occasion=…`) and "I'll wear it" carry the saved
+  occasion, and "I'll wear it" goes
+  through `useWearLog` with its Undo, logging only the pieces still there and available, and
+  disabled with "Some pieces aren't available" when those no longer make a complete outfit; Delete
+  asks first; offline, the stored list with a note; when the read returns its 200 (`SAVED_LIMIT`),
+  "Showing your newest 200 saved outfits.": paging would make the occasion filter and the stored copy
+  partial).
+  `/closet?segment=saved` opens Saved (the rating's "See it in Saved"), and `/closet?segment=diary&day=<YYYY-MM-DD>`
+  opens the Diary on that day's month (a past day just logged, a garment's history); each clears its param.
+  Today's ways out of an empty list open Items the same way: `/closet?slot=<slot>` on that slot's
+  chip, and `/closet?show=excluded` on the garments out of suggestions under an "Out of suggestions"
+  chip that clears it; either clears the other filters and the category chip, every time it's opened.
+- **The first-outfit note** (`firstOutfitNote.ts`): when the goal card goes because the closet now
+  makes an outfit, a one-time note in its place links to Today ("Your first outfit is ready. See it
+  on Today."), with a dismiss. kv `firstOutfitNote.<userId>` is written at the account's first
+  closet read that answered (`status === 'ready'`; an offline closet with no saved copy shows nothing
+  yet but isn't empty): `pending` when that closet can't make an outfit, `done` when it already can
+  (an existing user's, opted out for good). The note shows once a `pending` closet makes an outfit,
+  and tapping it, dismissing it or Review's "See today's outfit" stores `done`.
+  Review's caught-up state offers "See today's outfit" first whenever the closet makes an outfit
+  (`firstOutfitProgress`), with "Back to closet" second.
+- **The Diary's past day and outfit photo.** "Add a past day" opens Build to log one
+  ([Build's links](#outfits-srcoutfits)) on the picked day when it's one of the last 30, else
+  yesterday. `useWearPhotos.ts` signs the shown wears' thumbnails (again
+  with every answer of the wears, so one that failed comes back on focus; each is shown only for the photo it
+  was signed for), picks a photo with expo-image-picker's camera (after asking for its permission) or gallery,
+  prepares it with `prepareOutfitPhoto` (the upload pipeline without the cut-out, 1280 px) and
+  attaches it (`attachWearPhoto`: both sizes, then `photo_updated_at`), and removes it
+  (`removeWearPhoto`: the files, then the column). When an attach fails, the files go unless the entry on
+  the server points at a photo, so none outlives an entry deleted on another phone. While a wear's photo is
+  being saved it can't be deleted, nor its photo replaced or removed. Nothing is queued: offline the save says so, and
+  the picked copy and the prepared files are deleted either way. Like the upload queue, it uploads
+  nothing while an account deletion on this phone is unconfirmed. `WearPhotoSheet.tsx` is one sheet
+  with three steps: where the photo comes from, the photo larger with Replace and Remove, and
+  Remove's question. A wear still in the offline queue says a photo can be added once it syncs;
+  deleting a wear with a photo says the photo goes too.
+- **`dayLabels.ts`**: the closet's calendar-day labels ("Wednesday 28", "November 7", "Monday,
+  December 7", "Saved November 20"), shared by the Diary, Saved, Stats and the garment history.
+- **Search and sort** (`closetSearch.ts`, `closetSort.ts`, `ClosetToolbar.tsx`): Items' search
+  field keeps a garment when every word of the query is in one of the labels the closet shows for it,
+  in the app's language (its category, or "New garment" without one, its slot, colors, pattern,
+  material, formality, seasons, warmth, fit, occasions and status; `GarmentFields`' own
+  `displayValue`), or in its brand or notes (not its size, which would match half the closet),
+  ignoring case and accents (`foldText`: NFD without marks). It applies before the
+  slot and category chips, which count what it leaves; no match says so. The sort pill opens a sheet
+  of six orders: newest (the default), oldest, most worn (ties: worn more recently), longest unworn
+  (by the last wear, or the day it was added when never worn, oldest first; ties: fewer wears), by
+  color (the first color in palette order) and by category (catalog order); colorless and
+  uncategorized garments go last and every other tie is newest first. The choice is kept per user in
+  kv `closetSort.<userId>`. `ClosetGrid` keeps one FlashList (its empty text is `ListEmptyComponent`),
+  so a search that empties the grid never remounts the header and the field keeps its focus.
+- **Selecting and bulk actions** (`useBulkActions.ts`, `BulkActionsSheet.tsx`, `bulkOutcome.ts`): a
+  long press on a cell, or the header's "Select" (the way in for a screen reader), starts selecting;
+  a tap then toggles (`accessibilityState.selected`), the header shows "N selected" with "Select all"
+  (the cells shown) and Cancel, and the anchored button becomes "Actions". The sheet offers in the
+  laundry, available, lent out, out of or back in suggestions, Donate and Delete; the last two ask in
+  the sheet itself (an alert raised while a modal closes can be lost on iOS), and the changed title is
+  announced. Above the large-text scale the tools row, the selection bar and the laundry note's
+  buttons stack; below it they wrap. Statuses and
+  suggestions are one `updateGarments` write ([`api.md`](api.md#tables-the-app-reads-and-writes)),
+  patched into the closet's copy at once (`patchLocal`) and followed by a refresh; Delete is
+  `deleteGarments` (the shared delete path) and `removeManyLocal`. Donate offers Undo for the app's
+  undo window, putting back each garment's own status. Like the single status change, nothing is
+  queued offline: the network message shows and the selection stays; a partial failure says "1 of 2
+  couldn't be saved" and keeps the failed ones selected. Only cells still shown count.
+- **The laundry** (`laundry.ts`, `src/app/laundry.tsx`, `LaundryNote.tsx`, `laundryNoteFlag.ts`): a
+  wear sends a garment to the laundry on the server once it reaches its slot's threshold
+  ([`database.md`](database.md#laundry)). While anything is in the laundry, Items shows "Laundry day ·
+  N in the laundry", which opens Laundry day: the garments in the laundry (and the ones washed since
+  arriving, so a switch can be turned back off), each with a "Washed" switch (an `updateGarments` of
+  one, back to `available` or `laundry`), and "All washed", which puts the rest back in one write,
+  announces it and leaves. Back to available resets a garment's count on the server. The first
+  automatic move explains itself once, on Today under the outfit and in Items: "Worn enough to wash:
+  … went to the laundry. You can change this in Profile.", with "Undo the move" (sets the moved
+  garments available) and "Got it"; either stores kv `laundryNote.<userId> = done`. It shows to every
+  account, existing ones included, since nobody chose the automatic move (on by default).
+- **Donations** (Stats): Donate confirms, sets `status = 'donated'` and offers Undo for the app's
+  undo window (`useUndoWindowMs`: 5 s, 15 s with a screen reader), which puts back the status the
+  garment had (a lent one comes back lent); a failed undo says so (announced too) and offers Undo
+  again with the same status. The Donated card lists the donated garments in closet
+  order with Restore (`status = 'available'`, back in the grid and in suggestions unless its
+  `suggest` is off) and Delete for good (the garment detail's confirmation, then `deleteGarment`:
+  photos first, then the row); each failure is shown in the card and announced. The card lives in Stats, where donating starts, because every other
+  closet view leaves donated garments out on purpose (`isActive`).
+- **Sold pieces** (Stats): each unused row also has "Sell it" ([Resale](#resale-srcresale)); a row's buttons sit
+  under its label at every text size and wrap, since three beside it leave the name no width on a 360 pt phone. A sold piece is a
+  donated one with `sold` set (`isSold`): the Donated card tags it "Sold" and reads "Donated and sold" when
+  it holds one; Restore works the same and clears the flag.
+- **`duplicates.ts`** (Review): `duplicateOf(garment, garments)` runs `buy-check`'s rule
+  (`_shared/duplicates.ts`) on a garment whose attributes are read, with `strict`: the material and the fit must
+  match too when both pieces have them, or every second plain black T-shirt would be flagged. It compares with the
+  pieces that aren't donated or sold (lent and laundry ones count) and were added before it, or were confirmed
+  before it was read (its `updated_at`). So of two photos of one shirt exactly one gets the note, whichever is
+  read first. Review then shows "Looks like your Shirt · Navy" with "It's a different piece" (hides the note while
+  Review is open) and "Delete this one" (the usual confirmation, then only the new upload goes). Nothing is
+  blocked or deleted by itself, and a likely duplicate stays out of "Confirm the N the AI was sure of", which
+  would confirm it before its note was seen. While the piece is being deleted nothing on the card can be confirmed
+  or skipped, and its note waits while the card is being confirmed.
+- **`GarmentFields.tsx`**: the per-field chip editors (`FieldEditor`, which can be disabled), the
+  read-only `ConfirmedRow` and `changedFields` (the save patch: only the fields that differ), used by
+  the review queue (`src/app/review.tsx`) and the garment detail (`src/app/garment/[id].tsx`).
+- **`GarmentPhoto.tsx`**: the full photo over a checkerboard, signed on demand and again whenever
+  `photo_version` changes. **`leaveToCloset.ts`**: the shared back action (back, or the closet when a
+  deep link left no history). **`useNow`**: the clock for render-time derivations such as a pending
+  garment turning stale after 10 minutes.
+- **Capture:** `src/app/camera.tsx` is the burst camera, with `ShotStrip` showing the latest shots;
+  `useGalleryImport` picks up to 30 photos and hands them to the queue (the camera and the Closet
+  share it).
+- **`price.ts`**: the optional price. `parsePrice` reads either decimal style ("12,50" and "12.50"
+  are 12.5; one separator followed by exactly three digits groups thousands, so "250.000" is
+  250000, but a first group starting with 0 is refused, so "0.500" and "00,500" never read as 500)
+  up to `numeric(10,2)`'s ceiling; `priceOf` pairs the price with its currency (null for an
+  unpriced row or one cached before the columns existed); `deviceCurrency` is expo-localization's
+  `getLocales()[0].currencyCode` (USD when missing); `currencyChoices` is the picker's list
+  (`COMMON_CURRENCIES`: USD, COP, MXN, EUR, VES, ARS, CLP, PEN, BRL, with the device's or the stored
+  code first when it's another); `costPerWear` is `price / max(wear_count, 1)`; and `formatMoney`
+  uses `Intl.NumberFormat` in the app locale and the garment's own currency, with the fraction
+  digits set by `moneyFormatOptions` rather than the device's ICU data (which disagree on COP and
+  CLP): 0 for COP, CLP and VES (VES keeps céntimos on paper, but prices aren't quoted in them), 2
+  for USD, MXN, EUR, ARS, PEN and BRL, and the currency's own standard for any other code. Amounts in different
+  currencies are never summed or compared. The garment detail's Price field and currency chips join
+  its Save (an invalid price disables it with a hint; clearing the price clears the currency), and
+  the detail shows "Cost per wear: $2.50 after 12 wears" for a priced garment.
+- **The garment detail's own words and history.** Brand (60), Size (20) and Notes (500 characters,
+  several lines) join its Save, trimmed, null once cleared. `GarmentHistory.tsx` below them shows the
+  last worn day ("3 days ago · December 7", `garmentOutfits.ts`' `lastWornParts` from
+  `last_worn_at`), the wears this month and in all, the last 10 diary days (`garmentWears.ts`'
+  `garmentWearSummary`: one read for the days, one count for the month, [`api.md`](api.md#garment-wear-history);
+  each opens the Diary on that day) and up to 6 outfits it's in: the planned days still ahead
+  (each opens the planner) and then the saved outfits (each opens Saved).
+- **`garmentRepository.ts`**: the garment data layer: list, signed photo URLs, photo uploads,
+  insert, edits, review confirmation, and delete (photos before the row).
+
+### The upload queue (`src/closet/upload/`)
+
+- `queueStore.ts`: SQLite persistence, schema version 2 in `PRAGMA user_version`, with CHECKs on the
+  stage and flags. New garments and photo replacements; a burst is stamped one millisecond apart so
+  it uploads in order; a photo that can't be copied is reported while the rest still queue;
+  `clearQueue` drops one user's rows and copies. Version 2 added `details` (JSON, null for a camera
+  or gallery photo): the price, currency, brand and notes a store link found, which the commit
+  inserts with the garment, or a bought wishlist item's price, currency, brand and attributes, which also
+  spare it the extraction (`garmentDetails.ts` checks them against the columns' rules, so a value
+  this version can't read loses the details, never the photo). A queue from an older build gains the
+  column in place, its waiting photos reading no details.
+- `queuePurge.ts`: the kv requests `queue.purge.<id>` to clear a forgotten account's queue. Unlike
+  the account's other per-user keys, a request outlives `forgetAccountOnDevice` until the provider
+  has carried it out.
+- `runQueue.ts`: the stages, backoff, concurrency 2 and 8 attempts. `pauseQueue` lets a stage in
+  flight finish and starts nothing more for that user until `resumeQueue`; a stopped item keeps its
+  attempts and is due at once.
+- `cutout.ts`: the only caller of `modules/garment-cutout` ([its README](../modules/garment-cutout/README.md)).
+- `preparePhoto.ts`: the cut-out, one decode capped at 784 px saved as WebP 0.8, and a 256 px WebP
+  0.7 thumbnail built from that image. `prepareCheckPhoto` makes the same 784 px WebP for "Should I
+  buy it?" and answers it as base64, deleting the saved file and the cut-out. `prepareWishlistPhoto` makes an
+  upload's pair when that check is saved, left in the cache for the caller to delete once sent.
+- `queueSteps.ts`: the real prepare, upload and commit steps (the commit's `insertGarment` carries the
+  item's `details`); `permanentUploadError.ts`: a rejected upload that retrying can't fix.
+
+## Auth (`src/auth/`)
+
+- `authService.ts`: a barrel over `emailAuth.ts` and `socialAuth.ts`. Both default their `client`
+  parameter to `src/lib/supabase.ts`'s singleton; the `integration` Jest project maps that import to
+  a stub (`integration/lib-supabase.stub.ts`).
+- `AuthProvider` (`useAuth`): the session, the signed-in email, the profile read once per sign-in
+  and shared by every screen (`profile`, `profileStatus`, `refreshProfile`, and
+  `replaceProfileLocal` for a patch a screen just saved; a failed re-read keeps the last good one,
+  and a failed launch read is retried on foreground and reconnect),
+  the device language reconciled with `profile.language` once per sign-in, the phone's time zone
+  (`src/lib/deviceTimeZone.ts`) stored in `profile.timezone` once per sign-in or launch when it changed (a failed
+  save is silent and waits for the next launch; it decides the day a wash falls on, [`database.md`](database.md#laundry)), an offline launch kept signed in from the stored session,
+  and, when a session ends or another user signs in, `forgetInterruptedDeletions` for any account
+  whose deletion was under way (which also records its `queue.purge.<id>` request).
+- `deviceState.ts`: per-account facts for offline launches: the last known onboarding status and a
+  language choice still waiting to be saved; `forgetAccount` drops both.
+- `useSignOut`: sign-out with a visible failure message; offline it falls back to a local sign-out;
+  a successful one drops the display caches (`forgetDisplayCaches`), keeping the upload and wear
+  queues and Logged ✓.
+- `emailAuth.ts`'s `requestPasswordReset` answers ok for an unknown email and inside the address's
+  resend window (GoTrue's "you can only request this after N seconds"), and
+  `auth.error.tooManyCodes` ("Too many codes sent. Try again in a while.") for any other
+  `over_email_send_rate_limit`, such as the project's hourly email cap, when no code goes out.
+- `emailAuth.ts`'s `signOutLocally` is the sign-out after an account deletion: local scope, never
+  failing, clearing the stored session directly when supabase-js can't finish;
+  `storedSessionUserId` (no request) lets the deletion check it is still that user's session.
+- `socialAuth.ts`: Sign in with Apple (with a nonce, then the fire-and-forget `apple-token` call)
+  and Google (no nonce; see [`red-team.md`](red-team.md#parked)). The two Google client ids are
+  read as literal `process.env.EXPO_PUBLIC_*` members and `GoogleSignin.configure` runs lazily on
+  first use; without them Google sign-in answers `auth.error.unknown`.
+
+### Sign-in and security (`src/auth/`)
+
+Profile's "Sign-in and security" (`src/profile/SecuritySection.tsx`, under Account) reads
+`accountSecurity.ts`'s `loadSecurityState` on each visit (`getUser`, else the stored session's user
+offline): an account with an `email` identity gets "Change password", and "Change email" only while
+the server's flag says so (`fetchEmailChangeEnabled`, `email_change_enabled()`; a failed read counts as
+off, and while it's off nothing about email changes shows, not even "coming soon"; see
+[`architecture.md`](architecture.md#design-decisions-and-their-trade-offs)); a Google- or Apple-only
+one gets "You sign in with Google. Your password and email are managed there." (Apple, or both,
+alike). A change waiting for its code shows "Waiting for you to confirm {email}." and the email row
+becomes "Confirm your new email".
+
+- `src/app/change-password.tsx`: the new password twice (`validation.ts`'s `newPasswordProblem`: 8
+  characters, `MIN_PASSWORD_LENGTH`, shared with sign-up and the reset, then the match), then
+  `changePassword`. When Auth answers `reauthentication_needed` (hosted "Secure password change" on
+  and a session over 24 h old), `sendReauthCode` emails a 6-digit code and the screen asks for it
+  ("Send a new code" too), sending it as the nonce; a weak or unchanged password refused after that
+  step goes back to the passwords with the reason. "Your password is changed. Other phones signed in
+  to this account will be signed out." with Done (Auth revokes their refresh tokens).
+- `src/app/change-email.tsx`: reached while the flag is off (a link), it says "Changing your email
+  isn't available." with Done and changes nothing. Otherwise it opens on the code when a change is
+  already waiting, else the current email, "A code goes to your new address, and to your current one
+  if your account requires both.", and the new address (empty, malformed or the same one stop before a
+  request). `changeEmail`, then the code: `confirmEmailChange` tries it against the new address, then
+  the current one; done once Auth answers with the new email ("Your email is now {email}."), else
+  "One confirmed. Now enter the code sent to the other address." "Send the codes again" and "Use a
+  different email" stay under the field. An address in use, too many requests and a wrong code use the
+  sign-in messages. `AuthProvider` picks up the new email from the session the last code returns.
+
+## The profile (`src/profile/`)
+
+`profileRepository.ts` (`getProfile`; `saveProfile`, an update of only the changed columns, never an
+upsert; `completeOnboarding`, stamped by the server clock), `validation.ts` (the same ranges as the
+database CHECKs), `bodyType.ts`, `useCurrentCity` (expo-location, when-in-use only),
+`useClothingType` (the shared profile's clothing type for garment editors, `everything` until
+known), `OnboardingProvider` (re-reads the profile itself before any onboarding step renders, so a
+failed launch read can't overwrite a finished profile with defaults), and the shared form: `profileDraft.ts` (the
+state, its mapping to columns and the changed-fields diff) plus `ProfileForm.tsx` (`ClothingSection`,
+`BodySection`, `StyleSection`), used by onboarding and the Profile tab. The tab shows "Save changes"
+only while there's a change (or a save, its error, or "Saved" for 2 seconds), with a failed save in
+the button's notice slot until the next edit, holds Laundry (`LaundrySection.tsx`: the switch
+"Move worn clothes to the laundry automatically", saved at once and put back if the save fails, and
+"Wears before washing", a sheet with a − and + stepper per slot from "Never" to 30 whose Done saves
+only the changed `wash_after_<slot>` columns; each stepper row is one adjustable element for a screen
+reader; the defaults come from the profile row), the daily
+reminder's section
+([below](#the-daily-reminder-srcreminder)), and lists household mode as "Coming soon", a row with no action.
+Account is followed by [Sign-in and security](#sign-in-and-security-srcauth), Privacy and the hidden
+suggestions. `AboutSection.tsx` comes next: the version (`installedVersion()`), the channel with "built-in"
+on the build's own bundle or the first 8 characters of the update id once an update is running, the privacy policy in the app's language
+(`https://aabv21.github.io/dressing-room-privacy/` or `…/es`) and `mailto:hello.aabv21@gmail.com`;
+each row is a 44 pt link whose text wraps at large sizes. Welcome links the same policy under the
+sign-in options. "Daily AI uses" ([Quota](#quota-srcquota)) closes the tab.
+
+## Quota (`src/quota/`)
+
+How many AI uses are left today, from `quota_status` ([`api.md`](api.md#rpcs)); the limits live on
+the server ([`database.md`](database.md#publicusage_counters)).
+
+- `quotaClient.ts`: `fetchQuotaStatus(day)`, the caller's count, limit and reset instant per kind (a
+  kind this version doesn't know is skipped).
+- `quotaStore.ts`: one in-memory entry for the phone's local day, fetched in the background by any
+  mounted reader and reused for 60 s (`QUOTA_TTL_MS`); a screen never waits on it. `noteQuotaUse`
+  (from `aiClient.ts`'s `invoke`) marks it stale after each AI answer and, on a 429, shows that kind
+  spent at once; it refetches when something is mounted, and once more if a use lands during a
+  fetch. `ClosetProvider` notes an extraction that settled the same way (the upload queue spends
+  photo readings without `invoke`). Each reader checks whether a read is due on mount, on every focus
+  (the tabs stay mounted) and back in the foreground: a new local day, a use since, or an answer over
+  a minute old reads again. `forgetQuota` (from `AuthProvider` on sign-out or another account) drops
+  it and ignores a late answer. `useQuota(kind)` and `useQuotaStatus()` read it.
+- `quotaRules.ts`: the kinds in Profile's order, `quotaLeft` (never under 0, for a limit the owner
+  lowered under the day's count), `showQuotaLine` and `formatResetTime` (the phone's time zone).
+- `QuotaLine.tsx`: an entry point's "3 of 10 left today", only for a kind with more than 3 a day
+  (`LOW_QUOTA`) and 3 or fewer left; "None left today. Resets at midnight." at 0 (or "Resets at {time}"
+  when the server counted on the UTC day because the phone's date was over a day off); its label names the
+  kind ("Stylist messages: …"). Under Today's occasion chips, under the rating, under For you's intro,
+  above the stylist's input, on the buy check's start and result, and in the trip form; a screen
+  hides it while it shows its own over-quota message. Extraction has none: the upload queue spends
+  it, not a tap.
+- `QuotaSection.tsx`: Profile's "Daily AI uses": suggestions, ratings, stylist messages, purchase
+  checks, trip plans, For you ideas and photo readings with "{left} of {limit} left" ("Queda 1 de 5"
+  in Spanish), then "They reset at midnight." (or "They reset at {time}." when the server counted on
+  the UTC day) and the photo readings' own reset time (the next UTC midnight); "Checking
+  today's uses…" while loading, "Couldn't load today's uses." with Try again on failure.
+
+Every over-quota message ends "They reset at midnight." with no count (the limit lives on the server),
+and the review screen's extraction note says the time from `resets_at`.
+
+## Supabase client and storage (`src/lib/`)
+
+- `supabase.ts`: SQLite-backed session storage, the request timeouts from `fetchWithTimeout.ts`
+  (12 s, 45 s for functions, 60 s for uploads) and `readStoredSession`. It throws on a missing URL or
+  anon key.
+- `database.types.ts`: generated by `pnpm db:types`.
+- `requestResult.ts`: `runRequest` maps a write's outcome to `network` / `invalid` / `unknown`.
+- `localDate.ts`: the device's calendar day, sent with each function call and used for the days
+  Stats, Diary and Today show.
+- `kv.ts`: the only `expo-sqlite/kv-store` caller; `kvGetJson` reads a stored JSON value through a
+  type guard (null when absent, unreadable or of another shape). `kvKeys` lists every key for the deletion
+  cleanup; once an account's data is dropped, `kvSet` refuses keys with its id as a segment until
+  that account signs in again.
+- `useOnResume.ts`: runs a callback on returning to the foreground and when the network comes back;
+  the closet, the upload queue and the wear queue catch up through it.
+- `e2eLaunch.ts`: `quietDevToastsForE2e` hides LogBox's toasts in a dev build Maestro launched with
+  `-e2e 1`.
+- `errorReport.ts`, `appVersion.ts`, `appUpdates.ts`, `minVersion.ts`: crash reports, the build's
+  version, over-the-air updates and the minimum-version check (the two sections below). `links.ts`:
+  the privacy policy per language, the contact address and the update page.
+
+## Outfits (`src/outfits/`)
+
+- `aiClient.ts`: `rateOutfit`, `fetchLuckyList` and `fetchForYou` with their `AiError` mapping
+  ([`api.md`](api.md#how-the-app-maps-errors)). Its `invoke` (every AI function call) tells the quota
+  cache about each answer ([Quota](#quota-srcquota)); a call that never reached the server tells it
+  nothing.
+- `outfitRepository.ts`: `logWear` (the idempotent `log_wear` RPC with a client wear id reused on
+  retry), `saveOutfit` (with the score the rating showed, the name and the occasion) and `updateSavedOutfit` (`update_saved_outfit`,
+  "Save changes"; a null name or occasion keeps the saved one). Rate's Save always opens its sheet:
+  "Name (optional)" (40 characters) and Save, or, for an outfit adjusted from a saved one, "Save
+  changes" / "Save as new" with "Leave it empty to keep its current name."; the rating's occasion is
+  saved with it. A typed name stays after a failed save and clears after a saved one.
+- `savedOutfits.ts`, `savedList.ts`, `storedSaved.ts` and `useSavedOutfits.ts`: the Saved list: `listSavedOutfits`
+  (at most 200, newest first, with `name` and `occasion`), `renameSavedOutfit` (only `name` and
+  `occasion`, only a saved outfit) and `deleteSavedOutfit` (only a saved outfit no wear points at);
+  `savedList.ts`'s request-free rules (`SAVED_LIMIT`, `SAVED_NAME_MAX`, `outfitName`, `savedOccasions`,
+  `filterSaved`); the last good list in kv `outfits.saved.v1.<userId>` (a copy stored before names
+  reads them as null); and the hook that fetches it on focus, falls back to the stored copy, and
+  `removeLocal`/`replaceLocal` after a delete or a rename.
+- `outfitDisplay.ts`: the pieces' display order, `pieceLabel` ("Blusa · Negro") and Today's weather
+  line.
+- `buildSelection.ts`: Build's selection: one garment per slot, a one-piece and top/bottom exclude
+  each other, one bag, hat or accessory, so a built outfit has at most five pieces against
+  `rate-outfit`'s six; `canRate`, `selectionIds` and `retainSelection`. On the Build tab a pick in a
+  required row moves on to the next empty one below it, and the disabled button names what's missing
+  ("Pick shoes to rate"). Opened from the planner as `/build?planFor=<day>` (a day inside the
+  planner's window; anything else rates as usual), Build says "Planning for Tue, Nov 24" with a
+  Cancel, and its button becomes "Plan this outfit", which clears the param and pushes
+  `/plan?day=&ids=`.
+- `buildParams.ts`: Build's other links, checked before they touch the picks. **"Edit in Build"**
+  (`buildLink`) on Today's card, a saved outfit, Planned for today, a planned day and the rating opens
+  `/build?ids=…[&occasion=…][&saved=<saved outfit id>]&link=<stamp>`: each garment is placed in its
+  slot (`prefillSelection`), an id that's malformed, gone or not available is left out with "1 piece
+  isn't available, so it was left out.", the banner reads "Adjusting an outfit" or "Editing a saved
+  outfit" with a Cancel, and the occasion shows as chips; the stamp makes a second tap on the same
+  outfit start over. Rating it passes the occasion on, and with `saved` the rating's Save opens a
+  sheet: "Save changes" to the saved outfit (a saved outfit gone meanwhile says to save it as new
+  instead) or "Save as new". For you has no such link: its ideas are pieces to buy, not outfits.
+  **A past day** (`/build?logFor=<day>`, from the Diary): the 30 days before today
+  (`pastDays`, yesterday first; any other day is ignored) as a strip, every categorized garment still
+  in the closet whatever its status (a donated one has left it), the occasion chips, and "Log this
+  outfit", which logs the wear on that day through `log_wear` or the offline queue, keeps one wear id
+  until it succeeds, and then opens the Diary on that day if the user is still on Build. Only one mode at a time: a past day, else
+  an outfit to adjust, else a day to plan.
+- `useStoredQuery.ts`: a function answer fetched one request at a time for the latest inputs and
+  shown over its stored copy until this session has one (`offline` when the fetch couldn't
+  connect); Today's list and For you are built on it.
+- `useLuckyList.ts` and `storedLucky.ts`: Today's list with debounced closet-driven refetches, the
+  last good list per occasion for the day in kv `today.lucky.<userId>`, and `useTodayOccasion`.
+  The list hides at once an outfit with a piece that's unavailable or out of suggestions
+  (`isSuggestable`: only an explicit `suggest = false`, so a closet row cached by an older build
+  without the field counts as on) or that was dismissed; `skip` and `dismiss` show the next one.
+  A dismissal refetches only when fewer than 3 outfits are left; a piece turned off changes the
+  closet fingerprint, so the list refetches 3 s later, and `lucky-list` answers from its cache
+  minus those outfits.
+  An outfit worn today stays listed though the wear sent its pieces to the laundry, and though the
+  server's next list (drawn from available pieces only, fetched 3 s after the status change) leaves
+  it out or answers `too_small`; such an outfit goes first, so Today keeps showing it with "Logged ✓"
+  and its Undo. It's kept in memory only, so it stays until the app restarts or the occasion
+  changes.
+- `storedDismissed.ts`: the dismissed combinations on the device, in kv `outfits.dismissed.<userId>`
+  (the latest 500), read through `useDismissed`, so a stored or older list never shows one again,
+  also after a restart. Profile's restore clears it.
+- `suggestionFeedback.ts`: Today's "Not for me". `dismissOutfit` stores the outfit's sorted ids in
+  `dismissed_outfits` (a repeat is a no-op) and `stopSuggesting` sets a garment's `suggest` to
+  false. For 5 seconds after either, Today offers Undo (`undismissOutfit`, `resumeSuggesting`) in
+  the CTA notice slot. The garment detail's "Use in suggestions" switch turns a piece back on
+  through `updateGarment`, and Profile's "Restore hidden suggestions" (`countDismissed`,
+  `restoreDismissed`, after a confirm with the count) deletes every dismissed combination.
+  `outfitIdentity.ts` is the shared outfit key.
+- `useForYou.ts` and `storedForYou.ts`: For you's ideas in the app's language, fetched on focus one
+  request at a time, with the last good answer per language in kv `forYou.ideas.<userId>`. An idea
+  the closet now owns is hidden with the function's own rule (`ownsArchetype`: a garment that isn't
+  donated, of the same category and first color), so a stored answer shown offline or after the
+  day's quota never offers what was just bought.
+- `noOutfitCause.ts`: why Today's list is empty, from the closet with lucky-list's slot rules
+  (`isCompleteOutfit`), donated and uncategorized garments never counting. The first that applies:
+  no shoes (Today offers "Add a garment", the camera); no shoe available and in suggestions ("See
+  your shoes"), unless a laundry day would make an outfit from the pieces in suggestions: then "What
+  you'd wear today is in the laundry." with "Laundry day", also in place of `too_small`'s message when
+  the server answered that (it counts available pieces only); no top-and-bottom pair and no dress at
+  all ("Add a garment"); the pair or the dress
+  lent, or in the laundry with lent pieces too ("See your tops", "See your bottoms" or "See your
+  dresses"); what's
+  available out of suggestions ("See pieces out of suggestions"). "Build your own" is the second button. With
+  none of these the closet could make an outfit, so the day's rules or "Not for me" emptied the
+  list: the usual message stays, with "Build your own" alone.
+- `storeLinks.ts` also answers "Sell it"'s resale sites for the same region (`sellLinksFor`): CO and MX
+  GoTrendier and Mercado Libre; AR, CL, PE, UY and EC Mercado Libre; BR Mercado Livre; ES, PT, FR, IT, DE
+  and US Vinted; anywhere else none. Fixed public selling pages (GoTrendier's home: it has none), no tags.
+- `storeLinks.ts` and `StoreSheet.tsx`: For you's "Search in stores" opens a sheet of the stores
+  for the device's region (expo-localization's `regionCode`). `storeLinksFor(region, query,
+  language)` is pure: CO Falabella, Mercado Libre and Google Shopping; MX and AR Mercado Libre and
+  Google Shopping; CL Falabella, Mercado Libre and Google Shopping; PE Falabella and Mercado Libre;
+  BR Mercado Livre; anywhere else (or no region) Google Shopping and Google, in the app language.
+  Each URL is a fixed host with the idea's `searchQuery` URL-encoded (Mercado Libre's listing URLs
+  join the words with hyphens), so nothing in the query changes where a link goes. There are no
+  affiliate tags; `storeUrl` holds the one `NOTE:` where a tag would be appended. A store the
+  browser refuses to open says so (`forYou.openFailed`).
+- `wearQueue.ts`: "I'll wear it" offline. `logWearOrQueue` logs the wear or, on a network failure,
+  queues it in kv `wear.queue.<userId>` and reports it logged; `flushWearQueue` sends the queue in
+  order, one flush per user, only under that user's stored session, drops a wear the server refuses
+  as `invalid` and stops at any other failure; `withQueuedWears` adds unsent wears to Stats and
+  Diary. `WearQueueFlusher.tsx` flushes on mount, foreground and reconnect.
+- `useWearLog.ts`: "I'll wear it" for Today and the rating screen: one wear at a time, one wear id
+  per outfit until it succeeds, logged or queued, marked worn, announced, and the failed or queued
+  note kept with the outfit it was for. A logged wear is announced with "Undo available", and for 5
+  seconds after (15 with a screen reader on) `undo` takes it back: out of the queue if it's still
+  there, else `deleteWear` (the trigger lowers the counts), then `unmarkWornToday` and a closet
+  refresh. A failed undo, including one whose wear a flush is still sending (no row to delete yet),
+  says "Couldn't undo" and offers Undo again for a new window. A logged or queued wear also makes the
+  reminder prompt due ([the daily reminder](#the-daily-reminder-srcreminder)).
+- `wornToday.ts`: `useWornToday`, the outfits logged today in kv `outfit.worn.<userId>`, shared by
+  Today and the rating screen; Diary's Delete and the undo call `unmarkWornToday`. Its `wornPieces`
+  (also on `WearLog`) are the pieces of today's worn outfits: `wearableToday` counts them wearable
+  though a wear sent them to the laundry, so Planned for today and a saved outfit keep "Logged ✓".
+- `ShareCard.tsx`, `ShareOutfitSheet.tsx`, `ShareImageSheet.tsx` and `shareOutfit.ts`: "Share" on the rating result (the
+  header's share icon) and on Today's card opens a sheet with the card the outfit is shared as: the
+  pieces' cut-out thumbnails stacked as a look on a light background, the score when known, and a
+  small "Dressing Room" footer. `ShareImageSheet` is the sheet for any card shared as an image ([the recap](#the-recap)
+  uses it too). The card scrolls inside it, and the capture targets the view around the card,
+  not the scroll viewport, so a tall look is captured whole. "Share image" is enabled once
+  every thumbnail has loaded or failed (or after `IMAGE_WAIT_MS`, 3 s), so a capture never shares an
+  empty card; the wait starts over each time the sheet opens. It calls `shareOutfitImage`, which checks
+  `Sharing.isAvailableAsync()`, captures the card with `react-native-view-shot`'s `captureRef`
+  (`format: 'png'`, `result: 'tmpfile'`) and opens `Sharing.shareAsync(uri, { mimeType: 'image/png',
+  UTI: 'public.png' })`, then `releaseCapture(uri)` deletes the temporary PNG; it never throws, so a capture or share-sheet failure (or no sharing on the
+  device) stays in the sheet as an announced message. The captured view has `collapsable={false}` so
+  Android keeps it for the capture. `react-native-view-shot` is a native module (added with
+  `pnpm expo install`; a new build is needed). Its `react-native` export is the raw `.tsx` source,
+  which fails this repo's strict compiler flags, so `tsconfig.json`'s `paths` points the package at
+  its compiled `lib/index`: TypeScript reads `lib/index.d.ts`, and Metro (which honors the same
+  `paths`) bundles `lib/index.js`. Drop that entry once the package's source passes the flags.
+- `OutfitStack.tsx`, `ScoreRing.tsx` (the number and arc count up to the score, or show it at once
+  with Reduce Motion; the rating screen adds a success haptic as the result arrives), and `types.ts`
+  (the functions' response types, re-exported from their `handler.ts`).
+
+## The planner (`src/planner/`)
+
+One outfit per day, from today to 13 days ahead. A plan is never a wear: only Today's "I'll wear it"
+on it logs one. Server side: `planned_outfits` and `plan_outfit`
+([`database.md`](database.md#planning-an-outfit)).
+
+- `plannedOutfits.ts`: `listPlans(from, to)` (by day; throws on failure), `planOutfit` (the RPC,
+  answering the stored plan; its own refusals are `invalid`) and `removePlan` (a plan already gone
+  counts as removed).
+- `planCache.ts`: the plans on the device in kv `plans.v1.<userId>`, read through `usePlans` (a
+  `useSyncExternalStore` over the stored text, so every reader follows a write), `planFor`,
+  `planDays(today)` (the 14 days) and `formatPlanDay` ("Tue, Nov 24" / "mar, 24 nov"). It loads
+  no Supabase client, so the reminder and Build can read it anywhere.
+- `planStore.ts`: `refreshPlans` (the window from the server into the cache; a failure keeps the
+  cache), `savePlan` and `deletePlan` (the server first, then the cache, so a failed write never
+  shows as planned).
+- `PlanDayStrip.tsx`: the 14 days as day chips (a radio group), a dot under each planned day.
+- `PlannedTodayCard.tsx`: Today's "Planned for today", above the occasion chips: the plan's pieces
+  still in the closet and available (`wearablePieces`), "Some pieces aren't available" when they no
+  longer make a complete outfit, and its own 48 pt "I'll wear it" through Today's `useWearLog` (the
+  plan's occasion, no score), with its error, queued note and Undo inside the card, so Today's
+  anchored button stays the lucky outfit's. Today refreshes the plans on focus and, under the lucky
+  card, shows "More ideas": a caption heading and four wrapped pill links, "Ask your stylist",
+  "Should I buy it?", "Plan ahead" and "Pack for a trip". Below the card, so the day's outfit stays
+  first and keeps its place (the row replaced the two plan links in the same spot); each pill is a
+  44 pt button and wraps whole at large text.
+- `src/app/plan.tsx`: the day strip, the chosen day's plan (with Remove) or "Nothing planned for
+  …", then "Choose an outfit": "Build one" (`/build?planFor=`), and Saved (the Saved list) or
+  Suggestions (`storedLuckyOutfits`: every outfit stored for today across occasions, with its
+  list's occasion) as cards with "Use this outfit". Only outfits whose pieces are still in the
+  closet and complete are offered; a link's ids are checked the same way. The anchored "Plan for
+  Tue, Nov 24" saves; a failed save stays in its notice. Offline, the cached plans with a note.
+- Account privacy: `forgetAccountOnDevice` clears `plans.v1.<id>` with the other per-user keys, and
+  an explicit sign-out drops it as a display cache.
+
+## Trips (`src/trips/`)
+
+"Pack for a trip" plans a trip's outfits with `trip-plan` ([`api.md`](api.md#trip-plan),
+[`ai.md`](ai.md#trip-packing)), which calls no model. Nothing is stored for the user until Save.
+
+- `tripResponse.ts`: `isTripResponse`, the shape check for the function's answer and for a saved
+  trip's snapshot (pure, so `savedTrips.ts` loads no kv).
+- `tripClient.ts`: `planTripRequest({ city, start, end, occasion, language, date })` through
+  `aiClient.ts`'s shared `invoke`, so a 404 (`city_not_found`) is `not_found`, 429 `over_quota`, 503
+  `unavailable`.
+- `savedTrips.ts`: `listSavedTrips` (the newest 50, dropping a snapshot this version can't read),
+  `saveTrip` (the trip and its snapshot) and `deleteSavedTrip`.
+- `tripChecks.ts`: the packing list's check-offs in kv `trip.checks.<userId>`, one entry per trip
+  keyed by `tripKey` (the city lowercased with its spaces collapsed, the dates and the occasion, so
+  planning the same trip again or opening it from Saved keeps them), the latest 20 trips kept;
+  `useTripChecks` follows every toggle. Account deletion clears the key, and an explicit sign-out
+  drops it with the display caches, so the next person on a shared phone doesn't see it.
+- `src/app/trip.tsx`: the city field with the dictation mic (the transcript replaces the field), a
+  60-day start strip (`PlanDayStrip`), 1–10 days, an optional occasion, and "Plan my packing" with
+  the app language and the local day. The answer shows each day (its date, the weather line or
+  "Forecast unavailable", its outfit or "Nothing in your closet fits…") and the packing list by slot
+  ("Tops · 2"), each piece a checkbox row "Jeans · Blue, worn 2 days". "Save trip" writes
+  `saved_trips` (then "Saved ✓"), "New trip" goes back to the form, which lists the saved trips
+  (open shows the snapshot without a call; Delete). Errors: an unknown city, the 5-a-day quota,
+  the geocoder down, offline; a closet without a required slot says what to add.
+
+## Should I buy it? (`src/buyCheck/`)
+
+A photo of a piece the user is thinking of buying, compared with their closet by `buy-check`
+([`api.md`](api.md#buy-check), [`ai.md`](ai.md#should-i-buy-it)). Nothing is kept, not the photo and not the
+answer, unless the user saves it to the [wishlist](#wishlist-srcwishlist).
+
+- `buyCheckClient.ts`: `checkPurchase({ image, date, language })` sends the base64 WebP with
+  `mediaType: 'image/webp'` through `aiClient.ts`'s shared `invoke`, so 429 is `over_quota` and 503
+  `unavailable`; `isBuyCheckResponse` checks the answer (catalog category and colors, at most 3
+  duplicate ids, a whole non-negative count, a known verdict). `recheckWishlistItem({ id, date, language })`
+  checks a saved item again by its id.
+- `useBuyCheck.ts`: the flow. "Take a photo" asks for the camera, then opens `expo-image-picker`'s
+  camera for one shot (not the burst camera, which feeds the upload queue); "From gallery" picks one
+  photo. `prepareCheckPhoto` resizes it on the device, then `checkPurchase` sends it with the local
+  day and the app's language. "Try again" resends the prepared photo without picking again (another
+  of the day's checks); "Add to my closet" hands the original photo to the upload queue once, like a
+  gallery import, and shows "Added" only when `enqueue` reports it queued (a failed copy is
+  alerted); "Check another" forgets both. A camera shot lives in the app's cache, so it's deleted
+  on "Check another", on leaving the screen and after a failed decode (the queue has its own copy
+  once added); a gallery pick is never deleted.
+- `buyCheckIntro.ts`: `useBuyCheckIntro`, the one-time "It tells you whether a piece adds new outfits
+  or repeats one you already have." above the intro on an account's first open (kv
+  `buyCheckIntro.<userId>`, marked seen on that open, shown for that whole visit).
+- `src/app/buy-check.tsx`: the intro and the privacy line ("The app keeps the photo only
+  if you save it to your wishlist; Anthropic handles it under its own retention rules.") and "See your wishlist", then the result card: the verdict as a sentence ("This would open
+  12 new outfits", "You already have something very similar", "Think it over before buying"), what
+  the item looks like, the new-outfit count, and "Similar in your closet" with each duplicate's
+  thumbnail opening its garment (a duplicate deleted since is left out). A photo that isn't clothing,
+  the 5-a-day quota (no retry), offline, the AI unavailable and a photo the device can't decode each
+  have their own line.
+- "Save to wishlist" under a result opens `SaveWishlistSheet` and calls `useBuyCheck`'s `save`.
+- For you's header carries the "Should I buy it?" button, in every state of the ideas.
+
+## Wishlist (`src/wishlist/`)
+
+Checked pieces the user saved, on their own screen (`src/app/wishlist.tsx`), opened from "Should I buy it?":
+every item comes from a check and its main action is another one, while the closet's segments hold owned
+pieces and Profile holds settings. Table: [`database.md`](database.md#publicwishlist_items).
+
+- `SaveWishlistSheet.tsx`: an optional price and currency, brand and note (200 characters).
+- `wishlistRepository.ts`: `saveWishlistItem` counts first (a full list of 200 is said before any upload),
+  uploads the two photos, then inserts the row. The id stays the same across retries of one check. When the insert
+  fails or finds the row already there, it looks the row up: with the same price, brand and note it's saved (only
+  the answer was lost); with older ones it's updated, so "Saved" always means what the user typed last; with no row
+  the photos are removed, and a refusal is counted again to tell a list another phone filled from a bad value.
+  `removeWishlistItem` takes the photos first, then the row.
+- `pendingSaves.ts`: kv `wishlistPending.<userId>`, the ids whose save has no known end. An id is recorded before
+  its photos are uploaded and cleared once the row is there or the photos are gone; offline, or with the app killed,
+  it stays. The next wishlist visit or successful save looks each one up (`sweepPendingSaves`) and removes photos
+  with no row; a failed lookup keeps the record. Saves and sweeps run one at a time, so a sweep never takes away
+  photos still being saved.
+- `useWishlist.ts`: the list (newest first, thumbnails signed for an hour) and one action at a time. An error shows on
+  its item's card. What's about a piece with no card left (added to the closet, or removed on another phone) is
+  pinned under the list. **Check again** shows the new result. **I bought it** downloads the full
+  photo (`wishlistPhoto.ts`), hands it to the upload queue with the item's price, brand and attributes
+  (`boughtDetails.ts`; the note stays behind, it's about the decision), then removes the item; with no photo to sign
+  it checks whether the item is still there, and drops it when it isn't. **Remove** asks
+  first.
+- `boughtItems.ts`: kv `wishlistBought.<userId>`, the items already in the queue whose removal failed. They offer
+  only Remove, also after reopening the app, so a piece is never added twice.
+
+## Resale (`src/resale/`)
+
+"Sell it" (`src/app/sell/[id].tsx`): a listing Claude drafts and the user edits and posts.
+
+- `resaleClient.ts`: `draftListing({ garmentId, date, language })`, only on "Write the listing" (each call spends
+  one of the day's 10). `useResaleDraft.ts` keeps the draft on the screen; nothing stores it.
+- `listingText.ts`: the title (with the brand in front when both fit 60 characters), Claude's two lines, the
+  size and brand when the garment has them, and "Condition: [describe it]" for the user to fill in.
+- `resalePrice.ts`: 30 to 50% of the stored price in its own currency, each end rounded to two significant
+  figures. Shown beside the text, not in it; without a price, or with 0, the screen says there's none to suggest.
+- "Share or copy" opens the system share sheet (React Native's `Share`) with the edited text: it holds WhatsApp
+  and Copy, so no clipboard module is needed. Below, the country's resale sites (`sellLinksFor`) open in the
+  browser; where none is known, sharing is all there is.
+- "Mark as sold" asks, then writes `{ status: 'donated', sold: true }` ([`database.md`](database.md#a-sold-garment)).
+
+## Add from a store link (`src/linkImport/`)
+
+A product page's photo, price, brand and name, read by `import-link` ([`api.md`](api.md#import-link))
+and added through the same upload queue as any photo, so the cut-out and Claude's attribute reading
+run exactly as for a picked photo.
+
+- `linkImportClient.ts`: `importLink({ url, date })` through `aiClient.ts`'s shared `invoke` (429 is
+  `over_quota`, and the answer notes a `link_import` use); `isImportLinkResponse` checks every field
+  against the server's caps (name 120, brand 60, color 40, a price only with its ISO currency, an https
+  source, a JPEG, PNG or WebP image of at most 5 MB as base64, a known failure reason).
+- `useLinkImport.ts`: the flow. The first `http(s)://` link in the field or the shared text
+  (`firstLink`, trailing punctuation dropped) is checked on the phone with the server's own
+  `checkLink`, so text that isn't a link ("Paste a link that starts with https://.") and an http,
+  IP, odd-port or internal link ("That link can't be opened…") spend no use and no round trip. The
+  answer's image is written to the cache (`linkPhoto.ts`) and deleted on "Another link", on leaving,
+  or once the queue has its copy.
+- `productDetails.ts`: what the new garment is prefilled with: the price with its currency, the brand,
+  and the product's name (plus " · {color}") in `notes`, since garments have no name column. The link
+  itself is never kept.
+- `src/app/add-link.tsx`: the intro, the "Product link" field, the privacy line ("Dressing Room's
+  server reads the page and doesn't keep it.") and the `link_import` quota line; then the photo, name
+  (or "No name on the page"), brand and price, with "Add to closet" (back to the closet, the photo
+  uploading) and "Another link". Every failure (blocked, unreachable, timeout, not a page, too large,
+  no product, no image, offline, over today's 20, a photo the phone couldn't save) has its own line
+  and "Use a screenshot instead", which opens the cropping picker and queues the screenshot with
+  whatever the page did say ("Your screenshot keeps the price and brand found."). Try again resends
+  the link, except over the quota; after a bad link the secondary button is Find it again.
+- Opened by the share sheet (the text held by `src/share/heldShare.ts`, never a route param), it fills
+  the field with the shared link and waits for "Find it": another app never spends a use or starts a
+  fetch. A share with no link says "That share has no link in it." at once, with no request. A late
+  answer for a screen that's gone, or for a link replaced since, is dropped and its photo never kept,
+  and a second tap on "Add to closet" adds nothing more.
+
+## The share sheet (`src/share/`)
+
+Android only: sharing a link or an image from another app (a browser, a store's app, the gallery) to
+Dressing Room opens the add flow. iOS has no share extension yet ([`native-config.md`](native-config.md#share-sheet)).
+
+- `incomingShare.ts`: `takeIncomingShare()` asks `modules/share-intent` for the pending share once and
+  checks it (a non-blank text cut to 2,000 characters, or an image as a `file://` copy in the cache);
+  `addShareListener` follows the module's `onShare` for a share that reaches the running app. Without
+  the module (iOS, Expo Go, an older APK) there is never a share.
+- `heldShare.ts`: the taken share, held in memory until its screen takes it once (`takeHeldText`,
+  `takeHeldImage`); a newer share replaces it, deleting a replaced image's copy. Never a route param, so
+  a deep link to either screen starts nothing.
+- `ShareIntentSync.tsx`: mounted inside the upload queue while signed in and onboarded. It reads the
+  module once across mounts (a remount mid-read gets the same share), reads again when a share is
+  announced mid-read, holds it, and pushes `/add-link` for a text or `/add-shared` for an image. A share made while signed out waits, in the module or held,
+  until then.
+- `src/app/add-shared.tsx`: the shared photo's preview with "Add to closet" (queued like a gallery
+  pick, its copy deleted, back to the closet) and Cancel; leaving without adding deletes the copy, and
+  a copy the queue couldn't take (already alerted) stays for another try. Opened with nothing held, it
+  says "There's no shared photo to add." Nothing shared ever uploads without that tap, and a shared
+  link waits for "Find it", then for "Add to closet".
+
+## Ask your stylist (`src/stylist/`)
+
+A chat with Claude about the user's own closet, typed or dictated, through `stylist`
+([`api.md`](api.md#stylist), [`ai.md`](ai.md#ask-your-stylist)). The conversation lives in memory
+only: leaving the screen or "New chat" forgets it, and the server keeps nothing either.
+
+- `stylistClient.ts`: `askStylist({ messages, date, language })` through `aiClient.ts`'s shared
+  `invoke` (429 `over_quota`, 503 `unavailable`); `isStylistResponse` checks the answer (a reply of
+  1–500 characters, an outfit of 1–6 uuids or none); `historyForRequest` sends the newest turns that
+  fit the function's limits (12 turns, 4,000 characters) and starts with the user's.
+- `useStylist.ts`: the messages, one send at a time (a ref locks a double tap); a failure keeps the
+  user's message and "Try again" resends the same history; "New chat" clears it and drops a late
+  answer for the old conversation. Over the quota stays over after "New chat".
+- `src/app/stylist.tsx`: the intro, the privacy line ("Your messages and a summary of your closet go
+  to Anthropic to answer them. The app and its server don't store them; Anthropic applies its own
+  retention rules."), a "Speak replies" switch, the chat (empty, "Try asking" with four example
+  questions as buttons, localized, which send that question as the user's message), and an input bar with the field (500
+  characters), a mic ("Dictate a message", whose transcript fills or extends the field; a problem
+  such as nothing heard shows above it) and Send.
+  Each reply has a Listen button; with "Speak replies" on, a reply that arrives then reads itself
+  once (`ListenButton`'s `autoPlay`), except one that arrives while dictation is listening (skipped,
+  not read later); starting dictation or turning the switch off stops it. Each new reply is
+  announced to VoiceOver (`announceForAccessibility`) unless it's being read aloud, and its text is a
+  polite live region for TalkBack. A reply carrying an outfit
+  shows its pieces still in the closet as an `OutfitStack`, with "Rate it" (`/rate?ids=…`) and
+  "I'll wear it" (`useWearLog`, on the local day). Over the quota the field and Send are disabled
+  with "You've used today's 20 messages. Come back tomorrow."; offline, unavailable and unknown
+  failures have their own line and "Try again".
+- For you's header carries the "Ask your stylist" button next to "Should I buy it?".
+
+## The daily reminder (`src/reminder/`)
+
+A local notification at a time the user picks, inviting them to open Today. No server, no push
+token (the server's notices are [Notifications from the app](#notifications-from-the-app-srcpush)):
+the phone schedules it and shows it at its own wall clock, so it follows the local time zone when the
+user travels.
+
+- `reminderStore.ts`: the settings on this device, per account, in kv `reminder.<userId>`:
+  `{ enabled, hour, minute, notificationId, language }`, off at 07:30 by default. The key's
+  `<name>.<id>` shape lets account deletion clear and refuse it. `writeReminder` notifies
+  `useReminderSettings`, so Profile's switch follows a background write (a failed re-schedule
+  turns it off there too).
+- `dailyReminder.ts`: `turnOnReminder` creates the Android `daily-reminder` channel (Android 13
+  shows no permission prompt without one), asks for notification permission only when the system
+  still can (iOS provisional counts as allowed), then schedules one notification with a `DAILY`
+  trigger (`hour`, `minute`, the channel), "Your outfit for today is ready" / "Tu outfit de hoy
+  está listo" in the app language, and `data: { kind: 'dailyReminder', url: '/' }`; it answers
+  `on`, `denied` or `failed`. Before scheduling, `scheduleReminder` (a new time or language)
+  cancels the stored id and every scheduled notification whose `data.kind` is `dailyReminder`
+  (`getAllScheduledNotificationsAsync`), so one the kv lost track of can't keep firing; it schedules
+  nothing for an account whose kv is refused (a deletion). Every change runs after the previous one,
+  so two quick changes never leave two notifications; a failure part way sweeps what it scheduled. `turnOffReminder` cancels the same way and
+  keeps the time; `forgetReminder` reads the id synchronously and cancels in that same queue, for
+  the deletion, so a re-schedule already waiting can't outlive it. `isReminderCurrent` asks the
+  OS whether it still holds the notes the settings and plans call for (a backup restore or an OS
+  purge can drop them).
+  `presentRemindersInForeground` (the root layout's module scope) shows a reminder that arrives
+  with the app open, silently.
+- `ReminderSection.tsx`: Profile's "Daily reminder" card: the switch, the time (Intl's `7:30 AM` /
+  `7:30 a. m.`) opening a sheet of hour and 5-minute chips with Done, and on a denial the reason with
+  an "Open settings" link (`src/ui/OpenSettingsLink.tsx`, `Linking.openSettings`). A time picked
+  while off is only stored.
+- `reminderPrompt.ts` and `ReminderPromptCard.tsx`: Today's one-time "Want a daily reminder?".
+  The first logged or queued wear stores kv `reminderPrompt.<userId> = due`, only when neither that
+  key nor the reminder's own settings (`reminder.<userId>`) exist: stored settings mean Profile's
+  switch or time was used, so the choice was already seen. Profile's switch, on or off, also stores
+  `asked`. Today shows the card while it's `due` and the reminder still off.
+  "Yes" and "Not now" store `asked` at the tap, before the permission prompt, so a kill during it
+  never asks again. "Yes" is Profile's `turnOnReminder` at the stored time (07:30 unless changed);
+  a denial or a failure shows Profile's message, with "Open settings" for a denial, until closed.
+- `DailyReminderSync.tsx`, mounted in the signed-in, onboarded tree: a tap on the reminder (the
+  launch tap from `getLastNotificationResponse`, or one while the app runs) navigates to Today and
+  clears the response; it hands `setReminderPlans` each planned day's pieces still in the closet,
+  as text in the app language, and re-schedules an enabled reminder when the app language changed,
+  or when the OS no longer holds what the plans call for (`isReminderCurrent`, checked again when
+  the plans' text changes and on returning to the foreground; an iOS backup restore or an OS purge
+  keeps the kv's "on").
+- Planned days: with no plan in the next seven firings (from today while today's time is ahead,
+  else from tomorrow) the reminder is the one `DAILY` notification above. With one, it is seven
+  `WEEKLY` notifications, one per weekday at the same time, each tagged `dailyReminder` with its
+  `weekday` in `data` (null on the daily one). The kv keeps every id (`notificationId` and
+  `otherIds`), so a cancel reaches them all even when the OS listing fails, and `isReminderCurrent`
+  compares each held note's weekday and text with the wanted ones, so a plan moved to another day
+  is re-scheduled: the planned days say "You planned:
+  Blouse · White, Jeans · Blue." / "Planeaste: …", the rest the usual text. A weekly note keeps its
+  plan text a week later only if the app never opens in between (the `NOTE:` in `dailyReminder.ts`).
+- Turning off on the way out: `AuthProvider` turns the reminder off for the account whose session
+  ended (any `SIGNED_OUT`, so the next person on the phone never gets it), keeping the time;
+  `forgetAccountOnDevice` refuses the account's kv, then queues `forgetReminder` before removing
+  the keys.
+
+## Notifications from the app (`src/push/`)
+
+Two notices the server sends through Expo's push service, both off until turned on in Profile:
+"Garments ready to review" / "Prendas listas para revisar" (once a batch of uploads is done, at most
+once an hour) and "Weekly summary" / "Resumen semanal" (Sundays: the outfits logged that week and the
+pieces unused for 6 months). What the server does: [`api.md`](api.md#extract-attributes),
+[`api.md`](api.md#weekly-summary).
+
+- `pushStore.ts`: this phone's choices per account in kv `push.<userId>`
+  (`{ token, reviewReady, weekly }`, the `<name>.<id>` shape, so account deletion clears it), read by
+  `usePushSettings`; and three device-wide keys outside that shape, which survive sign-out and account
+  deletion: `push.deviceSecret` (`deviceSecret()`: 256 bits from `expo-crypto`'s `getRandomBytes`,
+  made on first use), `push.pendingUnregister` (tokens a sign-out couldn't delete) and
+  `push.pendingClaim` (a token reclaim this phone started: the account, token, platform, choices and
+  the claim's nonce).
+- `pushRegistration.ts`: `setPushPreferences(userId, { reviewReady, weekly }, language)`. Turning a
+  notice on creates the Android `app-notices` channel, asks permission like the reminder
+  (`askReminderPermission`), fetches `getExpoPushTokenAsync({ projectId })` with `app.json`'s
+  `extra.eas.projectId`, and calls `rpc/register_push_token` with the token, the platform, both
+  choices and the device secret; it answers `saved`, `denied`, `unavailable` (no project id, or the
+  token fetch failed: FCM or APNs isn't set up for the build), `verifying` (a claim is proving this
+  phone receives the token; "Verifying this phone. It turns on in a minute.") or `failed`. A saved token leaves the pending list, and a changed
+  token's old row is deleted. Both off deletes the phone's own row through RLS.
+  A `42501` refusal (another account holds the token under another secret) starts a claim: the
+  pending claim, with a fresh 128-bit nonce, goes to `push.pendingClaim` and `push-claim` `start` asks
+  the server to push a code and that nonce to the token. `confirmPushClaim(code, nonce, userId)`
+  confirms only this account's pending claim and only a code carrying its nonce (another account's
+  claim on the token pushes codes here too, which must not spend this claim's attempts), with the
+  device secret; on success it saves the choices as a registration would and deletes the phone's
+  previous token row; a refused code keeps the claim. Turning both off and signing out drop a claim in
+  flight, so it can't turn the notices back on later. `resumePushClaim(userId)` asks for a new code at the next launch or sign-in, and drops another
+  account's claim. There's no UI for it beyond the switch turning on once it succeeds.
+  `forgetPushToken` (sign-out, before the session ends) deletes the own row the same way, within
+  5 s (`FORGET_TIMEOUT_MS`); when that fails, the token joins `push.pendingUnregister`.
+  `flushPendingUnregister` (at launch and after each sign-in, from `AuthProvider`) sends each pending
+  token with the device secret to `push-unregister`, which deletes only rows this phone registered,
+  and keeps each that fails again.
+- `PushSection.tsx`: Profile's "Notifications from the app" / "Avisos de la app" card: two switches
+  with a line each, showing the requested state while the prompt and the save run; on `denied` the
+  reason and "Open settings", on `unavailable` "Notifications aren't available on this phone yet.",
+  on `failed` a retry message. Nothing crashes on a phone without push set up.
+- `PushClaimSync.tsx`, mounted next to `DailyReminderSync` with the user id: resumes the account's
+  pending claim, and hands a received `{ type: 'push-claim', code }` data push to `confirmPushClaim`
+  (`addNotificationReceivedListener`, so only while the app runs; the `NOTE:` there).
+- `PushTapSync.tsx`, mounted next to `DailyReminderSync`: a tap on a notice (the launch tap or one
+  while the app runs) opens Review for `reviewReady` and Stats (`/closet?segment=stats`) for
+  `weeklySummary`, chosen from the notice's `kind`, never its `data.url`, and clears the response.
+- On the way out: `useSignOut` awaits `forgetPushToken` before signing out; a session that ends any
+  other way (a global sign-out from another phone, a revoked session) has no session left to delete
+  with, so `AuthProvider` calls `forgetPushTokenLater` (the token joins the pending list, the
+  account's notices turn off here, its claim goes) and flushes the list; account deletion needs
+  nothing more, since the rows cascade with the user and `forgetAccountOnDevice` clears
+  `push.<userId>`.
+
+## Voice (`src/voice/`)
+
+"Listen" reads the screen aloud with `expo-speech`, the phone's own text-to-speech, and dictation
+fills the city, Today's occasion and the stylist's message ([Ask your stylist](#ask-your-stylist-srcstylist)).
+
+- `speechText.ts`: what is read, as short sentences (a label's " · " becomes a pause):
+  `todaySpeech` (Today's pieces in display order, the weather line when there is weather, and
+  "Occasion: …" when one is picked), `ratingSpeech` ("Score 82 out of 100: Looks good." and each
+  reason the screen shows) and `ideaSpeech` (For you's idea name and its line).
+- `speech.ts`: `pickVoice(voices, locale)` picks the installed voice for the app language: for
+  Spanish es-MX, es-US, then es-419 (the neutral Latin American copy), then any Spanish voice; for
+  English en-US, then any English voice; an enhanced voice wins within a tag, and Android's
+  `es_MX` tags match too. `useSpeaker(text, { autoPlay })` keeps one utterance app-wide (a module-level owner
+  and per-utterance token read through `useSyncExternalStore`, so a late `onStopped` from an earlier
+  utterance can't reset the button of the one playing now): another button's Listen stops the
+  current one, a second tap stops it, and leaving the screen (`useIsFocused`), unmounting or new
+  text (Today's "Another") stops it too. `stopSpeaking` stops whatever is reading; dictation calls it
+  before it starts, so the recognizer never transcribes the app's own voice. It is `hidden` when the phone lists voices but none in the app language; an empty
+  list (an engine still starting) keeps the button, and a speak error then alerts "This phone has no
+  voice for this language."
+- `ListenButton.tsx`: the round Listen / Stop button (Volume2 / Square), on Today's card header,
+  the rating's header (once a result is shown), each For you card and each stylist reply. With
+  `autoPlay`, it reads its text once by itself as soon as the voices are known and the screen is
+  focused (the stylist's "Speak replies"), unless a mic is listening then (`dictation.ts` keeps
+  `speech.ts`'s `setMicListening` current), in which case it skips that reply.
+
+Dictation uses the community module `expo-speech-recognition` (the phone's own recognizer):
+
+- `dictation.ts`: `recognitionLanguage(locale, deviceTags)` is the device's own regional variant of
+  the app language (`es-CO`), else `es-MX` or `en-US`. `useDictation(onHeard)` hides its mic when
+  `isRecognitionAvailable()` is false; a tap asks for the microphone (and, on iOS, speech
+  recognition) only then, and starts one session with no interim results, not continuous, and
+  `requiresOnDeviceRecognition` on iOS when `supportsOnDeviceRecognition()` (Android's on-device mode
+  needs a downloaded language pack, so it uses the phone's default recognizer). The final
+  transcript goes to `onHeard`; nothing heard (`no-speech`, `speech-timeout`, or an `end` without a
+  result) is `noMatch`, `not-allowed` is `denied`, other errors `failed`. One recognizer serves the
+  app and the city modal sits over Today, so a module-level session names the mic that owns it,
+  behind one set of native listeners kept while any mic is mounted. A mic taking over aborts the
+  other's session, and so does unmounting while listening; an aborted session's own `end` still
+  arrives later, so those are counted and events are ignored until they're through. A second tap
+  calls `stop` (the final result still arrives). A mic unmounted while the permission prompt was
+  open never starts.
+- `occasionFromSpeech.ts`: `occasionFromSpeech(text, language)` lowercases, strips accents and
+  punctuation, and looks for whole-word keywords of that language only ("trabajo", "oficina",
+  "reunión", "office", "home office" → office; "la u" → university; "fiesta", "salir" → going out;
+  "work", "meeting" → office; "party", "going out" → going out; and so on), checked in the order
+  sport, event, office, university, going out, home, so "salir a correr" is sport, "cena formal" an
+  event, "fiesta en casa" going out and "home office" or "oficina en casa" the office. A medical
+  appointment ("cita médica", "doctor appointment") is removed before matching, so it isn't a date.
+  No keyword is null.
+- `MicButton.tsx`: the round mic (Mic / Square while listening). The city modal's field has one
+  ("Dictate the city") beside "Use my location": the transcript replaces the field like typing
+  (coordinates dropped) and a problem shows under it, with "Open settings" when the microphone was
+  denied (Today's note has it too). Today's chip row starts with "Say the
+  occasion": a match picks the chip (stored like a tap) and is announced; no match says "Didn't
+  catch that. Try "work", "party" or "gym"." and leaves the chips as they were.
+
+## Stats and Diary (`src/stats/`)
+
+All computed on the device. `periods.ts` (local `YYYY-MM-DD` day math anchored in UTC, the period
+ranges and the Monday-first month grid), `statsModel.ts` (the KPIs, most worn, color shares, slot
+balance, the unused list, `costPerWearByCurrency` and the diary by day), `wearsRepository.ts` (`listWears` in pages of 1000,
+at most 20, with each wear's photo time; `deleteWear`, its outfit photo first, the trigger then lowering
+the counts; and `attachWearPhoto` and `removeWearPhoto`), `storedWears.ts` (the last fetched
+wears in kv `wears.v1.<userId>` with the range they cover, read when a fetch fails) and
+`useWears.ts` (a range's wears for Stats' year and Diary's month, fetched on focus with the queued
+ones added, stored, and served from the stored copy offline; the recap reads with `record: 'none'`, which
+never writes the copy, and `neededFrom` lets a range that looks back be served by a copy without the
+days before it).
+
+Stats' "Cost per wear" card (`costPerWearByCurrency`) groups the active priced garments by
+currency, the groups with the most priced pieces first, and shows each group's best value (the
+lowest cost per wear among worn pieces) and its "forgotten and priced" piece (the most expensive one
+never worn); a never-worn piece is never the best value, since its cost per wear is its whole
+price. With several currencies each group is headed by its code; amounts are never summed or
+compared across them. Each line opens the garment, and the card is hidden with no priced garment.
+
+### The recap
+
+`src/app/recap.tsx`, opened from Stats, sums up one period: the last complete month (the default), the
+current month "so far", or a year (the current one "so far" in December, the previous one from January
+to November). `recap.ts` computes it on the device from the closet and the wears; there is no AI call and
+no server code. `listWears` pages, so a year of more than 1,000 outfits is read whole. Days are local
+days. A period with fewer than 5 logged days (`RECAP_MIN_DAYS`) says how many it has, and can't be shared.
+
+Each line is left out when it has no honest value:
+
+- **Outfits and days:** the wears in the period and the distinct days they fall on.
+- **What you wore most:** up to three pieces with at least 2 wears in the period, including pieces
+  donated or sold since.
+- **How many of the pieces you had were worn:** a piece counts if it was in the
+  closet on at least one day of the period: added by its last day, and not gone before its first. Stats'
+  percentage is of the closet as it is now, so the two can differ; the sentence says "the pieces you had
+  in November". No donation date is stored, so a donated or sold piece counts as gone on its row's last
+  change (`updated_at`), which donating or selling also sets in the local row (`donatedLocally`). The
+  screen still refreshes the closet before counting, for changes made on another phone. A piece worn in
+  the period always counts, even if it was added later and logged for a past day. A deleted piece is in
+  neither number. The percentage shows 0 or 100 only when it's exact.
+- **Rediscovered:** a piece still in the closet, worn in the period after 90 days (`QUIET_DAYS`)
+  without a wear. It must have been in the closet for those 90 days, and the account must have been
+  logging throughout them: at least 5 logged days, with at least one in each 30. Days nobody logged
+  don't show that a piece went unused, and a new account has none to show. The longest known stretch
+  wins. Only the 90 days before the period are read, so for a month a longer stretch is measured from there.
+- **The month with the most outfits:** only for a year, with outfits in at least two months and no tie.
+- **Best cost per wear:** one line per currency, among the pieces worn in the period (the sentence says so) that are still in
+  the closet and cost something. It's today's figure, the same as in the garment detail, and stays on the
+  screen.
+
+Offline, the history stored by Stats serves the recap if it covers the period's first day, with a note saying up to
+which day it counts. It counts as complete when it ends after a finished period (a copy saved on the last
+day may miss that evening's outfit), or yesterday or today for a period still running. An incomplete copy
+can't be shared, because the image wouldn't carry the note, and doesn't answer Today's card. If it has
+fewer than 5 logged days, or doesn't cover the first day, the screen shows the load error, not a count.
+
+"Share" opens `ShareImageSheet` with `RecapShareCard.tsx`: the app's name, the period, and the same
+figures, pieces and sentences (`recapText.ts` writes them for both). It draws garment thumbnails only
+(`RecapPhoto.tsx`, with a placeholder for a missing one), never diary photos, and shows no price, cost per
+wear, brand, size or note. Its text ignores the phone's text size, since other people read it on theirs.
+The system doesn't say whether the image was sent, so the screen only says that it was created.
+
+`RecapReadyCard.tsx` offers last month's recap on Today, under the outfit, from the 1st to the 7th and
+only if that month has enough days. kv `recapCard.<userId>` holds the last month answered: "No, thanks" or
+seeing that recap complete ends the offer, and the next month asks again. Last month's wears are read only while
+the card could show, and never change Stats' stored history.
+
+## Account privacy (`src/account/`)
+
+- `accountClient.ts`: `deleteAccount`, `verifyAccount` (Auth's view of the session token; no
+  function call) and `exportData`, plus `exportFileName` (`dressing-room-export-YYYY-MM-DD.json`).
+- `deletionMarker.ts`: the kv marker `account.deleting.<id>` (`deleting:<ms>` or `reauth:<ms>`) and
+  `forgetInterruptedDeletions`.
+- `deletionFlow.ts`: `runDeletion` (only from the user's tap) and `confirmPendingDeletion` (the
+  provider's check); one run per user at a time. `DELETION_SETTLE_MS` is 10 minutes.
+- `forgetAccount.ts`: `forgetAccountOnDevice` cancels the daily reminder, then removes every kv key
+  with the user's id as a dot-separated segment, plus `deviceState`'s entries, after refusing that
+  user's later kv writes.
+  New per-user kv keys must keep the `<name>.<id>[.<more>]` shape to be cleared and refused;
+  `queue.purge.<id>` is the one key it keeps. The device-wide `push.deviceSecret`,
+  `push.pendingUnregister`, `push.pendingClaim` and `errorReports.pending` have no user id in the
+  key, so they stay (each queued crash report names its account, and a flush drops another
+  account's instead of sending it).
+- `deviceFiles.ts`: `removeExports` and `forgetDeviceFiles` (the exports plus expo-image's caches).
+- `usePrivacyActions.ts`: one flow at a time. Export checks the share sheet, replaces earlier exports
+  and shares as `public.json`; delete asks twice, then runs `runDeletion`. Profile's Sign out stays
+  disabled while either runs.
+
+### Account deletion on the device
+
+The server side is in [`database.md`](database.md#account-deletion-and-data-export-plan-5).
+
+The app first writes the kv marker `account.deleting.<uid>`, then pauses its upload queue (a stage in
+flight finishes), so no photo lands after the function's listing, and sends the session's access
+token explicitly. It reports the account deleted only on `{ outcome: 'deleted' }`, or on a 401 for
+which Auth's `GET /user` with that same token answers `user_not_found` (a retry after a lost 200).
+Any other 401 (an expired token, `session_not_found`, a refresh token that's gone) or no session at
+all doesn't prove the account is gone, so the app tells the user to sign in again and delete the
+account again (`reauth`), and signs out locally, keeping the queue and the kv entries (the marker
+turns `reauth`). Signing in doesn't finish anything by itself: the check below sees the account
+still there and removes the marker, and the user taps "Delete account" again.
+
+On a deletion the app clears the queue, signs out locally, clears every kv key under the user's id
+(the marker included) and refuses that user's later kv writes for the rest of the process; then it
+removes the data exports and clears expo-image's memory and disk caches. Either sign-out happens only
+while the stored session is still that user's (or there is none). Any other failure (network, a 500,
+a gateway 502/504) may come after the server already deleted the user, so the marker stays: the user
+stays signed in, is told the deletion couldn't be confirmed and that photo uploads are paused, and
+can tap again.
+
+While the marker exists that user's queue never runs. Any value whose state is `deleting` or `reauth`
+counts, whatever its time; a missing or malformed time, or one more than the settle window in the
+future, is stamped anew at the next check. A launch, sign-in, return to the foreground or reconnect
+with the marker present only asks Auth whether the account still exists: `user_not_found` gets the
+same local cleanup and sign-out; the same user, more than 10 minutes after the marker (the function
+may still be sweeping storage after the app's 45 s timeout), removes the marker and lets the queue
+run; anything else keeps the marker.
+
+A session that ends while the marker says `deleting` (supabase-js signs out by itself once the
+account is gone) drops that account's kv data and records `queue.purge.<uid>`. The next upload queue
+provider to mount, for whichever user signs in next, clears that account's queued rows and photo
+copies and drops the request; a failed clear keeps it. If that same account signs in again first,
+its session shows the account still exists, so the request is only dropped.
+
+## Crash reports (`src/lib/errorReport.ts`)
+
+No third-party service: reports go to `report_client_error()` in the app's own Supabase project
+([`database.md`](database.md#crash-reports)), and the owner reads them with `pnpm errors`
+([`owner-runbook.md`](owner-runbook.md#crash-reports)).
+
+- **What's caught.** The root `ErrorBoundary` (exported by `src/app/_layout.tsx`) catches any screen
+  that throws while rendering, reports it once and shows a calm "Something went wrong" with Try again
+  (expo-router's `retry`, which renders the route again). It sits outside the layout's providers, so
+  it mounts its own `I18nProvider` for the chosen language. `installGlobalErrorHandler()` (run at
+  module load) reports every other uncaught JavaScript error, then calls React Native's own handler
+  with the same arguments, so a fatal error still ends the app as before. Not caught: native crashes
+  and unhandled promise rejections (a `NOTE:` in the file names Sentry as the upgrade).
+- **What's sent.** The message and the stack, both scrubbed of email addresses, bearer tokens, JWTs,
+  Expo push tokens, `token=`/`key=`/`secret=`/`password=` values, the same keys as JSON fields
+  (`"password": "…"`) and any 32+ character hex or base64url run, then cut to 500 and 4000 UTF-16 units
+  and made well-formed (NULs removed, a pair the cut split loses its first half, any other lone
+  surrogate becomes U+FFFD), since PostgREST refuses either with a 400; the route `usePathname()` last reported; the build's
+  version and update id ([below](#updates-and-the-minimum-version)); and the platform with its OS
+  version. The server adds the account (none when signed out).
+- **Queue first.** Each report is written to the device-wide kv list `errorReports.pending` (the
+  newest 10) before it's sent, so a fatal error that ends the process is sent at the next launch:
+  the root layout flushes once on mount. Before each entry the flush reads the session
+  (`auth.getSession()`) and sends only an entry of that account (or of nobody, signed out), with that
+  session's token, or the anon key, pinned as its `Authorization`, so a sign-in or sign-out between
+  two sends can't file a report under the wrong account; another account's entries are dropped. A
+  report the server refuses for good (a 400, 413 or 422, `PGRST1xx`, `22xxx`) is dropped and the flush
+  goes on; anything else (offline, a 401, a server without the RPC yet, a 5xx) keeps it and the rest
+  for next time, and so does a session that can't be read. One flush runs at a time.
+- **Never in the way.** `reportError` and `flushErrorReports` never reject; a throwing kv write
+  means one direct send and nothing kept.
+
+## Updates and the minimum version
+
+- **Over-the-air updates** (`appUpdates.ts`, `UpdateBanner`). `expo-updates` runs with a
+  fingerprint runtime version, so an update only reaches builds with the same native code. Native
+  checks and downloads at every launch in the background (`ON_LOAD`), and the launch never waits
+  ([`native-config.md`](native-config.md#updates)). `useUpdateReady` reads that state
+  (`useUpdates().isUpdatePending`), and checks again itself only back in the foreground, at most every
+  30 minutes counted from launch and never while the native startup check is still running, so the two
+  can't collide; it stops once an update (or a rollback the owner published) is ready. The banner then
+  offers Restart (`reloadAsync`) or Later (the update loads at the next launch anyway). A failed check
+  shows nothing. Off in dev builds and Expo Go (`updatesSupported()`), where the API rejects.
+- **On the error screen.** expo-router renders the root `ErrorBoundary` in place of the whole layout,
+  banner included, and a caught render error never triggers native error recovery, so the boundary
+  runs the same hook with `checkOnMount` (a check at once) and, once a fix is downloaded, offers
+  "Restart to update" beside Try again.
+- **The build's version** (`appVersion.ts`). `installedVersion()` is `app.json`'s version in a dev
+  build (the native one is whatever the last prebuild wrote) and `expo-application`'s
+  `nativeApplicationVersion` in a release build, since an update's config could name a version the
+  binary doesn't have. `runningUpdate()` gives the update id and channel, both null in a dev build;
+  on the build's own bundle (`isEmbeddedLaunch`, which expo-updates gives an id too) the id is null and
+  `embedded` true, so About says "built-in" and crash reports send no update id.
+- **The minimum version** (`minVersion.ts`, `UpdateRequired`). At launch the root layout reads
+  `min_app_version()` ([`database.md`](database.md#minimum-app-version)); only a clean numeric
+  `X.Y.Z` below it (`isBelowMinimum`) replaces the whole app with "Update Dressing Room", whose one
+  button opens `EXPO_PUBLIC_UPDATE_URL` (default: the published privacy site, until a store listing
+  exists). The app shows as usual while the answer is pending, and a failed, unreadable or
+  unparseable check never blocks.
+
+## Other folders
+
+- `src/perf/`: the on-device frame-stats harness (UI-thread frame callback, stats, HUD), shown in
+  fixture mode ([`performance-gate.md`](performance-gate.md)).
+- `src/test/`: shared Jest helpers and mocks; never imported by app code.

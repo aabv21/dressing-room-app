@@ -16,18 +16,48 @@ jest.mock('../../lib/supabase', () => ({
   readStoredSession: () => mockReadStoredSession(),
 }));
 
-type FakeProfile = { onboarding_completed_at: string | null; language?: 'en' | 'es' | null } | null;
+type FakeProfile = { onboarding_completed_at: string | null; language?: 'en' | 'es' | null; timezone?: string | null } | null;
+type FakePatch = { language: 'en' | 'es' | null } | { timezone: string };
 const mockGetProfile = jest.fn<Promise<FakeProfile>, [string]>();
-const mockSaveProfile = jest.fn<Promise<{ ok: true }>, [string, { language: 'en' | 'es' | null }]>(() =>
-  Promise.resolve({ ok: true }),
-);
+const mockSaveProfile = jest.fn<Promise<{ ok: true }>, [string, FakePatch]>(() => Promise.resolve({ ok: true }));
 jest.mock('../../profile/profileRepository', () => ({
   getProfile: (userId: string): Promise<FakeProfile> => mockGetProfile(userId),
-  saveProfile: (userId: string, patch: { language: 'en' | 'es' | null }) => mockSaveProfile(userId, patch),
+  saveProfile: (userId: string, patch: FakePatch) => mockSaveProfile(userId, patch),
 }));
+
+// Null outside the time zone tests: the phone names no zone, so nothing is stored.
+let mockTimeZone: string | null = null;
+jest.mock('../../lib/deviceTimeZone', () => ({ deviceTimeZone: () => mockTimeZone }));
+
+// The latest callback AuthProvider passed to `useOnResume`; a test calls it as a foreground or reconnect.
+let mockOnResume: () => void = () => undefined;
+jest.mock('../../lib/useOnResume', () => ({
+  useOnResume: (callback: () => void) => {
+    mockOnResume = callback;
+  },
+}));
+
+const mockFlushPendingUnregister = jest.fn(() => Promise.resolve());
+const mockForgetPushTokenLater = jest.fn<undefined, [string]>();
+jest.mock('../../push/pushRegistration', () => ({
+  flushPendingUnregister: () => mockFlushPendingUnregister(),
+  forgetPushTokenLater: (userId: string) => {
+    mockForgetPushTokenLater(userId);
+  },
+}));
+
+const mockForgetQuota = jest.fn<undefined, []>();
+jest.mock('../../quota/quotaStore', () => ({
+  forgetQuota: () => {
+    mockForgetQuota();
+  },
+}));
+
+import * as Notifications from 'expo-notifications';
 
 import { I18nProvider, useLocalePreference } from '../../i18n/I18nProvider';
 import { allowUserKeys, kvGet, kvRemove, kvSet } from '../../lib/kv';
+import { readReminder, writeReminder } from '../../reminder/reminderStore';
 import { AuthProvider, useAuth } from '../AuthProvider';
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -39,6 +69,8 @@ beforeEach(() => {
   authStateCallback = undefined;
   mockGetProfile.mockResolvedValue(null);
   mockReadStoredSession.mockReturnValue(null);
+  mockTimeZone = null;
+  mockSaveProfile.mockResolvedValue({ ok: true });
   kvRemove('locale-preference');
   kvRemove('onboarding-complete');
   kvRemove('language-save-pending');
@@ -212,6 +244,62 @@ describe('offline launch', () => {
     });
     expect(result.current.onboardingComplete).toBe(false);
     expect(kvGet('onboarding-complete')).toBeNull();
+  });
+});
+
+describe('the time zone, stored at sign-in and launch', () => {
+  async function launch(event = 'INITIAL_SESSION'): Promise<void> {
+    const { result } = await renderHook(() => useAuth(), { wrapper });
+    await act(() => {
+      authStateCallback?.(event, { user: { id: 'user-1' } });
+    });
+    await waitFor(() => {
+      expect(result.current.status).toBe('signedIn');
+    });
+  }
+
+  test.each([
+    ['none is stored', null],
+    ['the phone moved', 'America/Bogota'],
+  ])("saves the phone's zone when %s", async (_, timezone) => {
+    mockTimeZone = 'Europe/Madrid';
+    mockGetProfile.mockResolvedValue({ onboarding_completed_at: null, timezone });
+
+    await launch();
+
+    expect(mockSaveProfile.mock.calls).toEqual([['user-1', { timezone: 'Europe/Madrid' }]]);
+  });
+
+  test.each([
+    ['the stored zone is the same', 'Europe/Madrid'],
+    ['the phone names none', null],
+  ])('saves nothing when %s', async (_, zone) => {
+    mockTimeZone = zone;
+    mockGetProfile.mockResolvedValue({ onboarding_completed_at: null, timezone: 'Europe/Madrid' });
+
+    await launch('SIGNED_IN');
+
+    expect(mockSaveProfile).not.toHaveBeenCalled();
+  });
+
+  test('a save that fails is silent, waits for the next launch and is retried then', async () => {
+    mockTimeZone = 'Europe/Madrid';
+    mockGetProfile.mockResolvedValue({ onboarding_completed_at: null, timezone: null });
+    mockSaveProfile.mockResolvedValue({ ok: false, error: 'profile.error.network' } as never);
+    const { result, unmount } = await renderHook(() => useAuth(), { wrapper });
+    await act(() => {
+      authStateCallback?.('INITIAL_SESSION', { user: { id: 'user-1' } });
+    });
+    await act(async () => {
+      await result.current.refreshProfile();
+    });
+    expect(mockSaveProfile).toHaveBeenCalledTimes(1);
+    expect(result.current.profileStatus).toBe('ready');
+
+    await unmount();
+    await launch();
+
+    expect(mockSaveProfile).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -704,5 +792,244 @@ describe('an account deletion under way when the session ends', () => {
     expect(kvGet(`closet.v1.${DELETED}`)).toBeNull();
     expect(kvGet('account.deleting.user-2')).toBe('deleting');
     kvRemove('account.deleting.user-2');
+  });
+});
+
+describe('the profile, read once for the app', () => {
+  const signIn = async (userId = 'user-1') => {
+    const hook = await renderHook(() => useAuth(), { wrapper });
+    await act(() => {
+      authStateCallback?.('SIGNED_IN', { user: { id: userId } });
+    });
+    return hook;
+  };
+
+  test('exposes the profile read at sign-in', async () => {
+    mockGetProfile.mockResolvedValue({ onboarding_completed_at: '2026-01-01T00:00:00Z', language: 'en' });
+
+    const { result } = await signIn();
+
+    await waitFor(() => {
+      expect(result.current.profileStatus).toBe('ready');
+    });
+    expect(result.current.profile).toEqual({ onboarding_completed_at: '2026-01-01T00:00:00Z', language: 'en' });
+  });
+
+  test('no row reads as an empty profile', async () => {
+    const { result } = await signIn();
+
+    await waitFor(() => {
+      expect(result.current.profileStatus).toBe('ready');
+    });
+    expect(result.current.profile).toEqual({});
+  });
+
+  test('a failed first read is an error with no profile, until a refresh succeeds', async () => {
+    mockGetProfile.mockImplementation(offline);
+    const { result } = await signIn();
+    await waitFor(() => {
+      expect(result.current.profileStatus).toBe('error');
+    });
+    expect(result.current.profile).toBeNull();
+
+    mockGetProfile.mockResolvedValue({ onboarding_completed_at: null });
+    await act(async () => {
+      await result.current.refreshProfile();
+    });
+
+    expect(result.current.profileStatus).toBe('ready');
+    expect(result.current.profile).toEqual({ onboarding_completed_at: null });
+  });
+
+  test('a retry after a failed first read is loading while it runs', async () => {
+    mockGetProfile.mockImplementation(offline);
+    const { result } = await signIn();
+    await waitFor(() => {
+      expect(result.current.profileStatus).toBe('error');
+    });
+
+    mockGetProfile.mockReturnValue(new Promise(() => undefined));
+    await act(async () => {
+      void result.current.refreshProfile();
+      await Promise.resolve();
+    });
+
+    expect(result.current.profileStatus).toBe('loading');
+  });
+
+  test('after an offline launch, returning to the foreground or reconnecting reads the profile again', async () => {
+    mockGetProfile.mockImplementation(offline);
+    const { result } = await signIn();
+    await waitFor(() => {
+      expect(result.current.profileStatus).toBe('error');
+    });
+
+    mockGetProfile.mockResolvedValue({ onboarding_completed_at: null, language: 'es' });
+    await act(async () => {
+      mockOnResume();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(result.current.profileStatus).toBe('ready');
+    });
+    expect(result.current.profile).toEqual({ onboarding_completed_at: null, language: 'es' });
+  });
+
+  test('a resume with the profile already read reads nothing', async () => {
+    mockGetProfile.mockResolvedValue({ onboarding_completed_at: null });
+    const { result } = await signIn();
+    await waitFor(() => {
+      expect(result.current.profileStatus).toBe('ready');
+    });
+    const reads = mockGetProfile.mock.calls.length;
+
+    await act(async () => {
+      mockOnResume();
+      await Promise.resolve();
+    });
+
+    expect(mockGetProfile.mock.calls.length).toBe(reads);
+  });
+
+  test('a failed refresh keeps the last good profile', async () => {
+    mockGetProfile.mockResolvedValue({ onboarding_completed_at: null, language: 'es' });
+    const { result } = await signIn();
+    await waitFor(() => {
+      expect(result.current.profileStatus).toBe('ready');
+    });
+
+    mockGetProfile.mockImplementation(offline);
+    await act(async () => {
+      await result.current.refreshProfile();
+    });
+
+    expect(result.current.profileStatus).toBe('ready');
+    expect(result.current.profile).toEqual({ onboarding_completed_at: null, language: 'es' });
+  });
+
+  test('replaceProfileLocal merges a saved patch into the shared profile', async () => {
+    mockGetProfile.mockResolvedValue({ onboarding_completed_at: null, language: 'es' });
+    const { result } = await signIn();
+    await waitFor(() => {
+      expect(result.current.profileStatus).toBe('ready');
+    });
+
+    await act(async () => {
+      result.current.replaceProfileLocal({ language: 'en' });
+      await Promise.resolve();
+    });
+
+    expect(result.current.profile).toEqual({ onboarding_completed_at: null, language: 'en' });
+  });
+
+  test('another account never shows the previous account’s profile while its own loads', async () => {
+    mockGetProfile.mockResolvedValue({ onboarding_completed_at: null, language: 'es' });
+    const { result } = await signIn('user-1');
+    await waitFor(() => {
+      expect(result.current.profileStatus).toBe('ready');
+    });
+
+    mockGetProfile.mockReturnValue(new Promise(() => undefined));
+    await act(() => {
+      authStateCallback?.('SIGNED_IN', { user: { id: 'user-2' } });
+    });
+
+    expect(result.current.profileStatus).toBe('loading');
+    expect(result.current.profile).toBeNull();
+  });
+
+  test('signing out drops the profile', async () => {
+    mockGetProfile.mockResolvedValue({ onboarding_completed_at: null });
+    const { result } = await signIn();
+    await waitFor(() => {
+      expect(result.current.profileStatus).toBe('ready');
+    });
+
+    await act(() => {
+      authStateCallback?.('SIGNED_OUT', null);
+    });
+
+    expect(result.current.profile).toBeNull();
+  });
+});
+
+test("a session that ends turns off the account's daily reminder, keeping its time", async () => {
+  allowUserKeys('user-1');
+  writeReminder('user-1', { enabled: true, hour: 6, minute: 45, notificationId: 'reminder-1', language: 'en' });
+  mockGetProfile.mockResolvedValue({ onboarding_completed_at: '2026-11-01T00:00:00Z' });
+  const { result } = await renderHook(() => useAuth(), { wrapper });
+  await act(() => {
+    authStateCallback?.('SIGNED_IN', { user: { id: 'user-1' } });
+  });
+  await waitFor(() => {
+    expect(result.current.status).toBe('signedIn');
+  });
+
+  await act(() => {
+    authStateCallback?.('SIGNED_OUT', null);
+  });
+
+  await waitFor(() => {
+    expect(jest.mocked(Notifications).cancelScheduledNotificationAsync).toHaveBeenCalledWith('reminder-1');
+  });
+  await waitFor(() => {
+    expect(readReminder('user-1')).toMatchObject({ enabled: false, notificationId: null, hour: 6, minute: 45 });
+  });
+});
+
+describe('pending push unregistrations', () => {
+  test('are flushed at launch and again after a sign-in, but not on a token refresh', async () => {
+    await renderHook(() => useAuth(), { wrapper });
+    expect(mockFlushPendingUnregister).toHaveBeenCalledTimes(1);
+
+    await act(() => {
+      authStateCallback?.('SIGNED_IN', { user: { id: 'user-2', email: 'b@example.com' } });
+    });
+    expect(mockFlushPendingUnregister).toHaveBeenCalledTimes(2);
+
+    await act(() => {
+      authStateCallback?.('TOKEN_REFRESHED', { user: { id: 'user-2', email: 'b@example.com' } });
+    });
+    expect(mockFlushPendingUnregister).toHaveBeenCalledTimes(2);
+  });
+
+  test('a session that ends without the Sign out button (another phone, a revoke) queues the push token and flushes it', async () => {
+    await renderHook(() => useAuth(), { wrapper });
+    await act(() => {
+      authStateCallback?.('SIGNED_IN', { user: { id: 'user-2', email: 'b@example.com' } });
+    });
+    mockFlushPendingUnregister.mockClear();
+
+    await act(() => {
+      authStateCallback?.('SIGNED_OUT', null);
+    });
+
+    expect(mockForgetPushTokenLater).toHaveBeenCalledWith('user-2');
+    expect(mockFlushPendingUnregister).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the quota counts', () => {
+  test('are forgotten when another account signs in and on sign-out, not on a token refresh', async () => {
+    mockGetProfile.mockResolvedValue({ onboarding_completed_at: '2026-01-01T00:00:00Z' });
+    const { result } = await renderHook(() => useAuth(), { wrapper });
+    await act(() => {
+      authStateCallback?.('SIGNED_IN', { user: { id: 'user-1' } });
+    });
+    await waitFor(() => {
+      expect(result.current.status).toBe('signedIn');
+    });
+    expect(mockForgetQuota).toHaveBeenCalledTimes(1);
+
+    await act(() => {
+      authStateCallback?.('TOKEN_REFRESHED', { user: { id: 'user-1' } });
+    });
+    expect(mockForgetQuota).toHaveBeenCalledTimes(1);
+
+    await act(() => {
+      authStateCallback?.('SIGNED_OUT', null);
+    });
+    expect(mockForgetQuota).toHaveBeenCalledTimes(2);
   });
 });

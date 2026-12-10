@@ -1,8 +1,20 @@
 // The Profile tab's Privacy section through the REAL route tree: data export (the function, the
 // file in the cache directory, the share sheet) and account deletion (the two confirms, the upload
 // queue, the function, the device cleanup and the local sign-out), with every seam mocked.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../auth/accountSecurity', () => require('../test/accountSecurityMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('../closet/ClosetProvider', () => require('../test/closetProvidersMock'));
+// Profile's notices and sign-out would load the Supabase client.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../push/pushRegistration', () => require('../test/pushClientsMock'));
+// The root layout reports crashes through the Supabase client.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../lib/errorReport', () => require('../test/errorReportMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
+jest.mock('../lib/minVersion', () => require('../test/minVersionMock'));
 
 const mockQueue = {
   pause: jest.fn(() => Promise.resolve()),
@@ -11,6 +23,8 @@ const mockQueue = {
 };
 // The signed-in layout mounts it; it would load the Supabase client through logWear.
 jest.mock('../outfits/WearQueueFlusher', () => ({ WearQueueFlusher: () => null }));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/outfitClientsMock.ts
+jest.mock('../outfits/suggestionFeedback', () => require('../test/outfitClientsMock'));
 jest.mock('../closet/UploadQueueProvider', () => ({
   UploadQueueProvider: ({ children }: { children?: React.ReactNode }) => children,
   useUploadQueue: () => ({
@@ -26,10 +40,8 @@ jest.mock('../closet/UploadQueueProvider', () => ({
   }),
 }));
 
-jest.mock('../auth/AuthProvider', () => ({
-  AuthProvider: ({ children }: { children?: React.ReactNode }) => children,
-  useAuth: jest.fn(),
-}));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
+jest.mock('../auth/AuthProvider', () => require('../test/authMock'));
 
 jest.mock('../profile/profileRepository', () => ({
   getProfile: jest.fn(),
@@ -131,14 +143,12 @@ import { renderRouter } from 'expo-router/testing-library';
 import { deleteAccount, exportData } from '../account/accountClient';
 import type { DataExport } from '../account/accountClient';
 import { deletionState } from '../account/deletionMarker';
-import { useAuth } from '../auth/AuthProvider';
 import { signOut, signOutLocally, storedSessionUserId } from '../auth/authService';
 import { allowUserKeys, kvGet, kvKeys, kvRemove, kvSet } from '../lib/kv';
-import { getProfile } from '../profile/profileRepository';
 import type { Profile } from '../profile/profileRepository';
+import { resetAuth, setAuth } from '../test/authMock';
+import { LAUNDRY_DEFAULTS } from '../test/profileFixture';
 
-const mockedUseAuth = jest.mocked(useAuth);
-const mockedGetProfile = jest.mocked(getProfile);
 const mockedDeleteAccount = jest.mocked(deleteAccount);
 const mockedExportData = jest.mocked(exportData);
 const mockedShare = jest.mocked(Sharing.shareAsync);
@@ -160,7 +170,14 @@ const EXPORT: DataExport = {
   garments: [],
   outfits: [],
   wears: [],
+  dismissedOutfits: [],
+  plannedOutfits: [],
+  savedTrips: [],
+  pushPreferences: [],
   photos: [],
+  wearPhotos: [],
+  wishlistItems: [],
+  wishlistPhotos: [],
 };
 
 function profileRow(): Profile {
@@ -183,13 +200,14 @@ function profileRow(): Profile {
     city_lon: null,
     language: null,
     onboarding_completed_at: '2026-11-01T00:00:00Z',
+    ...LAUNDRY_DEFAULTS,
     created_at: '2026-11-01T00:00:00Z',
     updated_at: '2026-11-01T00:00:00Z',
   };
 }
 
 async function openProfile() {
-  mockedGetProfile.mockResolvedValue(profileRow());
+  setAuth({ profile: profileRow() });
   await renderRouter({ appDir: 'src/app', overrides: {} }, { initialUrl: '/profile' });
   await screen.findByTestId('profile-form');
 }
@@ -218,13 +236,7 @@ beforeEach(() => {
   mockCacheNames.length = 0;
   for (const key of kvKeys()) kvRemove(key);
   alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
-  mockedUseAuth.mockReturnValue({
-    status: 'signedIn',
-    userId: USER_ID,
-    email: 'ana@example.com',
-    onboardingComplete: true,
-    refreshProfile: jest.fn(() => Promise.resolve(true)),
-  });
+  resetAuth({ userId: USER_ID, email: 'ana@example.com' });
   mockedSessionUser.mockReturnValue(null);
   // A deletion refuses the user's later writes for the process; each test starts from a live account.
   allowUserKeys(USER_ID);
@@ -238,7 +250,7 @@ afterEach(() => {
 test('shows the privacy note, Export my data and a destructive Delete account', async () => {
   await openProfile();
 
-  expect(screen.getByRole('header', { name: 'PRIVACY' })).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Privacy' })).toBeTruthy();
   expect(screen.getByText(/visible only to you/)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Export my data' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Delete account' })).toBeTruthy();

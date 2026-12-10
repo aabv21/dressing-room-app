@@ -12,8 +12,14 @@ function isLocalePreference(value: string): value is LocalePreference {
   return value === 'system' || value === 'en' || value === 'es';
 }
 
+/** `'system'` when kv can't be read, so the root `ErrorBoundary`, which mounts this provider, can't throw here. */
 function readStoredPreference(): LocalePreference {
-  const stored = kvGet(LOCALE_PREFERENCE_KEY);
+  let stored: string | null;
+  try {
+    stored = kvGet(LOCALE_PREFERENCE_KEY);
+  } catch {
+    return 'system';
+  }
   if (stored !== null && isLocalePreference(stored)) {
     return stored;
   }
@@ -40,11 +46,7 @@ export function I18nProvider({ children }: { children: ReactNode }): React.JSX.E
   return <LocalePreferenceContext.Provider value={value}>{children}</LocalePreferenceContext.Provider>;
 }
 
-/**
- * Reads the persisted locale preference. Outside an `I18nProvider` (e.g. a test rendering a
- * component in isolation) this defaults to `'system'`, matching `useI18n`'s own no-provider
- * fallback to the device locale.
- */
+/** The persisted preference; `'system'` outside an `I18nProvider` (e.g. an isolated component test). */
 export function useLocalePreference(): LocalePreferenceContextValue {
   const context = useContext(LocalePreferenceContext);
   if (context !== undefined) {

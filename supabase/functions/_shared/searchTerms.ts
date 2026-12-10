@@ -1,9 +1,5 @@
-// Store-search words for the For you ideas, in English and Spanish. The functions have no i18n
-// catalog, so this is a small word map over the catalog enums only; the Spanish words follow the
-// app's `garment.category.*` and `garment.color.*` labels, lowercased, with the color agreeing in
-// gender and number with the garment ("camisa blanca", "jeans negros").
-//
-// Runtime-neutral (only `catalog.ts` imported).
+// Store-search words in English and Spanish (the functions have no i18n): the app's garment labels,
+// lowercased, colors agreeing in gender and number ("camisa blanca", "jeans negros").
 
 import type { ClothingType, GarmentCategory, GarmentColor } from './catalog.ts';
 
@@ -51,7 +47,7 @@ const EN_CATEGORY: Record<GarmentCategory, string> = {
 type EsForm = 'm' | 'f' | 'mp' | 'fp';
 
 const ES_CATEGORY: Record<GarmentCategory, readonly [word: string, form: EsForm]> = {
-  t_shirt: ['franela', 'f'],
+  t_shirt: ['camiseta', 'f'],
   blouse: ['blusa', 'f'],
   shirt: ['camisa', 'f'],
   polo: ['polo', 'm'],
@@ -73,7 +69,7 @@ const ES_CATEGORY: Record<GarmentCategory, readonly [word: string, form: EsForm]
   sneakers: ['tenis', 'mp'],
   shoes: ['zapatos', 'mp'],
   heels: ['tacones', 'mp'],
-  flats: ['baletas', 'fp'],
+  flats: ['bailarinas', 'fp'],
   sandals: ['sandalias', 'fp'],
   boots: ['botas', 'fp'],
   loafers: ['mocasines', 'mp'],
@@ -145,7 +141,7 @@ const ES_CATEGORIES = new Map(Object.entries(ES_CATEGORY));
 const EN_COLORS = new Map(Object.entries(EN_COLOR));
 const ES_COLORS = new Map(Object.entries(ES_COLOR));
 
-/** The store-search noun for a category ("blazer", "franela"). */
+/** The store-search noun for a category ("blazer", "camiseta"). */
 export function categoryTerm(category: GarmentCategory, language: Language): string {
   return (language === 'es' ? ES_CATEGORIES.get(category)?.[0] : EN_CATEGORIES.get(category)) ?? category;
 }

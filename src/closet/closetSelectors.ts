@@ -1,3 +1,4 @@
+import { isCompleteOutfit } from '../../supabase/functions/_shared/outfitRules.ts';
 import type { MessageKey } from '../i18n';
 import { GARMENT_FIELDS, slotOf, type GarmentCategory, type GarmentColor, type GarmentField, type Slot } from './catalog';
 import type { GridItem } from './ClosetGrid';
@@ -5,9 +6,32 @@ import type { Garment } from './garmentRepository';
 
 /** Pure derivations of the closet's garment list for the Closet and Review screens. */
 
+/** Whether suggestions may use the garment: a row cached by an older build has no `suggest`, which counts as on. */
+export function isSuggestable(garment: { suggest?: boolean | undefined }): boolean {
+  return garment.suggest !== false;
+}
+
 /** A donated garment has left the active closet: no grid, counts, goal or review (its wears stay in the history). */
 export function isActive(g: Garment): boolean {
   return g.status !== 'donated';
+}
+
+/** A donated garment the user marked sold; a row cached by an older build has no `sold`. */
+export function isSold(g: { status: Garment['status']; sold?: boolean | undefined }): boolean {
+  return g.status === 'donated' && g.sold === true;
+}
+
+/**
+ * What donating or selling changes in the local row until the server's arrives: the recap reads the day
+ * a piece left the closet from `updated_at`, and the closet's next refresh may fail.
+ */
+export function donatedLocally(): Pick<Garment, 'status' | 'updated_at'> {
+  return { status: 'donated', updated_at: new Date().toISOString() };
+}
+
+/** Stats' Donated card: the garments `isActive` leaves out, in closet order. */
+export function donatedGarments(garments: readonly Garment[]): Garment[] {
+  return garments.filter((g) => !isActive(g));
 }
 
 /** How many colors of a garment count (Stats' color shares and the Items color filter agree). */
@@ -75,6 +99,23 @@ export function fieldsToAsk(g: Garment, now: number): GarmentField[] {
   );
 }
 
+/** The garments in `queue` the AI was sure of: nothing to ask and a category, in queue order. */
+export function sureGarments(queue: readonly Garment[], now: number): Garment[] {
+  return queue.filter((g) => g.category !== null && fieldsToAsk(g, now).length === 0);
+}
+
+export type FirstOutfitProgress = { top: boolean; bottom: boolean; onePiece: boolean; shoes: boolean; complete: boolean };
+
+/** Which slots of a first outfit the active closet already covers: (top + bottom, or a one-piece) plus shoes. */
+export function firstOutfitProgress(garments: readonly Garment[]): FirstOutfitProgress {
+  const slots = new Set(garments.flatMap((g) => (isActive(g) && g.category !== null ? [slotOf(g.category)] : [])));
+  const top = slots.has('top');
+  const bottom = slots.has('bottom');
+  const onePiece = slots.has('one_piece');
+  const shoes = slots.has('shoes');
+  return { top, bottom, onePiece, shoes, complete: isCompleteOutfit([...slots]) };
+}
+
 /** Active garments per slot; slots with none are absent, and uncategorized garments aren't counted. */
 export function slotCounts(garments: readonly Garment[]): Partial<Record<Slot, number>> {
   const counts = new Map<Slot, number>();
@@ -99,11 +140,9 @@ export function categoryCounts(garments: readonly Garment[], slot: Slot | 'all')
 }
 
 /**
- * Grid cells for the active garments in `filter` (`'all'` keeps uncategorized ones too), of
- * `category` when given, and, when `colors` is given, with one of those colors (Stats' "Your
- * colors" tap). `thumbUrls` is
- * keyed by garment id. The cache key changes only with `photo_version`, so a re-signed URL for the
- * same photo still hits expo-image's disk cache, and a replaced photo never shows the old one.
+ * Grid cells for the active garments in `filter` (`'all'` keeps uncategorized ones), `category` and
+ * `colors` when given. The cache key changes only with `photo_version`, so a re-signed URL still hits
+ * expo-image's disk cache and a replaced photo never shows the old one.
  */
 export function toGridItems(
   garments: readonly Garment[],

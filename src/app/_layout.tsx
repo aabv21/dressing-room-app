@@ -1,4 +1,5 @@
-import { Stack } from 'expo-router';
+import { Stack, usePathname } from 'expo-router';
+import type { ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -10,36 +11,67 @@ import { UploadQueueProvider } from '../closet/UploadQueueProvider';
 import { WearQueueFlusher } from '../outfits/WearQueueFlusher';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { quietDevToastsForE2e } from '../lib/e2eLaunch';
+import { useUpdateReady } from '../lib/appUpdates';
+import { flushErrorReports, installGlobalErrorHandler, reportError, setReportRoute } from '../lib/errorReport';
+import { useMinVersionGate } from '../lib/minVersion';
+import { presentRemindersInForeground } from '../reminder/dailyReminder';
+import { PushClaimSync } from '../push/PushClaimSync';
+import { PushTapSync } from '../push/PushTapSync';
+import { DailyReminderSync } from '../reminder/DailyReminderSync';
+import { ShareIntentSync } from '../share/ShareIntentSync';
+import { ErrorScreen } from '../ui/ErrorScreen';
+import { UpdateBanner } from '../ui/UpdateBanner';
+import { UpdateRequired } from '../ui/UpdateRequired';
 import { OnboardingArrivalContext } from '../ui/onboardingArrival';
 import { colors } from '../ui/theme';
 
-// Keeps the native splash screen up while `AuthProvider`'s first `onAuthStateChange` event (and,
-// for a signed-in user, its profile load) is still pending, so the app never flashes an
-// intermediate route before the guards below know which group to show.
+// The splash stays up until `AuthProvider` first settles (auth event, then the profile when signed
+// in), so no intermediate route flashes before the guards know which group to show.
 void SplashScreen.preventAutoHideAsync();
 quietDevToastsForE2e();
+presentRemindersInForeground();
+installGlobalErrorHandler();
+
+/**
+ * Any screen that throws while rendering lands here (expo-router wraps this layout in it), so the
+ * providers above are gone: it brings its own `I18nProvider` for the chosen language, and offers
+ * "Restart to update" once a fix is downloaded.
+ */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps): React.JSX.Element {
+  // The update banner unmounted with the layout, and a caught render error never triggers native error
+  // recovery, so this screen looks for the fix itself.
+  const update = useUpdateReady({ checkOnMount: true });
+  useEffect(() => {
+    void reportError(error);
+  }, [error]);
+  return (
+    <I18nProvider>
+      <ErrorScreen
+        onRetry={() => {
+          void retry();
+        }}
+        {...(update.ready ? { onRestart: update.restart } : {})}
+      />
+    </I18nProvider>
+  );
+}
+
+/** Keeps the crash reports' route in step with the router. */
+function ReportRouteSync(): null {
+  const pathname = usePathname();
+  useEffect(() => {
+    setReportRoute(pathname);
+  }, [pathname]);
+  return null;
+}
 
 type Settled = { status: 'signedOut' | 'signedIn'; onboardingComplete: boolean; userId: string | null };
 
-/**
- * `status` returns to `'loading'` on every user change, not just the app's first launch (see
- * `AuthProvider`'s `userChanged` branch) — e.g. the moment `signInWithEmail` succeeds and GoTrue's
- * session lands, before `loadProfile` resolves. Returning `null` for every `'loading'` would
- * unmount the entire navigator on each sign-in, blanking the screen the user was just looking at
- * mid-request. Only the *first* settle (before anything has ever rendered) hides behind `null` +
- * the native splash; every `'loading'` after that keeps rendering the *last settled* guard
- * combination (so `(auth)` or `(onboarding)`/`(tabs)` stays mounted, not a blank `<Stack>` with
- * every `Stack.Protected` false) and overlays a small busy indicator.
- *
- * Finishing onboarding (the same account going from incomplete to complete) lands on the Closet,
- * where the first goal is adding favorites; every other way into the tabs opens on Today.
- *
- * `lastSettled` is `useState`, not a ref: it's read during render to decide what to show, and a
- * ref's `.current` may not reflect the value actually committed for this render (React's
- * react-hooks/refs rule flags exactly that read-during-render pattern). Setting state during
- * render like this is React's own sanctioned way to derive state from a prop/context change
- * without an extra render round-trip — see https://react.dev/reference/react/useState#storing-information-from-previous-renders.
- */
+// `status` goes back to `'loading'` on every user change (e.g. right after sign-in, before the profile
+// loads); unmounting the navigator then would blank the screen mid-request, so only the first load
+// renders `null` (behind the splash) and later ones keep the last settled guards under a busy overlay.
+// Finishing onboarding lands on the Closet (first goal: favorites); every other way in opens on Today.
+// `lastSettled` is state set during render, not a ref: it's read during render (react-hooks/refs).
 function Guards() {
   const { status, userId, onboardingComplete } = useAuth();
   const [lastSettled, setLastSettled] = useState<Settled | null>(null);
@@ -48,6 +80,7 @@ function Guards() {
     setArrivalPending(false);
   }, []);
   const arrival = useMemo(() => ({ pending: arrivalPending, settle: settleArrival }), [arrivalPending, settleArrival]);
+  const versionGate = useMinVersionGate();
 
   if (
     status !== 'loading' &&
@@ -68,10 +101,15 @@ function Guards() {
   }
 
   useEffect(() => {
-    if (status !== 'loading') {
+    if (status !== 'loading' || versionGate === 'blocked') {
       void SplashScreen.hideAsync();
     }
-  }, [status]);
+  }, [status, versionGate]);
+
+  // Nothing else is reachable from a build the server no longer supports.
+  if (versionGate === 'blocked') {
+    return <UpdateRequired />;
+  }
 
   let active: Settled;
   if (status === 'signedOut' || status === 'signedIn') {
@@ -79,8 +117,7 @@ function Guards() {
   } else if (lastSettled !== null) {
     active = lastSettled;
   } else {
-    // First-ever render, still loading: nothing has settled yet, so there's no guard tree to
-    // show — the native splash screen stays up instead (see the module-level `preventAutoHideAsync`).
+    // First-ever load: no guards have settled yet, so the splash stays up.
     return null;
   }
 
@@ -94,15 +131,31 @@ function Guards() {
       </Stack.Protected>
       <Stack.Protected guard={active.status === 'signedIn' && active.onboardingComplete}>
         <Stack.Screen name="(tabs)" />
-        {/* Closet screens without the tab bar, pushed over the tabs. The camera is a
-            full-screen modal, matching mockup 02 screen 2 having no tab bar or back header of its
-            own; review (screen 3) and the garment detail are plain pushes, so the back gesture returns
-            to the closet. */}
+        {/* Closet screens without the tab bar. The camera is a full-screen modal; review and the
+            garment detail are plain pushes, so the back gesture returns to the closet. */}
         <Stack.Screen name="camera" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="review" />
         <Stack.Screen name="garment/[id]" />
-        {/* Mockup 01 screen 3, pushed from Today and Build with the outfit's garment ids. */}
+        <Stack.Screen name="sell/[id]" />
+        {/* "Add from a store link", pushed from the closet's "Add from…" and by the share sheet, which
+            also pushes a shared photo's preview. */}
+        <Stack.Screen name="add-link" />
+        <Stack.Screen name="add-shared" />
+        {/* Laundry day, pushed from the closet and from Today's empty list. */}
+        <Stack.Screen name="laundry" />
+        {/* The monthly and yearly recap, pushed from Stats and Today's card. */}
+        <Stack.Screen name="recap" />
+        {/* The rating, pushed from Today and Build with the outfit's garment ids. */}
         <Stack.Screen name="rate" />
+        {/* The planner and trip packing, pushed from Today. */}
+        <Stack.Screen name="plan" />
+        <Stack.Screen name="trip" />
+        {/* "Should I buy it?" and "Ask your stylist", pushed from For you. */}
+        <Stack.Screen name="buy-check" />
+        <Stack.Screen name="wishlist" />
+        <Stack.Screen name="stylist" />
+        <Stack.Screen name="change-password" />
+        <Stack.Screen name="change-email" />
         {/* Today's city: a sheet over the tabs, so closing it lands back on Today. */}
         <Stack.Screen name="city" options={{ presentation: 'modal' }} />
       </Stack.Protected>
@@ -117,8 +170,14 @@ function Guards() {
         {active.status === 'signedIn' && active.userId !== null ? (
           // Keyed by user: another account never sees the previous one's closet or upload queue.
           <ClosetProvider key={active.userId}>
-            <UploadQueueProvider>{stack}</UploadQueueProvider>
+            <UploadQueueProvider>
+              {stack}
+              {active.onboardingComplete ? <ShareIntentSync /> : null}
+            </UploadQueueProvider>
             <WearQueueFlusher />
+            {active.onboardingComplete ? <DailyReminderSync /> : null}
+            {active.onboardingComplete ? <PushTapSync /> : null}
+            {active.onboardingComplete ? <PushClaimSync userId={active.userId} /> : null}
           </ClosetProvider>
         ) : (
           stack
@@ -128,6 +187,7 @@ function Guards() {
             <ActivityIndicator color={colors.accent} />
           </View>
         ) : null}
+        <UpdateBanner />
       </View>
     </OnboardingArrivalContext.Provider>
   );
@@ -148,9 +208,14 @@ const styles = StyleSheet.create({
 });
 
 export default function RootLayout() {
+  // Reports a crash left queued: by a fatal error last time, or while offline.
+  useEffect(() => {
+    void flushErrorReports();
+  }, []);
   return (
     <I18nProvider>
       <AuthProvider>
+        <ReportRouteSync />
         <Guards />
       </AuthProvider>
     </I18nProvider>

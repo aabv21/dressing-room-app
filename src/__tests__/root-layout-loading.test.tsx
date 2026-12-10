@@ -7,6 +7,14 @@
 // The closet providers wrap the signed-in navigator; this suite doesn't test the closet.
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('../closet/ClosetProvider', () => require('../test/closetProvidersMock'));
+// The push syncs would load the Supabase client.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../push/pushRegistration', () => require('../test/pushClientsMock'));
+// The root layout reports crashes through the Supabase client.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../lib/errorReport', () => require('../test/errorReportMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
+jest.mock('../lib/minVersion', () => require('../test/minVersionMock'));
 // The signed-in layout mounts it; it would load the Supabase client through logWear.
 jest.mock('../outfits/WearQueueFlusher', () => ({ WearQueueFlusher: () => null }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
@@ -20,6 +28,9 @@ jest.mock('../auth/AuthProvider', () => ({
     onboardingComplete: false,
     email: null,
     refreshProfile: jest.fn(() => Promise.resolve(true)),
+    profile: null,
+    profileStatus: 'loading',
+    replaceProfileLocal: jest.fn(),
   })),
 }));
 
@@ -41,7 +52,7 @@ jest.mock('expo-router', () => {
   }
   Stack.Screen = StackScreen;
   Stack.Protected = StackProtected;
-  return { Stack };
+  return { Stack, usePathname: () => '/' };
 });
 
 import { render, screen } from '@testing-library/react-native';
@@ -62,6 +73,9 @@ test('a loading transition after the first settle keeps (auth) mounted instead o
     onboardingComplete: false,
     email: null,
     refreshProfile: jest.fn(() => Promise.resolve(true)),
+    profile: null,
+    profileStatus: 'loading',
+    replaceProfileLocal: jest.fn(),
   });
   const view = await render(<RootLayout />);
 
@@ -76,6 +90,9 @@ test('a loading transition after the first settle keeps (auth) mounted instead o
     onboardingComplete: false,
     email: null,
     refreshProfile: jest.fn(() => Promise.resolve(true)),
+    profile: null,
+    profileStatus: 'loading',
+    replaceProfileLocal: jest.fn(),
   });
   await view.rerender(<RootLayout />);
 
@@ -90,6 +107,9 @@ test('the first-ever render (never settled) renders no screen name', async () =>
     onboardingComplete: false,
     email: null,
     refreshProfile: jest.fn(() => Promise.resolve(true)),
+    profile: null,
+    profileStatus: 'loading',
+    replaceProfileLocal: jest.fn(),
   });
   await render(<RootLayout />);
 

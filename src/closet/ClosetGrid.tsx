@@ -1,10 +1,11 @@
 import { FlashList } from '@shopify/flash-list';
 import { Image } from 'expo-image';
 import { memo, useCallback, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { formatWearCount, useI18n, type Locale } from '../i18n';
-import { colors, radii, selectionRing, spacing, textScale } from '../ui/theme';
+import { androidRipple, pressedStyle, tapHaptic } from '../ui/feedback';
+import { colors, fontSizes, radii, selectionRing, spacing, textScale } from '../ui/theme';
 
 export type GridItem = {
   id: string;
@@ -18,7 +19,7 @@ export type GridItem = {
   badge?: string;
 };
 
-/** Mockup 02's `.g.proc` cell, rendered before the garments (e.g. "Processing 3 photos…"). */
+/** A status cell rendered before the garments (e.g. "Processing 3 photos…"). */
 export type LeadingTile = {
   label: string;
   tone?: 'progress' | 'error';
@@ -30,20 +31,21 @@ const MVCP_DISABLED = { disabled: true } as const;
 type Cell = GridItem | typeof LEADING_KEY;
 
 const NUM_COLUMNS = 3;
-// Half of mockup 02's 6 pt grid gap. Each cell pads itself by this much, so neighbouring cells sit
-// 6 pt apart; the list's horizontal padding is reduced by the same amount so the outer cell edges
-// line up with the screen title.
+// Half the 6 pt grid gap, padded by each cell; the list's padding drops by as much so outer edges align
+// with the screen title.
 const CELL_INSET = 3;
 
 const GridCell = memo(function GridCell({
   item,
   locale,
   onPress,
+  onLongPress,
   selected,
 }: {
   item: GridItem;
   locale: Locale;
   onPress?: ((id: string) => void) | undefined;
+  onLongPress?: ((id: string) => void) | undefined;
   /** Undefined when the grid has no selection (the closet); otherwise whether this cell is chosen. */
   selected?: boolean | undefined;
 }): React.JSX.Element {
@@ -62,16 +64,23 @@ const GridCell = memo(function GridCell({
   }, [item.thumbUri]);
 
   const onCellPress = useCallback(() => {
+    tapHaptic('selection');
     onPress?.(item.id);
   }, [onPress, item.id]);
+  const onCellLongPress = useCallback(() => {
+    tapHaptic('commit');
+    onLongPress?.(item.id);
+  }, [onLongPress, item.id]);
 
   const accessibilityLabel = [item.label, item.badge, wearCountText].filter((part) => part !== undefined).join(', ');
 
   return (
     <View style={styles.cell} testID={`grid-cell-${item.id}`}>
       <Pressable
-        style={[styles.cellInner, selected === true ? styles.cellSelected : null]}
+        android_ripple={onPress ? androidRipple : undefined}
+        style={({ pressed }) => [styles.cellInner, selected === true ? styles.cellSelected : null, pressed && Platform.OS === 'ios' && pressedStyle]}
         onPress={onPress ? onCellPress : undefined}
+        onLongPress={onLongPress ? onCellLongPress : undefined}
         accessibilityRole={onPress ? 'button' : undefined}
         accessibilityLabel={accessibilityLabel}
         accessibilityState={selected === undefined ? undefined : { selected }}
@@ -129,6 +138,8 @@ export function ClosetGrid(props: {
   /** Content padding that keeps the first and last rows clear of overlaid chrome. */
   contentInset?: { top: number; bottom: number };
   onPressItem?: (id: string) => void;
+  /** The closet's way into selecting several garments. */
+  onLongPressItem?: (id: string) => void;
   onScrollActiveChange?: (active: boolean) => void;
   /** A status cell placed before the garments; with it, an empty closet still renders the grid. */
   leadingTile?: LeadingTile;
@@ -137,7 +148,8 @@ export function ClosetGrid(props: {
   /** The text shown when there are no cells; defaults to the closet's "add your favorites". */
   emptyText?: string;
 }): React.JSX.Element {
-  const { items, header, contentInset, onPressItem, onScrollActiveChange, leadingTile, selectedIds, emptyText } = props;
+  const { items, header, contentInset, onPressItem, onLongPressItem, onScrollActiveChange, leadingTile, selectedIds, emptyText } =
+    props;
   const { t, locale } = useI18n();
   const insetTop = contentInset?.top ?? 0;
   const insetBottom = contentInset?.bottom ?? 0;
@@ -161,9 +173,15 @@ export function ClosetGrid(props: {
       item === LEADING_KEY ? (
         leadingTile === undefined ? null : <LeadingCell tile={leadingTile} />
       ) : (
-        <GridCell item={item} locale={locale} onPress={onPressItem} selected={selectedIds?.has(item.id)} />
+        <GridCell
+          item={item}
+          locale={locale}
+          onPress={onPressItem}
+          onLongPress={onLongPressItem}
+          selected={selectedIds?.has(item.id)}
+        />
       ),
-    [onPressItem, locale, leadingTile, selectedIds],
+    [onPressItem, onLongPressItem, locale, leadingTile, selectedIds],
   );
 
   const keyExtractor = useCallback((item: Cell) => (item === LEADING_KEY ? LEADING_KEY : item.id), []);
@@ -177,40 +195,38 @@ export function ClosetGrid(props: {
     onScrollActiveChange?.(false);
   }, [onScrollActiveChange]);
 
-  // A drag released with ~zero velocity has no momentum phase, so `onMomentumScrollEnd` alone
-  // would leave `active` stuck `true` and `useFrameStats` accumulating idle frames forever.
-  // `onScrollEndDrag` clears it for that case; a drag that *does* carry into momentum gets a
-  // following `onMomentumScrollBegin` that flips it back to `true`.
+  // A drag released at ~zero velocity has no momentum phase, so `onScrollEndDrag` clears `active` too
+  // (else `useFrameStats` counts idle frames forever); a following `onMomentumScrollBegin` sets it again.
   const onScrollEndDrag = useCallback(() => {
     onScrollActiveChange?.(false);
   }, [onScrollActiveChange]);
 
-  if (data.length === 0) {
-    return (
-      <View style={[styles.emptyScreen, { paddingTop: insetTop }]}>
-        {header}
-        <View style={styles.empty}>
-          <Text style={styles.emptyText}>{emptyText ?? t('grid.empty', { count: 10 })}</Text>
-        </View>
+  const empty = useMemo(
+    () => (
+      <View style={styles.empty}>
+        <Text style={styles.emptyText}>{emptyText ?? t('grid.empty')}</Text>
       </View>
-    );
-  }
+    ),
+    [emptyText, t],
+  );
 
+  // One FlashList whether or not cells remain, so the header (the closet's search field) never
+  // remounts and loses its focus when a filter empties the grid.
   return (
     <FlashList
       data={data}
       renderItem={renderItem}
       keyExtractor={keyExtractor}
       getItemType={getItemType}
-      // New garments and the leading tile arrive at the top. FlashList's default anchoring keeps
-      // the first visible cell in place, which scrolled the title and goal card off-screen on every
-      // upload; the closet reads top-down, so the content stays put instead.
+      // New garments arrive at the top; FlashList's default anchoring scrolled the title and goal card
+      // off-screen on every upload.
       maintainVisibleContentPosition={MVCP_DISABLED}
       // The selection lives outside `data`, so a change must still re-render the visible cells.
       extraData={selectedIds}
       numColumns={NUM_COLUMNS}
       ListHeaderComponent={header}
       ListHeaderComponentStyle={styles.header}
+      ListEmptyComponent={empty}
       onScrollBeginDrag={onScrollBegin}
       onScrollEndDrag={onScrollEndDrag}
       onMomentumScrollBegin={onScrollBegin}
@@ -231,20 +247,20 @@ const styles = StyleSheet.create({
   },
   cellInner: {
     aspectRatio: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.surface,
     borderRadius: radii.cell,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
     position: 'relative',
   },
-  // Mockup 01's `.g.sel`: a 2 pt violet border with a soft halo.
+  // A 2 pt violet border with a soft halo.
   cellSelected: {
     borderWidth: 2,
     borderColor: colors.accent,
     boxShadow: selectionRing,
   },
-  // A cut-out is cropped to the garment, so it gets a margin inside the cell, as in the mockup.
+  // A cut-out is cropped to the garment, so it gets a margin inside the cell.
   image: {
     width: '84%',
     height: '84%',
@@ -260,7 +276,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: colors.tint,
     color: colors.accentText,
-    fontSize: 9,
+    fontSize: fontSizes.micro,
     fontWeight: '700',
   },
   leading: {
@@ -272,7 +288,7 @@ const styles = StyleSheet.create({
   },
   leadingText: {
     color: colors.accentText,
-    fontSize: 11,
+    fontSize: fontSizes.micro,
     fontWeight: '700',
     lineHeight: 13,
     textAlign: 'center',
@@ -287,14 +303,10 @@ const styles = StyleSheet.create({
     right: 4,
     paddingHorizontal: 4,
     borderRadius: 6,
-    backgroundColor: 'rgba(255,255,255,0.85)',
+    backgroundColor: colors.glass[85],
     overflow: 'hidden',
-    fontSize: 9,
+    fontSize: fontSizes.micro,
     color: colors.muted,
-  },
-  emptyScreen: {
-    paddingHorizontal: spacing.md,
-    gap: spacing.sm,
   },
   empty: {
     padding: spacing.lg,

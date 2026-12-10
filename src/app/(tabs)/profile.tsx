@@ -1,37 +1,48 @@
-import { Check, Download, LogOut, Trash2 } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useIsFocused } from 'expo-router';
+import { Check, Download, Eye, LogOut, Trash2, Users } from 'lucide-react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { usePrivacyActions } from '../../account/usePrivacyActions';
 import { useAuth } from '../../auth/AuthProvider';
 import { clearLanguageSavePending, markLanguageSavePending } from '../../auth/deviceState';
 import { useSignOut } from '../../auth/useSignOut';
 import type { MessageKey } from '../../i18n';
-import { useI18n } from '../../i18n';
+import { pluralKey, useI18n } from '../../i18n';
 import { useLocalePreference } from '../../i18n/I18nProvider';
 import { changedFields, draftFromProfile, draftToPatch } from '../../profile/profileDraft';
 import type { BodyErrors, ProfileDraft } from '../../profile/profileDraft';
 import { BodySection, ClothingSection, StyleSection } from '../../profile/ProfileForm';
-import { getProfile, saveProfile } from '../../profile/profileRepository';
+import { saveProfile } from '../../profile/profileRepository';
 import type { ProfilePatch, Result } from '../../profile/profileRepository';
 import type { BodyField } from '../../profile/validation';
 import { announceForAccessibility } from '../../ui/a11y';
+import { ActionNotice } from '../../ui/ActionNotice';
 import { Screen } from '../../ui/Screen';
-import { colors, layout, radii, spacing } from '../../ui/theme';
+import { colors, fontSizes, layout, radii, spacing } from '../../ui/theme';
 import { LanguageToggle } from '../../ui/LanguageToggle';
+import type { RequestError } from '../../lib/requestResult';
+import { clearDismissed } from '../../outfits/storedDismissed';
+import { countDismissed, restoreDismissed } from '../../outfits/suggestionFeedback';
+import { AboutSection } from '../../profile/AboutSection';
+import { LaundrySection } from '../../profile/LaundrySection';
+import { SecuritySection } from '../../profile/SecuritySection';
+import { PushSection } from '../../push/PushSection';
+import { QuotaSection } from '../../quota/QuotaSection';
+import { ReminderSection } from '../../reminder/ReminderSection';
+
+/** How long "Saved" stays on the button after a save. */
+export const SAVED_NOTE_MS = 2000;
 
 function SectionHeading({ children }: { children: string }): React.JSX.Element {
   return (
-    <Text style={styles.heading} accessibilityRole="header">
+    <Text style={styles.heading} accessibilityRole="header" accessibilityLabel={children}>
       {children.toUpperCase()}
     </Text>
   );
 }
 
-/**
- * "Account": the signed-in email and Sign out. Sign out waits while an export or a deletion runs,
- * so a deletion's late answer can't land on the next account to sign in.
- */
+/** Sign out waits while an export or deletion runs, so a late answer can't land on the next account. */
 function AccountSection({ privacyBusy }: { privacyBusy: boolean }): React.JSX.Element {
   const { t } = useI18n();
   const { email } = useAuth();
@@ -69,10 +80,7 @@ function AccountSection({ privacyBusy }: { privacyBusy: boolean }): React.JSX.El
   );
 }
 
-/**
- * "Privacy": what happens to body data, then "Export my data" (a JSON file through the share
- * sheet) and the destructive "Delete account" (two confirms). Both stay disabled while either runs.
- */
+/** Export (a JSON file via the share sheet) and Delete account (two confirms); both disabled while either runs. */
 function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyActions>): React.JSX.Element {
   const { t } = useI18n();
   const busy = exporting.busy || deleting.busy;
@@ -117,23 +125,123 @@ function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyAct
   );
 }
 
-/** Account and Privacy, which share the Privacy actions' busy state. */
+/** Today's "Not for me" combinations, counted on focus and restored all at once after a confirm. */
+function HiddenSuggestionsSection(): React.JSX.Element {
+  const { t } = useI18n();
+  const { userId } = useAuth();
+  const focused = useIsFocused();
+  const [count, setCount] = useState<number | null>(null);
+  const [restoring, setRestoring] = useState(false);
+  const [error, setError] = useState<RequestError | null>(null);
+
+  useEffect(() => {
+    if (!focused) return undefined;
+    let current = true;
+    void countDismissed().then((value) => {
+      if (current && value !== null) setCount(value);
+    });
+    return () => {
+      current = false;
+    };
+  }, [focused]);
+
+  const restore = useCallback(async () => {
+    if (userId === null) return;
+    setRestoring(true);
+    setError(null);
+    const result = await restoreDismissed(userId);
+    setRestoring(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    clearDismissed(userId);
+    setCount(0);
+    announceForAccessibility(t('profile.hidden.restored'));
+  }, [userId, t]);
+
+  const confirm = useCallback(() => {
+    if (count === null || count === 0) return;
+    Alert.alert(t(pluralKey('profile.hidden.confirmTitle', count), { count }), t('profile.hidden.confirmMessage'), [
+      { text: t('profile.hidden.cancel'), style: 'cancel' },
+      {
+        text: t('profile.hidden.restore'),
+        onPress: () => {
+          void restore();
+        },
+      },
+    ]);
+  }, [count, restore, t]);
+
+  const disabled = restoring || count === null || count === 0;
+  const label = t('profile.hidden.action');
+  return (
+    <View style={styles.card}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled, busy: restoring }}
+        disabled={disabled}
+        onPress={confirm}
+        style={[styles.signOut, disabled ? styles.disabled : null]}
+      >
+        {restoring ? <ActivityIndicator size="small" color={colors.ink} /> : <Eye size={16} color={colors.ink} />}
+        <Text style={styles.signOutLabel}>{label}</Text>
+      </Pressable>
+      {count === null ? null : (
+        <Text style={[styles.muted, styles.hiddenCount]}>
+          {count === 0 ? t('profile.hidden.none') : t(pluralKey('profile.hidden.count', count), { count })}
+        </Text>
+      )}
+      {error === null ? null : (
+        <Text style={styles.error} accessibilityLiveRegion="polite">
+          {t(`profile.hidden.error.${error}`)}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+/** A preview of a later feature: one row, not a control. */
+function HouseholdSection(): React.JSX.Element {
+  const { t } = useI18n();
+  const title = t('profile.household.title');
+  const soon = t('profile.household.soon');
+  const body = t('profile.household.body');
+  return (
+    <View style={styles.card} accessible accessibilityLabel={`${title}, ${soon.toLocaleLowerCase()}. ${body}`}>
+      <View style={styles.household}>
+        <Users size={18} color={colors.muted} />
+        <View style={styles.householdText}>
+          <View style={styles.householdHead}>
+            <Text style={styles.rowLabel}>{title}</Text>
+            <Text style={styles.soon}>{soon}</Text>
+          </View>
+          <Text style={styles.muted}>{body}</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/** Account and Privacy share the Privacy actions' busy state. */
 function AccountAndPrivacy(): React.JSX.Element {
+  const { t } = useI18n();
   const privacy = usePrivacyActions();
   return (
     <>
       <AccountSection privacyBusy={privacy.exporting.busy || privacy.deleting.busy} />
+      <SectionHeading>{t('profile.section.security')}</SectionHeading>
+      <SecuritySection />
       <PrivacySection {...privacy} />
+      <HiddenSuggestionsSection />
     </>
   );
 }
 
 /**
- * "Language": the ES/EN toggle plus "Use device language". A change applies at once (the
- * I18nProvider preference) and is saved to `profile.language` on its own, outside the Save button.
- * `profile.language` is applied to the device preference on sign-in by `AuthProvider`, so this
- * section's own saves and that startup reconciliation share the same source of truth; a save that
- * fails is retried there rather than overwritten.
+ * A change applies at once and saves to `profile.language` on its own, outside the Save button.
+ * `AuthProvider` applies `profile.language` on sign-in and retries a failed save there.
  */
 function LanguageSection({ onSave }: { onSave: (language: 'en' | 'es' | null) => Promise<MessageKey | undefined> }) {
   const { t, locale } = useI18n();
@@ -170,7 +278,7 @@ function LanguageSection({ onSave }: { onSave: (language: 'en' | 'es' | null) =>
         >
           <Text style={styles.rowLabel}>{t('profile.language.device')}</Text>
           <View style={[styles.checkbox, followsDevice ? styles.checkboxOn : null]}>
-            {followsDevice ? <Check size={14} color="#ffffff" strokeWidth={3} /> : null}
+            {followsDevice ? <Check size={14} color={colors.onFill} strokeWidth={3} /> : null}
           </View>
         </Pressable>
         {error !== undefined ? (
@@ -185,17 +293,16 @@ function LanguageSection({ onSave }: { onSave: (language: 'en' | 'es' | null) =>
 
 function ProfileEditor({ userId, initial }: { userId: string; initial: ProfilePatch }): React.JSX.Element {
   const { t } = useI18n();
+  const { replaceProfileLocal } = useAuth();
   const [saved, setSaved] = useState<ProfilePatch>(initial);
   const [draft, setDraft] = useState<ProfileDraft>(() => draftFromProfile(initial));
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [saveError, setSaveError] = useState<MessageKey | undefined>(undefined);
-  // Field errors show once a field is left (blur) or on a save attempt, not on every keystroke;
-  // a touched field's error then updates live, so fixing it clears it at once.
+  // Errors show once a field is left or on a save attempt, then update live so a fix clears them.
   const [touched, setTouched] = useState<ReadonlySet<BodyField>>(new Set());
   const [showAllErrors, setShowAllErrors] = useState(false);
-  // Language saves run one after another (so the server ends with the last choice), and only the
-  // latest one's outcome is reported.
+  // Language saves run in order (the server ends with the last choice); only the latest one reports.
   const languageQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   const languageSeqRef = useRef(0);
 
@@ -208,15 +315,25 @@ function ProfileEditor({ userId, initial }: { userId: string; initial: ProfilePa
         Object.entries(validation.errors).filter(([field]) => showAllErrors || touched.has(field as BodyField)),
       );
 
+  useEffect(() => {
+    if (!justSaved) return undefined;
+    const timer = setTimeout(() => {
+      setJustSaved(false);
+    }, SAVED_NOTE_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [justSaved]);
+
   function edit(patch: Partial<ProfileDraft>): void {
     setDraft((previous) => ({ ...previous, ...patch }));
     setJustSaved(false);
+    setSaveError(undefined);
   }
 
   async function handleSave(): Promise<void> {
     if (!validation.ok) {
-      // Save stays tappable while invalid so it can say why: every error shows and the first is
-      // announced.
+      // Save stays tappable while invalid so it can say why: every error shows, the first announced.
       setShowAllErrors(true);
       const first = Object.values(validation.errors)[0];
       if (first !== undefined) {
@@ -239,6 +356,7 @@ function ProfileEditor({ userId, initial }: { userId: string; initial: ProfilePa
     }
     const next = { ...saved, ...changes };
     setSaved(next);
+    replaceProfileLocal(changes);
     // Show the saved (normalized) values, e.g. a trimmed size, unless the user kept editing.
     setDraft((current) => (current === draftAtSave ? draftFromProfile(next) : current));
     setTouched(new Set());
@@ -257,30 +375,37 @@ function ProfileEditor({ userId, initial }: { userId: string; initial: ProfilePa
       return undefined;
     }
     if (!result.ok) {
-      // The choice already applies on this device; AuthProvider retries the save on the next
-      // profile load instead of replacing it with the server's older value.
+      // AuthProvider retries the save on the next profile load instead of applying the server's older value.
       markLanguageSavePending(userId);
       announceForAccessibility(t(result.error));
       return result.error;
     }
     clearLanguageSavePending(userId);
     setSaved((previous) => ({ ...previous, language }));
+    replaceProfileLocal({ language });
     return undefined;
   }
 
+  // Only while there's something to save, saving, or to report: an invalid draft keeps it so Save can say why.
+  const showSave = dirty || !validation.ok || saving || saveError !== undefined || justSaved;
   return (
     <Screen
       title={t('screen.profile')}
-      cta={{
-        primary: {
-          label: justSaved && !dirty ? t('profile.saved') : t('profile.save'),
-          tone: 'commit',
-          disabled: saving || (validation.ok && !dirty),
-          onPress: () => {
-            void handleSave();
-          },
-        },
-      }}
+      {...(showSave
+        ? {
+            cta: {
+              primary: {
+                label: justSaved && !dirty ? t('profile.saved') : t('profile.save'),
+                tone: 'commit' as const,
+                disabled: saving || (validation.ok && !dirty),
+                onPress: () => {
+                  void handleSave();
+                },
+              },
+              ...(saveError === undefined ? {} : { notice: <ActionNotice tone="error">{t(saveError)}</ActionNotice> }),
+            },
+          }
+        : {})}
     >
       <View style={styles.form} testID="profile-form">
         <SectionHeading>{t('profile.section.clothes')}</SectionHeading>
@@ -297,79 +422,54 @@ function ProfileEditor({ userId, initial }: { userId: string; initial: ProfilePa
         />
         <SectionHeading>{t('profile.section.style')}</SectionHeading>
         <StyleSection value={draft} onChange={edit} />
+        <SectionHeading>{t('profile.section.laundry')}</SectionHeading>
+        <LaundrySection userId={userId} />
+        <SectionHeading>{t('profile.section.reminder')}</SectionHeading>
+        <ReminderSection userId={userId} />
+        <SectionHeading>{t('profile.section.push')}</SectionHeading>
+        <PushSection userId={userId} />
         <LanguageSection onSave={saveLanguage} />
+        <SectionHeading>{t('profile.section.household')}</SectionHeading>
+        <HouseholdSection />
         <AccountAndPrivacy />
-        {saveError !== undefined ? (
-          <Text style={styles.error} accessibilityLiveRegion="polite">
-            {t(saveError)}
-          </Text>
-        ) : null}
+        <SectionHeading>{t('profile.section.about')}</SectionHeading>
+        <AboutSection />
+        <SectionHeading>{t('profile.section.quota')}</SectionHeading>
+        <QuotaSection />
+        {saveError === undefined ? null : <View style={styles.noticeRoom} />}
       </View>
     </Screen>
   );
 }
 
-type LoadState =
-  | { status: 'loading' }
-  | { status: 'error'; userId: string }
-  | { status: 'ready'; userId: string; profile: ProfilePatch };
-
 export default function ProfileScreen() {
   const { t } = useI18n();
-  const { userId } = useAuth();
-  const [stored, setLoad] = useState<LoadState>({ status: 'loading' });
-  // A result only counts for the account it was read for: another sign-in shows loading, never the
-  // previous account's form.
-  const load: LoadState = stored.status !== 'loading' && stored.userId === userId ? stored : { status: 'loading' };
-  const [attempt, setAttempt] = useState(0);
+  const { userId, profile, profileStatus, refreshProfile } = useAuth();
 
-  useEffect(() => {
-    if (userId === null) {
-      return undefined;
-    }
-    let current = true;
-    getProfile(userId).then(
-      (profile) => {
-        if (current) {
-          setLoad({ status: 'ready', userId, profile: profile ?? {} });
-        }
-      },
-      () => {
-        if (current) {
-          setLoad({ status: 'error', userId });
-        }
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [userId, attempt]);
-
-  if (load.status === 'ready' && userId !== null) {
-    return <ProfileEditor key={userId} userId={userId} initial={load.profile} />;
+  if (profileStatus === 'ready' && profile !== null && userId !== null) {
+    return <ProfileEditor key={userId} userId={userId} initial={profile} />;
   }
 
-  // Without the saved profile the form would show defaults (and saving them would overwrite real
-  // data), so a failed read offers a retry — and Sign out stays reachable either way.
+  // Without the saved profile the form would show defaults (saving them would overwrite real data),
+  // so a failed read offers a retry; Sign out stays reachable either way.
   return (
     <Screen
       title={t('screen.profile')}
-      {...(load.status === 'error'
+      {...(profileStatus === 'error'
         ? {
             cta: {
               primary: {
                 label: t('onboarding.retry'),
                 tone: 'commit' as const,
                 onPress: () => {
-                  setLoad({ status: 'loading' });
-                  setAttempt((previous) => previous + 1);
+                  void refreshProfile();
                 },
               },
             },
           }
         : {})}
     >
-      {load.status === 'error' ? (
+      {profileStatus === 'error' ? (
         <Text style={styles.message} accessibilityLiveRegion="polite">
           {t('onboarding.loadError')}
         </Text>
@@ -388,12 +488,12 @@ const styles = StyleSheet.create({
   heading: {
     marginTop: spacing.md,
     color: colors.ink,
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
     fontWeight: '900',
     letterSpacing: 1,
   },
   card: {
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.hairline,
     borderRadius: 14,
@@ -410,7 +510,7 @@ const styles = StyleSheet.create({
   rowLabel: {
     flex: 1,
     color: colors.ink,
-    fontSize: 14,
+    fontSize: fontSizes.body,
   },
   divider: {
     height: 1,
@@ -436,11 +536,44 @@ const styles = StyleSheet.create({
   },
   muted: {
     color: colors.muted,
-    fontSize: 12,
+    fontSize: fontSizes.caption,
+  },
+  hiddenCount: {
+    textAlign: 'center',
+    paddingBottom: 6,
+  },
+  household: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    paddingVertical: spacing.sm + 2,
+  },
+  householdText: {
+    flex: 1,
+    gap: 2,
+  },
+  householdHead: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  soon: {
+    overflow: 'hidden',
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    borderRadius: radii.pill,
+    backgroundColor: colors.tint,
+    color: colors.accentText,
+    fontSize: fontSizes.caption,
+    fontWeight: '700',
+  },
+  noticeRoom: {
+    height: 56,
   },
   email: {
     color: colors.ink,
-    fontSize: 15,
+    fontSize: fontSizes.body,
     fontWeight: '700',
   },
   signOut: {
@@ -453,11 +586,11 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: colors.hairline,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.surface,
   },
   signOutLabel: {
     color: colors.ink,
-    fontSize: 14,
+    fontSize: fontSizes.body,
     fontWeight: '700',
   },
   disabled: {
@@ -465,7 +598,7 @@ const styles = StyleSheet.create({
   },
   privacyNote: {
     color: colors.muted,
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
     lineHeight: 18,
     paddingTop: 8,
   },
@@ -479,14 +612,14 @@ const styles = StyleSheet.create({
   },
   message: {
     color: colors.ink,
-    fontSize: 15,
+    fontSize: fontSizes.body,
   },
   spinner: {
     marginVertical: spacing.lg,
   },
   error: {
     color: colors.error,
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
     fontWeight: '600',
     paddingBottom: 6,
   },

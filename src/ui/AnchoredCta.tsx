@@ -1,10 +1,11 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import type { LucideIcon } from 'lucide-react-native';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { androidRipple, pressedStyle, tapHaptic } from './feedback';
 import { useBottomChrome } from './layout';
 import type { ScreenChrome } from './layout';
-import { colors, gradients, layout, radii, textScale } from './theme';
+import { colors, fontSizes, gradients, layout, radii, textScale } from './theme';
 
 export type CtaTone = 'ai' | 'commit' | 'ghost';
 
@@ -17,9 +18,14 @@ export type CtaAction = {
 };
 
 function ActionButton({ action, flexBasisPercent }: { action: CtaAction; flexBasisPercent?: number }) {
-  const { label, onPress, tone, icon: Icon, disabled = false } = action;
+  const { label, tone, icon: Icon, disabled = false } = action;
+  const onPress = (): void => {
+    tapHaptic(tone === 'ghost' ? 'selection' : 'commit');
+    action.onPress();
+  };
+  const pressed = (state: { pressed: boolean }) => state.pressed && Platform.OS === 'ios' && pressedStyle;
   const textStyle = tone === 'ghost' ? styles.labelDark : styles.labelLight;
-  const iconColor = tone === 'ghost' ? colors.ink : '#ffffff';
+  const iconColor = tone === 'ghost' ? colors.ink : colors.onFill;
 
   const content = (
     <View style={styles.contentRow}>
@@ -42,7 +48,9 @@ function ActionButton({ action, flexBasisPercent }: { action: CtaAction; flexBas
         accessibilityState={{ disabled }}
         disabled={disabled}
         onPress={onPress}
-        style={[styles.button, flexStyle, disabled ? styles.disabled : null]}
+        // In the foreground: the gradient child would cover a background ripple.
+        android_ripple={{ ...androidRipple, foreground: true }}
+        style={(state) => [styles.button, flexStyle, disabled ? styles.disabled : null, pressed(state)]}
       >
         <LinearGradient colors={gradients.ai} style={styles.fill}>
           {content}
@@ -57,11 +65,13 @@ function ActionButton({ action, flexBasisPercent }: { action: CtaAction; flexBas
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={[
+      android_ripple={androidRipple}
+      style={(state) => [
         styles.button,
         flexStyle,
         tone === 'commit' ? styles.commitFill : styles.ghostFill,
         disabled ? styles.disabled : null,
+        pressed(state),
       ]}
     >
       {content}
@@ -73,7 +83,7 @@ export function AnchoredCta(props: {
   primary: CtaAction;
   secondary?: CtaAction;
   chrome?: ScreenChrome;
-  /** The screen under the zone: `dark` fades to near-black (the camera), as in mockup 02. */
+  /** The screen under the zone: `dark` fades to near-black (the camera). */
   surface?: 'light' | 'dark';
   /** Shown just above the buttons, inside the anchored zone, so it's always on screen (e.g. a save error). */
   notice?: React.ReactNode;
@@ -83,13 +93,10 @@ export function AnchoredCta(props: {
 
   return (
     <View style={[styles.zone, { bottom: ctaBottom }]} pointerEvents="box-none">
-      {/* NOTE: 'rgba(235,227,255,0)', not the `transparent` keyword — `transparent` is
-          transparent BLACK, which would make this interpolate through visible grey. Solid from
-          45% down, as in the mockups' `linear-gradient(to top, #ebe3ff 55%, transparent)`, so
-          content scrolling under the buttons doesn't show through them. */}
+      {/* NOTE: 0-alpha colors, not `transparent` (transparent BLACK, a grey blend); solid from 45% down
+          (dark: 40%) so content scrolling under the buttons doesn't show through. */}
       <LinearGradient
-        colors={surface === 'dark' ? ['rgba(14,13,18,0)', '#0e0d12'] : ['rgba(235,227,255,0)', '#ebe3ff']}
-        // Mockup 02's dark zone is solid from 60% down, the light one from 55%.
+        colors={surface === 'dark' ? [colors.nightClear, colors.night] : [colors.fadeClear, gradients.background[2]]}
         locations={surface === 'dark' ? [0, 0.4] : [0, 0.45]}
         testID="cta-fade"
         style={StyleSheet.absoluteFill}
@@ -153,9 +160,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   ghostFill: {
-    backgroundColor: 'rgba(255,255,255,0.75)',
+    backgroundColor: colors.glass[75],
     borderWidth: 1,
-    borderColor: '#ffffff',
+    borderColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 12,
@@ -173,13 +180,13 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   labelLight: {
-    color: '#ffffff',
+    color: colors.onFill,
     fontWeight: '700',
-    fontSize: 14,
+    fontSize: fontSizes.body,
   },
   labelDark: {
     color: colors.ink,
     fontWeight: '700',
-    fontSize: 14,
+    fontSize: fontSizes.body,
   },
 });

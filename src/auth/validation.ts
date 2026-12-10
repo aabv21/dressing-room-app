@@ -1,9 +1,16 @@
-// A deliberately permissive check (it catches empty or obviously malformed input before a network
-// call; it doesn't replace server-side validation) — one `@`, something on both sides, a dot somewhere
-// in the domain part. Supabase's own signup/sign-in endpoints remain the source of truth for
-// whether an address is actually valid and deliverable.
+// Deliberately permissive: it stops empty or malformed input before a request; Supabase Auth still
+// decides whether an address is valid and deliverable.
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function isValidEmail(email: string): boolean {
   return EMAIL_PATTERN.test(email);
+}
+
+/** `[auth] minimum_password_length` in `supabase/config.toml`; the server checks it too. */
+export const MIN_PASSWORD_LENGTH = 8;
+
+/** Why a new password typed twice can't be sent; null when it can. */
+export function newPasswordProblem(password: string, confirm: string): 'auth.error.weakPassword' | 'auth.error.passwordMismatch' | null {
+  if (password.length < MIN_PASSWORD_LENGTH) return 'auth.error.weakPassword';
+  return password === confirm ? null : 'auth.error.passwordMismatch';
 }

@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n, type MessageKey } from '../i18n';
 import { ChipGroup, type ChipOption } from '../ui/ChipGroup';
-import { colors, layout } from '../ui/theme';
+import { colors, fontSizes, layout } from '../ui/theme';
 import {
   categoriesFor,
   GARMENT_CATEGORIES,
@@ -75,7 +75,7 @@ type Translate = (key: MessageKey, params?: Readonly<Record<string, string | num
 
 const MAX_COLORS = 3;
 
-// Formality is stored 1-5; review offers three choices (mockup 02: Casual / Formal / Both).
+// Formality is stored 1-5; review offers three choices (Casual / Formal / Both).
 type FormalityChoice = 'casual' | 'formal' | 'both';
 const FORMALITY_CHOICES: readonly { choice: FormalityChoice; value: number }[] = [
   { choice: 'casual', value: 2 },
@@ -116,8 +116,8 @@ function isAllYear(seasons: readonly Season[]): boolean {
   return SEASONS.every((season) => seasons.includes(season));
 }
 
-/** The value as the user reads it, or null when the field is empty. */
-function displayValue(field: GarmentField, values: FieldValues, t: Translate): string | null {
+/** The value as the user reads it, or null when the field is empty (the closet's search reads it too). */
+export function displayValue(field: GarmentField, values: FieldValues, t: Translate): string | null {
   const list = (labels: string[]): string | null => (labels.length === 0 ? null : labels.join(', '));
   switch (field) {
     case 'category':
@@ -285,7 +285,7 @@ function editorProps(
   }
 }
 
-/** One field's choices as chips (mockup 02 review's `.pick`). */
+/** One field's choices as chips. */
 export function FieldEditor(props: {
   field: GarmentField;
   values: FieldValues;
@@ -312,7 +312,7 @@ export function FieldEditor(props: {
   );
 }
 
-/** A field the AI was sure of (mockup 02 review's `.row`): "Label · Value ✓", tap to edit. */
+/** A field the AI was sure of: "Label · Value ✓", tap to edit. */
 export function ConfirmedRow(props: { field: GarmentField; values: FieldValues; onEdit: () => void }): React.JSX.Element {
   const { field, values, onEdit } = props;
   const { t } = useI18n();
@@ -347,11 +347,11 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 2,
     borderBottomWidth: StyleSheet.hairlineWidth * 2,
-    borderBottomColor: '#eee9f8',
+    borderBottomColor: colors.divider,
   },
   rowLabel: {
     color: colors.muted,
-    fontSize: 14,
+    fontSize: fontSizes.body,
   },
   rowValue: {
     flexShrink: 1,
@@ -362,16 +362,16 @@ const styles = StyleSheet.create({
   value: {
     flexShrink: 1,
     color: colors.ink,
-    fontSize: 14,
+    fontSize: fontSizes.body,
     fontWeight: '700',
   },
   unset: {
     color: colors.muted,
-    fontSize: 14,
+    fontSize: fontSizes.body,
   },
   check: {
     color: colors.positiveText,
-    fontSize: 14,
+    fontSize: fontSizes.body,
     fontWeight: '800',
   },
 });

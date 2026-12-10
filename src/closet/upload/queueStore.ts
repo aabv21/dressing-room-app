@@ -2,11 +2,10 @@ import * as Crypto from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 import { openDatabaseSync } from 'expo-sqlite';
 
-/**
- * Persisted, resumable upload queue storage: one row per garment photo, surviving app restarts
- * and offline launches. `runQueue.ts` drives items through these stages; this module only
- * persists them and manages their on-device copies under `Paths.document/uploads/`.
- */
+import { parseStoredDetails, type GarmentDetails } from '../garmentDetails';
+
+// The persisted upload queue (one row per photo, surviving restarts) and its copies under
+// `Paths.document/uploads/`; `runQueue.ts` drives the stages.
 
 export type QueueStage = 'captured' | 'prepared' | 'uploaded';
 
@@ -22,6 +21,8 @@ export type QueueItem = {
   nextAttemptAt: number;
   failed: boolean;
   createdAt: number;
+  /** What a store link found, inserted with the garment; null for a camera or gallery photo. */
+  details: GarmentDetails | null;
 };
 
 type QueueRow = {
@@ -36,15 +37,15 @@ type QueueRow = {
   next_attempt_at: number;
   failed: number;
   created_at: number;
+  /** JSON; absent from a row read through an older table shape. */
+  details?: string | null;
 };
 
-// NOTE: the database opens at import, so this module is the only one that may import expo-sqlite's
-// queue file, and tests mock expo-sqlite before importing it. Upgrade path: open it lazily on the
-// first call if a screen ever needs this module without the queue.
+// NOTE: the database opens at import (tests mock expo-sqlite first); upgrade: open it lazily if a screen needs this module.
 const db = openDatabaseSync('upload-queue.db');
 
-/** The schema version in `PRAGMA user_version`: a later change migrates from it. */
-const SCHEMA_VERSION = 1;
+/** The schema version in `PRAGMA user_version`: 2 added `details`. */
+const SCHEMA_VERSION = 2;
 
 const tableExisted =
   db.getFirstSync<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'upload_queue'") !==
@@ -62,13 +63,18 @@ db.execSync(`
     attempts INTEGER NOT NULL,
     next_attempt_at INTEGER NOT NULL,
     failed INTEGER NOT NULL CHECK (failed IN (0, 1)),
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    details TEXT
   );
 `);
-// NOTE: a table created before version 1 keeps its columns without the CHECKs (SQLite can't add one
-// in place) and stays at version 0, so a future migration sees what it really has; no released
-// install has one. Only a table created here is stamped with this version.
-if (!tableExisted) db.execSync(`PRAGMA user_version = ${String(SCHEMA_VERSION)}`);
+// A queue from an older build may still hold photos: it gains the column in place, its rows reading no details.
+if (tableExisted && !db.getAllSync<{ name: string }>('PRAGMA table_info(upload_queue)').some((column) => column.name === 'details')) {
+  db.execSync('ALTER TABLE upload_queue ADD COLUMN details TEXT');
+}
+// NOTE: a pre-v1 table (none released) gains the column but no CHECKs and stays at version 0; upgrade: rebuild it with its CHECKs in a v3 migration; trigger: a phone reporting user_version 0.
+if (!tableExisted || db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version === 1) {
+  db.execSync(`PRAGMA user_version = ${String(SCHEMA_VERSION)}`);
+}
 
 function rowToItem(row: QueueRow): QueueItem {
   return {
@@ -83,14 +89,15 @@ function rowToItem(row: QueueRow): QueueItem {
     nextAttemptAt: row.next_attempt_at,
     failed: row.failed === 1,
     createdAt: row.created_at,
+    details: parseStoredDetails(row.details ?? null),
   };
 }
 
 function upsert(item: QueueItem): void {
   db.runSync(
     `INSERT INTO upload_queue
-       (garment_id, user_id, "replace", source_uri, stage, full_uri, thumb_uri, attempts, next_attempt_at, failed, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (garment_id, user_id, "replace", source_uri, stage, full_uri, thumb_uri, attempts, next_attempt_at, failed, created_at, details)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(garment_id) DO UPDATE SET
        user_id = excluded.user_id,
        "replace" = excluded."replace",
@@ -101,7 +108,8 @@ function upsert(item: QueueItem): void {
        attempts = excluded.attempts,
        next_attempt_at = excluded.next_attempt_at,
        failed = excluded.failed,
-       created_at = excluded.created_at;`,
+       created_at = excluded.created_at,
+       details = excluded.details;`,
     [
       item.garmentId,
       item.userId,
@@ -114,6 +122,7 @@ function upsert(item: QueueItem): void {
       item.nextAttemptAt,
       item.failed ? 1 : 0,
       item.createdAt,
+      item.details === null ? null : JSON.stringify(item.details),
     ],
   );
 }
@@ -122,17 +131,10 @@ function getRow(garmentId: string): QueueRow | null {
   return db.getFirstSync<QueueRow>('SELECT * FROM upload_queue WHERE garment_id = ?;', [garmentId]);
 }
 
-// NOTE: named `<garmentId>-<uuid>-source.<ext>`, not a fixed `<garmentId>-source.<ext>`.
-// A fixed name would let a replacement's copy collide with (and be deleted alongside) the row a
-// worker already in flight for the same garment is using — see `saveItem`/`removeItem` below,
-// which key on `source_uri` instead of only `garment_id` to survive that race. Ceiling: file names
-// are no longer predictable from `garmentId` alone; upgrade path: none needed, callers always get
-// the name back from the returned `QueueItem.sourceUri`.
+// NOTE: a uuid keeps a replacement's copy apart from an in-flight worker's (see `saveItem`); callers read `sourceUri`.
 function copyIntoUploads(garmentId: string, sourceUri: string): string {
   const uploadsDir = new Directory(Paths.document, 'uploads');
-  // `idempotent: true` (not `overwrite`) is what makes a second `create()` call on an already-
-  // existing directory succeed silently instead of throwing — `overwrite` only controls whether an
-  // *existing* directory's contents are replaced, not whether "already exists" itself is an error.
+  // `idempotent` (not `overwrite`) is what lets `create()` succeed on an existing directory.
   uploadsDir.create({ intermediates: true, idempotent: true });
   const ext = Paths.extname(sourceUri).replace(/^\./, '') || 'jpg';
   const destination = new File(uploadsDir, `${garmentId}-${Crypto.randomUUID()}-source.${ext}`);
@@ -141,7 +143,6 @@ function copyIntoUploads(garmentId: string, sourceUri: string): string {
   return destination.uri;
 }
 
-/** Deletes a file at `uri`, ignoring a file that is already gone. */
 function deleteIfExists(uri: string | null): void {
   if (uri === null) return;
   const file = new File(uri);
@@ -154,11 +155,15 @@ function deleteIfExists(uri: string | null): void {
 }
 
 /**
- * Copies and queues each photo. A photo that can't be copied (a full disk, a source gone meanwhile)
- * is counted in `failed` and the rest are still queued. Each photo is created one millisecond after
- * the previous one, so a burst uploads in the order it was taken.
+ * Copies and queues each photo, with `details` for its garment's insert. A photo that can't be copied
+ * (a full disk, a source gone meanwhile) is counted in `failed` and the rest are still queued. Each
+ * photo is created one millisecond after the previous one, so a burst uploads in the order it was taken.
  */
-export function enqueuePhotos(userId: string, sourceUris: readonly string[]): { items: QueueItem[]; failed: number } {
+export function enqueuePhotos(
+  userId: string,
+  sourceUris: readonly string[],
+  details: GarmentDetails | null = null,
+): { items: QueueItem[]; failed: number } {
   const now = Date.now();
   const items: QueueItem[] = [];
   let failed = 0;
@@ -183,6 +188,7 @@ export function enqueuePhotos(userId: string, sourceUris: readonly string[]): { 
       nextAttemptAt: 0,
       failed: false,
       createdAt: now + index,
+      details,
     };
     upsert(item);
     items.push(item);
@@ -205,18 +211,12 @@ export function enqueueReplacement(userId: string, garmentId: string, sourceUri:
     nextAttemptAt: 0,
     failed: false,
     createdAt: Date.now(),
+    details: null,
   };
   upsert(item);
-  // The old row's files are only ours to delete here if no worker is (or will be) mid-run on them:
-  // a 'captured' item has nothing prepared yet, and a failed item's run already gave up. Anything
-  // else (prepared/uploaded, not failed) may have a worker about to call `saveItem`/`removeItem`
-  // with its own stale snapshot — those calls are keyed on `source_uri`, so once this replacement
-  // has overwritten the row, the worker's write no-ops and its `removeItem` deletes the files
-  // named in its own (old) snapshot, never the replacement's.
-  // NOTE: a prepared/uploaded row with no worker running (waiting out a backoff) keeps its files
-  // in uploads/ once replaced, since nothing will finish it. Ceiling: one photo's three files per
-  // such replacement; upgrade path: a sweep of uploads/ for files no row names, when the queue
-  // provider mounts.
+  // Only a `captured` or failed row's files are safe to delete: any other may have a worker mid-run,
+  // whose own `removeItem` cleans up its snapshot (keyed on `source_uri`, never the replacement's).
+  // NOTE: a replaced prepared/uploaded row in backoff leaks its 3 files; upgrade: sweep orphans on provider mount.
   if (previous !== null && (previous.stage === 'captured' || previous.failed === 1)) {
     deleteIfExists(previous.source_uri);
     deleteIfExists(previous.full_uri);
@@ -233,12 +233,8 @@ export function listQueue(userId: string): QueueItem[] {
   return rows.map(rowToItem);
 }
 
-// `saveItem`/`removeItem` are called by a running `runQueue` worker holding a `QueueItem` it read
-// at the start of its pass. If `enqueueReplacement` swaps that same garment's row for a new one
-// (new `source_uri`) while the worker is mid-run, the worker's write must not clobber the
-// replacement or delete its files: both statements below are conditioned on `source_uri` still
-// matching the snapshot the caller holds, so a stale write affects zero rows instead of the
-// replacement's row, so no photo is lost and no garment duplicated.
+// A `runQueue` worker calls these with the snapshot it read; both also match `source_uri`, so after
+// `enqueueReplacement` swapped the row a stale write affects zero rows and the replacement survives.
 
 export function saveItem(item: QueueItem): void {
   db.runSync(
@@ -271,9 +267,7 @@ export function saveItem(item: QueueItem): void {
 
 export function removeItem(item: QueueItem): void {
   db.runSync('DELETE FROM upload_queue WHERE garment_id = ? AND source_uri = ?;', [item.garmentId, item.sourceUri]);
-  // Even when no row matched (a replacement took the row over), the snapshot's files are still
-  // this caller's to delete: every copy and prepared file has a unique name, so they are never the
-  // replacement's.
+  // The snapshot's files are this caller's even when a replacement took the row: every name is unique.
   deleteIfExists(item.sourceUri);
   deleteIfExists(item.fullUri);
   deleteIfExists(item.thumbUri);

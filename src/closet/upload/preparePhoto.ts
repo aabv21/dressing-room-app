@@ -7,17 +7,20 @@ type Target = { longestSide: number; compress: number };
 
 const FULL: Target = { longestSide: 784, compress: 0.8 };
 const THUMB: Target = { longestSide: 256, compress: 0.7 };
+// A full-body photo is viewed full screen, so it keeps more pixels than a garment's; still far under 2 MiB.
+const OUTFIT_FULL: Target = { longestSide: 1280, compress: FULL.compress };
 
-/**
- * The resize that brings the longer side down to `target`, or `null` when it is already no longer
- * than that (never upscaled). Only one side is given, so the manipulator keeps the aspect ratio.
- */
+/** Brings the longer side down to `target` (`null`: never upscale); one side keeps the aspect ratio. */
 export function resizeFor(width: number, height: number, target: number): { width: number } | { height: number } | null {
   if (Math.max(width, height) <= target) return null;
   return width >= height ? { width: target } : { height: target };
 }
 
-/** Deletes a file, ignoring one that is already gone. */
+/** Deletes a file the app created (a camera shot, a temporary render); a missing one is fine. */
+export function deletePhoto(uri: string): void {
+  deleteQuietly(uri);
+}
+
 function deleteQuietly(uri: string): void {
   try {
     const file = new File(uri);
@@ -27,11 +30,7 @@ function deleteQuietly(uri: string): void {
   }
 }
 
-/**
- * Moves a manipulator output out of the caches directory (which the OS may purge while an item
- * waits offline) into `Paths.document/uploads/`, next to the queue item's source copy. The queue
- * deletes it once the item commits.
- */
+/** Out of the caches directory, which the OS may purge while an item waits offline; the queue deletes it on commit. */
 function moveIntoUploads(uri: string): string {
   const uploads = new Directory(Paths.document, 'uploads');
   uploads.create({ intermediates: true, idempotent: true });
@@ -44,9 +43,8 @@ function moveIntoUploads(uri: string): string {
 type Context = ReturnType<typeof ImageManipulator.manipulate>;
 
 /**
- * Renders `context`, then, if the result is still longer than `longestSide` (a decoder that
- * ignored its load options), renders it again resized. Every image rendered is pushed to `images`
- * so the caller can release it.
+ * Renders again resized if a decoder ignored its load options; every image rendered goes to `images` so
+ * the caller can release it.
  */
 async function renderWithin(context: Context, longestSide: number, images: ImageRef[]): Promise<ImageRef> {
   const rendered = await context.renderAsync();
@@ -60,49 +58,88 @@ async function renderWithin(context: Context, longestSide: number, images: Image
 
 async function saveWebp(image: ImageRef, target: Target): Promise<string> {
   const saved = await image.saveAsync({ format: SaveFormat.WEBP, compress: target.compress });
-  return moveIntoUploads(saved.uri);
+  return saved.uri;
 }
 
 /**
- * Turns a queued photo into the two WebPs that get uploaded: the garment cut out on-device when
- * possible (the original photo otherwise), then a 784 px full image at quality 0.8 and a 256 px
- * thumbnail at 0.7. The cut-out PNG is a temporary file and is always deleted afterwards.
- *
- * The source is decoded once, downsampled while decoding to fit 784 px (iOS: CGImageSource with
- * EXIF orientation applied; Android: Glide's bounded decode; neither upscales), so a 48 MP photo
- * never exists in memory at full size. The thumbnail is then built from that rendered full image
- * rather than from the source again.
- *
- * NOTE: the bounded decode is only as lean as the platform loader: Android hands the bounds to the
- * app's image loader and, if that loader ignores them, decodes in full before downscaling. Ceiling:
- * one full-size bitmap per worker on such a loader; upgrade path: cap the source in the
- * garment-cutout module's decoder (already 2048 px for cut-outs) for the no-cut-out path too.
+ * One decode of `input` downsampled to `full` while decoding, then the thumbnail from that image; each
+ * saved WebP goes through `keep` (where it should live). A half-prepared pair is only litter (a retry
+ * starts from the source), so it's deleted on failure.
  */
-export async function preparePhoto(sourceUri: string): Promise<{ fullUri: string; thumbUri: string }> {
-  const cutoutUri = await cutOutGarment(sourceUri);
-  const input = cutoutUri ?? sourceUri;
+async function renderPair(input: string, full: Target, keep: (uri: string) => string): Promise<{ fullUri: string; thumbUri: string }> {
   const contexts: Context[] = [];
   const images: ImageRef[] = [];
   let fullUri: string | null = null;
   try {
-    const fullContext = ImageManipulator.manipulate(input, { maxWidth: FULL.longestSide, maxHeight: FULL.longestSide });
+    const fullContext = ImageManipulator.manipulate(input, { maxWidth: full.longestSide, maxHeight: full.longestSide });
     contexts.push(fullContext);
-    const full = await renderWithin(fullContext, FULL.longestSide, images);
-    fullUri = await saveWebp(full, FULL);
+    const fullImage = await renderWithin(fullContext, full.longestSide, images);
+    fullUri = keep(await saveWebp(fullImage, full));
 
-    const thumbContext = ImageManipulator.manipulate(full);
+    const thumbContext = ImageManipulator.manipulate(fullImage);
     contexts.push(thumbContext);
     const thumb = await renderWithin(thumbContext, THUMB.longestSide, images);
-    const thumbUri = await saveWebp(thumb, THUMB);
+    const thumbUri = keep(await saveWebp(thumb, THUMB));
     return { fullUri, thumbUri };
   } catch (error) {
-    // The queue retries `prepare` from the source, so a half-prepared pair is only litter.
     if (fullUri !== null) deleteQuietly(fullUri);
     throw error;
   } finally {
     // Decoded bitmaps are large; free them now rather than whenever the JS garbage collector runs.
     for (const image of images) image.release();
     for (const context of contexts) context.release();
+  }
+}
+
+/**
+ * One decode, downsampled while decoding (iOS CGImageSource with EXIF orientation, Android Glide), so a
+ * 48 MP photo never sits in memory at full size; the thumbnail comes from the full image. The cut-out PNG is temporary.
+ * NOTE: an Android loader ignoring the bounds decodes in full; upgrade: cap it in garment-cutout's decoder too.
+ */
+export function preparePhoto(sourceUri: string): Promise<{ fullUri: string; thumbUri: string }> {
+  return cutOutPair(sourceUri, moveIntoUploads);
+}
+
+async function cutOutPair(sourceUri: string, keep: (uri: string) => string): Promise<{ fullUri: string; thumbUri: string }> {
+  const cutoutUri = await cutOutGarment(sourceUri);
+  try {
+    return await renderPair(cutoutUri ?? sourceUri, FULL, keep);
+  } finally {
+    if (cutoutUri !== null) deleteQuietly(cutoutUri);
+  }
+}
+
+/** A checked piece saved to the wishlist: an upload's cut-out pair, kept in the cache for the caller to delete once sent. */
+export function prepareWishlistPhoto(sourceUri: string): Promise<{ fullUri: string; thumbUri: string }> {
+  return cutOutPair(sourceUri, (uri) => uri);
+}
+
+/** A diary outfit photo: the same pipeline without the cut-out (it's a person), kept in the cache for the caller to delete once sent. */
+export function prepareOutfitPhoto(sourceUri: string): Promise<{ fullUri: string; thumbUri: string }> {
+  return renderPair(sourceUri, OUTFIT_FULL, (uri) => uri);
+}
+
+/**
+ * "Should I buy it?"'s photo: the same cut-out and 784 px WebP as an upload, answered as base64 and never
+ * kept (the saved WebP and the cut-out are deleted). Throws when the photo can't be decoded.
+ */
+export async function prepareCheckPhoto(sourceUri: string): Promise<string> {
+  const cutoutUri = await cutOutGarment(sourceUri);
+  const contexts: Context[] = [];
+  const images: ImageRef[] = [];
+  let savedUri: string | null = null;
+  try {
+    const context = ImageManipulator.manipulate(cutoutUri ?? sourceUri, { maxWidth: FULL.longestSide, maxHeight: FULL.longestSide });
+    contexts.push(context);
+    const full = await renderWithin(context, FULL.longestSide, images);
+    const saved = await full.saveAsync({ format: SaveFormat.WEBP, compress: FULL.compress, base64: true });
+    savedUri = saved.uri;
+    if (saved.base64 === undefined) throw new Error('no base64 from the encoder');
+    return saved.base64;
+  } finally {
+    for (const image of images) image.release();
+    for (const context of contexts) context.release();
+    if (savedUri !== null) deleteQuietly(savedUri);
     if (cutoutUri !== null) deleteQuietly(cutoutUri);
   }
 }

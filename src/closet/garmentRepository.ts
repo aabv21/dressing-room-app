@@ -2,13 +2,14 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { File } from 'expo-file-system';
 
 import type { Database, Tables, TablesUpdate } from '../lib/database.types';
-import { runRequest, type RequestOutcome, type RequestResult } from '../lib/requestResult';
+import { runRequest, type RequestError, type RequestOutcome, type RequestResult } from '../lib/requestResult';
 import { supabase } from '../lib/supabase';
+import { insertableDetails, type GarmentDetails } from './garmentDetails';
 import { PermanentUploadError } from './upload/permanentUploadError';
 
 export type Garment = Tables<'garments'>;
 
-/** The attribute, status and pin columns the closet UI edits (the column grants allow a few more). */
+/** The attribute, status, pin, suggest, price and own-text columns the closet UI edits (the column grants allow a few more). */
 export type GarmentPatch = Pick<
   TablesUpdate<'garments'>,
   | 'category'
@@ -21,7 +22,14 @@ export type GarmentPatch = Pick<
   | 'fit'
   | 'occasions'
   | 'status'
+  | 'sold'
   | 'pinned_on'
+  | 'suggest'
+  | 'price'
+  | 'currency'
+  | 'brand'
+  | 'size'
+  | 'notes'
 >;
 
 export type PhotoVariant = 'full' | 'thumb';
@@ -63,10 +71,8 @@ export async function signedPhotoUrls(paths: readonly string[], client: Client =
 }
 
 /**
- * The status that describes a storage failure. Storage answers most client errors with HTTP 400
- * and the real status in the body (`{"statusCode":"413",...}` for a file over the bucket limit),
- * which storage-js exposes as `statusCode`; the body is trusted only on that HTTP 400, so a server
- * error's body can't turn it into a client error. A `fetch` that never got a response has neither.
+ * Storage answers most client errors with HTTP 400 and the real status in the body (`statusCode`, e.g.
+ * 413 over the bucket limit). The body is trusted only on a 400, so a server error can't pose as a 4xx.
  */
 function storageStatus(error: { status: number | undefined; statusCode: string | undefined }): number | undefined {
   const fromBody = Number(error.statusCode);
@@ -75,18 +81,14 @@ function storageStatus(error: { status: number | undefined; statusCode: string |
 }
 
 /**
- * A 4xx means this request will never succeed as sent; 408 (timeout) and 429 (rate limit) are worth
- * retrying, and so are 401 and 403: an expired session (refreshed on the next run) or the RLS check
- * failing under another account's session (`SessionMismatchError`'s case) aren't the photo's fault.
+ * A 4xx never succeeds as sent, except 408, 429, and 401/403: an expired session or RLS under another
+ * account's session (`SessionMismatchError`'s case) isn't the photo's fault.
  */
 function isPermanentStatus(status: number | undefined): boolean {
   return status !== undefined && status >= 400 && status < 500 && ![401, 403, 408, 429].includes(status);
 }
 
-/**
- * Upserts one photo variant from its bytes. Split from `uploadGarmentPhoto` so plain Node (the
- * integration tests) can drive the same storage call without expo-file-system.
- */
+/** Split from `uploadGarmentPhoto` so the integration tests drive the same call without expo-file-system. */
 export async function uploadGarmentPhotoBytes(
   userId: string,
   garmentId: string,
@@ -94,8 +96,7 @@ export async function uploadGarmentPhotoBytes(
   bytes: Uint8Array<ArrayBuffer>,
   client: Client = supabase,
 ): Promise<void> {
-  // An exact ArrayBuffer (not a view into a larger, pooled buffer), the body React Native's
-  // fetch sends as-is.
+  // An exact ArrayBuffer, not a view into a pooled buffer: React Native's fetch sends it as-is.
   const body = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   const { error } = await client.storage
     .from(BUCKET)
@@ -123,16 +124,19 @@ export async function uploadGarmentPhoto(
 }
 
 /**
- * Creates the garment row from the client-generated id, owned by `userId` (every other column
- * takes its default). Stating the owner makes RLS reject the insert (42501) if another account is
- * signed in by the time it runs, instead of filing the garment under that account; the error is
- * thrown as is, so the queue retries it rather than failing the photo. A row that already exists
- * is left alone, so a commit retried after a lost response is harmless.
+ * Stating the owner makes RLS reject the insert (42501, thrown so the queue retries) if another account
+ * signed in meanwhile, instead of filing the garment under it. An existing row is left alone, so a
+ * commit retried after a lost response is harmless; `details` ride in the same insert.
  */
-export async function insertGarment(id: string, userId: string, client: Client = supabase): Promise<void> {
+export async function insertGarment(
+  id: string,
+  userId: string,
+  details: GarmentDetails | null = null,
+  client: Client = supabase,
+): Promise<void> {
   const { error } = await client
     .from('garments')
-    .upsert({ id, user_id: userId }, { onConflict: 'id', ignoreDuplicates: true });
+    .upsert({ id, user_id: userId, ...insertableDetails(details) }, { onConflict: 'id', ignoreDuplicates: true });
   if (error !== null) {
     throw error;
   }
@@ -172,9 +176,8 @@ export function confirmReview(id: string, patch: GarmentPatch, client: Client = 
 }
 
 /**
- * Deletes both photos, then the row. Photos go first so a failure part-way leaves the row in
- * place and a retry finishes the job (a missing object is not an error), rather than orphaning
- * photos nobody can see. A row that is already gone also counts as deleted.
+ * Photos first, so a failure part-way leaves the row for a retry instead of orphaning invisible photos.
+ * A missing object or row counts as deleted.
  */
 export function deleteGarment(userId: string, id: string, client: Client = supabase): Promise<RequestResult> {
   return runRequest(async () => {
@@ -187,4 +190,76 @@ export function deleteGarment(userId: string, id: string, client: Client = supab
     }
     return client.from('garments').delete().eq('id', id);
   });
+}
+
+/** Ids per bulk update: 100 uuids keep the request line under the gateway's 8 KB. */
+export const BULK_CHUNK = 100;
+const DELETE_CONCURRENCY = 3;
+
+/** A bulk write's outcome: what it reached, what it didn't, and the first failure's kind. */
+export type BulkResult = { done: string[]; failed: string[]; error: RequestError | null };
+
+/**
+ * One RLS-covered `update … where id in (…)` per chunk: atomic per chunk, no new RPC
+ * (docs/api.md#tables-the-app-reads-and-writes). An id the update didn't reach (deleted, or another
+ * account's) is failed; offline, the rest isn't sent.
+ */
+export async function updateGarments(
+  ids: readonly string[],
+  patch: GarmentPatch,
+  client: Client = supabase,
+): Promise<BulkResult> {
+  const result: BulkResult = { done: [], failed: [], error: null };
+  for (let start = 0; start < ids.length; start += BULK_CHUNK) {
+    const chunk = ids.slice(start, start + BULK_CHUNK);
+    if (result.error === 'network') {
+      result.failed.push(...chunk);
+      continue;
+    }
+    let reached = new Set<string>();
+    const outcome = await runRequest(async () => {
+      const response = await client.from('garments').update(patch).in('id', chunk).select('id');
+      reached = new Set(response.data?.map((row) => row.id) ?? []);
+      return response;
+    });
+    if (!outcome.ok) {
+      result.failed.push(...chunk);
+      result.error ??= outcome.error;
+      continue;
+    }
+    for (const id of chunk) {
+      if (reached.has(id)) {
+        result.done.push(id);
+      } else {
+        result.failed.push(id);
+        result.error ??= 'unknown';
+      }
+    }
+  }
+  return result;
+}
+
+/** `deleteGarment` for each garment (photos first), a few at a time; results keep the ids' order. */
+export async function deleteGarments(userId: string, ids: readonly string[], client: Client = supabase): Promise<BulkResult> {
+  const outcomes = new Map<string, RequestResult>();
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < ids.length) {
+      const id = ids.at(next);
+      next += 1;
+      if (id !== undefined) outcomes.set(id, await deleteGarment(userId, id, client));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(DELETE_CONCURRENCY, ids.length) }, worker));
+  const result: BulkResult = { done: [], failed: [], error: null };
+  for (const id of ids) {
+    const outcome = outcomes.get(id);
+    if (outcome?.ok === true) {
+      result.done.push(id);
+    } else {
+      result.failed.push(id);
+      result.error ??= outcome?.ok === false ? outcome.error : 'unknown';
+    }
+  }
+  return result;
 }

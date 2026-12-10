@@ -1,12 +1,5 @@
-// integration/mockServices.ts
-//
-// Stand-ins for TypeSafe's System One API (Jev), Open-Meteo's forecast and geocoding APIs and Sign
-// in with Apple's `/auth/token` and `/auth/revoke`, so the local `rate-outfit`, `lucky-list`,
-// `for-you`, `apple-token` and `delete-account` Edge Functions run end to end without a key or the
-// network. The local Edge Runtime points `TYPESAFE_BASE_URL`, `OPEN_METEO_URL`,
-// `OPEN_METEO_GEOCODING_URL` and `APPLE_BASE_URL` at `http://host.docker.internal:54498` (see
-// `supabase/config.toml`), so this listens on every interface, not only loopback: the requests come
-// from inside a container. One server answers them all, routed by path.
+// Mock Jev, Open-Meteo (forecast, geocoding), Apple's token/revoke and Expo's push send, one server routed by
+// path. It listens on every interface since the Edge Runtime calls from a container (docs/local-stack.md#mocks).
 
 import { createServer, type ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -21,10 +14,13 @@ export type JevReply = MockReply | ((body: unknown) => MockReply);
 /** An Apple reply, or one computed from each request's form fields. */
 export type AppleReply = MockReply | ((form: URLSearchParams) => MockReply);
 
+/** An Expo push reply computed from each request's messages. */
+export type ExpoPushReply = (messages: unknown[]) => MockReply;
+
 export type MockServices = {
   /** Sets the reply for every following `POST /v1/systemone`, until changed again. */
   jev(next: JevReply): void;
-  /** Sets the reply for every following `GET /v1/forecast`. */
+  /** Sets the reply for every following `GET /v1/forecast` (Today's current weather or a trip's `dailyForecast`). */
   forecast(next: MockReply): void;
   /** Sets the reply for every following `GET /v1/search` (geocoding). */
   geocode(next: MockReply): void;
@@ -32,12 +28,13 @@ export type MockServices = {
   appleToken(next: AppleReply): void;
   /** Sets the reply for every following Apple `POST /auth/revoke`. */
   appleRevoke(next: AppleReply): void;
+  /** Sets the reply for every following Expo `POST /--/api/v2/push/send`; null restores the default (an `ok` ticket each). */
+  expoPush(next: ExpoPushReply | null): void;
+  /** Every push message received so far, oldest first. */
+  pushes(): unknown[];
   /** The form fields of every call so far on an Apple path (`/auth/token` or `/auth/revoke`), oldest first. */
   appleForms(path: string): URLSearchParams[];
-  /**
-   * How many calls have arrived so far on `path` (`/v1/systemone`, `/v1/forecast`, `/v1/search`,
-   * `/auth/token` or `/auth/revoke`).
-   */
+  /** How many calls have arrived so far on `path` (any route above). */
   calls(path: string): number;
   close(): Promise<void>;
 };
@@ -47,6 +44,14 @@ const FORECAST_PATH = '/v1/forecast';
 const GEOCODE_PATH = '/v1/search';
 const APPLE_TOKEN_PATH = '/auth/token';
 const APPLE_REVOKE_PATH = '/auth/revoke';
+/** Expo's send path, as `EXPO_PUSH_URL` names it in supabase/config.toml. */
+export const EXPO_PUSH_PATH = '/--/api/v2/push/send';
+
+/** Expo's answer when it accepts every message: one `ok` ticket each, in order. */
+const DEFAULT_EXPO_PUSH: ExpoPushReply = (messages) => ({
+  status: 200,
+  body: { data: messages.map((_, index) => ({ status: 'ok', id: `mock-receipt-${String(index)}` })) },
+});
 
 /** The refresh token the default Apple mock hands out for `code`, so each user's is distinct. */
 export const mockAppleRefreshToken = (code: string): string => `mock-apple-refresh-${code}`;
@@ -84,6 +89,23 @@ export const MILD_FORECAST = {
   daily: { temperature_2m_max: [22], temperature_2m_min: [16], precipitation_probability_max: [10] },
 };
 
+/**
+ * A daily forecast like Open-Meteo's for `days` days from `from` (`YYYY-MM-DD`), every day `max`/`min`
+ * with no rain under WMO code 1; `trip-plan` reads it.
+ */
+export function dailyForecast(from: string, days: number, max = 22, min = 16): unknown {
+  const time = Array.from({ length: days }, (_, i) => new Date(Date.parse(`${from}T00:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10));
+  return {
+    daily: {
+      time,
+      temperature_2m_max: time.map(() => max),
+      temperature_2m_min: time.map(() => min),
+      precipitation_probability_max: time.map(() => 0),
+      weather_code: time.map(() => 1),
+    },
+  };
+}
+
 /** Madrid's first geocoding result. */
 export const MADRID_GEOCODE = {
   results: [{ name: 'Madrid', latitude: 40.4168, longitude: -3.7038, country_code: 'ES' }],
@@ -93,10 +115,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
- * A well-formed System One response answering every question in `request`: each Score question
- * at `level` of its range (0 = its worst criterion, 1 = its best), each Noul well below the
- * hard-failure threshold, and each Choice with `none` when offered (else its first `criteria`
- * key). With every Score at the same level, the composite rating is `round(100 · level)`.
+ * A System One response answering every question in `request`: each Score at `level` of its range (so the
+ * composite is `round(100 · level)`), each Noul well below hard failure, each Choice `none` (else its first key).
  */
 export function jevAnswers(request: unknown, level = 1): { model: string; answers: Record<string, unknown> } {
   const questions: Record<string, unknown> = isRecord(request) && isRecord(request.questions) ? request.questions : {};
@@ -119,9 +139,8 @@ export function jevAnswers(request: unknown, level = 1): { model: string; answer
 }
 
 /**
- * `jevAnswers` for the end-to-end flows' swap: an outfit holding a piece of category `weak` scores
- * at `low` (a composite of `round(100 · low)`) and names that piece's slot as the weakest, so
- * `rate-outfit` looks for a swap; any other outfit scores at the best level with no weak piece.
+ * `jevAnswers` for the e2e swap: an outfit holding a `weak` piece scores at `low` and names its slot the weakest,
+ * so `rate-outfit` looks for a swap; any other outfit scores at the best level.
  */
 export function jevAnswersWithWeakPiece(
   request: unknown,
@@ -157,10 +176,8 @@ function parseJson(text: string): unknown {
 }
 
 /**
- * Starts the mock on `port`. Until a test sets its own, Jev answers every question at the best
- * level, the forecast is `MILD_FORECAST`, geocoding finds Madrid, Apple's token exchange answers a
- * refresh token and an id_token named after the code (`mockAppleRefreshToken`, `mockAppleSubject`)
- * and Apple's revoke answers 200.
+ * Starts the mock on `port`. Until a test sets its own: Jev at the best level, `MILD_FORECAST`, Madrid, Apple
+ * tokens named after the code (`mockAppleRefreshToken`, `mockAppleSubject`), a 200 revoke and an `ok` ticket per push.
  */
 export function startMockServices(port = 54498): Promise<MockServices> {
   let jevReply: JevReply = DEFAULT_JEV;
@@ -168,6 +185,8 @@ export function startMockServices(port = 54498): Promise<MockServices> {
   let geocodeReply: MockReply = { status: 200, body: MADRID_GEOCODE };
   let appleTokenReply: AppleReply = DEFAULT_APPLE_TOKEN;
   let appleRevokeReply: AppleReply = DEFAULT_APPLE_REVOKE;
+  let expoPushReply: ExpoPushReply = DEFAULT_EXPO_PUSH;
+  const pushes: unknown[] = [];
   const callCounts = new Map<string, number>();
   const appleForms = new Map<string, URLSearchParams[]>([
     [APPLE_TOKEN_PATH, []],
@@ -188,6 +207,11 @@ export function startMockServices(port = 54498): Promise<MockServices> {
         reply = forecastReply;
       } else if (request.method === 'GET' && path === GEOCODE_PATH) {
         reply = geocodeReply;
+      } else if (request.method === 'POST' && path === EXPO_PUSH_PATH) {
+        const parsed = parseJson(Buffer.concat(chunks).toString('utf8'));
+        const messages: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
+        pushes.push(...messages);
+        reply = expoPushReply(messages);
       } else if (request.method === 'POST' && (path === APPLE_TOKEN_PATH || path === APPLE_REVOKE_PATH)) {
         const form = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
         appleForms.get(path)?.push(form);
@@ -223,6 +247,10 @@ export function startMockServices(port = 54498): Promise<MockServices> {
         appleRevoke(next) {
           appleRevokeReply = next;
         },
+        expoPush(next) {
+          expoPushReply = next ?? DEFAULT_EXPO_PUSH;
+        },
+        pushes: () => [...pushes],
         appleForms: (path) => [...(appleForms.get(path) ?? [])],
         calls: (path) => callCounts.get(path) ?? 0,
         close: () =>
@@ -265,12 +293,8 @@ export function serveOptionsFrom(argv: readonly string[]): ServeOptions {
 }
 
 /**
- * `node integration/mockServices.ts --serve [--level <0..1> | --weak <category>] [--temp <°C>]`:
- * keeps the mock running for a manual simulator check or the Maestro flows. Jev answers every
- * question at `level` (default 1, so a composite of `round(100 · level)`), or, with `--weak`, scores
- * outfits holding that category low and names it the weakest piece (`jevAnswersWithWeakPiece`);
- * the forecast is `MILD_FORECAST`, or a clear, dry day around `temp`; geocoding finds Madrid. Stop
- * it with Ctrl-C.
+ * `node integration/mockServices.ts --serve [--level <0..1> | --weak <category>] [--temp <°C>]`: keeps the
+ * mock running for a manual check or the Maestro flows until Ctrl-C (flags: docs/local-stack.md#mocks).
  */
 async function serveFromCli(argv: readonly string[]): Promise<void> {
   const { level, temp, weak } = serveOptionsFrom(argv);

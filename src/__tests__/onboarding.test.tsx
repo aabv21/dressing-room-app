@@ -4,6 +4,14 @@
 // The closet providers wrap the signed-in navigator; this suite doesn't test the closet.
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('../closet/ClosetProvider', () => require('../test/closetProvidersMock'));
+// Profile's notices and sign-out would load the Supabase client.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../push/pushRegistration', () => require('../test/pushClientsMock'));
+// The root layout reports crashes through the Supabase client.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../lib/errorReport', () => require('../test/errorReportMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
+jest.mock('../lib/minVersion', () => require('../test/minVersionMock'));
 // The signed-in layout mounts it; it would load the Supabase client through logWear.
 jest.mock('../outfits/WearQueueFlusher', () => ({ WearQueueFlusher: () => null }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
@@ -60,6 +68,7 @@ import { completeOnboarding, getProfile, saveProfile } from '../profile/profileR
 import type { Profile } from '../profile/profileRepository';
 import { translate } from '../i18n';
 import { kvRemove, kvSet } from '../lib/kv';
+import { LAUNDRY_DEFAULTS } from '../test/profileFixture';
 
 const mockedUseAuth = jest.mocked(useAuth);
 const mockedGetProfile = jest.mocked(getProfile);
@@ -89,6 +98,7 @@ function profileRow(overrides: Partial<Profile> = {}): Profile {
     city_lon: null,
     language: null,
     onboarding_completed_at: null,
+    ...LAUNDRY_DEFAULTS,
     created_at: '2026-11-05T00:00:00Z',
     updated_at: '2026-11-05T00:00:00Z',
     ...overrides,
@@ -106,7 +116,16 @@ afterEach(() => {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockedUseAuth.mockReturnValue({ status: 'signedIn', userId: USER_ID, email: 'ana@example.com', onboardingComplete: false, refreshProfile });
+  mockedUseAuth.mockReturnValue({
+    status: 'signedIn',
+    userId: USER_ID,
+    email: 'ana@example.com',
+    onboardingComplete: false,
+    profile: null,
+    profileStatus: 'loading',
+    refreshProfile,
+    replaceProfileLocal: jest.fn(),
+  });
   mockedSaveProfile.mockResolvedValue({ ok: true });
   mockedCompleteOnboarding.mockResolvedValue({ ok: true });
 });
@@ -182,7 +201,7 @@ describe('Body step', () => {
     await fireEvent.press(hipsNarrow);
     await fireEvent.press(within(panel).getByRole('radio', { name: 'Defined' }));
 
-    expect(screen.getByText('We suggest: Trapezoid')).toBeTruthy();
+    expect(screen.getByText('Suggested for you: Trapezoid')).toBeTruthy();
     expect(screen.getByRole('radio', { name: 'Trapezoid' })).toBeSelected();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Next' }));

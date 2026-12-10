@@ -5,11 +5,11 @@ import Svg, { Defs, Path, Pattern, Rect } from 'react-native-svg';
 
 import { useI18n } from '../i18n';
 import { garmentPhotoPath, signedPhotoUrls, type Garment } from './garmentRepository';
+import { colors } from '../ui/theme';
 
 /**
- * A signed URL for the garment's full photo, or null until it is signed (or if signing failed).
- * Signed again whenever `photo_version` changes: a replaced photo keeps its storage path, so only a
- * new signature (a new URL) gets past an HTTP or CDN cache that still holds the old photo.
+ * Null until signed (or if signing failed). Re-signed on each `photo_version`: a replaced photo keeps its
+ * path, so only a new URL gets past an HTTP or CDN cache of the old one.
  */
 function useFullPhotoUrl(g: Pick<Garment, 'id' | 'user_id' | 'photo_version'>): string | null {
   const path = garmentPhotoPath(g.user_id, g.id, 'full');
@@ -37,9 +37,8 @@ function useFullPhotoUrl(g: Pick<Garment, 'id' | 'user_id' | 'photo_version'>): 
 }
 
 /**
- * Mockup 02's `.garment`: the full cut-out photo over a transparency checkerboard. Cached by
- * `photo_version`, so a re-signed URL still hits the disk cache and a replaced photo never shows
- * the old one.
+ * The full photo over a checkerboard, cached by `photo_version`: a re-signed URL still hits the disk
+ * cache and a replaced photo never shows the old one.
  */
 export function GarmentPhoto({ garment }: { garment: Pick<Garment, 'id' | 'user_id' | 'photo_version'> }): React.JSX.Element {
   const { t } = useI18n();
@@ -53,8 +52,8 @@ export function GarmentPhoto({ garment }: { garment: Pick<Garment, 'id' | 'user_
       <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
         <Defs>
           <Pattern id="checker" width={16} height={16} patternUnits="userSpaceOnUse">
-            <Rect width={16} height={16} fill="#ffffff" />
-            <Path d="M0 0h8v8H0zM8 8h8v8H8z" fill="#f1eef7" />
+            <Rect width={16} height={16} fill={colors.surface} />
+            <Path d="M0 0h8v8H0zM8 8h8v8H8z" fill={colors.checker} />
           </Pattern>
         </Defs>
         <Rect width="100%" height="100%" fill="url(#checker)" />

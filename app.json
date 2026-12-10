@@ -2,7 +2,15 @@
   "expo": {
     "name": "Dressing Room",
     "slug": "dressing-room-app",
-    "version": "1.0.0",
+    "version": "1.3.0",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/c917e118-7b03-4b77-976b-d3c6eb089147",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    },
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "dressingroom",
@@ -23,19 +31,23 @@
     "android": {
       "package": "com.aabv21.dressingroom",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#7c3aed",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "intentFilters": [
+        { "action": "SEND", "category": ["DEFAULT"], "data": [{ "mimeType": "text/plain" }] },
+        { "action": "SEND", "category": ["DEFAULT"], "data": [{ "mimeType": "image/*" }] }
+      ]
     },
     "plugins": [
       "expo-router",
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#ffffff",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
@@ -46,15 +58,20 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Dressing Room uses the photos you pick to add your clothes to your closet.",
-          "microphonePermission": false
+          "photosPermission": "Dressing Room uses the photos you pick to add clothes to your closet or to compare a piece with it."
         }
       ],
       [
         "expo-camera",
         {
-          "cameraPermission": "Dressing Room uses your camera to photograph your clothes for your closet.",
-          "microphonePermission": false
+          "cameraPermission": "Dressing Room uses your camera to photograph clothes for your closet or to compare a piece with it."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Dressing Room uses the microphone only while you tap to dictate a city, an occasion or a message to your stylist.",
+          "speechRecognitionPermission": "Dressing Room turns what you dictate into text to fill in a city, pick an occasion or write to your stylist."
         }
       ],
       [
@@ -68,15 +85,29 @@
         }
       ],
       [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/android-icon-monochrome.png",
+          "color": "#7c3aed",
+          "enableRemoteNotifications": false
+        }
+      ],
+      [
         "@react-native-google-signin/google-signin",
         {
-          "iosUrlScheme": "com.googleusercontent.apps.REPLACE_IN_INTEGRATION_SESSION"
+          "iosUrlScheme": "com.googleusercontent.apps.988226077161-2mj7u7trmakoadvm8dtu8d77tej74ko2"
         }
       ]
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "c917e118-7b03-4b77-976b-d3c6eb089147"
+      }
+    },
+    "owner": "aabv211996"
   }
 }

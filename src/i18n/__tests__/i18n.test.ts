@@ -24,7 +24,7 @@ test.each([
 
 test('translate interpolates params and never returns a raw key for a known key', () => {
   expect(translate('es', 'tabs.closet')).toBe('Clóset');
-  expect(translate('en', 'grid.empty', { count: 10 })).toBe('Add your 10 favorites to get started.');
+  expect(translate('en', 'grid.empty')).toBe('Take photos of a top, a bottom and shoes to start.');
 });
 
 test('number params reuse one Intl.NumberFormat per locale', () => {
@@ -69,4 +69,49 @@ test('garment statuses read as neutral Spanish, the same for any garment', () =>
   expect(es['garment.status.laundry']).toBe('En la lavandería');
   expect(es['garment.status.lent']).toBe('En préstamo');
   expect(es['garment.status.donated']).toBe('Donación');
+});
+
+test('the Spanish table is neutral Latin American Spanish, without regionalisms', () => {
+  const text = Object.values(es).join(' ').toLowerCase();
+  for (const word of ['franela', 'baleta', 'chancleta', 'guayo']) expect(text).not.toContain(word);
+});
+
+// Button labels in the user's own voice ("I'll wear it") are the user speaking, not the app.
+const USER_VOICE: ReadonlySet<string> = new Set([
+  'outfit.wear',
+  'auth.haveAccount',
+  'onboarding.style.useLocation',
+  'profile.privacy.export',
+  'today.notForMe',
+  'trip.plan',
+  'buyCheck.entry',
+  'buyCheck.title',
+  'buyCheck.add',
+  'wishlist.bought',
+  // The stylist's example questions are the user's own, sent as their message.
+  'stylist.example.1',
+  'stylist.example.2',
+  'stylist.example.3',
+  'stylist.example.4',
+]);
+
+test('the app speaks in the second person, never as I or we', () => {
+  const appVoice = (table: Record<string, string>) =>
+    Object.entries(table).filter(([key]) => !USER_VOICE.has(key));
+  const enFirstPerson = /\b(I|I'm|I'll|I've|me|my|we|we're|we'll|we've|us|our)\b/i;
+  expect(appVoice(en).filter(([, text]) => enFirstPerson.test(text))).toEqual([]);
+  const esFirstPerson = /\b(pude|pudimos|podemos|puedo|enviaremos|enviamos|sugerimos|mostramos|muestro|nuestro|nuestra)\b/i;
+  expect(appVoice(es).filter(([, text]) => esFirstPerson.test(text))).toEqual([]);
+});
+
+test('the body-type warning suggests, kindly, instead of judging', () => {
+  expect(en['rating.reason.body_flattery.warn']).toBe('Another cut may suit you better (from your profile)');
+  expect(es['rating.reason.body_flattery.warn']).toBe('Otro corte podría quedarte mejor (según tu perfil)');
+});
+
+test('the queued note and the button name a logged wear with the same word', () => {
+  expect(en['outfit.queued'].startsWith('Logged')).toBe(true);
+  expect(en['outfit.logged'].startsWith('Logged')).toBe(true);
+  expect(es['outfit.queued'].startsWith('Anotado')).toBe(true);
+  expect(es['outfit.logged'].startsWith('Anotado')).toBe(true);
 });

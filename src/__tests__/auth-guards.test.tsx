@@ -8,16 +8,34 @@
 // which renders screens in isolation and mocks `router`); AuthProvider stays mocked at the
 // `useAuth()` seam so each case can drive an exact status/onboardingComplete combination.
 // The closet providers wrap the signed-in navigator; this suite doesn't test the closet.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('../closet/ClosetProvider', () => require('../test/closetProvidersMock'));
+// Profile's notices and sign-out would load the Supabase client.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../push/pushRegistration', () => require('../test/pushClientsMock'));
+// The root layout reports crashes through the Supabase client.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../lib/errorReport', () => require('../test/errorReportMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
+jest.mock('../lib/minVersion', () => require('../test/minVersionMock'));
 // The signed-in layout mounts it; it would load the Supabase client through logWear.
 jest.mock('../outfits/WearQueueFlusher', () => ({ WearQueueFlusher: () => null }));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/garmentRepositoryMock.ts
+jest.mock('../closet/garmentRepository', () => require('../test/garmentRepositoryMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
 jest.mock('../closet/UploadQueueProvider', () => require('../test/closetProvidersMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
 jest.mock('../outfits/aiClient', () => require('../test/outfitClientsMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
 jest.mock('../outfits/outfitRepository', () => require('../test/outfitClientsMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
+jest.mock('../outfits/suggestionFeedback', () => require('../test/outfitClientsMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
+jest.mock('../planner/plannedOutfits', () => require('../test/plannerClientsMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
+jest.mock('../stats/wearsRepository', () => require('../test/statsClientsMock'));
 
 jest.mock('../auth/AuthProvider', () => ({
   AuthProvider: ({ children }: { children?: React.ReactNode }) => children,
@@ -67,10 +85,20 @@ import { useAuth } from '../auth/AuthProvider';
 
 const mockedUseAuth = jest.mocked(useAuth);
 
-type AuthState = { status: 'loading' | 'signedOut' | 'signedIn'; userId: string | null; email: string | null; onboardingComplete: boolean; refreshProfile: () => Promise<boolean> };
+type AuthState = ReturnType<typeof useAuth>;
 
 function authState(overrides: Partial<AuthState>): AuthState {
-  return { status: 'signedOut', userId: null, email: null, onboardingComplete: false, refreshProfile: jest.fn(), ...overrides };
+  return {
+    status: 'signedOut',
+    userId: null,
+    email: null,
+    onboardingComplete: false,
+    profile: null,
+    profileStatus: 'loading',
+    refreshProfile: jest.fn(),
+    replaceProfileLocal: jest.fn(),
+    ...overrides,
+  };
 }
 
 function renderAt(initialUrl: string) {

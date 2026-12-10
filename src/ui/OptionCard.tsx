@@ -1,8 +1,10 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { colors, layout, selectionRing, textScale } from './theme';
+import { androidRipple, pressedStyle, tapHaptic } from './feedback';
 
-/** A large single-choice card (mockup 03 screen 2's `.opt`): emoji, bold title, muted subtitle. */
+import { colors, fontSizes, layout, selectionRing, textScale } from './theme';
+
+/** A large single-choice card: emoji, bold title, muted subtitle. */
 export function OptionCard(props: {
   emoji: string;
   title: string;
@@ -17,8 +19,12 @@ export function OptionCard(props: {
       accessibilityRole="radio"
       accessibilityState={{ selected, checked: selected }}
       accessibilityLabel={`${title}. ${subtitle}`}
-      onPress={onPress}
-      style={[styles.card, selected ? styles.cardOn : null]}
+      onPress={() => {
+        tapHaptic('selection');
+        onPress();
+      }}
+      android_ripple={androidRipple}
+      style={({ pressed }) => [styles.card, selected ? styles.cardOn : null, pressed && Platform.OS === 'ios' && pressedStyle]}
       testID={testID}
     >
       <Text
@@ -45,7 +51,7 @@ const styles = StyleSheet.create({
     minHeight: layout.minHitTarget,
     paddingHorizontal: 14,
     paddingVertical: 14,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.surface,
     borderWidth: 2,
     borderColor: colors.hairline,
     borderRadius: 16,
@@ -55,7 +61,7 @@ const styles = StyleSheet.create({
     boxShadow: selectionRing,
   },
   emoji: {
-    fontSize: 28,
+    fontSize: fontSizes.display,
     lineHeight: 34,
   },
   text: {
@@ -64,11 +70,11 @@ const styles = StyleSheet.create({
   },
   title: {
     color: colors.ink,
-    fontSize: 15,
+    fontSize: fontSizes.body,
     fontWeight: '700',
   },
   subtitle: {
     color: colors.muted,
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
   },
 });

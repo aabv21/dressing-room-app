@@ -5,12 +5,12 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n } from '../i18n';
+import { tapHaptic } from './feedback';
 import { TABS, useBottomChrome } from './layout';
-import { textScale } from './theme';
+import { colors, fontSizes, shadows, textScale } from './theme';
 
-// NOTE: expo-blur only blurs on iOS out of the box; Android needs the blurred content wrapped in a
-// BlurTargetView, which isn't wired yet. Until then Android gets a near-opaque frosted fill.
-// Upgrade path: wrap the tab navigator's scenes in BlurTargetView and pass it as `blurTarget`.
+// NOTE: expo-blur blurs only on iOS, so Android gets a near-opaque frosted fill; upgrade path: wrap the
+// tab navigator's scenes in a BlurTargetView and pass it as `blurTarget`.
 const blurAvailable = Platform.OS === 'ios';
 
 function Material(): React.JSX.Element {
@@ -36,21 +36,15 @@ export function GlassTabBar(props: BottomTabBarProps): React.JSX.Element {
   const { tabBarBottom } = useBottomChrome();
 
   return (
-    // The drop shadow lives on this transparent, non-clipping wrapper: `capsule` must clip
-    // (`overflow: 'hidden'`) to round the glass, which would also clip its own shadow. `boxShadow`
-    // has CSS outset semantics (drawn only outside the box), so the wrapper needs no fill and the
-    // content behind the capsule stays visible through the glass.
+    // The shadow lives on this non-clipping wrapper because `capsule` clips to round the glass. An
+    // outset `boxShadow` draws only outside the box, so the wrapper needs no fill.
     <View style={[styles.shadowFrame, { bottom: tabBarBottom }]} pointerEvents="box-none">
       <View style={styles.capsule}>
         <Material />
-        {/* NOTE: the end color is white at 0 alpha, not the `transparent` keyword — that keyword
-            is transparent BLACK, which would make the gradient interpolate through visible grey.
-            start/end approximate mockup 01's `.tabs::before` `linear-gradient(115deg, ...)`: they
-            are (0.5 - sin(115deg)/2, 0.5 + cos(115deg)/2) and its mirror, but expo-linear-gradient
-            applies those fractions per axis, so on a non-square capsule the rendered angle differs
-            from 115deg. */}
+        {/* NOTE: white at 0 alpha, not `transparent` (transparent BLACK, a grey blend); start/end aim at 115deg,
+            but expo-linear-gradient applies them per axis, so a non-square capsule renders another angle. */}
         <LinearGradient
-          colors={['rgba(255,255,255,0.65)', 'rgba(255,255,255,0)']}
+          colors={[colors.glass[65], colors.glass[0]]}
           start={{ x: 0.047, y: 0.289 }}
           end={{ x: 0.953, y: 0.711 }}
           locations={[0, 0.4]}
@@ -74,6 +68,7 @@ export function GlassTabBar(props: BottomTabBarProps): React.JSX.Element {
                 canPreventDefault: true,
               });
               if (!selected && !event.defaultPrevented) {
+                tapHaptic('selection');
                 navigateToTab(route.key);
               }
             };
@@ -98,9 +93,9 @@ export function GlassTabBar(props: BottomTabBarProps): React.JSX.Element {
                   testID={`tab-lens-${tab.route}`}
                 />
                 <View style={styles.tabContent}>
-                  <Icon size={18} color={selected ? '#6d28d9' : '#5f5b6b'} />
+                  <Icon size={18} color={selected ? colors.accentText : colors.tabInactive} />
                   <Text
-                    style={[styles.label, { color: selected ? '#6d28d9' : '#5f5b6b' }]}
+                    style={[styles.label, { color: selected ? colors.accentText : colors.tabInactive }]}
                     maxFontSizeMultiplier={textScale.compact}
                     numberOfLines={1}
                   >
@@ -123,20 +118,20 @@ const styles = StyleSheet.create({
     right: 10,
     height: 56,
     borderRadius: 30,
-    boxShadow: '0px 12px 28px rgba(50,20,110,0.18)',
+    boxShadow: shadows.tabBar,
   },
   capsule: {
     flex: 1,
     borderRadius: 30,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.8)',
+    borderColor: colors.glass[80],
   },
   blurOverlay: {
-    backgroundColor: 'rgba(255,255,255,0.42)',
+    backgroundColor: colors.glass[42],
   },
   opaqueFallback: {
-    backgroundColor: 'rgba(255,255,255,0.85)',
+    backgroundColor: colors.glass[85],
   },
   row: {
     flex: 1,
@@ -144,9 +139,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 5,
   },
+  // Android's 48 dp minimum touch target.
   tab: {
     flex: 1,
-    height: 46,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -165,12 +161,12 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    borderRadius: 23,
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    boxShadow: '0px 2px 8px rgba(80,40,160,0.16), inset 0px 1px 0px #ffffff',
+    borderRadius: 24,
+    backgroundColor: colors.glass[90],
+    boxShadow: shadows.tabLens,
   },
   label: {
-    fontSize: 10,
+    fontSize: fontSizes.micro,
     fontWeight: '600',
   },
 });

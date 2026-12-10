@@ -1,30 +1,32 @@
-// The Closet tab's Diary segment (mockup 04 screen 3, spec §3.6): a Monday-first month calendar
-// with each worn day's outfit thumbnail, and under it the selected day's wears with their pieces,
-// occasion and score. Deleting a wear lowers the pieces' wear counts (a database trigger) and, for
-// today's wear, clears Today's "Logged ✓" so the outfit can be logged again.
+// The Closet tab's Diary segment: a month of wears, a past day added through Build, and an outfit photo
+// per wear. Deleting a wear (photo first) lowers its pieces' counts and clears today's "Logged ✓".
 import { Image } from 'expo-image';
-import { useIsFocused } from 'expo-router';
-import { ChevronLeft, ChevronRight } from 'lucide-react-native';
+import { router, useIsFocused } from 'expo-router';
+import { CalendarPlus, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '../auth/AuthProvider';
-import { pluralKey, useI18n, type Locale } from '../i18n';
+import { pluralKey, useI18n } from '../i18n';
 import type { RequestError } from '../lib/requestResult';
-import { localDate } from '../outfits/aiClient';
+import { localDate } from '../lib/localDate';
+import { pastDays } from '../outfits/buildParams';
 import { orderPieces } from '../outfits/outfitDisplay';
 import { OutfitStack } from '../outfits/OutfitStack';
 import { outfitIdentity, unmarkWornToday } from '../outfits/wornToday';
 import { monthGrid } from '../stats/periods';
 import { diaryByDay } from '../stats/statsModel';
-import { dequeueWear, queuedWears, withQueuedWears } from '../outfits/wearQueue';
-import { mergeStoredWears, readStoredWears, wearsInRange } from '../stats/storedWears';
-import { deleteWear, listWears, type WearWithItems } from '../stats/wearsRepository';
+import { dequeueWear, queuedWears } from '../outfits/wearQueue';
+import { useWears } from '../stats/useWears';
+import { deleteWear, type WearWithItems } from '../stats/wearsRepository';
 import { useLargeText } from '../ui/layout';
-import { colors, layout, radii, selectionRing, spacing, textScale } from '../ui/theme';
+import { colors, fontSizes, layout, radii, selectionRing, spacing, textScale } from '../ui/theme';
 import { slotOf } from './catalog';
 import { useCloset } from './ClosetProvider';
+import { dateFormat, formatDayTitle, formatMonthDay, formatMonthTitle, utcDate } from './dayLabels';
 import type { Garment } from './garmentRepository';
+import { useWearPhotos, type PhotoProblem } from './useWearPhotos';
+import { WearPhotoSheet, type PhotoStep } from './WearPhotoSheet';
 
 type Month = { year: number; month: number };
 type Cell = { day: string; inMonth: boolean };
@@ -33,52 +35,9 @@ const NAV_SIZE = 32;
 const NAV_SLOP = (layout.minHitTarget - NAV_SIZE) / 2;
 const MINI_HEIGHT = 28;
 const MINI_SLOP = (layout.minHitTarget - MINI_HEIGHT) / 2;
-// Mockup 04's calendar greys (`.cal .h`, `.d`) and a worn day's darker number (`.d.w`). The light
-// grey is the theme's muted ink, the lightest that keeps 4.5:1 on the translucent day cells.
+// Calendar greys and a worn day's darker number; the muted ink is the lightest keeping 4.5:1 on the cells.
 const DAY_MUTED = colors.muted;
-const DAY_INK = '#4a4656';
-
-const formats = new Map<string, Intl.DateTimeFormat>();
-
-/** A cached UTC formatter: diary days are calendar dates, so no timezone may shift them. */
-function dateFormat(locale: Locale, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  const key = `${locale}|${JSON.stringify(options)}`;
-  let format = formats.get(key);
-  if (format === undefined) {
-    format = new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' });
-    formats.set(key, format);
-  }
-  return format;
-}
-
-function capitalize(text: string): string {
-  const [first, ...rest] = text;
-  return first === undefined ? text : first.toLocaleUpperCase() + rest.join('');
-}
-
-function utcDate(day: string): Date {
-  return new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10))));
-}
-
-/**
- * "October 2026" / "Octubre 2026". The month name and the year are joined by hand: Spanish's
- * month-and-year pattern is "octubre de 2026", while mockup 04 reads "Octubre 2026".
- */
-export function formatMonthTitle(locale: Locale, year: number, month: number): string {
-  const name = dateFormat(locale, { month: 'long' }).format(new Date(Date.UTC(year, month - 1, 1)));
-  return `${capitalize(name)} ${String(year)}`;
-}
-
-/** "Wednesday 28" / "Miércoles 28". */
-export function formatDayTitle(locale: Locale, day: string): string {
-  const weekday = dateFormat(locale, { weekday: 'long' }).format(utcDate(day));
-  return `${capitalize(weekday)} ${String(Number(day.slice(8, 10)))}`;
-}
-
-/** "November 7" / "7 de noviembre": the day the stored history runs up to, in the offline note. */
-export function formatMonthDay(locale: Locale, day: string): string {
-  return dateFormat(locale, { month: 'long', day: 'numeric' }).format(utcDate(day));
-}
+const DAY_INK = colors.inkSoft;
 
 function monthOf(day: string): Month {
   return { year: Number(day.slice(0, 4)), month: Number(day.slice(5, 7)) };
@@ -187,6 +146,20 @@ function DayCell({
   );
 }
 
+/** A wear's outfit photo, its state, and what can be done with it, as the card shows them. */
+type CardPhoto = {
+  at: string | null;
+  thumbUrl: string | undefined;
+  /** Still in the offline queue: no row to attach a photo to yet. */
+  queued: boolean;
+  saving: boolean;
+  /** The wear itself is being deleted: a photo added now would belong to nothing. */
+  deleting: boolean;
+  problem: PhotoProblem | null;
+  onAdd: () => void;
+  onOpen: () => void;
+};
+
 function WearCard({
   wear,
   title,
@@ -194,6 +167,7 @@ function WearCard({
   thumbUrls,
   busy,
   error,
+  photo,
   onDelete,
 }: {
   wear: WearWithItems;
@@ -202,6 +176,7 @@ function WearCard({
   thumbUrls: Map<string, string>;
   busy: boolean;
   error: RequestError | null;
+  photo: CardPhoto;
   onDelete: (wear: WearWithItems) => void;
 }): React.JSX.Element {
   const { t } = useI18n();
@@ -213,6 +188,15 @@ function WearCard({
     .filter((part) => part !== null)
     .join(' · ');
   const deleteLabel = t('diary.delete');
+  const photoSource = useMemo(
+    () => (photo.at === null || photo.thumbUrl === undefined ? null : { uri: photo.thumbUrl, cacheKey: `${wear.id}:thumb:${photo.at}` }),
+    [photo.at, photo.thumbUrl, wear.id],
+  );
+  let photoNote: string | null = null;
+  if (photo.saving) photoNote = t('diary.photo.saving');
+  else if (photo.problem === 'denied') photoNote = t('diary.photo.denied');
+  else if (photo.problem !== null) photoNote = t(`diary.photo.error.${photo.problem}`);
+  else if (photo.queued) photoNote = t('diary.photo.queued');
   return (
     <View style={styles.wear} testID={`diary-wear-${wear.id}`}>
       <View style={styles.wearHeader}>
@@ -221,12 +205,56 @@ function WearCard({
         </Text>
         {meta === '' ? null : <Text style={styles.muted}>{meta}</Text>}
       </View>
-      <OutfitStack garments={pieces} thumbUrls={thumbUrls} compact />
-      <View style={styles.wearFooter}>
+      <View style={styles.wearBody}>
+        <View style={styles.wearPieces}>
+          <OutfitStack garments={pieces} thumbUrls={thumbUrls} compact />
+        </View>
+        {photo.at === null ? null : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('diary.photo.open')}
+            onPress={photo.onOpen}
+            style={styles.photo}
+          >
+            {photoSource === null ? null : (
+              <Image
+                testID={`diary-photo-${wear.id}`}
+                source={photoSource}
+                style={styles.photoImage}
+                cachePolicy="disk"
+                contentFit="cover"
+                accessibilityIgnoresInvertColors
+              />
+            )}
+          </Pressable>
+        )}
+      </View>
+      {photoNote === null ? null : (
+        <Text
+          style={photo.problem === null || photo.saving ? styles.muted : styles.error}
+          {...(photo.problem === null || photo.saving ? { accessibilityLiveRegion: 'polite' as const } : { accessibilityRole: 'alert' as const })}
+        >
+          {photoNote}
+        </Text>
+      )}
+      <View style={styles.wearFooter} testID={`diary-footer-${wear.id}`}>
         {error === null ? null : (
           <Text style={styles.error} accessibilityRole="alert">
             {t(`diary.deleteError.${error}`)}
           </Text>
+        )}
+        {photo.at !== null || photo.queued ? null : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('diary.photo.add')}
+            accessibilityState={{ disabled: photo.saving || photo.deleting }}
+            disabled={photo.saving || photo.deleting}
+            hitSlop={MINI_SLOP}
+            onPress={photo.onAdd}
+            style={[styles.mini, photo.saving || photo.deleting ? styles.dimmed : null]}
+          >
+            <Text style={[styles.miniText, styles.miniAccent]}>{t('diary.photo.add')}</Text>
+          </Pressable>
         )}
         <Pressable
           accessibilityRole="button"
@@ -246,72 +274,52 @@ function WearCard({
   );
 }
 
-/** The Diary segment's body, rendered under the Closet title and segment tabs. */
-export function DiarySegment(): React.JSX.Element {
+/**
+ * The Diary segment's body, rendered under the Closet title and segment tabs. `openDay` (a link's day) opens
+ * its month on it, once: `onDayOpened` then tells the Closet to drop it, since leaving the segment unmounts this.
+ */
+export function DiarySegment({
+  openDay = null,
+  onDayOpened,
+}: {
+  openDay?: string | null;
+  onDayOpened?: () => void;
+}): React.JSX.Element {
   const { t, locale } = useI18n();
   const { userId } = useAuth();
   const { garments, thumbUrls, refresh } = useCloset();
   const focused = useIsFocused();
-  const [today, setToday] = useState(() => localDate());
-  const [month, setMonth] = useState<Month>(() => monthOf(today));
-  // Keyed by month, so a month switch never shows the previous month's wears in the new grid.
-  // `offlineSince` is set when the month comes from the stored history because the fetch failed.
-  const [loaded, setLoaded] = useState<{ key: string; wears: WearWithItems[]; offlineSince: string | null } | null>(
-    null,
-  );
-  const [failedKey, setFailedKey] = useState<string | null>(null);
-  const [reload, setReload] = useState(0);
+  const [month, setMonth] = useState<Month>(() => monthOf(localDate()));
   const [picked, setPicked] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<{ id: string; error: RequestError } | null>(null);
+  const [appliedDay, setAppliedDay] = useState<string | null>(null);
+  if (openDay !== appliedDay) {
+    // Storing derived state during render (React's documented pattern): a link arrived, or was dropped.
+    setAppliedDay(openDay);
+    if (openDay !== null) {
+      setMonth(monthOf(openDay));
+      setPicked(openDay);
+    }
+  }
+  useEffect(() => {
+    if (openDay !== null) onDayOpened?.();
+  }, [openDay, onDayOpened]);
 
   const key = monthKey(month);
   const weeks = useMemo(() => visibleWeeks(monthGrid(month.year, month.month)), [month]);
   const lastDay = weeks.flat().filter((cell) => cell.inMonth).at(-1)?.day ?? `${key}-01`;
 
   // Refetched on focus (a wear logged on Today shows on return), on a month switch and after a delete.
-  useEffect(() => {
-    if (!focused) {
-      return undefined;
-    }
-    let current = true;
-    const from = `${key}-01`;
-    listWears(from, lastDay).then(
-      (wears) => {
-        const day = localDate();
-        // Stored only up to today: the rest of the month hasn't happened yet.
-        if (userId !== null) mergeStoredWears(userId, from, lastDay < day ? lastDay : day, wears);
-        if (current) {
-          setToday(day);
-          setLoaded({ key, wears: userId === null ? wears : withQueuedWears(userId, wears, from, lastDay), offlineSince: null });
-          setFailedKey(null);
-        }
-      },
-      () => {
-        if (!current) return;
-        const stored = userId === null ? null : readStoredWears(userId);
-        const wears = stored === null ? null : wearsInRange(stored, from, lastDay);
-        if (userId !== null && stored !== null && wears !== null) {
-          setLoaded({ key, wears: withQueuedWears(userId, wears, from, lastDay), offlineSince: stored.to });
-          setFailedKey(null);
-        } else {
-          setFailedKey(key);
-        }
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [focused, key, lastDay, reload, userId]);
-
-  const wears = loaded?.key === key ? loaded.wears : null;
-  const failed = failedKey === key;
-  const offlineSince = loaded?.key === key ? loaded.offlineSince : null;
+  const { wears, offlineSince, failed, today, reload, removeLocal } = useWears(`${key}-01`, lastDay, {
+    enabled: focused,
+    record: 'merge',
+  });
   // Read with the month's wears: a queued wear (sent or deleted since) moves both.
   const queuedIds = useMemo(
     () => new Set(userId === null ? [] : queuedWears(userId).map((queued) => queued.wearId)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `loaded` changes whenever the queue's rows can have
-    [userId, loaded],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `wears` changes whenever the queue's rows can have
+    [userId, wears],
   );
   const byDay = useMemo(() => diaryByDay(wears ?? []), [wears]);
   const byId = useMemo(() => new Map(garments.map((g) => [g.id, g])), [garments]);
@@ -320,6 +328,11 @@ export function DiarySegment(): React.JSX.Element {
   const selectedDay = picked !== null && byDay.has(picked) ? picked : latestDay;
   const selectedWears = selectedDay === null ? [] : (byDay.get(selectedDay) ?? []);
   const isCurrentMonth = key >= today.slice(0, 7);
+  const photos = useWearPhotos(selectedWears, wears);
+  const [photoSheet, setPhotoSheet] = useState<{ wear: WearWithItems; step: PhotoStep } | null>(null);
+  const closePhotoSheet = useCallback(() => {
+    setPhotoSheet(null);
+  }, []);
 
   const goTo = useCallback((delta: number) => {
     setMonth((current) => shiftMonth(current, delta));
@@ -327,18 +340,16 @@ export function DiarySegment(): React.JSX.Element {
     setDeleteError(null);
   }, []);
 
-  // One delete at a time: a second tap on the confirm (Android lets one through) is ignored before
-  // the busy state renders.
+  // One delete at a time: a second confirm tap (Android lets one through) is ignored before busy renders.
   const deleting = useRef(false);
   const remove = useCallback(
     async (wear: WearWithItems) => {
-      if (deleting.current) return;
+      if (deleting.current || userId === null) return;
       deleting.current = true;
       setDeletingId(wear.id);
       setDeleteError(null);
       // A wear still waiting in the offline queue never reached the server: it just leaves the queue.
-      const queued = userId !== null && dequeueWear(userId, wear.id);
-      const result = queued ? { ok: true as const } : await deleteWear(wear.id);
+      const result = dequeueWear(userId, wear.id) ? { ok: true as const } : await deleteWear(userId, wear.id);
       deleting.current = false;
       setDeletingId(null);
       if (!result.ok) {
@@ -347,23 +358,24 @@ export function DiarySegment(): React.JSX.Element {
       }
       // Today's record holds the outfit, not the wear: keep it while another of today's wears is
       // the same outfit. Today is read at press time, so a diary left open past midnight is right.
-      if (userId !== null && wear.wornOn === localDate()) {
+      if (wear.wornOn === localDate()) {
         const identity = outfitIdentity(wear.garmentIds);
         const stillWorn = (wears ?? []).some(
           (w) => w.id !== wear.id && w.wornOn === wear.wornOn && outfitIdentity(w.garmentIds) === identity,
         );
         if (!stillWorn) unmarkWornToday(userId, wear.garmentIds);
       }
-      setLoaded((prev) => (prev === null ? prev : { ...prev, wears: prev.wears.filter((w) => w.id !== wear.id) }));
-      setReload((n) => n + 1);
+      removeLocal(wear.id);
+      reload();
       void refresh();
     },
-    [userId, wears, refresh],
+    [userId, wears, refresh, removeLocal, reload],
   );
 
   const confirmDelete = useCallback(
     (wear: WearWithItems) => {
-      Alert.alert(t('diary.deleteTitle'), t('diary.deleteMessage'), [
+      const message = photos.photoAtOf(wear) === null ? t('diary.deleteMessage') : t('diary.deleteMessage.photo');
+      Alert.alert(t('diary.deleteTitle'), message, [
         { text: t('diary.cancel'), style: 'cancel' },
         {
           text: t('diary.delete'),
@@ -374,7 +386,7 @@ export function DiarySegment(): React.JSX.Element {
         },
       ]);
     },
-    [t, remove],
+    [t, remove, photos],
   );
 
   const weekdays = useMemo(() => t('diary.weekdays').split(','), [t]);
@@ -459,6 +471,20 @@ export function DiarySegment(): React.JSX.Element {
         ))}
       </View>
 
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => {
+          // The day picked when it can still be logged (a second outfit that day), else yesterday.
+          const days = pastDays(localDate());
+          const day = selectedDay !== null && days.includes(selectedDay) ? selectedDay : days[0];
+          if (day !== undefined) router.navigate({ pathname: '/build', params: { logFor: day } });
+        }}
+        style={styles.addDay}
+      >
+        <CalendarPlus size={15} color={colors.accentText} />
+        <Text style={styles.addDayText}>{t('diary.addPastDay')}</Text>
+      </Pressable>
+
       {failed ? <Text style={styles.error}>{t('stats.error')}</Text> : null}
       {offlineSince === null ? null : (
         <Text style={styles.offline}>{t('stats.offline', { date: formatMonthDay(locale, offlineSince) })}</Text>
@@ -476,11 +502,51 @@ export function DiarySegment(): React.JSX.Element {
               byId={byId}
               thumbUrls={thumbUrls}
               // Offline, only a wear still in the queue can go: it never reached the server.
-              busy={deletingId !== null || (offlineSince !== null && !queuedIds.has(wear.id))}
+              // Nor one whose photo is still on its way: it would land after the entry is gone.
+              busy={deletingId !== null || photos.saving.has(wear.id) || (offlineSince !== null && !queuedIds.has(wear.id))}
               error={deleteError?.id === wear.id ? deleteError.error : null}
+              photo={{
+                at: photos.photoAtOf(wear),
+                thumbUrl: photos.thumbUrlOf(wear),
+                queued: queuedIds.has(wear.id),
+                saving: photos.saving.has(wear.id),
+                deleting: deletingId === wear.id,
+                problem: photos.problem?.wearId === wear.id ? photos.problem.problem : null,
+                onAdd: () => {
+                  setPhotoSheet({ wear, step: 'source' });
+                },
+                onOpen: () => {
+                  setPhotoSheet({ wear, step: 'view' });
+                },
+              }}
               onDelete={confirmDelete}
             />
           ))}
+      <WearPhotoSheet
+        wearId={photoSheet?.wear.id ?? null}
+        photoAt={photoSheet === null ? null : photos.photoAtOf(photoSheet.wear)}
+        step={photoSheet?.step ?? 'source'}
+        saving={photoSheet !== null && photos.saving.has(photoSheet.wear.id)}
+        onStep={(step) => {
+          setPhotoSheet((current) => (current === null ? null : { ...current, step }));
+        }}
+        onPick={(source) => {
+          if (photoSheet === null) return;
+          const { wear } = photoSheet;
+          // The picker opens over the sheet, which closes once a photo is chosen (or not).
+          void photos.pick(wear, source).then((uri) => {
+            setPhotoSheet(null);
+            if (uri !== null) void photos.save(wear, uri);
+          });
+        }}
+        onRemove={() => {
+          if (photoSheet === null) return;
+          const { wear } = photoSheet;
+          setPhotoSheet(null);
+          void photos.remove(wear);
+        }}
+        onClose={closePhotoSheet}
+      />
     </View>
   );
 }
@@ -513,7 +579,7 @@ const styles = StyleSheet.create({
   },
   monthTitle: {
     flexShrink: 1,
-    fontSize: 16,
+    fontSize: fontSizes.title,
     fontWeight: '800',
     color: colors.ink,
   },
@@ -527,7 +593,7 @@ const styles = StyleSheet.create({
   weekday: {
     flex: 1,
     textAlign: 'center',
-    fontSize: 11,
+    fontSize: fontSizes.micro,
     fontWeight: '700',
     color: DAY_MUTED,
   },
@@ -540,11 +606,11 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     borderColor: 'transparent',
-    backgroundColor: 'rgba(255,255,255,0.6)',
+    backgroundColor: colors.glass[60],
     overflow: 'hidden',
   },
   cellWorn: {
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.surface,
     borderColor: colors.hairline,
   },
   cellToday: {
@@ -559,7 +625,7 @@ const styles = StyleSheet.create({
     opacity: 0.35,
   },
   cellNumber: {
-    fontSize: 11,
+    fontSize: fontSizes.micro,
     lineHeight: 13,
     color: DAY_MUTED,
   },
@@ -585,12 +651,12 @@ const styles = StyleSheet.create({
   },
   empty: {
     textAlign: 'center',
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
     color: colors.muted,
     paddingVertical: spacing.sm,
   },
   wear: {
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.hairline,
     borderRadius: radii.cell + 2,
@@ -607,27 +673,59 @@ const styles = StyleSheet.create({
   },
   wearTitle: {
     flexShrink: 1,
-    fontSize: 14,
+    fontSize: fontSizes.body,
     fontWeight: '800',
     color: colors.ink,
   },
-  wearFooter: {
+  wearBody: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
+    alignItems: 'flex-start',
     gap: spacing.sm,
   },
+  wearPieces: {
+    flex: 1,
+  },
+  photo: {
+    width: 72,
+    aspectRatio: 3 / 4,
+    borderRadius: radii.cell,
+    overflow: 'hidden',
+    backgroundColor: colors.glass[60],
+  },
+  photoImage: {
+    flex: 1,
+  },
+  addDay: {
+    alignSelf: 'flex-start',
+    minHeight: layout.minHitTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  addDayText: {
+    color: colors.accentText,
+    fontSize: fontSizes.bodySmall,
+    fontWeight: '700',
+  },
+  // Wraps at a large text size; the gap keeps the buttons' hit areas apart.
+  wearFooter: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 2 * MINI_SLOP,
+  },
   muted: {
-    fontSize: 12,
+    fontSize: fontSizes.caption,
     color: colors.muted,
   },
   error: {
     flexShrink: 1,
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
     color: colors.error,
   },
   offline: {
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
     color: colors.muted,
   },
   mini: {
@@ -637,12 +735,15 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: colors.hairline,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.surface,
   },
   miniText: {
-    fontSize: 12,
+    fontSize: fontSizes.caption,
     fontWeight: '700',
     color: colors.error,
+  },
+  miniAccent: {
+    color: colors.accentText,
   },
   dimmed: {
     opacity: 0.4,

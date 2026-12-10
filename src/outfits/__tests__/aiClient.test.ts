@@ -1,10 +1,12 @@
 jest.mock('../../lib/supabase', () => ({
   supabase: { functions: { invoke: jest.fn() } },
 }));
+jest.mock('../../quota/quotaStore', () => ({ noteQuotaUse: jest.fn() }));
 
 import { FunctionsFetchError, FunctionsHttpError } from '@supabase/supabase-js';
 
-import { fetchForYou, fetchLuckyList, localDate, rateOutfit } from '../aiClient';
+import { noteQuotaUse } from '../../quota/quotaStore';
+import { fetchForYou, fetchLuckyList, invoke, rateOutfit } from '../aiClient';
 import type { ForYouResponse, LuckyResponse } from '../types';
 import type { RatingResult } from '../types';
 
@@ -112,15 +114,15 @@ describe('fetchLuckyList', () => {
 });
 
 describe('fetchForYou', () => {
-  test('a successful call sends the language and returns the ideas', async () => {
+  test("a successful call sends the language and the local day, and returns the ideas", async () => {
     const result: ForYouResponse = { kind: 'too_small' };
     const invoke = jest.fn(() => Promise.resolve({ data: result, error: null }));
     const client = fakeClient(invoke);
 
-    const outcome = await fetchForYou({ language: 'es' }, client);
+    const outcome = await fetchForYou({ language: 'es', date: '2026-12-15' }, client);
 
     expect(outcome).toEqual({ ok: true, result });
-    expect(invoke).toHaveBeenCalledWith('for-you', { body: { language: 'es' } });
+    expect(invoke).toHaveBeenCalledWith('for-you', { body: { language: 'es', date: '2026-12-15' } });
   });
 
   test.each([
@@ -129,31 +131,111 @@ describe('fetchForYou', () => {
   ] as const)('an HTTP %i response maps to %s', async (status, expected) => {
     const client = fakeClient(() => Promise.resolve({ data: null, error: httpError(status) }));
 
-    expect(await fetchForYou({ language: 'en' }, client)).toEqual({ ok: false, error: expected });
+    expect(await fetchForYou({ language: 'en', date: '2026-12-15' }, client)).toEqual({ ok: false, error: expected });
   });
 
   test('a fetch failure maps to network', async () => {
     const client = fakeClient(() => Promise.resolve({ data: null, error: new FunctionsFetchError(new TypeError('offline')) }));
 
-    expect(await fetchForYou({ language: 'en' }, client)).toEqual({ ok: false, error: 'network' });
+    expect(await fetchForYou({ language: 'en', date: '2026-12-15' }, client)).toEqual({ ok: false, error: 'network' });
   });
 });
 
-describe('localDate', () => {
-  test('gives the device local YYYY-MM-DD for a fixed date', () => {
-    expect(localDate(new Date(2026, 10, 8, 23, 30))).toBe('2026-11-08');
+describe('an answer the app does not know (a newer function)', () => {
+  const SURPRISE = { data: { kind: 'surprise' }, error: null };
+
+  test.each([
+    ['rateOutfit', (client: ReturnType<typeof fakeClient>) => rateOutfit(RATE_INPUT, client)],
+    ['fetchLuckyList', (client: ReturnType<typeof fakeClient>) => fetchLuckyList(LUCKY_INPUT, client)],
+    ['fetchForYou', (client: ReturnType<typeof fakeClient>) => fetchForYou({ language: 'en', date: '2026-12-15' }, client)],
+  ])('%s answers unknown for a 200 whose body has another shape', async (_name, call) => {
+    expect(await call(fakeClient(() => Promise.resolve(SURPRISE)))).toEqual({ ok: false, error: 'unknown' });
   });
 
-  test('pads single-digit months and days', () => {
-    expect(localDate(new Date(2026, 0, 5, 0, 0))).toBe('2026-01-05');
+  test('a full rating with reasons and a swap still passes', async () => {
+    const result: RatingResult = {
+      score: 58,
+      label: 'fair',
+      confidence: null,
+      estimated: true,
+      reasons: [
+        { key: 'rating.reason.color_harmony.good', tone: 'good', params: { colors: 'navy,white' } },
+        { key: 'rating.reason.weather_fit.warn', tone: 'warn' },
+      ],
+      weakestSlot: 'shoes',
+      swap: { fromId: 'g-3', toId: 'g-9', score: 74 },
+      noBetterSwap: false,
+    };
+    const client = fakeClient(() => Promise.resolve({ data: result, error: null }));
+
+    expect(await rateOutfit(RATE_INPUT, client)).toEqual({ ok: true, result });
   });
 
-  test('defaults to now when no date is given', () => {
-    const before = new Date();
-    const result = localDate();
-    const after = new Date();
+  test('a lucky list with outfits and weather, and For you ideas, still pass', async () => {
+    const lucky: LuckyResponse = {
+      kind: 'ok',
+      weather: { tempC: 12, condition: 'rain', band: 'cool', rain: true },
+      outfits: [{ garmentIds: ['g-1', 'g-2', 'g-3'], score: 81, freshThisWeek: true }],
+    };
+    const forYou: ForYouResponse = {
+      kind: 'ok',
+      ideas: [
+        {
+          id: 'white-sneakers',
+          category: 'sneakers',
+          colors: ['white'],
+          newOutfits: 6,
+          combinesWith: 4,
+          line: null,
+          lineKey: 'forYou.line.combines',
+          lineParams: { count: '4' },
+          searchQuery: 'white sneakers',
+        },
+      ],
+    };
 
-    expect(result >= localDate(before)).toBe(true);
-    expect(result <= localDate(after)).toBe(true);
+    expect(await fetchLuckyList(LUCKY_INPUT, fakeClient(() => Promise.resolve({ data: lucky, error: null })))).toEqual({
+      ok: true,
+      result: lucky,
+    });
+    expect(
+      await fetchForYou({ language: 'en', date: '2026-12-15' }, fakeClient(() => Promise.resolve({ data: forYou, error: null }))),
+    ).toEqual({ ok: true, result: forYou });
+  });
+});
+
+describe('the quota after a call', () => {
+  const mockedNote = jest.mocked(noteQuotaUse);
+  const isAnything = (value: unknown): value is unknown => value !== undefined;
+  const invokeClient = (answer: () => Promise<InvokeResult>) => fakeClient(answer) as Parameters<typeof invoke>[3];
+
+  beforeEach(() => {
+    mockedNote.mockClear();
+  });
+
+  test('an answer marks its kind used', async () => {
+    await rateOutfit(RATE_INPUT, fakeClient(() => Promise.resolve({ data: null, error: httpError(503) })));
+    expect(mockedNote).toHaveBeenCalledWith('rating', false);
+  });
+
+  test('a 429 marks its kind spent', async () => {
+    await invoke('stylist', {}, isAnything, invokeClient(() => Promise.resolve({ data: null, error: httpError(429) })));
+    expect(mockedNote).toHaveBeenCalledWith('stylist', true);
+  });
+
+  test.each([
+    ['lucky-list', 'lucky'],
+    ['for-you', 'for_you'],
+    ['trip-plan', 'trip'],
+    ['buy-check', 'buy_check'],
+  ] as const)('%s counts as %s', async (name, kind) => {
+    await invoke(name, {}, isAnything, invokeClient(() => Promise.resolve({ data: { ok: 1 }, error: null })));
+    expect(mockedNote).toHaveBeenCalledWith(kind, false);
+  });
+
+  test('a call that never reached the server notes nothing', async () => {
+    await rateOutfit(RATE_INPUT, fakeClient(() => Promise.resolve({ data: null, error: new FunctionsFetchError(new Error('offline')) })));
+    await rateOutfit(RATE_INPUT, fakeClient(() => Promise.reject(new TypeError('Network request failed'))));
+    expect(mockedNote).not.toHaveBeenCalled();
   });
 });

@@ -1,0 +1,15 @@
+{
+  "id": "msg_resale_fixture",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-haiku-5-5",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"title\":\"Navy straight jeans\",\"lines\":[\"Classic straight jeans in deep navy denim.\",\"Easy to pair with sneakers on cool days.\"]}"
+    }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": { "input_tokens": 310, "output_tokens": 48 }
+}

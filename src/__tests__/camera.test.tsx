@@ -53,6 +53,8 @@ jest.mock('expo-router', () => ({
   },
 }));
 
+jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: jest.fn() }));
+
 const mockEnqueue = jest.fn();
 jest.mock('../closet/UploadQueueProvider', () => ({
   useUploadQueue: jest.fn(),
@@ -89,7 +91,7 @@ beforeEach(() => {
 });
 
 describe('granted', () => {
-  test('tapping the shutter twice shows "2 photos" and "Done, process 2"', async () => {
+  test('tapping the shutter twice shows "2 photos" and "Add 2 to closet"', async () => {
     await render(<CameraScreen />);
 
     await fireEvent.press(screen.getByTestId('camera-shutter'));
@@ -101,7 +103,7 @@ describe('granted', () => {
     await waitFor(() => {
       expect(screen.getByText('2 photos')).toBeOnTheScreen();
     });
-    expect(screen.getByRole('button', { name: 'Done, process 2' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Add 2 to closet' })).toBeOnTheScreen();
   });
 
   test('a second tap while the first capture is pending is ignored', async () => {
@@ -161,10 +163,47 @@ describe('granted', () => {
       expect(screen.getByText('2 photos')).toBeOnTheScreen();
     });
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Done, process 2' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Add 2 to closet' }));
 
     expect(mockEnqueue).toHaveBeenCalledWith(['file:///a.jpg', 'file:///b.jpg']);
     expect(mockRouter.back).toHaveBeenCalledTimes(1);
+  });
+
+  test('each shot is a light haptic, and the count is a polite live region', async () => {
+    const Haptics = jest.requireMock<typeof import('expo-haptics')>('expo-haptics');
+    jest.mocked(Haptics.impactAsync).mockClear();
+    await render(<CameraScreen />);
+    await fireEvent.press(screen.getByTestId('camera-shutter'));
+    await waitFor(() => {
+      expect(screen.getByText('1 photo')).toBeOnTheScreen();
+    });
+    expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('1 photo')).toHaveProp('accessibilityLiveRegion', 'polite');
+  });
+
+  test('removing the last photo keeps the earlier one, and Add sends only that', async () => {
+    mockTakePictureAsync
+      .mockResolvedValueOnce({ uri: 'file:///a.jpg' })
+      .mockResolvedValueOnce({ uri: 'file:///b.jpg' });
+    await render(<CameraScreen />);
+    await fireEvent.press(screen.getByTestId('camera-shutter'));
+    await waitFor(() => {
+      expect(screen.getByText('1 photo')).toBeOnTheScreen();
+    });
+    await fireEvent.press(screen.getByTestId('camera-shutter'));
+    await waitFor(() => {
+      expect(screen.getByText('2 photos')).toBeOnTheScreen();
+    });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Remove the last photo' }));
+    expect(screen.getByText('1 photo')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Add 1 to closet' }));
+    expect(mockEnqueue).toHaveBeenCalledWith(['file:///a.jpg']);
+  });
+
+  test('with no shots there is nothing to remove', async () => {
+    await render(<CameraScreen />);
+    expect(screen.queryByRole('button', { name: 'Remove the last photo' })).not.toBeOnTheScreen();
   });
 
   test('Close with 0 shots goes back directly', async () => {
@@ -265,7 +304,7 @@ describe('granted', () => {
     await waitFor(() => {
       expect(screen.getByText('1 photo')).toBeOnTheScreen();
     });
-    await fireEvent.press(screen.getByRole('button', { name: 'Done, process 1' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Add 1 to closet' }));
 
     await waitFor(() => {
       expect(mockPreventRemoveCallback).toBeUndefined();
@@ -287,6 +326,42 @@ describe('denied', () => {
 
     expect(openSettings).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('camera-shutter')).not.toBeOnTheScreen();
+  });
+});
+
+describe('denied, a way out', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- the module mock above
+  const picker = require('expo-image-picker') as { launchImageLibraryAsync: jest.Mock };
+
+  beforeEach(() => {
+    mockPermissionState = { granted: false, status: 'denied', canAskAgain: false };
+  });
+
+  test('Close goes back', async () => {
+    await render(<CameraScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+  });
+
+  test('Choose from gallery enqueues the picked photos and goes back', async () => {
+    picker.launchImageLibraryAsync.mockResolvedValue({ canceled: false, assets: [{ uri: 'file:///a.jpg' }, { uri: 'file:///b.jpg' }] });
+    await render(<CameraScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Choose from gallery' }));
+    await waitFor(() => {
+      expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    });
+    expect(mockEnqueue).toHaveBeenCalledWith(['file:///a.jpg', 'file:///b.jpg']);
+  });
+
+  test('a cancelled picker keeps the user on the screen with nothing enqueued', async () => {
+    picker.launchImageLibraryAsync.mockResolvedValue({ canceled: true, assets: null });
+    await render(<CameraScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Choose from gallery' }));
+    await waitFor(() => {
+      expect(picker.launchImageLibraryAsync).toHaveBeenCalledTimes(1);
+    });
+    expect(mockEnqueue).not.toHaveBeenCalled();
+    expect(mockRouter.back).not.toHaveBeenCalled();
   });
 });
 

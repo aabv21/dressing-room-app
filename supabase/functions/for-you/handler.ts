@@ -1,18 +1,5 @@
-// The `for-you` Edge Function's request handler: 3–5 "what you're missing" ideas for a signed-in
-// user. The archetypes the user doesn't own are ranked by how many new outfits each makes with
-// the wardrobe, every garment that isn't donated (`rankByGain`); up to 10 of them, spread over
-// the slots (`fitCandidates`), get a Jev fit for the user's body and styles; `finalRank` keeps
-// the best gain × fit, at most 2 per slot; then one Claude request writes every idea's line, with
-// a template key the app renders when a line is missing.
-// Runtime-neutral: every effect goes through the injected `fetch`, so Jest drives it under Node
-// and `index.ts` serves it under Deno.
-//
-// Garments and the profile are read with the caller's own token (RLS applies); the quota and
-// `for_you_cache` use the service role. Each new entry replaces the user's older ones, so the cache
-// holds one entry per user. Once the daily quota is spent, a miss answers `stale` with the newest
-// entry still worth showing (`staleAnswer`) and 429 only when there's none. Logs carry only an
-// outcome word, never garments, the profile, ideas, prompts or model output. See `docs/ai.md`'s
-// "For you".
+// 3–5 "what you're missing" ideas: docs/ai.md#the-for-you-function. Logs carry only an outcome
+// word, never garments, the profile, ideas, prompts or model output.
 
 import {
   type ClothingType,
@@ -22,7 +9,8 @@ import {
   type GarmentColor,
   type Season,
 } from '../_shared/catalog.ts';
-import { isRecord } from '../_shared/extraction.ts';
+import type { ClaudeEnv, GeocodingEnv, JevEnv, SupabaseEnv } from '../_shared/env.ts';
+import { isRecord } from '../_shared/guards.ts';
 import {
   buildFitRequest,
   buildLinesRequest,
@@ -36,8 +24,10 @@ import {
   type RankedIdea,
   searchQuery,
   templateLine,
+  wardrobeOf,
 } from '../_shared/forYou.ts';
-import { type RuleGarment, seasonOf } from '../_shared/outfitRules.ts';
+import { callerOf, readJson, reply as replyWith } from '../_shared/http.ts';
+import { garmentFingerprint, type RuleGarment, seasonOf } from '../_shared/outfitRules.ts';
 import type { Language } from '../_shared/searchTerms.ts';
 import {
   cacheFresh,
@@ -47,7 +37,8 @@ import {
   cacheReadNewest,
   CLAUDE_TIMEOUT_MS,
   consumeQuota,
-  type FnEnv,
+  geocodedLatitude,
+  isIsoDate,
   loadGarments,
   loadProfile,
   mapLimit,
@@ -57,15 +48,19 @@ import {
   runClaude,
   runJev,
   sha256Hex,
-  userIdFromJwt,
   profileIdentity,
 } from '../_shared/userContext.ts';
 
-export type ForYouDeps = { env: FnEnv; fetch: typeof fetch; now?: () => number };
+type Outcome = 'cached' | 'stale' | 'too_small' | 'ranked' | 'degraded' | 'empty' | 'over_quota' | 'invalid' | 'error';
+
+const reply = (outcome: Outcome, status: number, body: unknown): Response => replyWith(outcome, status, body);
+
+export type ForYouEnv = SupabaseEnv & JevEnv & ClaudeEnv & GeocodingEnv;
+
+export type ForYouDeps = { env: ForYouEnv; fetch: typeof fetch; now?: () => number };
 
 /** One idea card. `line` is Claude's; when it's null the app renders `lineKey` with `lineParams`. */
 export type ForYouCard = {
-  /** The archetype id. */
   id: string;
   category: GarmentCategory;
   colors: GarmentColor[];
@@ -82,88 +77,46 @@ export type ForYouResponse = { kind: 'too_small' } | { kind: 'ok'; ideas: ForYou
 
 type OkResponse = Extract<ForYouResponse, { kind: 'ok' }>;
 
-/**
- * What `for_you_cache` stores: the response plus an internal marker, stripped before answering. A
- * degraded answer (a failed or skipped Jev fit, or a template line where Claude's is missing) is
- * served from the cache for an hour only, so a better answer is tried again soon (see `cacheFresh`).
- */
+/** The response plus the internal `degraded` marker (a failed or skipped fit, or a template line), stripped before answering. */
 type CachedForYou = OkResponse & { degraded: boolean };
 
-type Outcome = 'cached' | 'stale' | 'too_small' | 'ranked' | 'degraded' | 'empty' | 'over_quota' | 'invalid' | 'error';
-
-export const FOR_YOU_DAILY_LIMIT = 1;
-/** An entry older than this is a miss, so the ideas follow the season and the user's taste at least weekly. */
+/** An older entry is a miss, so the ideas follow the user's taste at least weekly. */
 export const FOR_YOU_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** Fewer wardrobe garments (categorized, not donated) than this answer `too_small`, with no quota or model call. */
 export const MIN_GARMENTS = 3;
-/**
- * No Jev fit call starts once this long has passed since the request arrived (as lucky-list's), so
- * the slow calls can't push the answer past the app's deadline.
- */
+/** No Jev fit call starts this long after the request arrived (as lucky-list's). */
 export const FIT_BUDGET_MS = 15_000;
-/**
- * The Claude lines call must finish this long after the request arrived: its timeout is what's left,
- * at most `CLAUDE_TIMEOUT_MS`, so the answer lands well inside the app's 45 s function deadline.
- */
+/** The lines call's timeout is what's left of this (at most `CLAUDE_TIMEOUT_MS`), inside the app's 45 s deadline. */
 export const LINES_DEADLINE_MS = 38_000;
 /** With no more than this left before `LINES_DEADLINE_MS`, Claude is skipped and every idea gets its template. */
 export const MIN_LINES_TIMEOUT_MS = 2_000;
 // Bump whenever the archetypes, the gain rules or the response shape change: it's what invalidates the stored entries.
-const CACHE_VERSION = 3;
+const CACHE_VERSION = 5;
 
 const LANGUAGES = ['en', 'es'] as const satisfies readonly Language[];
 
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-}
-
-function reply(outcome: Outcome, status: number, body: unknown): Response {
-  console.info(JSON.stringify({ outcome }));
-  return json(status, body);
-}
-
-async function readLanguage(request: Request): Promise<Language | null> {
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return null;
-  }
+/** The language, and the app's local day when it sends a valid one (older apps send none). */
+async function readInput(request: Request): Promise<{ language: Language; date: string | null } | null> {
+  const body = await readJson(request);
   if (!isRecord(body)) return null;
-  return LANGUAGES.find((language) => language === body.language) ?? null;
+  const language = LANGUAGES.find((candidate) => candidate === body.language);
+  if (language === undefined) return null;
+  return { language, date: isIsoDate(body.date) ? body.date : null };
 }
 
 const byId = (a: RuleGarment, b: RuleGarment): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-/**
- * For you looks at the wardrobe, not at today: a garment in the laundry or lent out is still the
- * user's, so it owns its archetype and combines in the gain like an available one, and a laundry
- * toggle doesn't spend the daily quota. Only a donated garment is out.
- */
-function wardrobeOf(garments: readonly RuleGarment[]): RuleGarment[] {
-  return garments
-    .filter((g) => g.status !== 'donated')
-    .map((g) => (g.status === 'available' ? g : { ...g, status: 'available' }));
-}
-
-/**
- * The cache key: the language, the season, `profileIdentity` (clothing type, body and styles)
- * and a fingerprint of the wardrobe's categorized garments — id and rating-relevant columns, not
- * `status` (the laundry and lending don't change For you), nor `updated_at` or `last_worn_at`,
- * which logging a wear bumps (as lucky-list's; a wear would otherwise spend the quota again).
- * `pinned_on` is the lucky list's business and stays out. The season is in the key so the ideas
- * don't stay a season behind for up to a week.
- */
+/** The cache key (docs/ai.md#the-for-you-function, step 3); the season keeps ideas from lagging a week behind. */
 function cacheKey(
   wardrobe: readonly RuleGarment[],
   profile: ProfileRow | null,
   language: Language,
-  season: Season,
+  season: Season | null,
 ): Promise<string> {
   const fingerprint = wardrobe
     .filter((g) => g.category !== null)
     .sort(byId)
-    .map((g) => [g.id, g.category, g.colors, g.pattern, g.formality, g.fit, g.seasons, g.warmth]);
+    .map((g) => [...garmentFingerprint(g), g.suggest]);
   return sha256Hex(
     JSON.stringify({ v: CACHE_VERSION, fingerprint, profile: profileIdentity(profile), language, season }),
   );
@@ -210,18 +163,14 @@ function fromCache(cached: unknown): OkResponse | null {
 }
 
 type FitContext = {
-  env: FnEnv;
+  env: JevEnv;
   fetch: typeof fetch;
   user: ReturnType<typeof ratingState>['user'];
   startedAt: number;
   now: () => number;
 };
 
-/**
- * The candidates with their Jev fit (at most `MAX_CONCURRENT_JEV` calls at once): null when the call
- * failed, its answer didn't parse, or it never started because `FIT_BUDGET_MS` had passed.
- * `finalRank` ranks a null fit at the floor, so the idea keeps its gain.
- */
+/** Null fit when the call failed, didn't parse, or never started (`FIT_BUDGET_MS`); `finalRank` floors it. */
 function fitAll(ctx: FitContext, candidates: readonly ForYouIdea[]): Promise<(ForYouIdea & { fit: number | null })[]> {
   return mapLimit(candidates, MAX_CONCURRENT_JEV, async (idea) => {
     if (ctx.now() - ctx.startedAt >= FIT_BUDGET_MS) return { ...idea, fit: null };
@@ -229,12 +178,9 @@ function fitAll(ctx: FitContext, candidates: readonly ForYouIdea[]): Promise<(Fo
   });
 }
 
-/**
- * Every idea's Claude line by archetype id; empty when the request failed, timed out or nothing
- * parsed, or when `timeoutMs` is too short to be worth a call (`MIN_LINES_TIMEOUT_MS`).
- */
+/** Lines by archetype id; empty on failure, timeout, nothing parsed, or a `timeoutMs` below `MIN_LINES_TIMEOUT_MS`. */
 async function writeLines(
-  env: FnEnv,
+  env: ClaudeEnv,
   fetchFn: typeof fetch,
   ideas: readonly RankedIdea[],
   language: Language,
@@ -268,16 +214,12 @@ function withoutMarker(result: CachedForYou): OkResponse {
 }
 
 /**
- * What a spent quota answers instead of a 429: the expired entry for this same closet if there is
- * one (with one miss a day, the retry it was expired for has to wait anyway); otherwise the user's
- * newest entry under any key (an older closet, profile, season or language), minus the ideas the
- * wardrobe now owns. Null when nothing is left to show.
- * NOTE: an entry from another key may carry the other language's lines and store words, or counts
- * from an older closet, until the next day's quota. Upgrade path: store the language with the
- * entry and re-render its template lines.
+ * A spent quota's answer instead of a 429: this key's expired entry, else the user's newest under
+ * any key minus ideas the wardrobe now owns; null when nothing is left.
+ * NOTE: another key's entry may show old counts or language until tomorrow; upgrade: store its language, re-render lines.
  */
 async function staleAnswer(
-  deps: { env: FnEnv; fetch: typeof fetch },
+  deps: { env: SupabaseEnv; fetch: typeof fetch },
   userId: string,
   sameKey: OkResponse | null,
   wardrobe: readonly RuleGarment[],
@@ -291,7 +233,7 @@ async function staleAnswer(
 
 /** Writes the new entry, then (only once it's written) drops the user's other keys, best effort. */
 async function store(
-  deps: { env: FnEnv; fetch: typeof fetch },
+  deps: { env: SupabaseEnv; fetch: typeof fetch },
   userId: string,
   key: string,
   result: CachedForYou,
@@ -306,33 +248,34 @@ export async function handleForYou(request: Request, deps: ForYouDeps): Promise<
   const now = deps.now ?? Date.now;
   const startedAt = now();
   if (request.method !== 'POST') return reply('invalid', 405, { error: 'method_not_allowed' });
-  const auth = request.headers.get('authorization');
-  const userId = userIdFromJwt(auth);
-  if (auth === null || userId === null) return reply('invalid', 401, { error: 'unauthorized' });
-  const language = await readLanguage(request);
-  if (language === null) return reply('invalid', 400, { error: 'invalid_input' });
+  const caller = callerOf(request);
+  if (caller === null) return reply('invalid', 401, { error: 'unauthorized' });
+  const { auth, userId } = caller;
+  const input = await readInput(request);
+  if (input === null) return reply('invalid', 400, { error: 'invalid_input' });
+  const { language } = input;
+  const day = input.date ?? new Date(startedAt).toISOString().slice(0, 10);
 
   const { env, fetch: fetchFn } = deps;
   try {
     const [garments, profile] = await Promise.all([loadGarments(env, fetchFn, auth), loadProfile(env, fetchFn, auth)]);
 
     const wardrobe = wardrobeOf(garments);
-    // A garment still being read (no category yet) can't combine, so it doesn't count; one in the
-    // laundry or lent out does (the wardrobe view above).
+    // An uncategorized garment (still being read) can't combine.
     if (wardrobe.filter((g) => g.category !== null).length < MIN_GARMENTS) {
       return reply('too_small', 200, { kind: 'too_small' } satisfies ForYouResponse);
     }
 
-    // NOTE: the season comes from the UTC date and the profile's stored latitude (northern without
-    // one): a city typed without coordinates isn't geocoded here, so a southern-hemisphere user who
-    // typed one gets northern seasons. Upgrade path: `getLocalWeather`'s geocoded latitude.
-    const season = seasonOf(new Date(now()).toISOString().slice(0, 10), profile?.city_lat ?? null);
+    // A city typed without coordinates is geocoded for its latitude, so a temperate city keeps its season.
+    const cityName = profile?.city_name ?? null;
+    const lat = profile?.city_lat ?? (cityName === null ? null : await geocodedLatitude(env, fetchFn, cityName));
+    const season = seasonOf(day, lat);
     const key = await cacheKey(wardrobe, profile, language, season);
     const row = await cacheRead(env, fetchFn, 'for_you_cache', userId, key);
     const stored = row === null ? null : fromCache(row.result);
     if (row !== null && stored !== null && cacheFresh(row, now(), FOR_YOU_TTL_MS)) return reply('cached', 200, stored);
 
-    if (!(await consumeQuota(env, fetchFn, userId, 'for_you', FOR_YOU_DAILY_LIMIT))) {
+    if (!(await consumeQuota(env, fetchFn, userId, 'for_you', day))) {
       const stale = await staleAnswer(deps, userId, stored, wardrobe);
       if (stale !== null) return reply('stale', 200, stale);
       return reply('over_quota', 429, { error: 'over_quota' });

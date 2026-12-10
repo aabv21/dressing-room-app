@@ -28,7 +28,6 @@ loadIntegrationEnv();
 
 const PASSWORD = 'Password123!';
 // A fixed path next to this file, never user input.
-// eslint-disable-next-line security/detect-non-literal-fs-filename
 const PHOTO = new Uint8Array(readFileSync(new URL('fixtures/garment.webp', import.meta.url)));
 
 let userId: string;
@@ -43,7 +42,7 @@ beforeAll(async () => {
 
   await uploadGarmentPhotoBytes(userId, garmentId, 'full', PHOTO, client);
   await uploadGarmentPhotoBytes(userId, garmentId, 'thumb', PHOTO, client);
-  await insertGarment(garmentId, userId, client);
+  await insertGarment(garmentId, userId, null, client);
 });
 
 afterAll(async () => {
@@ -61,9 +60,9 @@ afterAll(async () => {
 
 test('an uploaded and inserted garment is listed, newest first', async () => {
   const laterId = randomUUID();
-  await insertGarment(laterId, userId, client);
+  await insertGarment(laterId, userId, null, client);
   // A retried commit inserts the same id again: still one row.
-  await insertGarment(laterId, userId, client);
+  await insertGarment(laterId, userId, null, client);
 
   const garments = await listGarments(client);
 
@@ -72,7 +71,7 @@ test('an uploaded and inserted garment is listed, newest first', async () => {
 });
 
 test("inserting a garment owned by anyone but the session's user is rejected by RLS (42501)", async () => {
-  await expect(insertGarment(randomUUID(), randomUUID(), client)).rejects.toMatchObject({ code: '42501' });
+  await expect(insertGarment(randomUUID(), randomUUID(), null, client)).rejects.toMatchObject({ code: '42501' });
 });
 
 test('re-uploading a variant overwrites it (upsert) instead of failing', async () => {
@@ -148,4 +147,15 @@ test('deleteGarment leaves no row and both photos are gone', async () => {
 
   // A retry after a lost response finishes cleanly: missing objects and a missing row are fine.
   expect(await deleteGarment(userId, garmentId, client)).toEqual({ ok: true });
+});
+
+test('a garment from a store link is inserted with its price, currency, brand and notes, and a retried commit keeps one row', async () => {
+  const linkedId = randomUUID();
+  const details = { price: 129900, currency: 'COP', brand: 'Acme', notes: 'Linen shirt · Navy', attributes: null };
+  await insertGarment(linkedId, userId, details, client);
+  await insertGarment(linkedId, userId, details, client);
+
+  const { data, error } = await client.from('garments').select('id, price, currency, brand, notes, extraction_status').eq('id', linkedId);
+  expect(error).toBeNull();
+  expect(data).toEqual([{ id: linkedId, price: 129900, currency: 'COP', brand: 'Acme', notes: 'Linen shirt · Navy', extraction_status: 'pending' }]);
 });

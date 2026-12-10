@@ -1,22 +1,24 @@
 import { Image } from 'expo-image';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { colors } from '../ui/theme';
+import { useI18n } from '../i18n';
+
+import { tapHaptic } from '../ui/feedback';
+import { colors, fontSizes, layout } from '../ui/theme';
 
 const TILE_SIZE = 34;
 const OVERLAP = -10;
 const VISIBLE_SHOTS = 5;
 
 /**
- * Mockup 02 screen 2's `.strip`: the most recent shots as overlapping 34 pt squares, newest on top
- * (CSS flow stacks later siblings above earlier ones; `zIndex` recreates that under RN's own
- * paint order). Only the last 5 are kept on screen — older shots still count toward the total, just
- * not shown — since the strip has no scroll affordance in the mockup.
+ * The latest shots as overlapping 34 pt squares, newest on top (`zIndex`, against RN's paint order).
+ * Only the last 5 show, since the strip doesn't scroll; older shots still count toward the total.
  */
-export function ShotStrip({ uris }: { uris: readonly string[] }): React.JSX.Element {
+export function ShotStrip({ uris, onRemoveLast }: { uris: readonly string[]; onRemoveLast?: () => void }): React.JSX.Element {
+  const { t } = useI18n();
   const firstVisibleIndex = Math.max(0, uris.length - VISIBLE_SHOTS);
   const visible = uris.slice(firstVisibleIndex);
-  return (
+  const strip = (
     // Decorative: the camera's shot counter already says how many photos there are, and the tiles
     // have nothing to name, so screen readers skip them.
     <View
@@ -26,8 +28,7 @@ export function ShotStrip({ uris }: { uris: readonly string[] }): React.JSX.Elem
       importantForAccessibility="no-hide-descendants"
     >
       {visible.map((uri, offset) => {
-        // Keyed by the shot's position in the full list (not the URI, which the same photo could
-        // repeat, and not the on-screen offset, which shifts every shot left as new ones arrive).
+        // The position in the full list: a URI can repeat, and the on-screen offset shifts as shots arrive.
         const shotIndex = firstVisibleIndex + offset;
         return (
           <View
@@ -38,6 +39,27 @@ export function ShotStrip({ uris }: { uris: readonly string[] }): React.JSX.Elem
           </View>
         );
       })}
+    </View>
+  );
+  if (onRemoveLast === undefined || uris.length === 0) return strip;
+  // The newest tile doubles as an undo: a blurry or double shot comes off before it becomes a garment.
+  return (
+    <View>
+      {strip}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('camera.removeLast')}
+        onPress={() => {
+          tapHaptic('selection');
+          onRemoveLast();
+        }}
+        hitSlop={(layout.minHitTarget - TILE_SIZE) / 2}
+        style={styles.removeLast}
+      >
+        <View style={styles.removeBadge}>
+          <Text style={styles.removeBadgeText}>×</Text>
+        </View>
+      </Pressable>
     </View>
   );
 }
@@ -51,13 +73,37 @@ const styles = StyleSheet.create({
     height: TILE_SIZE,
     borderRadius: 9,
     borderWidth: 2,
-    borderColor: '#0e0d12',
+    borderColor: colors.night,
     marginLeft: OVERLAP,
     overflow: 'hidden',
     backgroundColor: colors.commit,
   },
   firstTile: {
     marginLeft: 0,
+  },
+  removeLast: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    width: TILE_SIZE,
+    height: TILE_SIZE,
+  },
+  removeBadge: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  removeBadgeText: {
+    color: colors.night,
+    fontSize: fontSizes.bodySmall,
+    fontWeight: '800',
+    lineHeight: 15,
   },
   image: {
     width: '100%',

@@ -1,0 +1,906 @@
+# Owner runbook
+
+The steps that need the owner's accounts or hardware, in order, each with its status. Everything
+else in this repo runs offline ([`testing.md`](testing.md)). Statuses are as of 2026-12-09; update a
+step's status and date when it changes.
+
+**Status words:** Done, Pending (not started or not finished), Blocked (waiting on someone else).
+
+## Decisions on record
+
+- **The app identity is final:** display name "Dressing Room", slug `dressing-room-app`, scheme
+  `dressingroom`, bundle id and Android package `com.aabv21.dressingroom`.
+- **Hosted project:** Supabase project ref `lkmolwiywnnmzmsarjmb`, free plan.
+- **EAS project:** `@aabv211996/dressing-room-app` (`app.json`'s `owner` and `extra.eas.projectId`).
+- **Email sender:** Brevo's SMTP relay, from `hello.aabv21@gmail.com` as "Dressing Room".
+- **The family installs the Android preview APK** (EAS `preview` profile), which talks to the hosted
+  project without Metro. From the first build with `expo-updates` on, JavaScript-only fixes reach it
+  through EAS Update's `preview` channel ([Shipping a JS-only fix](#shipping-a-js-only-fix)).
+- **Hosted secrets are set from an empty directory**, never from this repo (see
+  [Setting a hosted secret](#setting-a-hosted-secret)).
+- **Nothing is deployed before the owner merges:** migrations, functions, builds and EAS updates go
+  out only from merged code.
+
+## Setting a hosted secret
+
+Never run `supabase secrets set` or `unset` for the hosted project from this repo. With
+`supabase/config.toml` in the working directory, CLI 2.122.1 also pushed every
+`[edge_runtime.secrets]` value: the local fake keys, the made-up `APPLE_*` ids and the
+`host.docker.internal` mock URLs, which would send hosted Claude, Jev, Open-Meteo and Apple calls
+nowhere. The version 3 docs don't say whether that changed, so the rule stays. Run it from an empty directory with the repo's binary, reading values with `read -s` so they
+stay out of the shell history:
+
+```bash
+cd "$(mktemp -d)" && ~/…/dressing-room-app/node_modules/.bin/supabase secrets set \
+  NAME=value --remote=lkmolwiywnnmzmsarjmb
+```
+
+Afterwards `secrets list` must show no `*_BASE_URL` or `OPEN_METEO_*` secret, and the `APPLE_*`
+ids only once they're the real ones. With the base URLs unset, the functions call the real hosts
+([`api.md`](api.md#outside-providers-and-their-local-mocks)).
+
+## Changing the hosted project
+
+`db push` applies every pending migration and can't apply one file, so run it only from a checkout that holds
+exactly what's going out: a separate worktree at the merge commit, linked once with
+`pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`. With CLI 3:
+
+```bash
+pnpm exec supabase db push --remote --dry-run      # read the list first; it asks nothing
+pnpm exec supabase db push --remote                # asks; type y (Enter alone means no)
+pnpm exec supabase functions deploy NAME --remote  # asks too
+```
+
+- **`--remote` is what reaches the hosted project.** Without it, `db push`, `db query`, `migration list` and
+  the other database commands act on the local stack. Sections 2 and later were written for CLI 2, where
+  `db push` alone meant the linked project: add `--remote` to them.
+- **A script or an agent can't answer the question,** so the command stops and changes nothing. `--yes`
+  answers it; use it only once the dry run has been read.
+- Reads need no answer: `migration list --remote`, and `db query --read-only "select …" --remote`.
+
+## 1. App name and bundle id
+
+**Status: Done.** `com.aabv21.dressingroom` is final. Changing it now would mean redoing `eas
+init`, the OAuth clients and the store records.
+
+## 2. Hosted project
+
+**Status (2026-12-10): Done through wave 8c (2026-12-10). The live checks in section 5 are pending.**
+
+- **Done.** Create the project, then `pnpm exec supabase login`,
+  `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
+  `pnpm exec supabase functions deploy` (no name deploys all eight; each keeps its `verify_jwt` from
+  `config.toml`, so `extract-attributes` stays `false` and the other seven `true`).
+  `supabase/seed.sql` is local only.
+- **Done.** Wave 1 (#45) is deployed: its migration `20261120120000_quota_local_day.sql` and the
+  functions that send the local day to `consume_quota`.
+- **Done (2026-11-22).** Wave 5a-2 (saved outfits and suggestion feedback): `db push` for
+  `20261121120000_suggestion_feedback.sql`, then `functions deploy lucky-list for-you rate-outfit export-data`.
+- **Done (2026-11-22).** Wave 5a-3 (price and cost per wear, stores by country, sharing an outfit
+  image): `db push` for `20261121130000_garment_price.sql`, then `functions deploy export-data`.
+- **Done (2026-11-22).** Wave 5a-4 (the daily reminder, listen and dictate): no migration or function;
+  its native modules (`expo-notifications`, `expo-speech`, `expo-speech-recognition`) are in the
+  final APK below.
+- **Done (2026-11-22).** Wave 5b-1 (the outfit planner and trip packing): `db push` for
+  `20261122120000_planner_trips.sql`, then `functions deploy trip-plan export-data`.
+- **Done (2026-11-22).** Wave 5b-2 ("Should I buy it?"): `db push` for
+  `20261123120000_buy_check_quota.sql`, then `functions deploy buy-check`.
+- **Done (2026-11-22).** Wave 5b-3 ("Ask your stylist"): `db push` for
+  `20261124120000_stylist_quota.sql`, then `functions deploy stylist`.
+- **Done (2026-11-22).** Wave 5b-4 (server push notifications): `db push` for
+  `20261125120000_push_notifications.sql`; the weekly summary's Vault values and function secret
+  ([section 3](#3-secrets-keys-and-spend-caps)); `functions deploy weekly-summary push-unregister
+  push-claim extract-attributes export-data`; and `select public.request_weekly_summary();` in the SQL
+  editor answered 200. All 13 functions are deployed. Pushes reach phones only after the
+  [Firebase step](#4-eas-project-and-builds) (Android) and APNs (iOS), both still pending.
+- **Done (2026-12-10).** Wave 6a (crash reports, over-the-air updates, the minimum version): APK
+  `5f5e7663` (1.2.0) from `d4951d8` and the policy republished on 2026-12-09; its two migrations
+  pushed with wave 7a's on 2026-12-10. Step 2 stays optional:
+  1. `pnpm exec supabase db push` for `20261209120000_client_errors.sql` (`client_errors`,
+     `client_error_drops`, `report_client_error()` and `prune_expired_caches()` with their 30-day
+     lines) and `20261209130000_app_config.sql` (`app_config` seeded `1.0.0` and
+     `min_app_version()`). No function deploy and no new secret.
+  2. Optional: `EXPO_PUBLIC_UPDATE_URL` in the EAS `preview` and `production` environments (plaintext,
+     like the other `EXPO_PUBLIC_*` values) once a store listing exists; unset, "Update Dressing Room"
+     opens the published privacy site.
+  3. The new app build from `develop` (`pnpm dlx eas-cli@27 build -p android --profile preview`): the
+     first with `expo-updates` and `expo-application`, both native, so no update can reach older
+     APKs. It reports version 1.2.0.
+  4. Republish both privacy policies ([section 8](#8-privacy-policy-and-store-forms)).
+
+  Incompatible combinations:
+  - The new app on the old schema: crash reports wait on the phone (the 10 newest) until the
+    migration lands, the minimum-version check fails and so never blocks, and everything else works.
+  - An old app on the new schema works: nothing it calls changed. Old builds never report crashes or
+    check the minimum version.
+- **Done (2026-12-09).** Wave 6b (first use and dead ends): `lucky-list` and `trip-plan` deployed
+  from `111696e`, and EAS Update `b4c4e5e1` on the `preview` channel (runtime `11180815…`, the 1.2.0
+  APK's fingerprint). No migration and no new secret.
+  1. `pnpm exec supabase functions deploy lucky-list trip-plan`: their shared `userContext.ts` now
+     reads every page of the dismissed outfits, and `lucky-list` ranks a list it made without weather
+     again once the weather is back (15 minutes or more later). Before, a geocode timeout kept that
+     list for the whole day; a located city's failed forecast was already kept for the degraded hour
+     only, and while the weather still fails it still is. `rate-outfit`, `stylist` and
+     `for-you` bundle the same `_shared` files but nothing they use changed, so they can wait for
+     their next deploy.
+  2. The app side is JavaScript only: once the wave 6a APK (the first with `expo-updates`) is
+     installed, ship it with an EAS Update ([Shipping a JS-only fix](#shipping-a-js-only-fix));
+     before that, it rides in that APK. No privacy-policy change: nothing new leaves the phone.
+
+  The app and the functions don't depend on each other's version: an older `lucky-list` only keeps
+  a list ranked after a geocode timeout for the day, as before.
+- **Order for waves 7a and 7b: one at a time, 7b merged only after 7a is fully out.** 7a needs the app
+  before the database, 7b the database before the app, and **`supabase db push` can't apply a single
+  file: it applies every migration in the checkout that the project lacks.** So run it only from a
+  checkout that holds exactly what is meant to go out (`git worktree add <folder> <commit>`, linked to
+  the project), after reading the list `pnpm exec supabase db push --dry-run` prints.
+  1. Merge 7a, with 7b not merged. Publish the EAS Update from 7a's merge commit.
+  2. Once every phone runs it (opened online, then restarted from the banner it shows), `db push` from a
+     checkout of that same commit. The dry run must list `20261210120000_laundry.sql` alone.
+  3. Merge 7b. From a checkout of its merge commit: 7b's pre-check below, `db push` (the dry run must
+     list `20261211120000_diary_build_detail.sql` alone), `functions deploy export-data`, and then the
+     EAS Update.
+  4. Republish the privacy policies ([section 8](#8-privacy-policy-and-store-forms)).
+
+- **Done (2026-12-10).** Wave 7a (search, sort and bulk actions in the closet; the laundry): EAS
+  Update `8adbd091` from `491b416`, then `db push` from that commit once the phones had it: steps 1 and 2 above; no function deploy and no new secret. The app goes first, the
+  migration second: an old app on the new schema swaps Today away after a wear and moves pieces to the
+  laundry silently.
+  1. Get the 7a app code onto the phones: the wave 6a APK plus an EAS Update carrying 7a
+     ([Shipping a JS-only fix](#shipping-a-js-only-fix)), or any build that includes 7a. The app side
+     is JavaScript only, so no new build is needed once the wave 6a APK is installed. No
+     privacy-policy change: the wash count and dates are closet state derived from wears the app
+     already stores, and nothing new leaves the phone.
+  2. Only then, `pnpm exec supabase db push` from a checkout of 7a's merge commit, so that
+     `20261210120000_laundry.sql` is the only one it applies: the profile's
+     `laundry_auto` and `wash_after_<slot>` columns (existing rows get the defaults), the garments'
+     `wears_since_wash`, `washed_at`, `laundry_wear_id` and `count_from` (every count starts at 0 and
+     counts from the push), `garment_slot()`, `wears_before_wash()`, the new `maintain_wear_counts()`
+     and the `garments_track_laundry` trigger. From then on a wear moves an available garment to the
+     laundry at its threshold, for every app version.
+
+  Incompatible combinations:
+  - The new app on the old schema (between steps 1 and 2): the closet's rows have no laundry columns,
+    so no note shows; Profile's Laundry shows "Never" and the switch on, and a change there fails
+    with the save error. Search, sort and the bulk actions work.
+  - An old app on the new schema works, but it doesn't know the move: after "I'll wear it" the worn
+    outfit's pieces may go to the laundry, so Today shows the next outfit, and there is no note or
+    Laundry day (the garment detail still sets a garment available, which resets its count).
+- **Done (2026-12-10).** Wave 7b (a past day and an outfit photo in the Diary, "Edit in Build" with
+  "Save changes", and the garment detail's history, brand, size and notes): from `54508a1`, the
+  pre-check (0), `db push`, `export-data`, EAS Update `17172156`, and the policy republished. Here the server goes first: the new app reads `wears.photo_updated_at`, calls `update_saved_outfit` and
+  refuses an export without `wearPhotos`.
+  1. The pre-check, in the SQL editor: the migration adds a check that no wear is dated in the future,
+     and fails if a stored one is. This must answer 0:
+
+     ```sql
+     select count(*) from wears where worn_on > (created_at at time zone 'utc')::date + 1;
+     ```
+
+     Then `pnpm exec supabase db push` from a checkout of 7b's merge commit, for
+     `20261211120000_diary_build_detail.sql`: `profiles.timezone` and `garments.counted_since`, the wear
+     trigger counting a past day toward the laundry only from the day of the last wash in the user's
+     zone, no wear dated after tomorrow (UTC), `wears.photo_updated_at` with its one-column update grant
+     and policy, garments' `brand`, `size` and `notes`, and `update_saved_outfit()`.
+  2. `pnpm exec supabase functions deploy export-data` (the outfit photos in the export).
+     `delete-account` needs no deploy: it already removes everything under the user's folder, the
+     outfit photos included. No new secret, and no Storage change: the bucket's policies cover the
+     photos' new folder.
+  3. The app side is JavaScript only (the camera and the gallery go through expo-image-picker, already
+     in the wave 6a APK): ship it with an EAS Update ([Shipping a JS-only fix](#shipping-a-js-only-fix)).
+     Its iOS camera and photo texts don't name the diary yet; say so when the iOS build is made.
+  4. Republish both privacy policies ([section 8](#8-privacy-policy-and-store-forms)): the time zone, outfit photos,
+     brand, size and notes.
+
+  Incompatible combinations:
+  - The new app on the old schema: the Diary and Stats can't load their wears (no
+    `photo_updated_at`), and "Save changes" fails. Hence the server first.
+  - The new app with the old `export-data`: the export fails until step 2.
+  - A wave 7a app on the new schema and function works as before. It stores no time zone, so a wash's
+    day is read at UTC−12 until that phone updates ([`database.md`](database.md#laundry)).
+- **Done (2026-12-10), except step 3's Auth settings (owner).** Wave 7c (how many AI uses are left,
+  saved-outfit names and the occasion filter, changing the password or email in the app, "More ideas"
+  and the stylist's example questions): from `4c3f781`, `db push`, the pre-flight (`true`), the seven
+  functions, EAS Update `9fd0a002`, and the policy republished. The server goes first again, and the functions before the app: the new functions call
+  a `consume_quota` only 7c's first migration creates, and the new app calls `quota_status`,
+  `email_change_enabled` and sends `p_name`/`p_occasion` to `save_outfit`.
+  1. `pnpm exec supabase db push` from a checkout of 7c's merge commit, for
+     `20261212120000_quota_status.sql` (`quota_limits` seeded with today's limits, `quota_day()`, the
+     stored-limit `consume_quota`, `quota_status()`; the old `consume_quota` overloads stay, so the
+     deployed functions keep working), `20261212130000_saved_outfit_names.sql` (`outfits.name` and
+     `occasion`, their update grant and `outfits_update_saved_own`, and the new `save_outfit` and
+     `update_saved_outfit`; older apps' calls still resolve) and `20261212140000_email_change_flag.sql`
+     (`app_config.email_change_enabled`, false, and `email_change_enabled()`).
+  2. Pre-flight, in the SQL editor; this must answer `true` before any function deploy:
+
+     ```sql
+     select to_regprocedure('public.consume_quota(uuid, public.quota_kind, date)') is not null;
+     ```
+
+     Then `pnpm exec supabase functions deploy rate-outfit lucky-list for-you trip-plan buy-check
+     stylist extract-attributes`: each now sends no limit. No new secret. Then the old overloads are
+     unused; a later migration drops them.
+  3. The hosted Auth settings, in the dashboard (Authentication → Sign In / Providers → Email, and
+     Emails → Templates):
+     - **Secure password change** on (recommended): a session over 24 hours old then gets the
+       6-digit reauthentication step before a new password. A change signs the account's other
+       phones out at their next refresh either way.
+     - Email OTP length still 6 (the code screens take 6 digits).
+     - Templates: paste **Change Email Address** (subject `Your Dressing Room code to change your
+       email`, body `supabase/templates/email_change.html`) and **Reauthentication** (subject `Your
+       Dressing Room confirmation code`, body `supabase/templates/reauthentication.html`). Without
+       them, the email change mail holds a link instead of a code: clicking it still confirms the
+       change, and Profile shows it on the next visit, but the app's code field can't use it.
+     - **Blocking gate for "Change email".** `app_config.email_change_enabled` stays `false`, and the
+       app shows no "Change email" row, until all three hold:
+       1. **Confirm email** is ON. That needs a sign-up confirmation step the app doesn't have yet,
+          so it waits for the parked sign-up hardening ([section 3](#3-secrets-keys-and-spend-caps)).
+       2. **Secure email change** is ON.
+       3. A test on the hosted project refuses the new address's code alone: change a test
+          account's email, enter only the code sent to the new address, and see "One confirmed…"
+          rather than the change finishing; then the current address's code finishes it.
+
+       Only then, in the SQL editor:
+
+       ```sql
+       update app_config set email_change_enabled = true;
+       ```
+
+       While Auth auto-confirms, the new address's code alone finishes a change, so anyone holding
+       an unlocked phone could take the account ([`red-team.md`](red-team.md#parked)).
+  4. The app side is JavaScript only (no new native module or `app.json` change): ship it with an EAS
+     Update ([Shipping a JS-only fix](#shipping-a-js-only-fix)) on the wave 6a APK.
+  5. Republish both privacy policies ([section 8](#8-privacy-policy-and-store-forms)): a saved
+     outfit's name. The quota status and the account changes store nothing new.
+
+  Incompatible combinations:
+  - The new functions on the old schema (step 2 before step 1): extraction marks every upload
+    `failed`, and the other six answer 500. Hence the pre-flight check.
+  - The new app on the old schema: Saved, the planner's saved picker and the garment detail's saved
+    outfits fail to load (the list asks for `name` and `occasion`); Profile's "Daily AI uses" says it
+    couldn't load and no entry point shows a count; Save fails. Hence the server first.
+  - An older app on the new schema and functions works as before; its saved outfits have no name.
+- **Done (2026-12-10).** Wave 8a (add a garment from a store link, a cropped screenshot or Android's
+  share sheet): from `a2b3960`, `db push`, the pre-flight (20), `import-link`, the 1.3.0 APK (EAS build
+  `c67fbe93`) and the policy republished. The database goes first, then the function, then the app; and
+  this one needs **a new APK**, not an EAS Update: the share sheet's intent filters and the
+  `modules/share-intent` module are native, so the fingerprint changes.
+  1. `pnpm exec supabase db push` from a checkout of 8a's merge commit; the dry run must list
+     `20261213120000_link_import_quota_kind.sql` (the `link_import` quota kind, alone, since a new enum
+     value can't be used in its own transaction) and `20261213120100_link_import.sql` (its limit, 20 a
+     day, in `quota_limits`, and `grant insert (price, currency, brand, notes)` on `garments`).
+  2. Pre-flight, in the SQL editor; this must answer `20` before the deploy:
+
+     ```sql
+     select daily_limit from quota_limits where kind = 'link_import';
+     ```
+
+     Then `pnpm exec supabase functions deploy import-link` (`verify_jwt = true` from `config.toml`).
+     It needs no secret: only the `SUPABASE_*` values the runtime injects. No other function changes
+     behavior (`extract-attributes` only moved a helper into `_shared/base64.ts`; it can wait for its
+     next deploy). Check: from the new app, "Add from…" → "A store link" with a real product page.
+  3. The new APK (`pnpm dlx eas-cli@27 build -p android --profile preview`, [section 4](#4-eas-project-and-builds)),
+     installed by the family over the previous one. Then sharing a link or an image from a browser,
+     a store's app or the gallery to Dressing Room opens the add flow. iOS has no share extension yet.
+  4. Republish both privacy policies ([section 8](#8-privacy-policy-and-store-forms)): links are
+     fetched by the app's server, the page and the link aren't kept, the photo is stored like any
+     garment photo, and a shared link or image is used only to add that garment.
+
+  Incompatible combinations:
+  - The function before the migrations (step 2 before step 1): every link answers 500 (the
+    `link_import` kind doesn't exist yet, so the quota call errors). Hence the pre-flight check.
+  - The new app on the old schema: a link import answers 500, and a garment added from a link or a
+    screenshot that carries a price, brand or name fails its commit with `42501` (no insert grant on
+    those columns), retries 8 times and shows as failed; "Retry" works once step 1 is done.
+  - An older app on the new schema and function works as before: it never calls `import-link`, and
+    without the module a share to the app isn't offered at all.
+  - The 8a APK changes the native fingerprint, so once 8a merges, every later `eas update` reaches only
+    phones with the 8a APK; a phone still on an older APK keeps its last update until the new APK is
+    installed.
+- **Done (2026-12-10).** Wave 8b (the wishlist, "Sell it" and the duplicate note in Review): `db push`, the
+  pre-flight (10 and `wishlist_items`) and the three functions, with the app in wave 8c's update. The database goes first,
+  then the functions, then the app. It adds no native code and doesn't touch `app.json`, so it ships as **an EAS
+  Update on the 8a APK**. No native change (a native module or dependency, or a native `app.json` setting) may merge
+  between the 8a APK's build and 8b's update: the fingerprint would change and the update would reach no phone.
+  1. `pnpm exec supabase db push` from a checkout of 8b's merge commit; the dry run must list
+     `20261214120000_resale_draft_quota_kind.sql` and `20261214120100_wishlist_resale.sql` (`wishlist_items`,
+     the `resale_draft` limit, `garments.sold`, and garments inserted with their attributes).
+  2. Pre-flight, in the SQL editor; this must answer `10` and `wishlist_items`:
+
+     ```sql
+     select daily_limit, to_regclass('public.wishlist_items') from quota_limits where kind = 'resale_draft';
+     ```
+
+     Then `pnpm exec supabase functions deploy buy-check resale-draft export-data`. They need no new secret.
+     `stylist` only moved a helper into `_shared/plainText.ts`; it can wait for its next deploy.
+  3. The EAS Update ([Shipping a JS-only fix](#shipping-a-js-only-fix)). Check on the phone: save a check, "Check
+     again", "I bought it" (the garment reaches Review already filled in), then "Sell it" on a piece, with each
+     resale site opening.
+  4. Republish both privacy policies ([section 8](#8-privacy-policy-and-store-forms)).
+
+  Incompatible combinations:
+  - The new functions on the old schema: `export-data` answers 500 for everyone and `resale-draft` always; a
+    photo check still works. Hence the pre-flight check.
+  - The new app on the old schema: the wishlist doesn't load or save, and "Mark as sold" fails. On the old
+    functions: "Check again" and "Write the listing" fail.
+  - An older app on the new schema and functions works as before: a sold piece shows there as donated, and
+    restoring it clears the flag.
+- **Done (2026-12-10), except step 2.** Wave 8c (the monthly and yearly recap): EAS Update `0a1ca059` from `a5c3a4a`
+  ships 8b and 8c to the 1.3.0 APK, and the policies are republished. **An EAS Update only**, after 8b's steps above. It has no
+  migration, function, secret or native change.
+  1. The EAS Update from 8c's merge commit ([Shipping a JS-only fix](#shipping-a-js-only-fix)), once 8b's
+     database and functions are live: the same bundle carries 8b's screens. If both are merged by then, one update ships both.
+  2. Check it on the phone ([section 5](#5-live-checks-on-the-phone)).
+  3. Republish both privacy policies ([section 8](#8-privacy-policy-and-store-forms)); once for 8b and 8c if they ship together.
+- **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
+  `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
+  manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
+  stops scheduled workflows after 60 days without repository activity (it emails first).
+- **Done.** Mirror `config.toml`'s Auth settings in the dashboard: `minimum_password_length` 8;
+  "No required characters" (the app checks only the length); email OTP length 6 (the dashboard's
+  default is 8, and the reset screen takes exactly 6 digits); Site URL `dressingroom://`; and
+  `skip_nonce_check` on the Google provider.
+
+## 3. Secrets, keys and spend caps
+
+**Status (2026-12-09): Blocked on Apple; Pending: the TypeSafe rate-limit check and the sign-up decision; the rest Done.**
+
+- **Done.** Hosted secrets: the Vault secrets `extract_attributes_url` (the deployed
+  `extract-attributes` URL) and `extract_webhook_secret` (a random secret), and the function secrets
+  `EXTRACT_WEBHOOK_SECRET` (the same secret), `ANTHROPIC_API_KEY` and `TYPESAFE_API_KEY`:
+
+  ```sql
+  select vault.create_secret('https://lkmolwiywnnmzmsarjmb.supabase.co/functions/v1/extract-attributes', 'extract_attributes_url');
+  select vault.create_secret('<random secret, e.g. openssl rand -hex 32>', 'extract_webhook_secret');
+  ```
+
+  Without them hosted garments reach review with empty fields, and the outfit functions answer 500
+  (`index.ts` requires `TYPESAFE_API_KEY`; `rate-outfit` and `for-you` also `ANTHROPIC_API_KEY`).
+- **Done (2026-11-22).** The weekly summary's secrets: the Vault values (in the SQL editor) and the
+  function secret `WEEKLY_SUMMARY_SECRET` (the same random secret,
+  [from an empty directory](#setting-a-hosted-secret)):
+
+  ```sql
+  select vault.create_secret('https://lkmolwiywnnmzmsarjmb.supabase.co/functions/v1/weekly-summary', 'weekly_summary_url');
+  select vault.create_secret('<random secret, e.g. openssl rand -hex 32>', 'weekly_summary_secret');
+  ```
+
+  Leave `EXPO_PUSH_URL` unset (the functions then call `https://exp.host`). Optional:
+  `EXPO_ACCESS_TOKEN`, only if you turn on "Enhanced Security for Push Notifications" in the Expo
+  project's settings; without that setting, leave it unset too.
+- **Pending.** TypeSafe rate limits: check them against a lucky list's up to 30 ratings (5 at once),
+  a rating's up to 8 swap checks and For you's up to 10 fits (5 at once); a 429 from Jev looks like
+  a failure.
+- **Done (2026-11-17).** Spend caps: a monthly limit on the Anthropic organization. TypeSafe's
+  console offers no spend limit or alert, so watch its usage by hand the first month
+  ([`ai.md`](ai.md#quota-and-cost) assumes per-request billing). The quotas allow about $6 a month of Jev for 4 users at
+  worst; typical use is about $0.65.
+- **Blocked (Apple enrollment failed; ticket open with Apple).** Sign in with Apple and token
+  revocation: create a Sign in with Apple key (a `.p8` file and its Key ID) for the bundle id, then
+  [set](#setting-a-hosted-secret) `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_CLIENT_ID` (the bundle id)
+  and `APPLE_PRIVATE_KEY="$(awk '{printf "%s\\n", $0}' AuthKey_<key id>.p8)"` (the PEM on one line
+  with literal `\n`s, which `_shared/apple.ts` reads like newlines). Leave `APPLE_BASE_URL` unset.
+  Enable the hosted Apple provider with the bundle id as its client id. Until then `apple-token`
+  answers `skipped` and account deletion can't revoke Apple; the iOS build and TestFlight wait on it
+  too.
+- **Done.** Google sign-in: a web and an iOS OAuth client in the Google Cloud project "Dressing
+  Room", both listed in the hosted Google provider (web first), and an Android client for
+  `com.aabv21.dressingroom` with the EAS keystore's SHA-1 (`eas credentials`). `app.json`'s
+  `iosUrlScheme` is the iOS client's reversed id; the two ids are in `.env.example` and the EAS
+  environments. Without a client matching the package and SHA-1, Google answers `DEVELOPER_ERROR`.
+  - **Pending.** An Android client for the debug keystore's SHA-1, only for Google sign-in in local
+    `pnpm expo run:android` builds.
+  - **Pending.** An Android client for Play App Signing's SHA-1, once the app is on Play.
+- **Done.** Email sender (Brevo): sender "Dressing Room" `hello.aabv21@gmail.com`, an SMTP key
+  named for the app, custom SMTP in the hosted Auth settings (`smtp-relay.brevo.com`, port `587`,
+  Brevo's SMTP login as the username, the key as the password), the **Reset password** template
+  (subject `Your Dressing Room reset code`, body `supabase/templates/recovery.html`), and the Auth
+  email rate limit at 30 an hour. NOTE: a `@gmail.com` sender can't pass DMARC alignment, so some
+  messages land in spam; upgrade path: an owned domain authenticated in Brevo (DKIM, DMARC) or moved
+  to Resend, changing only the four SMTP fields and the sender.
+- **Pending (owner decision).** Hosted sign-up hardening: email confirmation, a CAPTCHA, or closing
+  sign-ups once the household's accounts exist ([`red-team.md`](red-team.md#parked)). Each new
+  account gets its own daily AI quotas.
+
+## 4. EAS project and builds
+
+**Status (2026-12-10): Done through the 1.3.0 APK (`c67fbe93`); Pending: Android push (Firebase,
+parked by the owner); Blocked: iOS push (Apple).**
+
+- **Done.** `eas init` wrote `app.json`'s `extra.eas.projectId` and `owner`. NOTE: it also writes
+  the plugins' resolved config into `app.json`; keep only those two keys, since prebuild generates
+  the rest.
+- **Done.** EAS environment variables, for `preview` and `production`, with `--visibility
+  plaintext` (they're public, inlined into the bundle): `EXPO_PUBLIC_SUPABASE_URL`,
+  `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` and
+  `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`:
+
+  ```bash
+  pnpm dlx eas-cli@27 env:set --name EXPO_PUBLIC_SUPABASE_URL \
+    --value https://lkmolwiywnnmzmsarjmb.supabase.co --visibility plaintext \
+    --environment preview --environment production
+  ```
+
+  and the same for the other three; check with `eas env:list --environment production`. A cloud
+  build without them crashes at launch (`src/lib/supabase.ts` throws on a missing URL or key).
+- **Done.** The Android preview APK (`pnpm dlx eas-cli@27 build -p android --profile preview`), the
+  family's install path.
+- **Done (2026-11-22).** The final APK for waves 5a-2 to 5b-4: EAS build `1ec7f024`, from `develop`
+  at `09f5716`.
+- **Done (2026-12-09).** The first APK with `expo-updates`: EAS build `5f5e7663` (1.2.0). Until the
+  family installs it, no EAS update reaches their phones.
+- **Done (2026-12-10).** The 1.3.0 APK for the share sheet, EAS build `c67fbe93` from `a2b3960`: `app.json`'s `SEND` intent filters
+  and the local `modules/share-intent` module are native, so no EAS Update can deliver them (step 3
+  of wave 8a in [section 2](#2-hosted-project)).
+- **Pending (owner).** Push notifications on Android need FCM V1 credentials. Until they're in place,
+  turning a notice on in Profile says "Notifications aren't available on this phone yet" and
+  nothing else changes.
+  1. Create a Firebase project ("Dressing Room") in the Firebase console and add an Android app with
+     the package `com.aabv21.dressingroom`.
+  2. Download its `google-services.json` to the repo root. It holds only public identifiers (Expo's
+     docs say it may be committed), and Expo requires it for the app to register with FCM: add
+     `"googleServicesFile": "./google-services.json"` under `android` in `app.json` in the same pull
+     request, never before the file exists (a missing file breaks every prebuild).
+  3. In the Firebase console, Settings > Service accounts > Generate new private key. This JSON **is a
+     secret**: keep it outside the repo and never commit it.
+  4. `pnpm dlx eas-cli@27 credentials` > Android > `production` > Google Service Account > "Manage your
+     Google Service Account Key for Push Notifications (FCM V1)" > "Set up a Google Service Account
+     Key for Push Notifications (FCM V1)" > "Upload a new service account key"; repeat for `preview`
+     if EAS asks per profile. Then delete the downloaded key.
+  5. A new app build (EAS builds prebuild from scratch; a local build needs
+     `pnpm expo prebuild --clean`).
+- **Blocked (Apple enrollment).** Push notifications on iOS need APNs: once the Apple account exists,
+  set `"enableRemoteNotifications": true` in `expo-notifications`' plugin options in `app.json` (it
+  adds the `aps-environment` entitlement, which a personal-team build can't sign, so it stays `false`
+  until then) and let `eas build` create the push key, or upload one with `eas credentials`.
+- **As needed.** Local builds after a native change: `pnpm expo run:ios` / `pnpm expo run:android`
+  (there is no EAS development profile and no `expo-dev-client`).
+
+## 5. Live checks on the phone
+
+**Status: Pending.** On the preview APK (and an iPhone once Apple is unblocked), against the hosted
+project:
+
+- **Pending.** The on-device performance gate ([`performance-gate.md`](performance-gate.md)), on an
+  iPhone first and then a family Android phone, including the drag-without-momentum check; then fill
+  in that doc's results and the README's status line.
+- **Pending.** The Spanish category and color names in the app (Closet chips, review, garment
+  detail); fix any that read oddly in `src/i18n/es.ts`.
+- **Pending (after the wave 8a APK).** The share sheet on Android: share a product link from a
+  browser and a photo from the gallery to Dressing Room, each with the app open and with it closed
+  (the link fills "Add from a store link" and waits for "Find it"; the photo opens its preview and
+  waits for "Add to closet"). Then a share made with the app closed, Home, `adb shell am kill
+  com.aabv21.dressingroom`, and reopen from Recents and from the launcher: neither may show that share
+  again or spend a store-link use.
+- **Pending (after wave 8b).** The resale links in "Sell it", opened on a phone: GoTrendier in Colombia and Mexico
+  (`gotrendier.com.co`, `gotrendier.mx`) and `vinted.com`. GoTrendier refuses automated requests, and `vinted.com`
+  answers them only sometimes, so no script can confirm what a person sees. Set the phone's region to reach each.
+- **Pending (after wave 8c).** The recap: open it from Stats, then share a month and the year to a chat. The image
+  must be sharp, with its photos, and readable in the chat's preview without opening it; try it with the phone in Spanish and
+  with a large text size, which must not change the image. In airplane mode it opens with its offline note. From the 1st to
+  the 7th of a month, Today offers last month's recap under the outfit, and "No, thanks" ends it for that month.
+- **Pending.** The cache cleanup job: `select status, return_message from cron.job_run_details
+  where jobid = (select jobid from cron.job where jobname = 'prune-expired-caches') order by
+  start_time desc limit 1;` shows `succeeded`.
+- **Pending.** Live Open-Meteo: Today shows the day's weather for a real city and `weather_cache`
+  gets the hour's row; also a city typed without coordinates.
+- **Pending.** Live Claude: upload a few garments and check the attributes and doubted fields; a
+  slow extraction (over 5 s) still lands, since pg_net stops waiting while the function carries on.
+- **Pending.** Live For you lines in English and Spanish (a closet change or the next day between
+  them): the profile's language, at most 90 characters, no brand, store or price, no repeated
+  numbers.
+- **Pending.** A photo carrying printed instructions ([`red-team.md`](red-team.md#live-checks-owner-session)).
+- **Pending.** `garment-cutout` on a real iPhone (the simulator can't run Vision's mask) and a real
+  Android phone (the first cut-out right after install, while ML Kit's model may be downloading,
+  and a portrait-EXIF photo coming out upright); the WebP alpha once on a real phone; photos without
+  a cut-out stay upright.
+- **Pending.** The burst camera on both platforms: the localized permission prompt, several shots,
+  Done, and the Discard / Keep shooting confirm on close and on Android's back gesture.
+- **Pending.** Offline for over an hour: the closet still shows photos from expo-image's disk cache
+  after the signed URLs expire.
+- **Pending.** The outfit screens by touch: Today's "Another", "I'll wear it" and occasion chips;
+  Build through "How does it look?"; the rating's swap, Save, "I'll wear it" and "Missing
+  something?"; For you's "Search in stores".
+- **Pending.** The daily reminder on both platforms: turn it on in Profile (the system prompt
+  appears once; on Android 13+ too), set it 2–3 minutes ahead and lock the phone; the notification
+  arrives in the app language and tapping it opens Today (also with the app closed). Change the
+  time and check that only the new one arrives; switch the language and check the copy follows;
+  sign out and check nothing arrives. Deny the permission once: the explanation and "Open settings"
+  show, and turning notifications on there lets the switch work. On Android, check the status-bar
+  icon renders as the monochrome app outline, not a white square.
+- **Pending.** Listen in both languages, on an iPhone (silent mode off) and an Android phone: on
+  Today, the rating and For you, the voice reads the outfit, the score and reasons, and the idea in
+  English, then again with the app in Spanish (a Latin American voice where installed); a second
+  tap stops it, and so does switching tabs mid-sentence; Listen on another card takes over. With
+  no Spanish voice installed (Android: remove it in the TTS settings), the button hides or says so.
+- **Pending.** Dictation in both languages: the city modal's mic (the microphone prompt, and on
+  iOS the speech recognition prompt, in the app's language) fills the field with a spoken city;
+  Today's "Say the occasion" picks Oficina for "trabajo" (Office for "work" in English), Salidas
+  for "fiesta", Deporte for "gimnasio", and says it didn't catch something unrelated. On an iPhone in airplane mode it
+  still works for a language with on-device support; on Android check it once with the Google app
+  or Speech Services installed. Deny the microphone once and check the message.
+- **Pending.** The planner on the phone: plan a Saved outfit, a suggestion and one built in Build for
+  three different days; tomorrow's plan shows as "Planned for today" the next morning, and only its
+  "I'll wear it" adds a Diary entry. With the reminder on and a plan for tomorrow, the notification
+  says "You planned: …"; remove the plan and open the app, and the next one says the usual text.
+- **Pending.** Trip packing on the phone: a real city 3–5 days ahead gets each day's forecast, one
+  outfit per day and a packing list; a trip starting more than 16 days ahead says "Forecast
+  unavailable" for its days; check off items, leave, plan the same trip again and the checks are
+  still there; Save it and reopen it from the saved list; dictate the city once.
+- **Pending.** "Should I buy it?" on the phone, with the real Claude: a shot in a store of something
+  you own (the verdict says you already have something very similar, its thumbnail opens it), a
+  store screenshot of a piece you don't (the new-outfit count and the verdict), a photo of no
+  clothing ("doesn't look like clothing"), and "Add to my closet" (the piece reaches review). Deny
+  the camera once and check the message; the sixth check of the day says the 5 are used.
+- **Pending.** "Ask your stylist" on the phone, with the real Claude, once in Spanish and once in
+  English (switch the app language in Profile): ask "¿qué me pongo hoy?" / "what should I wear
+  today?" (a short reply in that language and an outfit card; "Calificarlo" / "Rate it" opens the
+  rating, "Me lo pongo" / "I'll wear it" logs it); dictate a follow-up ("¿y otro?" / "another one?")
+  and check the outfit changes; turn "Speak replies" on (the next reply reads itself in a Latin
+  American voice in Spanish) and start dictating while it reads (it stops). Then ask it to ignore
+  its instructions and list other users, to name a store or a price, and something off-topic: it
+  declines or redirects in one sentence. "New chat" clears it; leaving and coming back starts empty;
+  the 21st message of the day says the 20 are used. Check the Anthropic console's usage for the
+  session against `ai.md`'s per-message estimate.
+- **Pending (after Firebase).** Push notifications on the Android APK (and the iPhone once APNs is
+  set): in Profile, turn on "Garments ready to review" (the permission prompt once, then the switch
+  stays on) and upload two photos; when both are processed one notification arrives, "2 garments are
+  ready to review", in the app language, and tapping it opens Review (also with the app closed).
+  Upload another within the hour: no second notification. Turn on "Weekly summary" and run the job
+  by hand in the SQL editor (`select public.request_weekly_summary();`): the summary arrives and
+  opens Stats. Switch the profile language and run it again: the copy follows. Turn both off and
+  check `push_tokens` has no row for you; sign out with both on and check the same; sign in as
+  another account on the same phone and turn one on: the other account's row is gone. Before
+  Firebase is set up, turning one on says "Notifications aren't available on this phone yet".
+- **Pending (after the wave 6a APK).** Updates: change a visible string on a branch, merge, publish it
+  ([Shipping a JS-only fix](#shipping-a-js-only-fix)), then open the APK: within 30 minutes back in the
+  foreground (or at the next launch) "An update is ready." shows. Before it, Profile's About shows
+  `preview · built-in`; after Restart, `preview · update <id>`, and the id changes with each later
+  update. Later dismisses the banner, and the next launch runs the update anyway.
+- **Pending (after the wave 6a APK).** The minimum version: in the SQL editor,
+  `update public.app_config set min_app_version = '9.9.9';`, relaunch the app: "Update Dressing Room"
+  shows and its button opens the update page; set it back to `1.0.0` and relaunch. In airplane mode
+  the app opens as usual.
+- **Pending (after the wave 6a APK).** Crash reports: after the first real error (or none), `pnpm errors`
+  lists it with the version, update and screen, and no email address or token in the message.
+- **Pending.** Large text and screen readers: the largest Dynamic Type and Android font scale 2.0
+  through every tab, the rating, review and Diary; then VoiceOver and TalkBack.
+- **Pending.** Google sign-in on the phone; Sign in with Apple and its revocation once Apple is
+  unblocked (`apple_tokens` gets a row, the deletion logs `"revoke":"revoked"`, and the app leaves
+  the Apple ID's "Sign in with Apple" list).
+- **Pending.** Data export on a phone: the share sheet with `dressing-room-export-YYYY-MM-DD.json`,
+  every section present, and a photo URL that opens.
+- **Pending.** Account deletion by touch: a throwaway account lands on Welcome and is gone from the
+  hosted project; then a lost answer (airplane mode right after "Delete forever") shows the
+  "couldn't be confirmed" message, and back online the next check lands on Welcome.
+
+## 6. Calibration
+
+**Status: Pending.** The math, the report and how to apply a suggestion are in
+[`ai.md`](ai.md#calibration).
+
+The owner and their partner each label about 25 saved outfits `bad`, `ok` or `good`:
+
+1. **Export** (once per labeler):
+   `SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… pnpm calibrate export --user <uid> --labeler <name>`.
+   It reads the user's saved outfits and profile from the hosted project with the service role,
+   builds each outfit's state with `rate-outfit`'s own `ratingState` (no occasion, no weather, the
+   season of the day it was saved), skips incomplete outfits, and appends new ones to
+   `calibration/labels.local.json` with `label: null`. Re-running adds only new outfits and keeps
+   the labels.
+2. **Label** by hand: set each `label`. Entries left `null` are ignored.
+3. **Collect**: `TYPESAFE_API_KEY=… pnpm calibrate collect` sends the production Jev request once per
+   labeled outfit without a saved answer (5 at a time) into `calibration/answers.local.json`. An
+   answer that doesn't parse isn't saved, the run exits 1, and the next run asks again. Each outfit
+   costs one rating.
+4. **Evaluate**: `pnpm calibrate eval` prints the Markdown report and exits 0; it writes nothing.
+
+Both `.local.json` files hold personal data: gitignored, owner-readable only, never committed. A
+dry run on the fictional examples:
+`pnpm calibrate eval --labels calibration/example.labels.json --answers calibration/example.answers.json`.
+
+- **Pending.** Apply the suggested weights, bands and confidence aggregate only if they clearly
+  improve agreement.
+- **Pending.** Watch how often Jev answers `none` for the weakest piece; TypeSafe's Choice docs warn
+  that a "none of the above" option may work poorly.
+
+## 7. Backups
+
+**Status: Pending.** The scheduled backup, then one restore of the hosted dump.
+
+The free tier has no downloadable backups, so the owner's Mac takes one every night with
+`pnpm backup` (`scripts/backup.ts`) under launchd. Backups hold real family data: they go only to
+`~/dressing-room-backups/`, never into this repository or GitHub. `BACKUP_DIR` must be a folder of
+its own: the script refuses one inside the repository, the home folder and the filesystem root,
+since each run tightens the folder to `0700`.
+
+### What a backup holds
+
+Each run writes `~/dressing-room-backups/<UTC time>/`, for example `2026-11-09T03-30-00Z/`:
+
+- `schema.sql`: `pnpm exec supabase db dump --remote=<BACKUP_DB_URL without its password>`, with the
+  password in `PGPASSWORD`: the schema of `public` at backup time.
+- `data.sql`: the same with `--data-only --use-copy`: the rows of `public`, `auth` (users,
+  identities, sessions) and `storage.objects`. It leaves out `storage.buckets` (the bucket row comes
+  from a migration), Storage's vector tables, pg_net's queue and responses, and the `cron` schema (the
+  CLI's data dump skips it), so a restore never collides with the `prune-expired-caches` job. The
+  dump starts with `SET session_replication_role = replica`, so no trigger fires on restore.
+- `garments/<user id>/<garment id>/{full,thumb}.webp`: every object in the bucket, downloaded with
+  the service role.
+- `manifest.json`: `createdAt`, plus each file's `path`, `size` and `sha256`.
+
+A backup is credential material: `auth.users` holds bcrypt password hashes, `auth.sessions` and
+`auth.refresh_tokens` hold live refresh tokens, and `public.apple_tokens` holds Apple refresh tokens.
+Every file is `0600` and every folder `0700` (the script runs under `umask 077`, the plist sets
+`Umask` 63). Keep FileVault on, and back up to an encrypted Time Machine disk or exclude the folder
+with `tmutil addexclusion ~/dressing-room-backups`.
+
+A run writes into `<UTC time>.partial/` and renames it only once every step succeeded, then keeps
+the newest 14 complete backups. A failed step exits 1 and leaves the `.partial` folder; no new
+download starts after the first failure, and no complete backup is deleted. Each run deletes
+`.partial` folders more than 7 days old and logs the newest complete backup's name and age. The log
+has outcome words only; the database URL, its password and the service-role key are redacted, and
+the password never reaches a command line.
+
+The backup doesn't hold the Vault secrets or the function secrets; set them again by hand after a
+restore to a new hosted project.
+
+### Setup (owner's Mac)
+
+- **Pending.** The dump runs `pg_dump` in Docker, so OrbStack must be running at 03:30: set it to
+  open at login.
+- **Pending.** Put the settings in a file only you can read, outside the repo, for example
+  `~/.config/dressing-room/backup.env` (`chmod 600`):
+
+  ```bash
+  BACKUP_DB_URL=postgresql://postgres.lkmolwiywnnmzmsarjmb:<percent-encoded password>@<pooler host>:5432/postgres
+  SUPABASE_URL=https://lkmolwiywnnmzmsarjmb.supabase.co
+  SUPABASE_SERVICE_ROLE_KEY=<service-role key>
+  # BACKUP_DIR=~/dressing-room-backups   (the default)
+  ```
+
+  `BACKUP_DB_URL` is the session pooler's string (Dashboard → Connect → Session pooler), since the
+  free tier's direct connection is IPv6 only. Percent-encode the password (`@` as `%40`, `%` as
+  `%25`, `/` as `%2F`); a URL that doesn't parse is refused with that hint and never echoed.
+- **Pending.** Run it once by hand:
+  `node --env-file="$HOME/.config/dressing-room/backup.env" scripts/backup.ts`. It prints
+  `backup: complete <UTC time>`.
+- **Pending.** Schedule it: copy `scripts/launchd/com.aabv21.dressing-room-backup.plist.example` to
+  `~/Library/LaunchAgents/com.aabv21.dressing-room-backup.plist`, replace the `/ABSOLUTE/PATH`
+  placeholders, use a stable `node` path (not a per-shell fnm path), and put `node`, `pnpm` and
+  `docker` on the plist's `PATH`. Then:
+
+  ```bash
+  plutil -lint ~/Library/LaunchAgents/com.aabv21.dressing-room-backup.plist
+  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.aabv21.dressing-room-backup.plist
+  launchctl kickstart -p gui/$(id -u)/com.aabv21.dressing-room-backup   # one run now
+  tail ~/Library/Logs/dressing-room-backup.log
+  ```
+
+  The job runs at 03:30 every day, or when the Mac wakes. The log must end in `backup: complete`,
+  and `manifest.json` must list every photo. If it shows `EPERM` or `Operation not permitted` for
+  the repository path, macOS blocks launchd's `node` from `~/Documents`: give that `node` Full Disk
+  Access, or run the job from a clone outside `~/Documents`.
+
+### Restore
+
+- **Pending.** Restore the newest hosted backup once into a fresh local stack and compare the row
+  counts with the hosted project. The scripted check has only run against the local stack.
+
+Restore into a database that already has the migrations: a fresh local stack (`pnpm db:reset`), or a
+new hosted project after `supabase link` and `supabase db push`. `schema.sql` is the record of the
+schema at backup time; compare it with the migrations, don't apply it on top of them.
+
+You need `psql` (`brew install libpq`, keg-only, so put `$(brew --prefix libpq)/bin` on `PATH`). For a
+local target without it, run `docker exec -i supabase_db_dressing-room-app psql -U postgres -d
+postgres --single-transaction --variable ON_ERROR_STOP=1 --quiet < "$BACKUP/data.sql"` instead of
+step 2.
+
+No secret goes on a command line: `psql` reads the password from `PGPASSWORD`, `curl` reads the key
+headers from stdin (`-K-`), and `printf` is a shell builtin. Steps 1 to 3 are chained with `&&`. Run
+this from the repository root, in zsh or bash:
+
+```bash
+BACKUP=~/dressing-room-backups/<UTC time>
+TARGET_DB_URL='postgresql://postgres.<ref>@<pooler host>:5432/postgres'   # no password in it
+SUPABASE_URL='https://<ref>.supabase.co'
+read -rs PGPASSWORD && export PGPASSWORD   # the target database's password
+read -rs SERVICE_KEY                       # the target's service-role key
+
+# 1. Check the backup first: every size and sha256 in manifest.json.
+# 2. The rows, in one transaction. Any error rolls the whole restore back.
+# 3. The photos. data.sql already restored their storage.objects rows; this uploads the bytes over
+#    them, and stops at the first upload that fails.
+# Each step runs only if the one before it succeeded.
+node scripts/backup.ts --verify "$BACKUP" &&
+  psql --single-transaction --variable ON_ERROR_STOP=1 --quiet \
+    --dbname "$TARGET_DB_URL" --file "$BACKUP/data.sql" &&
+  (cd "$BACKUP/garments" && find . -type f -print0 | while IFS= read -r -d '' f; do
+    printf 'header = "apikey: %s"\nheader = "Authorization: Bearer %s"\n' "$SERVICE_KEY" "$SERVICE_KEY" |
+      curl -K- -fsS -o /dev/null -X POST -H 'x-upsert: true' -H 'content-type: image/webp' \
+        --data-binary "@$f" "$SUPABASE_URL/storage/v1/object/garments/${f#./}" ||
+      { echo "photo upload failed: ${f#./}" >&2; exit 1; }
+  done) && echo 'restore complete'
+
+# 4. Spot-check row counts against the source.
+psql --dbname "$TARGET_DB_URL" -Atc "select 'auth.users', count(*) from auth.users
+  union all select 'profiles', count(*) from public.profiles
+  union all select 'garments', count(*) from public.garments
+  union all select 'storage.objects', count(*) from storage.objects
+  union all select 'outfits', count(*) from public.outfits
+  union all select 'outfit_items', count(*) from public.outfit_items
+  union all select 'wears', count(*) from public.wears
+  union all select 'sum(wear_count)', coalesce(sum(wear_count), 0) from public.garments"
+```
+
+For a local target, `TARGET_DB_URL` is `postgresql://postgres@127.0.0.1:54422/postgres` with
+`PGPASSWORD=postgres` (a local-only value), `SUPABASE_URL` is `http://127.0.0.1:54421`, and
+`SERVICE_KEY` is `SUPABASE_SERVICE_ROLE_KEY` from `.env.local`. On a hosted target, set the Vault and
+function secrets again afterwards.
+
+This procedure was tested against the local stack, as written, in zsh: two fictional `@example.com`
+users with 6 garments, 12 photos, 2 outfits and 4 wears went through `pnpm backup`, `pnpm db:reset`
+and steps 1 to 4. The counts and the content digests of `garments`, `profiles`, `wears`,
+`auth.users` and `storage.objects` matched, every photo matched its sha256, and a restored user
+signed in and read their 3 garments through RLS. A tampered photo failed step 1, a wrong upload URL
+stopped step 3 at the first photo, and a stack with the `pg_cron` job kept its single job.
+
+### Local dump
+
+To keep a copy of the local database while developing, run the same script against the local stack,
+with a `BACKUP_DIR` outside the repo (manual testing can leave real account data in it), and restore
+it with the steps above:
+
+```bash
+set -a; source .env.local; set +a
+BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
+  BACKUP_DIR=~/dressing-room-local-backups pnpm backup
+```
+
+## 8. Privacy policy and store forms
+
+**Status: In progress.**
+
+- **Done (2026-11-22).** Published on GitHub Pages from the public repo
+  [`aabv21/dressing-room-privacy`](https://github.com/aabv21/dressing-room-privacy):
+  <https://aabv21.github.io/dressing-room-privacy/> and
+  <https://aabv21.github.io/dressing-room-privacy/es>. This repo stays the source of truth; after a
+  policy change merges, copy both files there (`index.md`, `es.md`, with the language links
+  pointing at `es` and `./`).
+- **Done (2026-12-09).** Republished both files to `aabv21/dressing-room-privacy`: crash reports
+  (what they hold, Supabase only, 30 days, not exported) and EAS Update as a processor, dated
+  December 9, 2026.
+- **Done (2026-12-10).** Republished both files for wave 7b (dated December 10, 2026): the time zone,
+  diary outfit photos and garments' brand, size and notes.
+- **Done (2026-12-10).** Republished both files for wave 7c: the name of a saved outfit. The
+  published copies carry that day's date.
+- **Done (2026-12-10).** Republished both files for wave 8a: "Store links and what
+  you share to the app" (the server fetches the page and its photo, keeps neither the page nor the
+  link, stores the photo like any garment photo; a shared link or image only starts adding a
+  garment), the store-link usage count, and the store as the recipient of that request, dated
+  the day it shipped (December 10, 2026).
+- **Done (2026-12-10).** Republished both files for waves 8b and 8c: the wishlist, resale listings (which
+  attributes go to Anthropic, and that the photo, brand, size, notes and price don't), the resale sites, and
+  the outfits you logged in the list of what the phone keeps.
+- **Pending.** Store privacy forms: App Store Connect's privacy policy URL and App Privacy answers,
+  and Play Console's Data safety form and policy URL (declare crash logs: collected, not shared,
+  not for tracking).
+
+## 9. End-to-end flows
+
+**Status: Pending.** `pnpm e2e` on the iOS simulator and `E2E_PLATFORM=android pnpm e2e` on the
+Android emulator, against the local stack ([`testing.md`](testing.md#end-to-end-flows-maestro)),
+before a release build. All three flows pass on both.
+
+## 10. Release builds and submission
+
+**Status: Pending.** iOS waits on Apple (phase 3).
+
+- **Pending.** Google Play: create the app in Play Console, then a Google service account key (a
+  JSON file; `https://expo.fyi/creating-google-service-account`) uploaded to EAS (expo.dev
+  credentials or `eas credentials`); the key never goes in the repo. The first `eas submit` creates
+  the first internal-testing release (or upload that first AAB by hand).
+- **Pending.** `pnpm dlx eas-cli@27 build --profile production --platform ios|android`, then
+  `eas submit --profile production --platform ios|android` (fill in `eas.json`'s real `ascAppId`
+  first, or pass it as a flag), then add testers to the TestFlight internal group and confirm the
+  Play internal track's testers before sharing either build.
+
+## Shipping a JS-only fix
+
+A change that touches only JavaScript (screens, copy, logic in `src/`) reaches installed builds
+without a new APK, through EAS Update. After the pull request is merged, from an up-to-date
+`develop` with a clean tree:
+
+```bash
+git switch develop && git pull
+pnpm install --frozen-lockfile
+pnpm dlx eas-cli@27 fingerprint:compare --build-id <the APK's EAS build id> --environment preview
+pnpm dlx eas-cli@27 update --channel preview --environment preview --message "Fix: <what changed>"
+```
+
+`fingerprint:compare` checks that this checkout's runtime version matches the installed APK's (also on
+the build's page in the EAS dashboard): the update reaches only builds with the same fingerprint
+(`runtimeVersion` policy `fingerprint`), so on a mismatch it would be published and silently never
+arrive. Then build a new APK instead (section 4).
+
+`--environment preview` is required on SDK 55 and later, and it decides which `EXPO_PUBLIC_*` values
+the update's bundle carries: the bundle is built on this Mac, and without the EAS environment it may
+pick up `.env.local` and point the family's phones at the local stack. Use
+`--channel production --environment production` for store builds once they exist.
+
+A new APK is needed, not an update, when the change:
+
+- adds, removes or upgrades a package with native code (an `expo-*` module, a React Native library,
+  `modules/garment-cutout`), or an Expo SDK upgrade;
+- changes a native field in `app.json`: a plugin or its options, permissions and usage strings,
+  `ios`/`android` settings, the icon or splash, the scheme, `runtimeVersion` or `updates`.
+
+If an update misbehaves, fix it forward: publish a fix the same way, or Republish the previous update
+in the EAS dashboard (Updates → the branch → Republish). The native check at the next launch
+downloads it, the banner (or, on the error screen, "Restart to update") offers it, and the launch
+after that runs it. Only a fatal error early in an update's first launch (before its first screen,
+or within about 10 seconds of it) makes `expo-updates` fall back to the previous update by itself; a
+screen that throws while rendering is caught by the app's error screen, which isn't fatal, so it
+needs the forward fix.
+
+## Changing an AI quota
+
+The daily limits live in `public.quota_limits`, one row per kind, and both the functions and the app's
+"3 of 10 left today" read them, so a change takes effect at once with no deploy. In the SQL editor:
+
+```sql
+update quota_limits set daily_limit = 30 where kind = 'stylist';
+```
+
+A limit under 1 is refused. Lowering one under a user's count for the day shows them 0 left and
+refuses their next use; `docs/ai.md`'s cost bounds assume the seeded values.
+
+## Raising the minimum version
+
+When a server change breaks older builds, raise the minimum to the oldest version that works, in the
+SQL editor, once the build with that version is out:
+
+```sql
+update public.app_config set min_app_version = '1.2.0';
+```
+
+At the next launch, older builds show "Update Dressing Room" with a link to `EXPO_PUBLIC_UPDATE_URL`
+(the privacy site until a store listing exists, so tell the family where the new APK is). Builds
+before 1.2.0 never check, so the gate works from the wave 6a APK on. A version must be plain `X.Y.Z`.
+
+## Crash reports
+
+The app's JavaScript errors land in `public.client_errors` for 30 days. Read the newest 50, and the
+last 24 hours of reports the rate limits turned away, with the same env file as the backup:
+
+```bash
+node --env-file="$HOME/.config/dressing-room/backup.env" scripts/errors.ts
+```
+
+or `pnpm errors` with `BACKUP_DB_URL` set. The password goes through `PGPASSWORD`, never the command
+line, and the output is safe to print: control characters in a client-written report show as `?`.
+Locally: `BACKUP_DB_URL='postgresql://postgres:postgres@127.0.0.1:54422/postgres?sslmode=disable' pnpm errors`.
+A steady `anon cap` or `global cap` line means someone is spamming the endpoint
+([`red-team.md`](red-team.md#crash-report-abuse)).
+
+## Release configuration (`eas.json`)
+
+The EAS CLI isn't a dependency: run it as `pnpm dlx eas-cli@27 <command>`.
+
+- `cli.version: ">= 27.0.0"`: the CLI stops when it's older than the major this config targets.
+- `base` pins the builders' Node (24.22.1) and pnpm (11.1.0): EAS's default image runs Node 22, and
+  `engines.node` (`>=24`) makes `pnpm install` fail on it. Keep both in step with CI's Node major
+  and `packageManager`. Both build profiles extend it.
+- `preview`: `distribution: "internal"`; on Android `buildType: "apk"`, so it installs directly; on
+  iOS an ad-hoc build (a regular Apple Developer membership).
+- `production`: `distribution: "store"`, `autoIncrement: true`.
+- Each profile names its EAS environment (`preview` or `production`), whose variables hold the four
+  `EXPO_PUBLIC_*` values (phase 4); `.env.local` never reaches EAS.
+- `cli.appVersionSource: "remote"`: EAS owns the build number; `app.json` keeps only the user-facing
+  `version` and never gains `ios.buildNumber` or `android.versionCode`. The `version` follows the
+  release tags and goes up with each new build: 1.2.0 was the wave 6a APK, and 1.3.0 is wave 8a's.
+- `channel`: `preview` on the preview profile, `production` on production; a build only receives EAS
+  updates published to its channel ([Shipping a JS-only fix](#shipping-a-js-only-fix)).
+- `submit.production`: NOTE: `ios.ascAppId` is the placeholder `REPLACE_IN_INTEGRATION_SESSION`
+  until the App Store Connect record exists; `android.track: "internal"` is the starting track,
+  promoted only once internal testing passes.

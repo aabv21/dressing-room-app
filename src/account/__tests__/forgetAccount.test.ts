@@ -1,6 +1,10 @@
+import * as Notifications from 'expo-notifications';
+
 import { cacheOnboarding, cachedOnboarding, isLanguageSavePending, markLanguageSavePending } from '../../auth/deviceState';
 import { queuePurgeRequests, requestQueuePurge } from '../../closet/upload/queuePurge';
 import { allowUserKeys, kvGet, kvKeys, kvRemove, kvSet } from '../../lib/kv';
+import { forgetReminder } from '../../reminder/dailyReminder';
+import { reminderKey, writeReminder } from '../../reminder/reminderStore';
 import { forgetAccountOnDevice, forgetDisplayCaches } from '../forgetAccount';
 
 const USER = '0b7f6d7e-1111-4c4c-9a9a-000000000001';
@@ -20,6 +24,7 @@ test("removes every kv entry kept under the user's id, the day's occasions inclu
     // The offline wear history and the queued "I'll wear it"s (Plan 6d).
     `wears.v1.${USER}`,
     `wear.queue.${USER}`,
+    `outfits.saved.v1.${USER}`,
     `today.occasion.${USER}.2026-11-08`,
     `today.occasion.${USER}.2026-11-09`,
   ]) {
@@ -97,7 +102,15 @@ test("keeps a queue purge request for the user, which outlives the account's oth
 });
 
 test('forgetDisplayCaches drops the display caches and keeps the queues and Logged ✓', () => {
-  const display = [`closet.v1.${USER}`, `today.lucky.${USER}`, `forYou.ideas.${USER}`, `wears.v1.${USER}`];
+  const display = [
+    `closet.v1.${USER}`,
+    `today.lucky.${USER}`,
+    `forYou.ideas.${USER}`,
+    `wears.v1.${USER}`,
+    `outfits.saved.v1.${USER}`,
+    `plans.v1.${USER}`,
+    `trip.checks.${USER}`,
+  ];
   const kept = [`wear.queue.${USER}`, `outfit.worn.${USER}`, `queue.purge.${USER}`, 'closet.v1.other-user'];
   for (const key of [...display, ...kept]) kvSet(key, 'x');
 
@@ -113,4 +126,14 @@ test('forgetDisplayCaches drops the display caches and keeps the queues and Logg
   allowUserKeys(USER);
   kvSet(`closet.v1.${USER}`, 'fresh');
   expect(kvGet(`closet.v1.${USER}`)).toBe('fresh');
+});
+
+test("cancels the account's daily reminder and clears its settings", async () => {
+  writeReminder(USER, { enabled: true, hour: 7, minute: 30, notificationId: 'reminder-1', language: 'en' });
+
+  forgetAccountOnDevice(USER);
+
+  expect(kvGet(reminderKey(USER))).toBeNull();
+  await forgetReminder(USER);
+  expect(jest.mocked(Notifications).cancelScheduledNotificationAsync).toHaveBeenCalledWith('reminder-1');
 });

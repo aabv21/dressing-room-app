@@ -4,22 +4,25 @@
     "appVersionSource": "remote"
   },
   "build": {
-    "development": {
-      "distribution": "internal",
-      "developmentClient": true,
-      "environment": "development"
+    "base": {
+      "node": "24.22.1",
+      "pnpm": "11.1.0"
     },
     "preview": {
+      "extends": "base",
       "distribution": "internal",
       "environment": "preview",
+      "channel": "preview",
       "android": {
         "buildType": "apk"
       }
     },
     "production": {
+      "extends": "base",
       "distribution": "store",
       "autoIncrement": true,
-      "environment": "production"
+      "environment": "production",
+      "channel": "production"
     }
   },
   "submit": {

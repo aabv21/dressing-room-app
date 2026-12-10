@@ -1,39 +1,49 @@
-// The Closet tab's Stats segment (mockup 04 screens 1–2, spec §3.6): period chips, four KPI
-// tiles, most worn, colors, closet balance and the unused-for-6-months list. Everything is
-// computed on the device from the closet and the wear history; nothing here costs AI.
+// The Closet tab's Stats segment, computed on the device from the closet and the wear history; no AI cost.
 import { Image } from 'expo-image';
 import { router, useIsFocused } from 'expo-router';
+import { CalendarHeart, ChevronRight, RotateCw } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '../auth/AuthProvider';
 import { formatWearCount, pluralKey, useI18n } from '../i18n';
 import type { RequestError } from '../lib/requestResult';
-import { localDate } from '../outfits/aiClient';
+import { localDate } from '../lib/localDate';
 import { pieceLabel } from '../outfits/outfitDisplay';
-import { addDays, daysBetween, periodRange, type Period } from '../stats/periods';
-import { colorShares, kpis, mostWorn, slotBalance, unusedSixMonths } from '../stats/statsModel';
-import { useWearHistory } from '../stats/useWearHistory';
+import { useUndoWindowMs } from '../outfits/useWearLog';
+import { addDays, daysBetween, periodRange, STREAK_HISTORY_DAYS, type Period } from '../stats/periods';
+import {
+  colorShares,
+  costPerWearByCurrency,
+  kpis,
+  mostWorn,
+  slotBalance,
+  unusedSixMonths,
+  type CurrencyValue,
+} from '../stats/statsModel';
+import { useWears } from '../stats/useWears';
 import type { WearWithItems } from '../stats/wearsRepository';
+import { announceForAccessibility } from '../ui/a11y';
+import { UndoNotice } from '../ui/ActionNotice';
 import { HorizontalBars } from '../ui/charts/HorizontalBars';
 import { KpiTile } from '../ui/charts/KpiTile';
 import { ProportionBar } from '../ui/charts/ProportionBar';
 import { ChipGroup } from '../ui/ChipGroup';
 import { useLargeText } from '../ui/layout';
-import { colors, layout, radii, spacing } from '../ui/theme';
+import { MiniButton } from '../ui/MiniButton';
+import { colors, fontSizes, layout, radii, shadows, spacing } from '../ui/theme';
 import type { GarmentColor } from './catalog';
 import { useCloset } from './ClosetProvider';
-import { formatMonthDay } from './DiarySegment';
-import { COUNTED_COLORS, isActive, type ColorFilter } from './closetSelectors';
-import { updateGarment, type Garment } from './garmentRepository';
+import { formatMonthDay } from './dayLabels';
+import { COUNTED_COLORS, donatedGarments, donatedLocally, isActive, isSold, type ColorFilter } from './closetSelectors';
+import { deleteGarment, updateGarment, type Garment } from './garmentRepository';
+import { formatMoney } from './price';
 
 const PERIODS: readonly Period[] = ['week', 'month', 'sixMonths'];
 // Room for "100 wears" / "100 usos" at the bars' 12 pt.
 const WEARS_VALUE_WIDTH = 62;
 const BALANCE_VALUE_WIDTH = 28;
 const THUMB_SIZE = 30;
-const MINI_HEIGHT = 26;
-const MINI_SLOP = (layout.minHitTarget - MINI_HEIGHT) / 2;
 // ChipGroup's chips are 36 pt tall with hitSlop up to the 44 pt minimum.
 const CHIP_SLOP = (layout.minHitTarget - 36) / 2;
 
@@ -91,6 +101,92 @@ function Card({ title, aside, children }: { title: string; aside?: string; child
   );
 }
 
+function GarmentLink({ garmentId, text }: { garmentId: string; text: string }): React.JSX.Element {
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={text}
+      onPress={() => {
+        router.push(`/garment/${garmentId}`);
+      }}
+      style={styles.costRow}
+    >
+      <Text style={styles.costText}>{text}</Text>
+    </Pressable>
+  );
+}
+
+/** One currency's best value and forgotten piece; the code heads it only when there are several. */
+function CurrencyBlock({ value, labeled }: { value: CurrencyValue; labeled: boolean }): React.JSX.Element {
+  const { t, locale } = useI18n();
+  const { best, forgotten, currency } = value;
+  return (
+    <View style={styles.costBlock}>
+      {labeled ? <Text style={styles.costCurrency}>{currency}</Text> : null}
+      {best === null ? null : (
+        <GarmentLink
+          garmentId={best.garment.id}
+          text={t('stats.cost.best', {
+            piece: pieceLabel(best.garment, t),
+            amount: formatMoney(best.costPerWear, currency, locale),
+          })}
+        />
+      )}
+      {forgotten === null ? null : (
+        <GarmentLink
+          garmentId={forgotten.garment.id}
+          text={t('stats.cost.forgotten', {
+            piece: pieceLabel(forgotten.garment, t),
+            amount: formatMoney(forgotten.price, currency, locale),
+          })}
+        />
+      )}
+    </View>
+  );
+}
+
+/** A garment's thumbnail and label with its small buttons (`kind` names the testIDs). */
+function PieceRow({
+  garment,
+  thumbUri,
+  kind,
+  children,
+}: {
+  garment: Garment;
+  thumbUri: string | undefined;
+  kind: 'unused' | 'donated';
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const { t } = useI18n();
+  // The buttons always go under the label: beside it, three of them leave it no width on a 360 pt phone.
+  const largeText = useLargeText();
+  const head = (
+    <View style={styles.unusedHead}>
+      <View style={styles.thumb}>
+        {thumbUri === undefined ? null : (
+          <Image
+            source={{ uri: thumbUri, cacheKey: `${garment.id}:thumb:${String(garment.photo_version)}` }}
+            style={styles.thumbImage}
+            contentFit="cover"
+            accessibilityIgnoresInvertColors
+          />
+        )}
+      </View>
+      <Text style={styles.unusedLabel} {...(largeText ? {} : { numberOfLines: 1 })}>
+        {pieceLabel(garment, t)}
+      </Text>
+    </View>
+  );
+  return (
+    <View style={styles.unusedRow} testID={`${kind}-row-${garment.id}`}>
+      {head}
+      <View style={styles.minis} testID={`${kind}-minis-${garment.id}`}>
+        {children}
+      </View>
+    </View>
+  );
+}
+
 function UnusedRow({
   garment,
   thumbUri,
@@ -108,86 +204,101 @@ function UnusedRow({
 }): React.JSX.Element {
   const { t } = useI18n();
   const label = pieceLabel(garment, t);
-  const wearLabel = t('stats.unused.wear');
-  const donateLabel = t('stats.unused.donate');
   const away = garment.status === 'laundry' || garment.status === 'lent' ? garment.status : null;
-  // At the largest text sizes the label gets its own line and the buttons wrap under it, so none
-  // of them is pushed off the card.
-  const largeText = useLargeText();
-  const head = (
-    <>
-      <View style={styles.thumb}>
-        {thumbUri === undefined ? null : (
-          <Image
-            source={{ uri: thumbUri, cacheKey: `${garment.id}:thumb:${String(garment.photo_version)}` }}
-            style={styles.thumbImage}
-            contentFit="cover"
-            accessibilityIgnoresInvertColors
-          />
-        )}
-      </View>
-      <Text style={styles.unusedLabel} {...(largeText ? {} : { numberOfLines: 1 })}>
-        {label}
-      </Text>
-    </>
-  );
   return (
-    <View style={largeText ? styles.unusedRowStacked : styles.unusedRow} testID={`unused-row-${garment.id}`}>
-      {largeText ? <View style={styles.unusedHead}>{head}</View> : head}
-      <View style={[styles.minis, largeText ? styles.minisWrap : null]} testID={`unused-minis-${garment.id}`}>
-        {/* "Wear it" only where lucky-list will use the pin; a laundry or lent piece shows why not. */}
-        {!canPin(garment) ? (
-          away === null ? null : (
-            <Text style={styles.statusNote}>{t(`garment.status.${away}`)}</Text>
-          )
-        ) : pinned ? (
-          <Text style={styles.pinned}>{t('stats.unused.pinned')}</Text>
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${wearLabel}, ${label}`}
-            accessibilityState={{ disabled: busy }}
-            disabled={busy}
-            hitSlop={{ top: MINI_SLOP, bottom: MINI_SLOP, left: 2, right: 2 }}
-            onPress={() => {
-              onWear(garment);
-            }}
-            style={[styles.mini, busy ? styles.dimmed : null]}
-          >
-            <Text style={styles.miniText}>{wearLabel}</Text>
-          </Pressable>
-        )}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${donateLabel}, ${label}`}
-          accessibilityState={{ disabled: busy }}
-          disabled={busy}
-          hitSlop={{ top: MINI_SLOP, bottom: MINI_SLOP, left: 2, right: 2 }}
+    <PieceRow garment={garment} thumbUri={thumbUri} kind="unused">
+      {/* "Wear it" only where lucky-list will use the pin; a laundry or lent piece shows why not. */}
+      {!canPin(garment) ? (
+        away === null ? null : (
+          <Text style={styles.statusNote}>{t(`garment.status.${away}`)}</Text>
+        )
+      ) : pinned ? (
+        <Text style={styles.pinned}>{t('stats.unused.pinned')}</Text>
+      ) : (
+        <MiniButton
+          label={t('stats.unused.wear')}
+          piece={label}
+          busy={busy}
           onPress={() => {
-            onDonate(garment);
+            onWear(garment);
           }}
-          style={[styles.mini, busy ? styles.dimmed : null]}
-        >
-          <Text style={styles.miniText}>{donateLabel}</Text>
-        </Pressable>
-      </View>
-    </View>
+        />
+      )}
+      <MiniButton
+        label={t('stats.unused.donate')}
+        piece={label}
+        busy={busy}
+        onPress={() => {
+          onDonate(garment);
+        }}
+      />
+      <MiniButton
+        label={t('stats.unused.sell')}
+        piece={label}
+        busy={busy}
+        onPress={() => {
+          router.push(`/sell/${garment.id}`);
+        }}
+      />
+    </PieceRow>
   );
 }
 
-/**
- * The Stats segment's body, rendered under the Closet title and segment tabs. A color tap hands
- * `onColorSelect` the colors to filter Items by ("Other" stands for every color not shown).
- */
+function DonatedRow({
+  garment,
+  thumbUri,
+  busy,
+  onRestore,
+  onDelete,
+}: {
+  garment: Garment;
+  thumbUri: string | undefined;
+  busy: boolean;
+  onRestore: (g: Garment) => void;
+  onDelete: (g: Garment) => void;
+}): React.JSX.Element {
+  const { t } = useI18n();
+  const label = pieceLabel(garment, t);
+  return (
+    <PieceRow garment={garment} thumbUri={thumbUri} kind="donated">
+      {isSold(garment) ? <Text style={styles.statusNote}>{t('stats.donated.soldTag')}</Text> : null}
+      <MiniButton
+        label={t('stats.donated.restore')}
+        piece={label}
+        busy={busy}
+        onPress={() => {
+          onRestore(garment);
+        }}
+      />
+      <MiniButton
+        label={t('stats.donated.delete')}
+        piece={label}
+        busy={busy}
+        onPress={() => {
+          onDelete(garment);
+        }}
+      />
+    </PieceRow>
+  );
+}
+
+/** A color tap hands `onColorSelect` the colors to filter Items by ("Other": every color not shown). */
 export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorFilter) => void }): React.JSX.Element {
   const { t, locale } = useI18n();
-  const { garments, thumbUrls, replaceLocal } = useCloset();
+  const { garments, thumbUrls, replaceLocal, removeLocal } = useCloset();
+  const { userId } = useAuth();
   const focused = useIsFocused();
   const [period, setPeriod] = useState<Period>('month');
-  const { userId } = useAuth();
-  // Fetched once per focus: the streak needs a year back, which covers every period's range too,
-  // so a period switch only re-derives from the same history. Offline, the stored year shows.
-  const { today: historyDay, wears: history, offlineSince, failed: loadFailed } = useWearHistory(userId, focused);
+  // Fetched on focus: the streak needs a year back, which covers every period's range too, so a
+  // period switch only re-derives from the same history. Offline, the stored year shows.
+  const rangeEnd = localDate();
+  const {
+    today: historyDay,
+    wears: history,
+    offlineSince,
+    failed: loadFailed,
+    reload,
+  } = useWears(addDays(rangeEnd, -STREAK_HISTORY_DAYS), rangeEnd, { enabled: focused, record: 'replace' });
   // A pin tapped past midnight moves "today" forward before the next focus refetches.
   const [tapDay, setToday] = useState<string | null>(null);
   const today = tapDay !== null && tapDay > historyDay ? tapDay : historyDay;
@@ -290,6 +401,8 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
     [balance, t],
   );
 
+  const costGroups = useMemo(() => costPerWearByCurrency(garments), [garments]);
+
   const tomorrow = addDays(today, 1);
   const unused = useMemo(() => unusedSixMonths(garments, today), [garments, today]);
 
@@ -320,20 +433,105 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
     [latest, replaceLocal],
   );
 
+  // The last donation, which Undo takes back to the status it had for the app's undo window.
+  const [donatedUndo, setDonatedUndo] = useState<{ garment: Garment; previous: Garment['status'] } | null>(null);
+  const undoWindow = useUndoWindowMs();
+  useEffect(() => {
+    if (donatedUndo === null) return undefined;
+    const timer = setTimeout(() => {
+      setDonatedUndo(null);
+    }, undoWindow);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [donatedUndo, undoWindow]);
+  const [donatedError, setDonatedError] = useState<{ action: 'save' | 'delete'; error: RequestError } | null>(null);
+
   const donate = useCallback(
     async (g: Garment) => {
+      const previous = latest(g).status;
       setSaving(true);
       setSaveError(null);
+      setDonatedError(null);
       const result = await updateGarment(g.id, { status: 'donated' });
       setSaving(false);
       if (result.ok) {
-        replaceLocal({ ...latest(g), status: 'donated' });
+        replaceLocal({ ...latest(g), ...donatedLocally() });
+        setDonatedUndo({ garment: g, previous });
+        announceForAccessibility(t('stats.donated.done', { piece: pieceLabel(g, t) }));
       } else {
         setSaveError(result.error);
       }
     },
-    [latest, replaceLocal],
+    [latest, replaceLocal, t],
   );
+
+  /** Undo (back to `status`) and Restore (`available`) share the write; both leave Donated. */
+  const setStatus = useCallback(
+    async (g: Garment, status: Garment['status'], announcement: string): Promise<boolean> => {
+      setDonatedUndo((current) => (current?.garment.id === g.id ? null : current));
+      setSaving(true);
+      setDonatedError(null);
+      const result = await updateGarment(g.id, { status });
+      setSaving(false);
+      if (result.ok) {
+        // Leaving Donated clears `sold` in the database too (`garments_clear_sold`).
+        replaceLocal({ ...latest(g), status, sold: false });
+        announceForAccessibility(announcement);
+        return true;
+      }
+      setDonatedError({ action: 'save', error: result.error });
+      announceForAccessibility(t(`closet.error.${result.error}`));
+      return false;
+    },
+    [latest, replaceLocal, t],
+  );
+  const undoDonate = useCallback(async () => {
+    const target = donatedUndo;
+    if (target === null) return;
+    // A fresh object restarts the window, so the retry keeps the status the garment had.
+    if (!(await setStatus(target.garment, target.previous, t('stats.donated.undone')))) setDonatedUndo({ ...target });
+  }, [donatedUndo, setStatus, t]);
+  const restore = useCallback(
+    (g: Garment) => {
+      void setStatus(g, 'available', t('stats.donated.restored', { piece: pieceLabel(g, t) }));
+    },
+    [setStatus, t],
+  );
+
+  const removeForGood = useCallback(
+    async (g: Garment) => {
+      if (userId === null) return;
+      setSaving(true);
+      setDonatedError(null);
+      // The shared delete path: photos first, then the row.
+      const result = await deleteGarment(userId, g.id);
+      setSaving(false);
+      if (result.ok) {
+        removeLocal(g.id);
+      } else {
+        setDonatedError({ action: 'delete', error: result.error });
+        announceForAccessibility(t(`garment.deleteError.${result.error}`));
+      }
+    },
+    [userId, removeLocal, t],
+  );
+  const confirmDelete = useCallback(
+    (g: Garment) => {
+      Alert.alert(t('garment.delete.title'), t('garment.delete.message'), [
+        { text: t('garment.delete.cancel'), style: 'cancel' },
+        {
+          text: t('garment.delete.confirm'),
+          style: 'destructive',
+          onPress: () => {
+            void removeForGood(g);
+          },
+        },
+      ]);
+    },
+    [t, removeForGood],
+  );
+  const donated = useMemo(() => donatedGarments(garments), [garments]);
 
   const confirmDonate = useCallback(
     (g: Garment) => {
@@ -389,7 +587,15 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
         />
       </ScrollView>
 
-      {loadFailed ? <Text style={styles.error}>{t('stats.error')}</Text> : null}
+      {loadFailed ? (
+        <View style={styles.failed}>
+          <Text style={styles.error}>{t('stats.error')}</Text>
+          <Pressable accessibilityRole="button" onPress={reload} style={styles.retry}>
+            <RotateCw size={14} color={colors.accentText} />
+            <Text style={styles.retryLabel}>{t('stats.retry')}</Text>
+          </Pressable>
+        </View>
+      ) : null}
       {offlineSince === null ? null : (
         <Text style={styles.offline}>{t('stats.offline', { date: formatMonthDay(locale, offlineSince) })}</Text>
       )}
@@ -429,6 +635,19 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
         </>
       )}
 
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={t('recap.entry')}
+        onPress={() => {
+          router.push('/recap');
+        }}
+        style={styles.recap}
+      >
+        <CalendarHeart size={18} color={colors.accentText} />
+        <Text style={styles.recapLabel}>{t('recap.entry')}</Text>
+        <ChevronRight size={18} color={colors.accentText} />
+      </Pressable>
+
       {segments.length === 0 ? null : (
         <Card title={t('stats.colors.title')} aside={t('stats.colors.hint')}>
           <ProportionBar segments={segments} onSelect={onColor} />
@@ -454,6 +673,14 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
         )}
       </Card>
 
+      {costGroups.length === 0 ? null : (
+        <Card title={t('stats.cost.title')}>
+          {costGroups.map((value) => (
+            <CurrencyBlock key={value.currency} value={value} labeled={costGroups.length > 1} />
+          ))}
+        </Card>
+      )}
+
       {unused.length === 0 ? null : (
         <Card title={t('stats.unused.title')} aside={String(unused.length)}>
           {unused.map((g) => (
@@ -469,6 +696,45 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
           ))}
           {saveError === null ? null : <Text style={styles.error}>{t(`closet.error.${saveError}`)}</Text>}
         </Card>
+      )}
+
+      {donatedUndo === null ? null : (
+        <View style={styles.undoRow}>
+          <Text style={styles.undoText} accessibilityLiveRegion="polite">
+            {t('stats.donated.done', { piece: pieceLabel(donatedUndo.garment, t) })}
+          </Text>
+          <UndoNotice
+            label={t('outfit.undo')}
+            hint={t('stats.donated.undoHint')}
+            onPress={() => {
+              void undoDonate();
+            }}
+          />
+        </View>
+      )}
+
+      {donated.length === 0 ? null : (
+        <View testID="donated-card">
+          <Card title={t(donated.some(isSold) ? 'stats.donated.titleWithSold' : 'stats.donated.title')} aside={String(donated.length)}>
+            {donated.map((g) => (
+              <DonatedRow
+                key={g.id}
+                garment={g}
+                thumbUri={thumbUrls.get(g.id)}
+                busy={saving}
+                onRestore={restore}
+                onDelete={confirmDelete}
+              />
+            ))}
+            {donatedError === null ? null : (
+              <Text style={styles.error} accessibilityRole="alert">
+                {donatedError.action === 'delete'
+                  ? t(`garment.deleteError.${donatedError.error}`)
+                  : t(`closet.error.${donatedError.error}`)}
+              </Text>
+            )}
+          </Card>
+        </View>
       )}
     </View>
   );
@@ -495,13 +761,13 @@ const styles = StyleSheet.create({
     gap: spacing.sm - 2,
   },
   card: {
-    backgroundColor: 'rgba(255,255,255,0.85)',
+    backgroundColor: colors.glass[85],
     borderWidth: 1,
-    borderColor: '#ffffff',
+    borderColor: colors.surface,
     borderRadius: radii.cell + 4,
     padding: spacing.sm + 4,
     gap: spacing.sm,
-    boxShadow: '0 6px 18px rgba(60, 30, 120, 0.06)',
+    boxShadow: shadows.card,
   },
   // Wraps the aside under the title when a large text size leaves no room for both.
   cardHeader: {
@@ -513,26 +779,64 @@ const styles = StyleSheet.create({
   },
   cardTitle: {
     flexShrink: 1,
-    fontSize: 14,
+    fontSize: fontSizes.body,
     fontWeight: '800',
     color: colors.ink,
   },
   cardAside: {
-    fontSize: 12,
+    fontSize: fontSizes.caption,
     fontWeight: '600',
     color: colors.muted,
   },
   muted: {
-    fontSize: 12,
+    fontSize: fontSizes.caption,
     color: colors.muted,
   },
   error: {
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
     color: colors.error,
   },
+  failed: {
+    alignItems: 'flex-start',
+    gap: spacing.xs,
+  },
+  retry: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs + 2,
+    minHeight: layout.minHitTarget,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.accentBorder,
+    backgroundColor: colors.surface,
+  },
+  retryLabel: {
+    fontSize: fontSizes.body,
+    fontWeight: '700',
+    color: colors.accentText,
+  },
   offline: {
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
     color: colors.muted,
+  },
+  recap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: layout.minHitTarget,
+    paddingHorizontal: spacing.sm + 4,
+    paddingVertical: spacing.sm,
+    borderRadius: radii.cell + 4,
+    borderWidth: 1,
+    borderColor: colors.tintBorder,
+    backgroundColor: colors.tint,
+  },
+  recapLabel: {
+    flex: 1,
+    fontSize: fontSizes.body,
+    fontWeight: '700',
+    color: colors.accentText,
   },
   insight: {
     minHeight: layout.minHitTarget,
@@ -545,7 +849,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   insightText: {
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
     lineHeight: 18,
     color: colors.ink,
   },
@@ -556,13 +860,24 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.accentText,
   },
-  unusedRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: layout.minHitTarget,
+  costBlock: {
+    gap: 2,
   },
-  unusedRowStacked: {
+  costCurrency: {
+    fontSize: fontSizes.caption,
+    fontWeight: '700',
+    color: colors.muted,
+  },
+  costRow: {
+    minHeight: layout.minHitTarget,
+    justifyContent: 'center',
+  },
+  costText: {
+    fontSize: fontSizes.bodySmall,
+    lineHeight: 18,
+    color: colors.ink,
+  },
+  unusedRow: {
     flexDirection: 'column',
     gap: spacing.sm,
     paddingVertical: spacing.xs,
@@ -577,9 +892,9 @@ const styles = StyleSheet.create({
     height: THUMB_SIZE,
     borderRadius: 9,
     overflow: 'hidden',
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#eee9f8',
+    borderColor: colors.divider,
   },
   thumbImage: {
     width: '100%',
@@ -587,45 +902,35 @@ const styles = StyleSheet.create({
   },
   unusedLabel: {
     flex: 1,
-    fontSize: 13,
+    fontSize: fontSizes.bodySmall,
     color: colors.ink,
   },
   minis: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs + 2,
-  },
-  minisWrap: {
+    columnGap: spacing.xs + 2,
     flexWrap: 'wrap',
     rowGap: spacing.sm,
   },
-  mini: {
-    minHeight: MINI_HEIGHT,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.sm + 2,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: '#ffffff',
-  },
-  miniText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.ink,
-  },
   pinned: {
     flexShrink: 1,
-    fontSize: 12,
+    fontSize: fontSizes.caption,
     fontWeight: '700',
     color: colors.positiveText,
   },
   statusNote: {
     flexShrink: 1,
-    fontSize: 12,
+    fontSize: fontSizes.caption,
     fontWeight: '600',
     color: colors.muted,
   },
-  dimmed: {
-    opacity: 0.4,
+  undoRow: {
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  undoText: {
+    fontSize: fontSizes.bodySmall,
+    color: colors.ink,
+    textAlign: 'center',
   },
 });

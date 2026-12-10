@@ -3,21 +3,18 @@ import type { StyleProp, TextStyle } from 'react-native';
 
 import { layout } from './theme';
 
-/**
- * A text link with a guaranteed 44pt tap target — plain `Text` with `onPress` doesn't accept
- * `hitSlop` in this RN version's types (and visually its hit area is just the glyph bounds), so
- * every tappable auth-screen link goes through this `Pressable` wrapper instead.
- */
+/** A text link with a 44pt tap target: `Text` doesn't take `hitSlop` in this RN version's types. `role` "button" for an action. */
 export function LinkText(props: {
   children: string;
   onPress: () => void;
   style?: StyleProp<TextStyle>;
   disabled?: boolean;
+  role?: 'link' | 'button';
 }): React.JSX.Element {
-  const { children, onPress, style, disabled = false } = props;
+  const { children, onPress, style, disabled = false, role = 'link' } = props;
   return (
     <Pressable
-      accessibilityRole="link"
+      accessibilityRole={role}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}

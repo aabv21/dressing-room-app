@@ -32,6 +32,7 @@ function createFakeDatabase(): {
         nextAttemptAt,
         failed,
         createdAt,
+        details,
       ] = params;
       rows.set(garmentId as string, {
         garment_id: garmentId as string,
@@ -45,6 +46,7 @@ function createFakeDatabase(): {
         next_attempt_at: nextAttemptAt as number,
         failed: failed as number,
         created_at: createdAt as number,
+        details: details ?? null,
       });
       return { changes: 1, lastInsertRowId: 0 };
     }
@@ -94,6 +96,9 @@ function createFakeDatabase(): {
   });
 
   const getAllSync = jest.fn((source: string, params: readonly (string | number | null)[]) => {
+    if (source.startsWith('PRAGMA table_info(upload_queue)')) {
+      return mockColumns.map((name) => ({ name }));
+    }
     if (source.startsWith('SELECT * FROM upload_queue WHERE user_id')) {
       const [userId] = params;
       return [...rows.values()]
@@ -106,6 +111,9 @@ function createFakeDatabase(): {
   const getFirstSync = jest.fn((source: string, params: readonly (string | number | null)[]) => {
     if (source.startsWith('SELECT name FROM sqlite_master')) {
       return mockTableExisted ? { name: 'upload_queue' } : null;
+    }
+    if (source.startsWith('PRAGMA user_version')) {
+      return { user_version: mockVersion };
     }
     if (source.startsWith('SELECT * FROM upload_queue WHERE garment_id')) {
       const [garmentId] = params;
@@ -213,8 +221,12 @@ jest.mock('expo-sqlite', () => ({
   openDatabaseSync: jest.fn(() => mockDb),
 }));
 
-// Whether `upload_queue` already exists when the module opens the database (an older install).
+// Whether `upload_queue` already exists when the module opens the database (an older install), its
+// `PRAGMA user_version` and its columns.
 let mockTableExisted = false;
+let mockVersion = 0;
+const V1_COLUMNS = ['garment_id', 'user_id', 'replace', 'source_uri', 'stage', 'full_uri', 'thumb_uri', 'attempts', 'next_attempt_at', 'failed', 'created_at'];
+let mockColumns: string[] = V1_COLUMNS;
 
 async function loadQueueStore(): Promise<typeof import('../queueStore')> {
   jest.resetModules();
@@ -228,6 +240,8 @@ async function loadQueueStore(): Promise<typeof import('../queueStore')> {
 beforeEach(() => {
   jest.useFakeTimers().setSystemTime(1_700_000_000_000);
   mockTableExisted = false;
+  mockVersion = 0;
+  mockColumns = V1_COLUMNS;
 });
 
 afterEach(() => {
@@ -285,14 +299,82 @@ test('the queue DB is versioned and checks its stage and flags', async () => {
   expect(sql).toContain("CHECK (stage IN ('captured', 'prepared', 'uploaded'))");
   expect(sql).toContain('CHECK ("replace" IN (0, 1))');
   expect(sql).toContain('CHECK (failed IN (0, 1))');
-  expect(sql).toContain('PRAGMA user_version = 1');
+  expect(sql).toContain('details TEXT');
+  expect(sql).toContain('PRAGMA user_version = 2');
+  expect(sql).not.toContain('ALTER TABLE');
 });
 
-test('a table from before version 1 is left unstamped, so a later migration sees its real version', async () => {
+test('a version 1 queue gains the details column and version 2; the photos it holds still read, without details', async () => {
+  mockTableExisted = true;
+  mockVersion = 1;
+  const { listQueue } = await loadQueueStore();
+  const sql = mockDb.execSync.mock.calls.map(([source]) => String(source)).join('\n');
+  expect(sql).toContain('ALTER TABLE upload_queue ADD COLUMN details TEXT');
+  expect(sql).toContain('PRAGMA user_version = 2');
+
+  mockDb.rows.set('g-old', {
+    garment_id: 'g-old',
+    user_id: 'user-1',
+    replace: 0,
+    source_uri: 'file:///document/uploads/g-old-source.jpg',
+    stage: 'prepared',
+    full_uri: 'file:///document/uploads/full.webp',
+    thumb_uri: 'file:///document/uploads/thumb.webp',
+    attempts: 1,
+    next_attempt_at: 0,
+    failed: 0,
+    created_at: 1,
+  });
+  expect(listQueue('user-1')).toEqual([expect.objectContaining({ garmentId: 'g-old', stage: 'prepared', details: null })]);
+});
+
+test('a queue that already has the column is neither altered nor stamped again', async () => {
+  mockTableExisted = true;
+  mockVersion = 2;
+  mockColumns = [...V1_COLUMNS, 'details'];
+  await loadQueueStore();
+  const sql = mockDb.execSync.mock.calls.map(([source]) => String(source)).join('\n');
+  expect(sql).not.toContain('ALTER TABLE');
+  expect(sql).not.toContain('PRAGMA user_version');
+});
+
+test('each photo keeps the details it was queued with', async () => {
+  const { enqueuePhotos, listQueue } = await loadQueueStore();
+  registerSourceFile('file:///cache/link.jpg');
+  registerSourceFile('file:///cache/shot.jpg');
+  const details = { price: 129900, currency: 'COP', brand: 'Acme', notes: 'Linen shirt · Navy', attributes: null };
+
+  enqueuePhotos('user-1', ['file:///cache/link.jpg'], details);
+  enqueuePhotos('user-1', ['file:///cache/shot.jpg']);
+
+  expect(listQueue('user-1').map((item) => item.details)).toEqual([details, null]);
+});
+
+test('details stored in a shape this version can\'t read are dropped, not the photo', async () => {
+  const { listQueue } = await loadQueueStore();
+  mockDb.rows.set('g-odd', {
+    garment_id: 'g-odd',
+    user_id: 'user-1',
+    replace: 0,
+    source_uri: 'file:///document/uploads/g-odd-source.jpg',
+    stage: 'captured',
+    full_uri: null,
+    thumb_uri: null,
+    attempts: 0,
+    next_attempt_at: 0,
+    failed: 0,
+    created_at: 1,
+    details: '{"price": "lots"',
+  });
+  expect(listQueue('user-1')).toEqual([expect.objectContaining({ garmentId: 'g-odd', details: null })]);
+});
+
+test('a table from before version 1 gains the column but is left unstamped, so a later migration sees its real version', async () => {
   mockTableExisted = true;
   await loadQueueStore();
   const sql = mockDb.execSync.mock.calls.map(([source]) => String(source)).join('\n');
 
+  expect(sql).toContain('ALTER TABLE upload_queue ADD COLUMN details TEXT');
   expect(sql).not.toContain('PRAGMA user_version');
 });
 

@@ -4,7 +4,7 @@ This page follows a garment from the camera to a rated outfit, then covers the o
 paths, the data model, failures, security, scaling and costs, the reasons behind each design
 choice, and how to regenerate the diagrams.
 
-![System context: the Expo app talks only to the Supabase project through its API gateway; the Edge Functions reach Postgres and Storage with the user's token or the service role and call Anthropic, TypeSafe, Open-Meteo and Apple, and a garment insert starts the extraction function](diagrams/system-context.svg)
+![System context: the Expo app talks only to the Supabase project through its API gateway; the Edge Functions reach Postgres and Storage with the user's token or the service role and call Anthropic, TypeSafe, Open-Meteo, Apple and Expo's push service and fetch the public store pages users paste or share, a garment insert starts the extraction function and a weekly cron job the summary function, Auth mails through Brevo, GitHub Actions calls the keep-alive daily, and the owner's Mac backs up the database and photos](diagrams/system-context.svg)
 
 System context: [interactive page](diagrams/system-context.html) · [source](diagrams/system-context.json)
 
@@ -18,79 +18,100 @@ Dressing Room is a digital closet with an AI outfit rater. You photograph your c
 app then suggests an outfit each day, rates an outfit you build piece by piece, tracks what you
 wear and suggests what's missing. It speaks English and Spanish.
 
-It runs in three places:
+It runs in three places, and fetches public store pages from one of them:
 
 - **The phone.** An Expo SDK 58 app (React Native 0.88, strict TypeScript, Expo Router) for iOS
   and Android. Background removal, resizing and the upload queue run here, and so do Stats and
   Diary, which are computed from the garments and wears already on the device.
 - **One Supabase project.** Auth, Postgres 17 with row-level security on every table, a private
-  Storage bucket, and seven Edge Functions. Every request from the app goes through the project's
+  Storage bucket, and fifteen Edge Functions. Every request from the app goes through the project's
   API gateway with the user's session token; the app holds no other credential.
 - **Three AI and data services,** called only from the Edge Functions: Anthropic (Claude Haiku
-  5.5), TypeSafe (its Jev judgment model) and Open-Meteo (weather and geocoding). Apple and Google
-  only take part in sign-in, and Apple once more when an account is deleted.
+  5.5), TypeSafe (its Jev judgment model) and Open-Meteo (weather and geocoding). One function,
+  `import-link`, also fetches the public store page a user pastes or shares, and its product photo,
+  through an SSRF guard ([`red-team.md`](red-team.md#link-import-ssrf)). Apple and Google
+  only take part in sign-in, and Apple once more when an account is deleted. Auth sends its emails
+  (the password-reset code) through Brevo's SMTP relay, and the functions send the opted-in push
+  notices through Expo's push service, which hands them to FCM and APNs. The app itself also asks
+  EAS Update for JavaScript-only updates of its build ([`app.md`](app.md#updates-and-the-minimum-version)).
 
 Locally, the same Supabase stack runs in Docker (`pnpm db:start`), and every Claude, Jev,
-Open-Meteo and Apple call goes to a mock on the host (`integration/mockAnthropic.ts`,
+Open-Meteo, Apple and Expo push call goes to a mock on the host (`integration/mockAnthropic.ts`,
 `integration/mockServices.ts`), so nothing local reaches a real API.
 
 ## What each component does
 
 | Component | Runs | What it does |
 |---|---|---|
-| Expo app | Phone | Five tabs (Today, Closet, Build, For you, Profile) plus the camera, review, garment detail, rating and city screens. Keeps the closet, today's lucky list, the last For you ideas and the last fetched wear history in a key-value store for offline reading. |
+| Expo app | Phone | Five tabs (Today, Closet, Build, For you, Profile) plus the camera, review, garment detail, rating and city screens. Keeps the closet, today's lucky list, the last For you ideas and the last fetched wear history in a key-value store for offline reading. A root error boundary and a global handler report JavaScript errors to `report_client_error`; `expo-updates` fetches JavaScript-only updates; a launch check against `min_app_version` asks a build the server no longer supports to update. |
 | Upload queue | Phone | `src/closet/upload/`: a SQLite queue that takes each photo through prepare, upload and commit, saving the stage reached before the next starts. Two items at a time, backoff from 5 s doubling to 10 min, 8 attempts. |
 | `garment-cutout` | Phone | A local native module: iOS 17+ Vision foreground masks and Android ML Kit subject segmentation remove the photo's background. Without it, the original photo is kept. |
-| Auth | Supabase | Email and password (8 characters or more), Sign in with Apple and Sign in with Google through native ID tokens, and a 6-digit password-reset code by email. |
-| Postgres 17 | Supabase | Profiles, garments, outfits, wears, the daily quota counters, the AI result caches and the Apple refresh tokens. RLS on every table. Garment writes are narrowed by column grants; the app creates outfits and wears through the `log_wear` and `save_outfit` RPCs, and RLS limits any direct insert, or a wear's delete, to the caller's own rows. |
-| Storage | Supabase | The private `garments` bucket: `{user id}/{garment id}/full.webp` and `thumb.webp`, 2 MiB at most per object, with folder policies that match RLS. |
-| `extract-attributes` | Edge Function | Called by the garment insert trigger through `pg_net`, with a shared secret header. Sends the photo to Claude and writes back enum-only attributes and the fields Claude doubted. |
+| `share-intent` | Phone (Android) | A local native module that reads what another app shares to Dressing Room (a link or an image) from the `SEND` intents `app.json` registers; the app opens the add flow with it. |
+| Auth | Supabase | Email and password (8 characters or more), Sign in with Apple and Sign in with Google through native ID tokens, a 6-digit password-reset code by email, and, signed in, a password change (with a 6-digit reauthentication code when the project asks) and an email change confirmed by a 6-digit code to each address, sent through Brevo's SMTP relay (Mailpit catches them locally). |
+| Postgres 17 | Supabase | Profiles, garments, outfits, wears, the daily quota counters and their limits (`quota_limits`, read back by the app through `quota_status`), the AI result caches, the Apple refresh tokens, the opted-in phones' push tokens, the app's crash reports (30 days) and the minimum app version. RLS on every table. Garment writes are narrowed by column grants; the app creates outfits and wears through the `log_wear` and `save_outfit` RPCs (and changes a saved outfit through `update_saved_outfit`), and RLS limits any direct insert, a wear's photo update or delete, or a saved outfit's rename, to the caller's own rows. |
+| Storage | Supabase | The private `garments` bucket: `{user id}/{garment id}/full.webp` and `thumb.webp`, and the diary's outfit photos at `{user id}/wears/{wear id}/`, 2 MiB at most per object, with folder policies that match RLS. |
+| `extract-attributes` | Edge Function | Called by the garment insert trigger through `pg_net`, with a shared secret header. Sends the photo to Claude and writes back enum-only attributes and the fields Claude doubted; once the user's batch is done, at most hourly, pushes "N garments are ready to review" to opted-in phones. |
+| `weekly-summary` | Edge Function | Called by a Sunday `pg_cron` job through `pg_net`, with its own secret header. Pushes each opted-in phone its week: outfits logged and pieces unused for 6 months, in the profile language. |
+| `push-claim` | Edge Function | Reclaims a push token another account holds under another device secret: pushes a code to that token and takes it over when the code comes back. |
+| `push-unregister` | Edge Function | Deletes the push token a sign-out couldn't, when called with the token and the phone's device secret; no session needed. |
 | `rate-outfit` | Edge Function | Rates a built outfit with Jev, falls back to Claude, and searches a swap for a weak outfit. |
 | `lucky-list` | Edge Function | Generates up to 200 candidate outfits from the closet, ranks the top 30 with Jev, and returns them with the day's weather. |
-| `for-you` | Edge Function | Ranks about 40 wardrobe staples by how many new outfits each opens, weighted by a Jev fit, and returns 3–5 with a Claude line and a store-search query. |
+| `for-you` | Edge Function | Ranks the wardrobe staples for the user's clothing type (41–58) by how many new outfits each opens, weighted by a Jev fit, and returns 3–5 with a Claude line and a store-search query. |
+| `trip-plan` | Edge Function | Plans a trip's outfits day by day from the closet, the destination's daily forecast and the lucky rules, with a packing list; no model call. |
+| `buy-check` | Edge Function | "Should I buy it?": sends a photo the user takes or picks through the extraction request, then finds duplicates in the closet, counts the new outfits the piece opens and picks a rule verdict. Stores nothing for a photo; given a saved wishlist item instead, it compares it again without Claude and rewrites its result. |
+| `resale-draft` | Edge Function | "Sell it": has Claude write a listing's title and two lines from one garment's enum attributes. Stores nothing. |
+| `import-link` | Edge Function | "Add from a store link": fetches a product page and its photo through an SSRF guard (https, public addresses only, re-checked redirects, a deadline and size caps), reads JSON-LD, Open Graph and the title without AI, and returns the product and the photo. Stores nothing. |
+| `stylist` | Edge Function | "Ask your stylist": a chat with Claude about the caller's closet. Sends an enum-only closet summary and runs three tools for the model (an outfit from the lucky rules, a garment search, today's weather) over the caller's own rows, in at most three rounds within 25 s. Stores nothing. |
 | `apple-token` | Edge Function | Exchanges a Sign in with Apple authorization code for the refresh token deletion needs, and stores it only when the token's Apple user is the caller. |
 | `delete-account` | Edge Function | Removes the caller's photos, revokes the Apple token and deletes the auth user, whose rows cascade. Safe to retry. |
-| `export-data` | Edge Function | Returns the caller's profile, garments, outfits, wears and 7-day signed photo URLs as one JSON document. |
+| `export-data` | Edge Function | Returns the caller's profile, garments, outfits, wears, plans, saved trips, notification choices (never the push token) and 7-day signed photo URLs as one JSON document. |
 | Backup job | Owner's Mac | `pnpm backup` under launchd at 03:30: a database dump, every photo and a sha256 manifest, keeping the newest 14. |
 
 Every user-called function runs with `verify_jwt = true`, so the gateway checks the session token
 before the function runs; `extract-attributes` is the one exception, and it checks its own
 secret instead. Each function folder has a runtime-neutral `handler.ts`, which the Jest
-`functions` project tests under Node, and a small Deno `index.ts`. The prompts, schemas,
-questions and weights are in [`ai.md`](ai.md), and the tables, policies and grants in
-[`database.md`](database.md).
+`functions` project tests under Node, and a small Deno `index.ts`. Every endpoint's request,
+response, statuses and auth mode are in [`api.md`](api.md); the prompts, schemas, questions and
+weights in [`ai.md`](ai.md); and the tables, policies and grants in [`database.md`](database.md).
 
 ## How a garment gets into the closet
 
-![Upload pipeline: a photo goes from the camera or gallery into the upload queue, which uploads both WebP files and inserts the garment row; the insert trigger calls extract-attributes, which reads the photo, asks Claude and writes the attributes back while the garment is still pending, and the app polls until the review queue can ask about the doubts](diagrams/upload-pipeline.svg)
+![Upload pipeline: a photo goes from the camera, the gallery, a cropped screenshot, a store link's product photo or an Android share into the upload queue, which uploads both WebP files and inserts the garment row; the insert trigger calls extract-attributes, which reads the photo, asks Claude and writes the attributes back only while the garment is still pending, unreviewed and unedited, and the app polls until the review queue can ask about the doubts](diagrams/upload-pipeline.svg)
 
 Upload pipeline: [interactive page](diagrams/upload-pipeline.html) · [source](diagrams/upload-pipeline.json)
 
 1. **Capture.** The burst camera takes one garment per shot; the gallery takes up to 30 photos at
-   once. Each photo is copied into the app's own folder and gets a queue row with a garment id the
-   phone generates.
+   once; a screenshot is picked alone and cropped with the system's editor; a store link's product
+   photo comes back from `import-link` and a photo shared from another app (Android) comes from
+   `share-intent`, both through the app's cache and each added only on a tap after its preview. Each photo is copied into the app's own folder and
+   gets a queue row with a garment id the phone generates (and, from a store link, the page's price,
+   currency, brand and name).
 2. **Prepare.** `garment-cutout` removes the background where it can. `preparePhoto` decodes the
    result once, capped at 784 px on the longest side, saves it as WebP at quality 0.8, and builds a
    256 px thumbnail at quality 0.7 from that image.
 3. **Upload.** Both files go to `garments/{user id}/{garment id}/` as upserts, so a retried upload
    overwrites instead of duplicating. Uploads get 60 s; other requests 12 s.
-4. **Commit.** The queue inserts the garment row with only its id and owner
-   (`on conflict do nothing`, so a retry inserts nothing new), and deletes its local copy. A step
+4. **Commit.** The queue inserts the garment row with its id and owner, plus a store link's price,
+   currency, brand and notes when the row carries them (`on conflict do nothing`, so a retry inserts
+   nothing new), and deletes its local copy. A bought wishlist item's row also carries the attributes its
+   check read, so the database marks it `done` and step 5 is skipped. A step
    that runs under another account's session refuses to run and waits for its owner.
 5. **Extraction.** The insert trigger reads the function URL and secret from the Vault and queues a
    `pg_net` request, sent after the insert commits. `extract-attributes` counts the garment
    against the 100-a-day quota, downloads `full.webp` and asks Claude for its category, colors,
    pattern, material, formality, seasons, warmth, fit and occasions. The parser keeps only catalog
    values and marks anything dropped or low-confidence as doubtful. The write-back applies only
-   while the garment is still `pending` and not yet reviewed.
+   while the garment is still `pending`, not yet reviewed and not edited since it was read (its
+   `updated_at`).
 6. **Review.** While a garment is pending, the closet refreshes every 5 s. The review queue then
-   asks only the doubted fields, as quick choices. Any failure (over quota, a refusal, a timeout,
+   asks only the doubted fields, as quick choices, and notes when the piece looks like one already in the
+   closet. Any failure (over quota, a refusal, a timeout,
    or a row still pending after 10 minutes) sends the garment to review with empty fields, so the
    user fills it in by hand.
 
 ## How an outfit gets rated
 
-![Rating sequence: the rating screen calls rate-outfit with the garment ids; the function reads the garments and profile with the user's token, gets the weather, checks the cache and the quota, asks Jev, falls back to Claude, searches a swap for a weak outfit, caches the result and answers](diagrams/rating-sequence.svg)
+![Rating sequence: the rating screen calls rate-outfit with the garment ids; the function reads the garments and profile with the user's token, gets the weather, checks the cache and the quota, asks Jev, falls back to Claude (or answers 503 when both fail), searches a swap for a weak outfit, caches the result and answers](diagrams/rating-sequence.svg)
 
 Rating sequence: [interactive page](diagrams/rating-sequence.html) · [source](diagrams/rating-sequence.json)
 
@@ -107,7 +128,8 @@ optional occasion:
    comes from `weather_cache` or Open-Meteo (5 s each). With no city, the weather is unknown and
    rates as neutral.
 4. **Cache and quota.** The cache key hashes each garment's rating-relevant columns, the profile's
-   `updated_at`, the occasion, the season and the weather band. A hit answers at once and calls no
+   rating-relevant fields (`profileIdentity()`, not its `updated_at`), the occasion, the season, the
+   weather band and rain. A hit answers at once and calls no
    model. A miss counts against 50 ratings a day; over it, the answer is 429.
 5. **Jev.** One TypeSafe request holds eight Score questions, two hard-failure Nouls and the
    weakest-piece Choice, about a state of buckets and enum values only (10 s timeout). Code turns
@@ -118,16 +140,19 @@ optional occasion:
    that pass the outfit rules are rated with Jev, 5 at a time, and none starts after 15 s. The best
    is offered only when it beats the score by 5 points or more.
 8. **Answer.** The result is cached (a degraded one, such as a Claude estimate, for an hour only),
-   and the app shows the score, its label, Jev's confidence, template reasons and the swap.
+   and the app shows the score, its label, template reasons and the swap, plus a line in words when
+   Jev's confidence is below 60 or the score is a Claude estimate.
 
 ## The other request paths
 
 **Feeling lucky (Today).** Today calls `lucky-list` with the date and the day's optional occasion,
 on focus and after a closet change (debounced). A closet without a top and bottom or one-piece,
 and shoes, gets `too_small` with the missing slots and no model call. Otherwise a cache keyed by
-the date, occasion, place, profile and a closet fingerprint answers, or, within 10 misses a day,
-the function draws up to 200 candidate outfits that pass the season, formality and weather rules,
-avoiding pieces worn in the last 7 days. It keeps the 30 best by a freshness pre-score, spread over
+the date, occasion, place, profile and a closet fingerprint answers (minus any combination the user
+dismissed or piece they took out of suggestions since), or, within 10 misses a day, the function draws up to 200 candidate outfits that pass the season,
+formality and weather rules, avoiding pieces worn in the last 7 days, pieces the user took out of
+suggestions and combinations they dismissed ("Not for me"). It keeps the 30 best by a freshness
+and rotation pre-score, spread over
 the closet, and ranks them with Jev (5 at once, none after 15 s, no Claude fallback). The app keeps
 the last good list per occasion for the day, so Today stays readable offline. "I'll wear it" calls
 the `log_wear` RPC with a wear id generated once per tap, so a retry never logs twice.
@@ -140,6 +165,39 @@ counts, for each staple the user doesn't own, the complete outfits it would make
 3–5 (at most 2 per slot). One Claude request writes a line for each idea, with no user data in it;
 a missing line falls back to a template. Over the quota, the function serves the last entry it has
 rather than a 429.
+
+**Planner.** The Plan screen writes one plan per day through the `plan_outfit` RPC (own garments,
+14 days ahead, checked again by RLS) and keeps the window in kv for Today, which shows "Planned for
+today" first. A plan is never a wear: only its "I'll wear it" calls `log_wear`. The daily reminder
+stays local: with a plan in the next seven firings, the phone schedules one weekly notification per
+weekday instead of the daily one, the planned days naming their pieces.
+
+**Trip packing.** "Pack for a trip" calls `trip-plan` with a city, dates (up to 10 days), an
+optional occasion and the language. A closet missing a required slot gets `too_small`. Otherwise a
+cache keyed by the trip and the closet answers for 6 hours; a miss counts against 5 a day before
+the function geocodes the city and reads Open-Meteo's 16-day daily forecast. Each day gets the
+lucky rules under its own weather (the season alone past the forecast), ranked by how few new pieces
+it adds and then the pre-score, with no Jev or Claude call, and the answer carries a packing list by
+slot. Nothing is stored for the user unless they tap Save (`saved_trips`); check-offs stay on the
+phone.
+
+**Should I buy it?** For you's header opens a check: the app takes or picks one photo, cuts it out
+and resizes it to a 784 px WebP on the phone, and sends it with the local day to `buy-check`. The
+function validates the image, reads the closet and the profile with the caller's token, spends one
+of 5 daily checks, and sends the photo through the extraction request (same model, prompt and
+sanitizer). Code then finds up to 3 duplicates, counts the new outfits with For you's gain and picks
+the verdict; the model never decides it. No photo, cache row or answer is stored; "Add to my closet"
+hands the same photo to the upload queue.
+
+**Ask your stylist.** For you's header opens a chat. The app keeps the conversation in memory and
+sends the last turns that fit (12, 4,000 characters) with the local day and language to `stylist`.
+The function reads the closet and profile with the caller's token, spends one of 20 daily messages,
+and runs a manual tool loop with Claude: up to 3 rounds in which the model may call
+`suggest_outfit`, `find_garments` or `today_weather`, which the function runs itself over the
+caller's rows (the weather through `weather_cache`), each call bounded by what's left of 25 s. The
+reply is sanitized; the outfit is the server's own suggestion, filtered to the caller's available
+garments, and the app shows it with "Rate it" and "I'll wear it". Dictation and Listen run on the
+phone. Nothing is stored ([`ai.md`](ai.md#ask-your-stylist)).
 
 **Data export.** Profile → "Export my data" calls `export-data`, which reads the caller's rows
 with the caller's token, signs each photo URL for 7 days with the service role, and returns one
@@ -156,21 +214,27 @@ reconnect only asks Auth whether the account still exists.
 
 ## What gets stored where
 
-![Data model: auth.users owns every row through on-delete-cascade user_id keys; outfit_items and wears cascade from their outfit and garment; profiles, garments, outfits, outfit_items, wears and the photos are client tables under RLS, and the quota counters, result caches, Apple tokens and weather cache are service-role only](diagrams/data-model.svg)
+![Data model: auth.users owns every row through on-delete-cascade user_id keys; outfit_items and wears cascade from their outfit and garment; profiles, garments, outfits, outfit_items, wears, dismissed outfits, plans, saved trips, push tokens and the photos are client tables under RLS, and the quota counters, result caches (trip plans included), Apple tokens, push claims and weather cache are service-role only](diagrams/data-model.svg)
 
 Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/data-model.json)
 
 | Store | What it holds | How long |
 |---|---|---|
-| `public.profiles` | One row per user: clothing type, body type, height, optional chest, waist, hips and sizes, age group, styles, occasions, city and its coordinates, language | Until the account is deleted |
-| `public.garments` | One row per garment: enum attributes, doubted fields, extraction status, status (available, laundry, lent, donated), photo version, wear count, last worn, a "Wear it" pin | Until the user deletes it or the account |
-| `public.outfits`, `outfit_items`, `public.wears` | Saved and worn outfits, their pieces, and each wear's day, occasion and score | Until deleted (a wear from the diary) or the account |
-| `garments` bucket | `full.webp` (784 px) and `thumb.webp` (256 px) per garment | Until the garment or the account is deleted |
-| `public.usage_counters` | Per user, UTC day and kind: extraction, rating, lucky, for_you | Until the account is deleted |
-| `public.rating_cache`, `lucky_cache`, `for_you_cache` | AI results by cache key; a degraded entry is served for an hour, a For you entry for 7 days | A daily `pg_cron` job deletes degraded entries after 2 hours, rating and lucky entries after 30 days and For you entries after 8 days, except each user's newest For you entry; the account's deletion removes the rest |
+| `public.profiles` | One row per user: clothing type, body type, height, optional chest, waist, hips and sizes, age group, styles, occasions, city and its coordinates, language, time zone | Until the account is deleted |
+| `public.garments` | One row per garment: enum attributes, doubted fields, extraction status, status (available, laundry, lent, donated) and whether a donated one was sold, photo version, wear count, last worn, a "Suggest tomorrow" pin, and the user's own price, brand, size and notes | Until the user deletes it or the account |
+| `public.outfits`, `outfit_items`, `public.wears` | Saved and worn outfits, their pieces, a saved outfit's name and occasion, and each wear's day, occasion, score and photo time | Until deleted (a wear from the diary) or the account |
+| `garments` bucket | `full.webp` (784 px) and `thumb.webp` (256 px) per garment; `full.webp` (1280 px) and `thumb.webp` per diary entry with an outfit photo; both sizes per wishlist item | Until the garment, the photo, its diary entry, the wishlist item or the account is deleted |
+| `public.planned_outfits`, `public.saved_trips` | One planned outfit per day (garment ids and occasion); trips the user saved with their plan's snapshot | Until the user removes them or the account |
+| `public.wishlist_items` | Checked pieces the user saved: attributes, price, brand, note and the check's last result | Until removed, bought or the account is deleted |
+| `public.usage_counters` | Per user, day and kind: extraction (UTC day); rating, lucky, for_you, trip, buy_check, stylist, link_import, resale_draft (the user's local day) | Until the account is deleted |
+| `public.quota_limits` | Each AI quota kind's daily limit, with no user id | Until the owner changes it |
+| `public.rating_cache`, `lucky_cache`, `for_you_cache` | AI results by cache key; a degraded entry is served for an hour (a lucky list ranked without weather after a failed weather call, until a request has the weather and it's 15 minutes old), a For you entry for 7 days | A daily `pg_cron` job deletes degraded entries after 2 hours, rating and lucky entries after 30 days and For you entries after 8 days, except each user's newest For you entry; the account's deletion removes the rest |
+| `public.trip_cache` | Trip plans by trip and closet; a degraded one is served for an hour, others for 6 hours | The daily job deletes entries after 7 hours |
 | `public.weather_cache` | Forecast summaries by place and hour, with no user id | 2 days (the same daily job; [`database.md`](database.md) has the details) |
 | `public.apple_tokens` | The Sign in with Apple refresh token, for revocation | Until the account is deleted |
-| Phone | The session, the upload queue and its photo copies, offline copies of the closet, lucky list, For you ideas and wear history, cached images | Copies go after upload; the rest until sign-out or deletion clears it |
+| `public.push_tokens` | Per opted-in phone: its Expo push token, platform, the two choices, the SHA-256 of its device secret and the last "ready to review" push time | Until both notices are turned off, the user signs out on that phone, Expo reports the token gone, or the account is deleted |
+| `public.push_claims` | A token reclaim in flight: the SHA-256 of the pushed code | 10 minutes (the daily job deletes expired ones) |
+| Phone | The session, the upload queue and its photo copies, offline copies of the closet, lucky list, For you ideas, wear history and plans, a trip's packing check-offs, cached images, the daily reminder's time and its scheduled notification, the notices' choices and push token, the device secret | Copies go after upload; the rest until sign-out or deletion clears it (sign-out turns the reminder off and keeps its time, and deletes the push token); the device secret stays with the app's data |
 | `~/dressing-room-backups/` | Nightly dumps and photos on the owner's Mac | The newest 14 complete backups |
 
 ## What happens when something fails
@@ -183,13 +247,21 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | The extraction quota is used up | `over_quota`, with no Claude call. | Manual entry; the quota resets at the next UTC day. |
 | Jev fails, times out (10 s) or answers something that doesn't parse | `rate-outfit` falls back to Claude ("estimated", no swap); `lucky-list` keeps the pre-score order for unrated outfits; `for-you` ranks that idea at the fit floor of 0.3. Each such result is cached for an hour only. | Automatic; the next call after the hour recomputes. |
 | Both Jev and Claude fail a rating | 503 `rating_unavailable`, nothing cached. | The user taps again. |
-| Open-Meteo fails or the city can't be geocoded | The weather is unknown: weather fit is neutral and the unsafe-for-weather check is ignored. A failed forecast for known coordinates marks the lucky list degraded. | Automatic. |
-| A daily quota is used up | Rating and lucky answer 429, and the app says so; For you serves its last entry first. | The next UTC day. |
+| The stylist's Claude call fails, refuses, or the 25 s run out | 503 `analysis_unavailable`, the quota spent; the app keeps the user's message and offers "Try again". | The user retries (another of the day's 20 messages). |
+| Open-Meteo fails or the city can't be geocoded | The weather is unknown: weather fit is neutral and the unsafe-for-weather check is ignored. A failed or slow geocode or forecast keeps that lucky list degraded (an hour) until the weather is back; a city the geocoder doesn't know keeps it for the day. | Automatic: the first visit with the weather, 15 minutes or more after, ranks it again. |
+| A daily quota is used up | Rating and lucky answer 429, and the app says so; For you serves its last entry first. | The user's next local day. |
 | The network fails on Today or For you | The app shows the last good answer with an offline note. | The next focus or reconnect refetches. |
-| "I'll wear it" without a connection (Today or the rating) | The wear goes to an on-device queue, the outfit shows Logged ✓ with "Logged — it syncs when you're back online.", and Stats and Diary count it. The queue is sent on the next launch, foreground or reconnect; the client wear id makes a resend harmless. A wear the server refuses (a garment deleted meanwhile) is dropped. | Automatic. Every other write (saving an outfit, garment edits and status changes, Donate, the "Wear it" pin, a Diary delete of a sent wear) needs the connection and shows its error instead: the owner's 2026-11-11 decision, so no edit can conflict with a later one. |
-| The network fails on Stats or Diary | Both show the stored wear history with an "Offline — your history as of …" note; Diary's Delete is disabled meanwhile. A Diary month older than the stored range shows the load error. | The next focus refetches. |
+| "I'll wear it" without a connection (Today or the rating) | The wear goes to an on-device queue, the outfit shows Logged ✓ with "Logged — it syncs when you're back online.", and Stats and Diary count it. The queue is sent on the next launch, foreground or reconnect; the client wear id makes a resend harmless. A wear the server refuses (a garment deleted meanwhile) is dropped. | Automatic. Every other write (saving an outfit, garment edits and status changes, Donate, the "Suggest tomorrow" pin, a Diary delete of a sent wear) needs the connection and shows its error instead: the owner's 2026-11-11 decision, so no edit can conflict with a later one. |
+| The network fails on Stats or Diary | Both show the stored wear history with an "Offline — your history as of …" note; Diary's Delete is disabled meanwhile. A Diary month older than the stored range shows the load error. The recap uses the same copy, and can't be shared from one too old to have the whole period. | The next focus refetches. |
 | A deletion answer is lost | The marker stays, uploads stay paused, and the app says the deletion couldn't be confirmed. | The next check asks Auth: gone means the local cleanup; still there after 10 minutes lifts the marker. |
+| Expo's push service fails or times out (5 s) | The notice is dropped and logged as `push: 'failed'`; the extraction's own result is written all the same. A `DeviceNotRegistered` ticket deletes the token. | The next batch, at most an hour later; the next Sunday. |
+| Sign-out can't reach the server | The phone keeps the push token in a device-wide pending list. | The next launch or sign-in sends it to `push-unregister` with the device secret. |
 | A backup step fails | The run exits 1 and leaves its `.partial` folder; no complete backup is rotated away. | Fix the cause; the next run starts clean. |
+| A screen throws while rendering | The root `ErrorBoundary` shows "Something went wrong" with Try again and reports the error; any other uncaught JavaScript error is reported, then React Native's own handler runs as before. | Try again renders the route again; the owner reads the report with `pnpm errors`. |
+| A crash report can't be sent (offline, the process ended, or a server without the RPC) | It waits in kv (the newest 10) and is sent at the next launch, under its own account only. A full rate-limit pool drops it and counts the drop. | Automatic; `pnpm errors` shows the drop counts. |
+| An update check or download fails | Nothing shows; launch never waited for it. | The native check at the next launch, or the next foreground after 30 minutes. |
+| A published update breaks the app | Only a fatal error early in its first launch (before its first screen, or within about 10 seconds of it) makes `expo-updates` fall back to the previous update by itself. A screen that throws while rendering is caught by the error screen, which isn't fatal, so nothing rolls back. | A forward fix: a new update, or Republish of the previous one. The native check at every launch downloads it whatever state the JavaScript is in, and the error screen looks for it too and offers "Restart to update". |
+| The minimum-version check fails or can't compare | The app opens as usual; only a clean lower version blocks. | The next launch. |
 
 ## Security and privacy
 
@@ -209,15 +281,26 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
   the Apple tokens, the caller's own photo folder and, in `delete-account`, the auth user; the
   `extract-attributes` webhook, which has no user token, uses it for the one garment it was sent.
 - **What reaches the models.** Claude sees a garment photo (cut out where possible, 784 px) and the
-  clothing type for extraction, and the same bucketed state as Jev for a fallback rating. Jev sees
+  clothing type for extraction (and a "Should I buy it?" photo the same way, stored only if the user saves it to the wishlist), one garment's enum attributes for a resale draft, and the same bucketed state as Jev for a fallback rating.
+  For the stylist it sees the user's own chat turns, the clothing type and styles, an enum-only
+  closet summary without ids, and tool results with enum values only (the server keeps a suggested
+  outfit's ids); never
+  photos, measurements or anyone else's rows. Jev sees
   only buckets and enum values: clothing type, body type, a height bucket, age group, styles,
   occasion, a weather band, season and each piece's attributes. Exact measurements, sizes, names and
   photos never reach Jev, and the rating functions never read chest, waist, hips or sizes.
 - **Untrusted model output.** Every model answer goes through structured outputs and a parser that
   keeps only catalog values; reasons and swap wording come from templates, and For you's free-text
-  lines are length-checked and shown as plain text. [`red-team.md`](red-team.md) maps each attack to
+  lines and the stylist's replies are length-checked, sanitized and shown as plain text. The
+  stylist's tools are fixed, enum-checked and read only the caller's rows. [`red-team.md`](red-team.md) maps each attack to
   its defense and test.
-- **Spend limits.** Per-user daily quotas (100 extractions, 50 ratings, 10 lucky lists, 1 For you)
+- **Server-side fetches of user links.** `import-link` is the one function that fetches a URL a
+  user chose. Every hop is checked (https, the default port, no credentials, no IP literal or
+  internal name, every resolved address public), redirects are followed by hand (at most 3), one 10 s
+  deadline and streamed size caps bound it, and only parsed, capped fields and a verified image leave
+  it; 20 links a day per user ([`red-team.md`](red-team.md#link-import-ssrf)).
+- **Spend limits.** Per-user daily quotas (100 extractions, 50 ratings, 10 lucky lists, 1 For you,
+  5 trips, 5 buy checks, 20 stylist messages, and 20 store links, which cost no model call)
   count before any paid call, and caches answer repeats for free.
 - **Logs.** Functions log an outcome word per call (and the garment id for extraction), never a
   photo, the profile, a prompt or a model answer.
@@ -225,6 +308,9 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
   location (when-in-use permission) and kept as a city name with coordinates rounded to two
   decimals. The [privacy policy](privacy-policy.md)
   ([español](privacy-policy.es.md)) lists every processor.
+- **Crash reports** are scrubbed of emails and credential-shaped text on the phone, written only
+  through `report_client_error` (two rate-limit pools, so anon spam can't silence signed-in users),
+  never readable by a client, and deleted after 30 days ([`red-team.md`](red-team.md#crash-report-abuse)).
 - **Backups** hold password hashes and live refresh tokens, so they stay on the owner's Mac, at
   `0600`/`0700`, never in the repository or GitHub.
 
@@ -235,7 +321,10 @@ limits it would meet first:
 
 - **Supabase free tier.** At the time of writing it allows 500 MB of database, 1 GB of storage and
   5 GB of egress, and the family needs about 100 MB of photos. Thumbnails download once into expo-image's
-  disk cache. Free projects pause after a week without use. The upgrade is Supabase Pro.
+  disk cache. Free projects pause after a week without use, so
+  `.github/workflows/keepalive.yml` calls `public.keep_alive()` daily with the anon key. GitHub stops
+  scheduled workflows after 60 days without repository activity (Dependabot's weekly pull requests
+  normally prevent that). The upgrade is Supabase Pro, which never pauses.
 - **Cache tables.** A daily `pg_cron` job prunes them (`prune_expired_caches()`), so they stay at
   about a month of rows. Its deletes scan each table, which is fine at a few thousand rows; an index
   on `created_at` would be the upgrade if they ever grow far larger.
@@ -254,11 +343,15 @@ Costs, from [`ai.md`](ai.md)'s "Quota and cost":
 | Jev, typical use | about $0.65 a month for 4 users |
 | Jev, worst case at the quotas | about $6 a month for 4 users |
 | For you | about $0.0005 per cache miss, at most about $0.06 a month for 4 users |
+| Should I buy it? | about $0.0003 per check, at most about $0.18 a month for 4 users |
+| Resale drafts | about $0.0001 per draft, at most about $0.30 a month for 4 users |
+| Ask your stylist | about $0.0013 per typical message, $0.0134 at worst; at most 20 a day per user |
 | Open-Meteo | free, no key |
 | Supabase | free tier |
 
 Typical use fits a $1-a-month target. The quotas bound the spend but don't enforce that
-target, so the owner session sets spend caps or alerts with Anthropic and TypeSafe.
+target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
+([`owner-runbook.md`](owner-runbook.md#3-secrets-keys-and-spend-caps)).
 
 ## Design decisions and their trade-offs
 
@@ -270,7 +363,7 @@ target, so the owner session sets spend caps or alerts with Anthropic and TypeSa
 - **Two kinds of AI, with code in charge.** Claude labels photos, where a vision model is needed;
   Jev answers narrow typed questions about outfits, which code combines with fixed weights into a
   score. Reasons and swap wording are templates, so the app never shows a model's prose except For
-  you's short lines.
+  you's short lines and the stylist's replies.
 - **Buckets, not measurements, in every prompt.** Height becomes short, medium or tall, and the
   rest of the state is enums, so the models can't leak or be steered by personal detail.
 - **On-device background removal and resizing, over server processing.** The photo leaves the phone
@@ -282,6 +375,10 @@ target, so the owner session sets spend caps or alerts with Anthropic and TypeSa
   no AI call and work offline.
 - **Quotas and caches before any paid call.** Each function checks its cache, then the per-user
   quota, before it calls a model; a degraded result is cached for only an hour.
+- **A manual tool loop for the stylist, over an agent framework.** The function owns the loop:
+  three fixed tools over the caller's rows, at most three rounds, a deadline, and the outfit taken
+  from the server's own suggestion, so the model can talk but not act outside them. The Edge
+  Functions take no third-party imports, so the loop is a few dozen lines over `runClaude`.
 - **Templates and fallbacks everywhere a model can fail.** Extraction falls back to manual review,
   the rating to Claude, the lucky list to the pre-score, and For you's lines to templates.
 - **A nightly backup on the owner's Mac, over a cloud copy.** The free tier has no downloadable
@@ -291,14 +388,91 @@ target, so the owner session sets spend caps or alerts with Anthropic and TypeSa
   tab's focus once its 7-day entry has expired (or the closet changed), so nothing runs, and costs,
   for an account that never opens the tab.
 - **Only "I'll wear it" queues offline.** It is the morning's one write, and `log_wear` is already
-  idempotent by its client wear id, so a resend can't double-log. Garment edits, statuses, Donate,
-  pins, saved outfits and a Diary delete need the connection and show their error: queuing them
+  idempotent by its client wear id, so a resend can't double-log. Garment edits, statuses (one or a
+  selection), Donate, pins, saved outfits and a Diary delete need the connection and show their error: queuing them
   would mean ordering and merging edits that can conflict, for a case the owner accepted on
   2026-11-11.
 - **"Missing something?" names a piece from the stored For you answer.** Mockup 01 screen 3 names
   the piece that would lift the outfit. The rating screen takes it from the last For you ideas on the
   device for the outfit's weakest slot, which costs no Jev call; computing it per rating would add
   up to 10 Jev calls to every low score.
+- **A local daily reminder, and server push only for what the server knows.** The phone schedules
+  the reminder at its own wall clock ([`app.md`](app.md#the-daily-reminder-srcreminder)), so it
+  needs no token and follows the user's time zone. "Garments ready to review" and the weekly summary
+  depend on server state, so they come from the functions through Expo's push service: one sender for
+  FCM and APNs, no third-party SDK in the functions, both notices opt-in and off by default.
+- **A device secret behind every push token.** A token alone never proves a phone: registration
+  (`register_push_token`) and the session-less `push-unregister` both need the phone's own random
+  secret, whose SHA-256 the row keeps, and a phone that lost its secret proves receipt of a pushed
+  code instead (`push-claim`). The ceiling is someone holding the unlocked phone
+  ([`red-team.md`](red-team.md)).
+- **Crash reports in Supabase, over Sentry.** No third-party account, no SDK and no new processor:
+  the reports go to the project the app already talks to, behind a security-definer RPC with rate
+  limits, and the owner reads them with `pnpm errors`. The ceiling is JavaScript errors only; Sentry's
+  React Native SDK is the upgrade once a native crash needs tracing.
+- **EAS Update with a fingerprint runtime, and a minimum version on the server.** A JavaScript-only
+  fix reaches the family's APK without a new install, and the fingerprint keeps an update off any
+  build whose native code differs, so a native change always means a new build. `min_app_version`
+  covers the rest: when a server change breaks an old build, the owner raises it and that build asks
+  to be updated instead of failing on every screen. Neither ever blocks launch: native checks at every
+  launch in the background (`ON_LOAD` with no wait), so even an app stuck on its error screen gets the
+  fix, and a failed check lets the app open.
+- **The laundry move in the wear trigger, over the app.** `log_wear`'s insert fires
+  `maintain_wear_counts()`, which counts the wear toward each garment's wash and moves one that
+  reaches its slot's threshold, in the same transaction: a wear queued offline and sent later, a
+  retried wear and any app version all behave the same, and the count stays server-only. Deleting
+  that wear takes the move back ([`database.md`](database.md#laundry)). A wear that moves a piece
+  changes Today's closet fingerprint, so `lucky-list` ranks once more that day; Today keeps showing the
+  outfit just worn.
+- **Bulk closet writes as a plain update, over an RPC.** One PostgREST `update … in (ids)` per 100
+  ids is atomic per chunk and one round trip, and RLS and the column grants already cover it, so no
+  function surface is added; ids it didn't reach come back as failed. Deletes stay one garment at a
+  time through the shared path, photos first.
+- **The daily limits in a table, over constants in each function.** `quota_limits` is the one home
+  both `consume_quota` and the app's `quota_status` read, so the "3 of 10 left today" line can't drift
+  from what the functions enforce, and the owner can raise a limit for a demo day from the SQL editor
+  without a deploy, as with `app_config`. The app caches the answer for a minute and refreshes it after
+  each AI call; it never waits on it, so a slow read only hides the line.
+- **"Change email" behind a server flag, off until the hosted Auth is checked.** An email change is
+  confirmed by a 6-digit code in the app (like the reset, no browser round trip). But Auth asks for the
+  current address's code only with both "Confirm email" and "Secure email change" on: while it
+  auto-confirms (the app's sign-up has no confirmation step), the new address's code alone finishes the
+  change, so anyone holding an unlocked phone could move the account to an address they own and then
+  reset the password. `app_config.email_change_enabled` (false; read with `email_change_enabled()`,
+  a failed read counting as off) hides the row until the owner has turned both settings on and seen
+  the new address's code refused on its own ([`owner-runbook.md`](owner-runbook.md#2-hosted-project)).
+  The app still treats a change as done only when Auth answers with the new email, so it follows
+  whichever rule the project applies. What the flag can't close: a stolen access token can call
+  `PUT /auth/v1/user` directly, which was true before the screen existed
+  ([`red-team.md`](red-team.md#parked)).
+- **A store link read without AI, and its photo proxied by the function.** JSON-LD, Open Graph and
+  the title cover the shops users paste, for free and deterministically; a model would add cost and a
+  prompt-injection surface for no gain. The product photo comes through the same function instead of
+  the phone downloading it: the function can resolve and vet every address (the phone could be
+  pointed at the user's own network by a public name) and abort a body past its cap, which React
+  Native's `fetch` and `File.downloadFileAsync` can't. The cost is up to 5 MB through the function
+  per import, at most 20 a day per user. The photo then joins the upload queue like any other, so the
+  cut-out and Claude's attribute reading are unchanged; the name lands in `notes` (garments have no
+  name column) and the link is never kept.
+- **The duplicate note on the phone, over a step in `extract-attributes`.** Review already has the closet
+  loaded and imports the rule `buy-check` uses (stricter: the fabric and fit count too), so the note needs no column, no redeploy and no stored
+  answer that goes stale when the original is deleted.
+- **Sold as a flag on `donated`, over a fifth status.** Everything that leaves donated pieces out leaves sold
+  ones out too, with one column; a new status would break every deployed function until all were
+  redeployed ([`database.md`](database.md#a-sold-garment)).
+- **Only enum attributes in a resale draft.** The brand and size help a listing, but the app can add them
+  itself, so no free text has to enter the prompt. The price range is arithmetic, which a model adds nothing to.
+- **The share sheet for copying, over a clipboard module.** The system sheet already has Copy; a clipboard
+  module is native code, so it would have needed a new build for one button.
+- **A local share-intent module, over `expo-share-intent`.** One Android intent read: `app.json`'s
+  `intentFilters` declare the filters with Expo's own plugin, and about 150 lines of Kotlin read them.
+  The library would bring a single-maintainer package without provenance, three dependencies and a
+  config plugin that rewrites native projects. iOS waits for its share extension and the Apple
+  account ([`native-config.md`](native-config.md#share-sheet)).
+- **The phone's own voices and recognizer for Listen and dictation.** `expo-speech` and the
+  community `expo-speech-recognition` cost nothing per use and keep the server out of it; iOS
+  recognizes on the device when it can, and Android uses its default recognizer (usually Google's),
+  as the privacy policies say. A voice stylist that talks to Claude is a later, metered step.
 
 ## Regenerating the diagrams
 

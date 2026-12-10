@@ -198,10 +198,10 @@ password_requirements = ""
 # rp_origins = ["http://127.0.0.1:3000"]
 
 [auth.rate_limit]
-# NOTE: `requestPasswordReset` reports `over_email_send_rate_limit` as success (a code was already
-# sent), but GoTrue returns that same code when this project-wide hourly email cap is reached, so
-# a user past the cap is told a code is on its way when none is. The integration session must set
-# this (and the hosted SMTP sending limits) generously for the family's real usage.
+# GoTrue answers `over_email_send_rate_limit` both at this project-wide hourly cap and inside an
+# address's resend window; `requestPasswordReset` tells them apart by GoTrue's wording, so past the
+# cap the reset screen says "Too many codes sent". Locally the cap never applies (GoTrue skips it with
+# confirmations off). The owner runbook sets this (and the hosted SMTP limits) for the family's usage.
 # Number of emails that can be sent per hour. Requires auth.email.smtp to be enabled.
 email_sent = 2
 # Number of SMS messages that can be sent per hour. Requires auth.sms to be enabled.
@@ -224,8 +224,8 @@ web3 = 30
 # secret = ""
 
 [auth.email]
-# Allow/disallow new user signups via email to your project.
-enable_signup = true
+# The whole provider, existing users included; `[auth] enable_signup` is what stops new accounts.
+enabled = true
 # If enabled, a user will be required to confirm any email change on both the old, and new email
 # addresses. If disabled, only the new email is required to confirm.
 double_confirm_changes = true
@@ -254,6 +254,17 @@ otp_expiry = 3600
 subject = "Your Dressing Room reset code"
 content_path = "./supabase/templates/recovery.html"
 
+# A code, not a link, like the reset: the app's "Change email" screen takes it (one per address with
+# double_confirm_changes).
+[auth.email.template.email_change]
+subject = "Your Dressing Room code to change your email"
+content_path = "./supabase/templates/email_change.html"
+
+# The code a password change asks for when secure_password_change is on (the app's "Change password").
+[auth.email.template.reauthentication]
+subject = "Your Dressing Room confirmation code"
+content_path = "./supabase/templates/reauthentication.html"
+
 # Uncomment to customize email template
 # [auth.email.template.invite]
 # subject = "You have been invited"
@@ -266,8 +277,8 @@ content_path = "./supabase/templates/recovery.html"
 # content_path = "./supabase/templates/password_changed_notification.html"
 
 [auth.sms]
-# Allow/disallow new user signups via SMS to your project.
-enable_signup = false
+# The whole provider, existing users included.
+enabled = false
 # If enabled, users need to confirm their phone number before signing in.
 enable_confirmations = false
 # Template for sending OTP to users
@@ -331,8 +342,8 @@ max_frequency = "5s"
 # Use an external OAuth provider. The full list of providers are: `apple`, `azure`, `bitbucket`,
 # `discord`, `facebook`, `github`, `gitlab`, `google`, `keycloak`, `linkedin_oidc`, `notion`, `twitch`,
 # `twitter`, `x`, `slack`, `spotify`, `workos`, `zoom`.
-# Disabled locally: ID-token sign-in is unit-tested with mocks here. The integration session
-# enables this with real client IDs once the owner has registered the app with Apple/Google.
+# Disabled locally: ID-token sign-in is unit-tested with mocks here. The hosted project enables
+# it with real client IDs (docs/owner-runbook.md).
 [auth.external.apple]
 enabled = false
 client_id = ""
@@ -348,22 +359,22 @@ skip_nonce_check = false
 # If enabled, it will allow the user to successfully authenticate when the provider does not return an email address.
 email_optional = false
 
-# Disabled locally: ID-token sign-in is unit-tested with mocks here. The integration session
-# enables this with real client IDs once the owner has registered the app with Apple/Google.
+# Disabled locally: ID-token sign-in is unit-tested with mocks here. The hosted project enables
+# it with real client IDs (docs/owner-runbook.md).
 [auth.external.google]
 enabled = false
 client_id = ""
 secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
 redirect_uri = ""
 url = ""
-# NOTE: the integration session must set this to `true` (local and hosted). `signInWithGoogle` in
+# `true` here and on the hosted project (Authentication → Google → Skip nonce checks). `signInWithGoogle` in
 # src/auth/socialAuth.ts deliberately sends no nonce to `signInWithIdToken`, because
 # @react-native-google-signin/google-signin v17's free `signIn()` sends none on Android and the iOS
 # SDK injects its own hidden nonce this library doesn't expose — so a custom nonce here would never
 # match what's actually in the ID token, and GoTrue's OIDC check (token_oidc.go) rejects a sign-in
 # where only one side carries a nonce. Skipping the check is what makes Google sign-in work at all
 # with this library version.
-skip_nonce_check = false
+skip_nonce_check = true
 
 # Allow Solana wallet holders to sign in to your project via the Sign in with Solana (SIWS, EIP-4361) standard.
 # You can configure "web3" rate limit in the [auth.rate_limit] section and set up [auth.captcha] if self-hosting.
@@ -414,7 +425,7 @@ inspector_port = 8183
 deno_version = 2
 
 # Local-only values; the hosted project sets its own with `supabase secrets set`, run from an empty
-# directory: from this repo the CLI pushes these values to the hosted project too (AGENTS.md).
+# directory: from this repo the CLI pushes these values to the hosted project too (docs/owner-runbook.md).
 # EXTRACT_WEBHOOK_SECRET must match the `extract_webhook_secret` Vault secret in
 # seed.sql. ANTHROPIC_BASE_URL points at integration/mockAnthropic.ts on the
 # host, so local runs never reach the real Claude API. The TypeSafe (Jev) and
@@ -422,6 +433,8 @@ deno_version = 2
 # reason: rate-outfit and lucky-list never reach the real services locally.
 [edge_runtime.secrets]
 EXTRACT_WEBHOOK_SECRET = "local-only-not-a-secret"
+# Must match the `weekly_summary_secret` Vault secret in seed.sql.
+WEEKLY_SUMMARY_SECRET = "local-only-not-a-secret"
 ANTHROPIC_API_KEY = "local-only-not-a-key"
 ANTHROPIC_BASE_URL = "http://host.docker.internal:54499"
 TYPESAFE_API_KEY = "local-only-not-a-key"
@@ -435,17 +448,35 @@ OPEN_METEO_GEOCODING_URL = "http://host.docker.internal:54498"
 # as LOCAL_APPLE_PRIVATE_KEY. No key is ever committed. A bare `supabase start` without it leaves
 # APPLE_PRIVATE_KEY unset or, depending on the CLI, the literal "env(LOCAL_APPLE_PRIVATE_KEY)";
 # appleEnvFrom treats both as missing, so apple-token answers `skipped` and deletion skips the
-# revoke. Hosted projects set their own with `supabase secrets set` (AGENTS.md).
+# revoke. Hosted projects set their own with `supabase secrets set` (docs/owner-runbook.md).
 APPLE_TEAM_ID = "LOCALTEAM0"
 APPLE_KEY_ID = "LOCALKEY00"
 APPLE_CLIENT_ID = "local.dressing-room.test"
 APPLE_BASE_URL = "http://host.docker.internal:54498"
 APPLE_PRIVATE_KEY = "env(LOCAL_APPLE_PRIVATE_KEY)"
+# Expo's push send points at integration/mockServices.ts too, so local pushes never reach Expo.
+# EXPO_ACCESS_TOKEN stays unset: it's only for Expo's enhanced push security on the hosted project.
+EXPO_PUSH_URL = "http://host.docker.internal:54498/--/api/v2/push/send"
 
 # Called by the garments insert webhook (pg_net), which authenticates with the
 # `x-webhook-secret` header checked inside the function, not with a user JWT.
 [functions.extract-attributes]
 verify_jwt = false
+
+# Called by the weekly-summary pg_cron job (pg_net), which authenticates with the `x-webhook-secret`
+# header checked inside the function, like extract-attributes.
+[functions.weekly-summary]
+verify_jwt = false
+
+# Called by the app with the anon key, signed in or not (a sign-out that couldn't reach the server
+# retries after it): the push token plus the phone's device secret in the body are the credential,
+# and no caller id is read.
+[functions.push-unregister]
+verify_jwt = false
+
+# Called by signed-in users reclaiming their phone's push token; the gateway verifies the JWT.
+[functions.push-claim]
+verify_jwt = true
 
 # Called by signed-in users; the gateway verifies the JWT before the function
 # runs, and the function reads garments and the profile with that same token.
@@ -462,6 +493,27 @@ verify_jwt = true
 
 # Called by signed-in users right after Sign in with Apple; stores the Apple refresh token (service role).
 [functions.apple-token]
+verify_jwt = true
+
+# Called by signed-in users like lucky-list; reads the closet with that token, and Open-Meteo for the trip.
+[functions.trip-plan]
+verify_jwt = true
+
+# Called by signed-in users with a photo for Claude; reads the closet and the profile with that token.
+[functions.buy-check]
+verify_jwt = true
+
+# Called by signed-in users chatting with the stylist; reads the closet and the profile with that token.
+[functions.stylist]
+verify_jwt = true
+
+# Called by signed-in users with a store link; fetches only public https pages, spends the caller's
+# link_import quota (service role), and reads no table as the caller.
+[functions.import-link]
+verify_jwt = true
+
+# The resale helper: reads one garment with the caller's token and has Claude draft its listing.
+[functions.resale-draft]
 verify_jwt = true
 
 # Called by signed-in users; removes their photos, revokes Apple, then deletes the auth user (service role).
