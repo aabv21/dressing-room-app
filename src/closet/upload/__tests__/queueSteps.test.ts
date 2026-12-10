@@ -28,6 +28,7 @@ function makeItem(overrides: Partial<QueueItem> = {}): QueueItem {
     nextAttemptAt: 0,
     failed: false,
     createdAt: 0,
+    details: null,
     ...overrides,
   };
 }
@@ -80,8 +81,17 @@ test('commit inserts a new garment', async () => {
 
   await createQueueSteps(client).commit(makeItem());
 
-  expect(insertGarment).toHaveBeenCalledWith('g-1', 'user-1', client);
+  expect(insertGarment).toHaveBeenCalledWith('g-1', 'user-1', null, client);
   expect(bumpPhotoVersion).not.toHaveBeenCalled();
+});
+
+test('commit inserts the garment with the details it was queued with, so a kill before it loses nothing', async () => {
+  const { client } = fakeClient({ data: null, error: null });
+  const details = { price: 49.99, currency: 'USD', brand: 'Basics Co', notes: 'Everyday Crew Tee' };
+
+  await createQueueSteps(client).commit(makeItem({ details }));
+
+  expect(insertGarment).toHaveBeenCalledWith('g-1', 'user-1', details, client);
 });
 
 describe("an item queued by another account than the session's", () => {

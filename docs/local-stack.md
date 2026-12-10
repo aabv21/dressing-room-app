@@ -20,6 +20,9 @@ Nothing local reaches a real AI, weather or Apple API: every outside call goes t
   `SUPABASE_DB_URL` for scripts and integration tests only. It writes only those four keys, in that
   order, and keeps every other line, so the Google client ids copied from `.env.example` survive.
 - `pnpm db:stop`: stops the stack. Leave it stopped when you're done.
+- A new function folder (or a new `[functions.<name>]` section) is served only after a restart:
+  the Edge Runtime reads its function list when the stack starts, so `pnpm db:stop && pnpm db:start`
+  (the database keeps its data). Until then the gateway answers "Function not found".
 
 ## Ports and endpoints
 
@@ -97,7 +100,10 @@ the function in a new migration if either changes ([`database.md`](database.md))
 ## Mocks
 
 Every outside base URL in `[edge_runtime.secrets]` points at `http://host.docker.internal:<port>`,
-where a mock on the host answers. Endpoints and hosted defaults are in
+where a mock on the host answers. `import-link` is the exception, by design: it fetches whatever
+public https page it's given and refuses `host.docker.internal` (an internal name) and any private
+address, so it has no mock; its integration suite uses public DNS and `example.com`
+([`testing.md`](testing.md#integration)). Endpoints and hosted defaults are in
 [`api.md`](api.md#outside-providers-and-their-local-mocks).
 
 ### Mock Claude

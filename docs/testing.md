@@ -64,7 +64,7 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   re-sign that lands after the account's deletion leaving no kv copy, foreground and reconnect),
   `GarmentPhoto.test.tsx` (the full photo signed once, and again for a new `photo_version`),
   `UploadQueueProvider.test.tsx` (when the queue runs, counts, `enqueue` answering how many photos
-  it queued, retry/discard, the backoff timer,
+  it queued and passing a store link's details, retry/discard, the backoff timer,
   `pause` waiting for the queue and keeping its photos, `clear`, `resume` with and without a run,
   and an unconfirmed deletion marker blocking every run and only verified on mount, foreground and
   reconnect, never deleted and with no Alert; on mount, each other account's `queue.purge.<id>`
@@ -80,14 +80,23 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   each status, the Delete question announced, the tools row and the selection bar (with its Cancel)
   stacking at a large text size and wrapping otherwise; "Laundry day" only with garments in the
   laundry, and the first-move note; slot chips,
-  the review banner, the processing and failed tiles, opening a garment, and the gallery through
+  the review banner, the processing and failed tiles, opening a garment, "Add from…" and its sheet
+  (the gallery, a screenshot and a store link), the gallery through
   `useGalleryImport`: a multi-select picker of up to 30 photos whose picks are enqueued, a cancelled
-  picker enqueuing nothing, and a picker that fails to open showing its error),
+  picker enqueuing nothing, and a picker that fails to open showing its error; a screenshot picked
+  alone with the crop step and enqueued, a canceled one enqueuing nothing; a store link opening
+  `/add-link`),
   `GoalCard.test.tsx` (the progress wraps under the title at a large text size) and
   `ShotStrip.test.tsx` (the shot tiles are hidden from screen readers; the camera announces the
   count).
+- `src/closet/__tests__/garmentDetails.test.ts` — the details a queued photo carries: read back as
+  stored, none for malformed or empty JSON, a price dropped with its currency when either is invalid,
+  a brand over 60 or notes over 500 dropped, and only the columns that hold a value inserted.
 - `src/closet/upload/__tests__/` — `queueStore.test.ts` (SQLite rows through a fake database:
-  enqueue, replacements, conditional saves, `clearQueue` dropping one user's rows and copies),
+  enqueue, replacements, conditional saves, `clearQueue` dropping one user's rows and copies; schema
+  version 2 with `details` on a fresh database, a version 1 queue altered in place with its waiting
+  photos reading no details, a pre-v1 table altered but left unstamped, a current one untouched, each
+  photo keeping its details, and unreadable details dropped without the photo),
   `runQueue.test.ts` (stages, resuming an interrupted item, backoff, failing after 8 attempts or a
   permanent error, an attempt claimed before a stage runs so a native crash still counts toward the
   8, concurrency 2, and `pauseQueue`: a stage in flight finishes but no upload, commit or next item
@@ -97,7 +106,8 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   or the source photo; `prepareCheckPhoto`'s base64 WebP from the cut-out, nothing moved into
   uploads and both temporary files deleted, even when the decode fails; `prepareOutfitPhoto` with no
   cut-out, 1280 px, left in the cache, a half-prepared pair deleted), `cutout.test.ts` (the native module present, missing, or throwing) and
-  `queueSteps.test.ts` (the real steps, the session check, replacements).
+  `queueSteps.test.ts` (the real steps, the session check, replacements, the commit inserting the
+  item's details).
 - `src/__tests__/camera.test.tsx` — the burst camera: permissions, the shutter and shot strip, Done,
   the Discard / Keep shooting confirm on Close and on a back gesture, and "Choose from gallery"
   (`useGalleryImport`: the picks are enqueued and the screen goes back; a cancelled picker stays).
@@ -442,6 +452,32 @@ Outfits, Stats and Diary:
   pick; "Check another"; not clothing, the quota (no retry), offline
   ("Try again" resends without picking again), a photo the device can't decode (never sent); and
   the Spanish copy.
+- `src/__tests__/add-link.test.tsx` — "Add from a store link": text that isn't a link and an http
+  link refused on the phone with no call; a found product's photo, name (or "No name on the page"),
+  brand and price, "Add to closet" queuing the photo with the price, brand and name, deleting the
+  cache copy and returning to the closet; "Another link" and leaving deleting the photo; each failure
+  reason's line with "Use a screenshot instead" and Try again; the screenshot queued with what the
+  page said, a canceled one staying; over the quota with no Try again; offline's Try again; a photo
+  the phone couldn't save; a share filling the field with its link alone and waiting for Find it, a
+  share without one, and no read from the route alone; leaving while the page is read (no photo written) or while
+  the photo is written (deleted once written); a double tap on "Add to closet" adding once; the quota
+  line at 3 left.
+- `src/linkImport/__tests__/linkImportClient.test.ts` — `importLink`'s body and error mapping;
+  `isImportLinkResponse` accepting each answer shape and refusing a long name, a price without its
+  currency, a non-ISO currency, a negative price, a long brand, an http or missing source, an unknown
+  reason, an unknown image type or non-base64 data, an ok without an image; `detailsFromProduct`'s
+  note ("{name} · {color}"), a name alone, nothing → none, and never the link.
+- `src/share/__tests__/incomingShare.test.ts` — no module, no share; a text (cut at 2,000), an image's
+  cache copy; a blank text, a non-file image, an unknown kind, a malformed answer or a failing module
+  → none; the `onShare` subscription and its removal. `ShareIntentSync.test.tsx` — a shared link
+  opening `/add-link`, which takes its text; a shared image opening `/add-shared` with nothing queued;
+  nothing pending; a share while the app is open; a share announced mid-read read right after; a share
+  still being read when the sync mounts again opened once; a share read as the sync went away opened
+  at its next mount.
+- `src/__tests__/add-shared.test.tsx` — the shared photo shown with nothing queued or deleted; "Add to
+  closet" queuing it once (a double tap too), deleting the copy and returning to the closet; Cancel
+  and leaving deleting it unqueued; a copy the queue couldn't take kept; nothing held → "There's no
+  shared photo to add." and only the back chevron.
 - `src/buyCheck/__tests__/buyCheckClient.test.ts` — `checkPurchase`'s body and error mapping (413
   is `unknown`), and `isBuyCheckResponse` refusing an unknown verdict, count, id, category or color,
   or more than 3 duplicates.
@@ -618,6 +654,18 @@ installs lazy globals (`fetch`, `structuredClone`, …) that conflict with a `sc
   fails.
 - `scripts/__tests__/mlkit-manifest.test.ts` — `modules/garment-cutout`'s Android manifest replaces
   the merged ML Kit dependencies value, so it must keep every model `expo-camera` declares.
+- `scripts/__tests__/share-intent-config.test.ts` — `app.json`'s two `SEND` filters (`text/plain`,
+  `image/*`), `modules/share-intent` linked on Android only, and its Kotlin checking the provider
+  (`resolveContentProvider`, `ShareRules.sourceAllowed`) before the stream's type or bytes are read,
+  with a size cap; the consumed launch share skipped and a newer share winning; `EXTRA_TEXT` read as a
+  `CharSequence`; the image copy's deadline and its partial file deleted.
+- `modules/share-intent/android/src/test/.../ShareRulesTest.kt` — JUnit on the JVM, not a Jest project:
+  another app's provider allowed; this app's own providers, an unresolvable or missing authority and
+  anything but `content://` refused; a launch from Recents not read as a share; a launch share's
+  identity per task and content (never holding the content), a consumed one not read again, and a newer
+  share winning over the launch share in the pending slot. Run it with
+  `JAVA_HOME=<Java 17> ./gradlew :share-intent:testDebugUnitTest` in a prebuilt `android/`; CI builds no
+  Android.
 - `scripts/__tests__/usage-strings.test.ts` — the camera and photo-library usage strings name both
   uses (the closet and comparing a piece with it) in English and Spanish, and `app.json`'s plugin
   strings match `locales/en.json`.
@@ -798,6 +846,40 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   a hit within 6 hours spends nothing, a miss after it, a degraded answer for 1 hour, a miss for
   another city, language, dates, occasion or closet, and the city matched regardless of case and
   spaces.
+- `supabase/functions/_shared/__tests__/linkGuard.test.ts` — the SSRF table: http, other ports,
+  credentials, every IP literal form (decimal, hex, short, IPv6, mapped), `localhost` in its
+  spellings, single labels and the internal suffixes refused; punycode and `:443` passing; private,
+  loopback, CGNAT, link-local and metadata, reserved, documentation and multicast IPv4, and IPv6
+  outside global unicast (ULA, mapped, 6to4, Teredo, link-local, multicast, zone ids) not public;
+  `resolvesPublic` with one private answer among public ones, AAAA only, no answer, and the deadline
+  signal passed, and a failed lookup (not "no records") refusing the host even beside a public answer;
+  `denoResolver` turning `NotFound` into no records and keeping any other failure; `firstLink` in shared
+  texts (punctuation, quotes and guillemets, trailing emoji, parentheses balanced inside a path, Shein's
+  share).
+- `supabase/functions/_shared/__tests__/guardedFetch.test.ts` — a fake `fetch` and resolver: the
+  body, type and final URL; the User-Agent, `redirect: 'manual'` and no cookie on every hop; a
+  relative `Location`; 3 redirects followed and a 4th refused; redirects to a private IP, http,
+  `localhost`, another port or credentials, and to a name resolving privately, blocked before they're
+  fetched; a metadata address never fetched; no address, an error status, a refused connection;
+  the wrong type for a page and an image; the Content-Type's charset; a declared length over the cap unread, a streamed body cut
+  and cancelled past 2 MB, exactly 2 MB read; the 10 s deadline for a silent server and a stalled body.
+- `supabase/functions/_shared/__tests__/productPage.test.ts` — the four fixture pages in
+  `fixtures/pages/` (a JSON-LD shop over its Open Graph and title, Open Graph only, no data, malicious
+  markup) and the rules: the title decoded and stripped (a lone `<` kept as text), an emoji-safe name cap, relative and
+  protocol-relative images resolved, unsafe image schemes dropped, a `ProductGroup`'s variant price,
+  `AggregateOffer` and `priceSpecification`, a price dropped with a bad currency, schema.org types as
+  URLs, long brands and colors dropped, pathological pages (unterminated tags and scripts, a million
+  unclosed `<` in a value) parsed in under a second, `İ` before a script not shifting where it ends, a
+  bare `content=Women's` not swallowing the tags after it; `decodePage` (the header's charset, a
+  `<meta>` one in the first 1 KB, UTF-8 otherwise or for an unknown label); `parseAmount`'s unambiguous
+  formats, refusals and leading separators, and a one-separator, three-digit price read as a decimal in
+  JSON-LD and by its currency in text (three-decimal, whole-unit, else none).
+- `supabase/functions/import-link/__tests__/handler.test.ts` — 405, 401 and each 400 before any call;
+  syntax-blocked links answered with no network use and no quota; one `link_import` use on the local
+  day before the page; 429 with nothing fetched; a failed quota call → 500; the product with the
+  final URL and the WebP, JPEG and PNG image; `no_image` for a missing image, one that's HTML, a GIF,
+  empty, mistyped, failing or on a private host (never fetched); `no_product`; each page failure's
+  reason; a windows-1252 page's accents; logs with outcome words only, never the link or host.
 - `supabase/functions/buy-check/__tests__/handler.test.ts` — 401/405 before any fetch; every 400
   (not base64, a PNG, bytes that aren't the declared type, the date, the language) and 413 for a
   body over 2.1 MB (not JSON, a declared `Content-Length` read no further, an endless stream cut
@@ -950,6 +1032,16 @@ Supabase stack:
   `trip_cache` row, a hit for the same trip (city spelled differently) with no quota or forecast
   call, days past the forecast without weather, 404 for an unknown city, and 429 on the sixth trip of
   the day.
+- `linkImport.int.test.ts` — `import-link` in the local Edge Runtime: 401 without a session; http,
+  `127.0.0.1`, `localhost`, `[::1]` and another port blocked with nothing spent; `127.0.0.1.sslip.io`
+  blocked by the runtime's real `Deno.resolveDns` after one use; `https://example.com/` fetched and
+  read (its title, no image: `no_image`); the 21st link of the day 429 and `quota_status` at 20 of 20.
+  A probe first looks for a public name resolving to loopback (`127.0.0.1.sslip.io`, else
+  `localtest.me`) and for `example.com`: without them the three public cases are skipped with the
+  reason locally and fail in CI. A happy path against a local fixture
+  server isn't possible: the guard refuses http and private addresses by design, and an allowance for
+  tests would weaken it. `garmentRepository.int.test.ts` also inserts a garment with a store link's
+  price, currency, brand and notes under RLS, twice, as one row.
 - `buyCheck.int.test.ts` — `buy-check` through the real gateway with the mock Claude: the item
   compared with the user's closet (a duplicate, the new outfits, `skip`) for one `buy_check` quota;
   no object in the bucket and no new garment; `not_garment` still spending one; a mistyped image
@@ -1090,6 +1182,10 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   quota kind; both cascade on user delete.
 - `buy_check_quota.test.sql` — the `buy_check` quota kind: five checks on a local day, the sixth
   refused, counted apart from `extraction` and from another user.
+- `link_import.test.sql` — the `link_import` kind's limit of 20, the 21st refused, its `quota_status`
+  row; the owner inserting a garment with price, currency, brand and notes (still `pending`); an
+  attribute still outside the insert grant; a price without its currency, a 61-character brand and
+  501-character notes refused; another user's row and anon refused.
 - `push_tokens.test.sql` — `push_tokens`: no client insert or update, the hash unreadable, own rows
   only, anon nothing; `register_push_token` (format, platform and secret checks; another device's
   secret refused; the same secret taking over; the SHA-256 kept); `claim_review_push` (no push while a

@@ -54,7 +54,7 @@ test('each user reads their own uses on their local day against the stored limit
   expect(statusA.get('buy_check')).toEqual({ used: 0, limit: 5, resetsAt: null });
   expect(statusA.get('extraction')?.used).toBe(1);
   expect(Date.parse(statusA.get('extraction')?.resetsAt ?? '')).toBe(nextUtcMidnight());
-  expect([...statusA.keys()].sort()).toEqual(['buy_check', 'extraction', 'for_you', 'lucky', 'rating', 'stylist', 'trip']);
+  expect([...statusA.keys()].sort()).toEqual(['buy_check', 'extraction', 'for_you', 'link_import', 'lucky', 'rating', 'stylist', 'trip']);
 
   const statusB = await fetchQuotaStatus(today(), userB.client);
   expect(statusB.get('stylist')).toEqual({ used: 0, limit: 20, resetsAt: null });

@@ -46,7 +46,7 @@ init`, the OAuth clients and the store records.
 
 ## 2. Hosted project
 
-**Status (2026-12-10): Done through wave 7b (2026-12-10); wave 7c Pending (after merge).**
+**Status (2026-12-10): Done through wave 7c (2026-12-10); wave 8a Pending (after merge).**
 
 - **Done.** Create the project, then `pnpm exec supabase login`,
   `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
@@ -179,10 +179,10 @@ init`, the OAuth clients and the store records.
   - The new app with the old `export-data`: the export fails until step 2.
   - A wave 7a app on the new schema and function works as before. It stores no time zone, so a wash's
     day is read at UTC−12 until that phone updates ([`database.md`](database.md#laundry)).
-- **Pending (after merge).** Wave 7c (how many AI uses are left, saved-outfit names and
-  the occasion filter, changing the password or email in the app, "More ideas" and the stylist's
-  example questions): merged and shipped only once 7b is fully out (its `db push`, `export-data` and
-  EAS Update). The server goes first again, and the functions before the app: the new functions call
+- **Done (2026-12-10), except step 3's Auth settings (owner).** Wave 7c (how many AI uses are left,
+  saved-outfit names and the occasion filter, changing the password or email in the app, "More ideas"
+  and the stylist's example questions): from `4c3f781`, `db push`, the pre-flight (`true`), the seven
+  functions, EAS Update `9fd0a002`, and the policy republished. The server goes first again, and the functions before the app: the new functions call
   a `consume_quota` only 7c's first migration creates, and the new app calls `quota_status`,
   `email_change_enabled` and sends `p_name`/`p_occasion` to `save_outfit`.
   1. `pnpm exec supabase db push` from a checkout of 7c's merge commit, for
@@ -241,6 +241,42 @@ init`, the OAuth clients and the store records.
     outfits fail to load (the list asks for `name` and `occasion`); Profile's "Daily AI uses" says it
     couldn't load and no entry point shows a count; Save fails. Hence the server first.
   - An older app on the new schema and functions works as before; its saved outfits have no name.
+- **Pending (after merge).** Wave 8a (add a garment from a store link, a cropped screenshot or
+  Android's share sheet). The database goes first, then the function, then the app; and
+  this one needs **a new APK**, not an EAS Update: the share sheet's intent filters and the
+  `modules/share-intent` module are native, so the fingerprint changes.
+  1. `pnpm exec supabase db push` from a checkout of 8a's merge commit; the dry run must list
+     `20261213120000_link_import_quota_kind.sql` (the `link_import` quota kind, alone, since a new enum
+     value can't be used in its own transaction) and `20261213120100_link_import.sql` (its limit, 20 a
+     day, in `quota_limits`, and `grant insert (price, currency, brand, notes)` on `garments`).
+  2. Pre-flight, in the SQL editor; this must answer `20` before the deploy:
+
+     ```sql
+     select daily_limit from quota_limits where kind = 'link_import';
+     ```
+
+     Then `pnpm exec supabase functions deploy import-link` (`verify_jwt = true` from `config.toml`).
+     It needs no secret: only the `SUPABASE_*` values the runtime injects. No other function changes
+     behavior (`extract-attributes` only moved a helper into `_shared/base64.ts`; it can wait for its
+     next deploy). Check: from the new app, "Add from…" → "A store link" with a real product page.
+  3. The new APK (`pnpm dlx eas-cli@27 build -p android --profile preview`, [section 4](#4-eas-project-and-builds)),
+     installed by the family over the previous one. Then sharing a link or an image from a browser,
+     a store's app or the gallery to Dressing Room opens the add flow. iOS has no share extension yet.
+  4. Republish both privacy policies ([section 8](#8-privacy-policy-and-store-forms)): links are
+     fetched by the app's server, the page and the link aren't kept, the photo is stored like any
+     garment photo, and a shared link or image is used only to add that garment.
+
+  Incompatible combinations:
+  - The function before the migrations (step 2 before step 1): every link answers 500 (the
+    `link_import` kind doesn't exist yet, so the quota call errors). Hence the pre-flight check.
+  - The new app on the old schema: a link import answers 500, and a garment added from a link or a
+    screenshot that carries a price, brand or name fails its commit with `42501` (no insert grant on
+    those columns), retries 8 times and shows as failed; "Retry" works once step 1 is done.
+  - An older app on the new schema and function works as before: it never calls `import-link`, and
+    without the module a share to the app isn't offered at all.
+  - The 8a APK changes the native fingerprint, so once 8a merges, every later `eas update` reaches only
+    phones with the 8a APK; a phone still on an older APK keeps its last update until the new APK is
+    installed.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -313,8 +349,8 @@ init`, the OAuth clients and the store records.
 
 ## 4. EAS project and builds
 
-**Status (2026-12-10): Done through the 1.2.0 APK (`5f5e7663`); Pending: Android push (Firebase,
-parked by the owner); Blocked: iOS push (Apple).**
+**Status (2026-12-10): Done through the 1.2.0 APK (`5f5e7663`); Pending: the wave 8a APK (1.3.0), and
+Android push (Firebase, parked by the owner); Blocked: iOS push (Apple).**
 
 - **Done.** `eas init` wrote `app.json`'s `extra.eas.projectId` and `owner`. NOTE: it also writes
   the plugins' resolved config into `app.json`; keep only those two keys, since prebuild generates
@@ -338,6 +374,9 @@ parked by the owner); Blocked: iOS push (Apple).**
   at `09f5716`.
 - **Done (2026-12-09).** The first APK with `expo-updates`: EAS build `5f5e7663` (1.2.0). Until the
   family installs it, no EAS update reaches their phones.
+- **Pending (after merge, wave 8a).** A new APK for the share sheet: `app.json`'s `SEND` intent filters
+  and the local `modules/share-intent` module are native, so no EAS Update can deliver them (step 3
+  of wave 8a in [section 2](#2-hosted-project)).
 - **Pending (owner).** Push notifications on Android need FCM V1 credentials. Until they're in place,
   turning a notice on in Profile says "Notifications aren't available on this phone yet" and
   nothing else changes.
@@ -372,6 +411,12 @@ project:
   in that doc's results and the README's status line.
 - **Pending.** The Spanish category and color names in the app (Closet chips, review, garment
   detail); fix any that read oddly in `src/i18n/es.ts`.
+- **Pending (after the wave 8a APK).** The share sheet on Android: share a product link from a
+  browser and a photo from the gallery to Dressing Room, each with the app open and with it closed
+  (the link fills "Add from a store link" and waits for "Find it"; the photo opens its preview and
+  waits for "Add to closet"). Then a share made with the app closed, Home, `adb shell am kill
+  com.aabv21.dressingroom`, and reopen from Recents and from the launcher: neither may show that share
+  again or spend a store-link use.
 - **Pending.** The cache cleanup job: `select status, return_message from cron.job_run_details
   where jobid = (select jobid from cron.job where jobname = 'prune-expired-caches') order by
   start_time desc limit 1;` shows `succeeded`.
@@ -665,6 +710,13 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
   December 9, 2026.
 - **Done (2026-12-10).** Republished both files for wave 7b (dated December 10, 2026): the time zone,
   diary outfit photos and garments' brand, size and notes.
+- **Done (2026-12-10).** Republished both files for wave 7c: the name of a saved outfit. The
+  published copies carry that day's date.
+- **Pending (after merge, wave 8a).** Republish both files again once 8a ships: "Store links and what
+  you share to the app" (the server fetches the page and its photo, keeps neither the page nor the
+  link, stores the photo like any garment photo; a shared link or image only starts adding a
+  garment), the store-link usage count, and the store as the recipient of that request, dated
+  the day it ships.
 - **Pending.** Store privacy forms: App Store Connect's privacy policy URL and App Privacy answers,
   and Play Console's Data safety form and policy URL (declare crash logs: collected, not shared,
   not for tracking).
@@ -781,8 +833,7 @@ The EAS CLI isn't a dependency: run it as `pnpm dlx eas-cli@27 <command>`.
   `EXPO_PUBLIC_*` values (phase 4); `.env.local` never reaches EAS.
 - `cli.appVersionSource: "remote"`: EAS owns the build number; `app.json` keeps only the user-facing
   `version` and never gains `ios.buildNumber` or `android.versionCode`. The `version` follows the
-  release tags: 1.2.0 is the next minor after `v1.1.1`, so bump it with the release that ships a
-  build.
+  release tags and goes up with each new build: 1.2.0 was the wave 6a APK, and 1.3.0 is wave 8a's.
 - `channel`: `preview` on the preview profile, `production` on production; a build only receives EAS
   updates published to its channel ([Shipping a JS-only fix](#shipping-a-js-only-fix)).
 - `submit.production`: NOTE: `ios.ascAppId` is the placeholder `REPLACE_IN_INTEGRATION_SESSION`

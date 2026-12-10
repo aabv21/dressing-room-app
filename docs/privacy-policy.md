@@ -2,7 +2,7 @@
 
 [Español](privacy-policy.es.md)
 
-Last updated: December 11, 2026
+Last updated: December 10, 2026
 
 Dressing Room is a digital closet app: you photograph your clothes, and it suggests outfits, rates
 the outfits you build and keeps track of what you wear. This page explains what the app collects,
@@ -42,6 +42,16 @@ where it is kept, who processes it and how you can export or delete it. Question
   closet. The app doesn't store the photo or the answer, and neither does the app's server;
   Anthropic handles the photo under its own retention rules (see "How long it is kept"). Only if you
   tap "Add to my closet" is it uploaded, like any garment photo.
+- **Store links and what you share to the app.** When you add a garment from a store link (pasted,
+  or shared to the app from another app on Android), the app's server opens that page and its
+  product photo to read the product's name, photo, price, brand and color. Neither the page nor the
+  link is stored, and nothing from it goes to the AI services at that step. The photo is then
+  prepared and stored like any garment photo, and the price, currency, brand and name (in the
+  garment's notes) are filled in for you to change. The store sees a request from the app's server,
+  which says it is Dressing Room, never from your phone, with no cookie or detail of your account.
+  Something you share to the app from another app (a link or an image) is used only to start adding
+  that garment, and nothing is added until you tap "Add to closet": a shared image is shown to you
+  first, then treated like a photo you picked.
 - **"Ask your stylist" messages.** What you type or dictate in the chat, and the replies, are sent
   to Anthropic to answer them, together with a summary of your closet (each piece's category,
   colors, formality, seasons, wear count and status, and your clothing type and liked styles; no
@@ -69,7 +79,7 @@ where it is kept, who processes it and how you can export or delete it. Question
   privacy terms. Only the resulting words reach the app, which uses a dictated city or occasion
   exactly like a typed city, a tapped occasion or a typed message. A stylist reply you have read
   aloud is spoken by your phone's own voices.
-- **Usage counts.** How many AI requests of each kind you made each day, to enforce the daily
+- **Usage counts.** How many AI requests and store links of each kind you used each day, to enforce the daily
   limits, and the results of recent AI requests, so repeating one costs nothing.
 - **Notifications from the app, only if you turn them on.** In Profile → "Notifications from the
   app", "Garments ready to review" and "Weekly summary" are off until you turn one on. Then the app
@@ -133,6 +143,8 @@ library sends to Expo as described above.
 The AI services receive these requests from the app's server, never directly from your phone, and
 the app's server never sends them your photos except for the garment recognition and the "Should I
 buy it?" check described above.
+When you add a garment from a store link, the app's server requests that page and its photo from
+the store's own website, sending nothing about you; the store's privacy policy applies to its site.
 When you tap "Search in stores" on a "For you" idea and pick a store (Falabella, Mercado Libre,
 Google Shopping or Google, depending on your country), your browser opens that store's search for
 generic words such as "camel blazer women"; the store's own privacy policy applies to that search.

@@ -96,7 +96,7 @@
       "id": "functions",
       "type": "backend",
       "label": "Edge Functions",
-      "sublabel": "13 · quotas · caches",
+      "sublabel": "14 · quotas · caches",
       "row": 1,
       "col": 2,
       "size": [
@@ -197,6 +197,18 @@
       "sublabel": "FCM · APNs",
       "row": 0,
       "col": 3,
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "stores",
+      "type": "external",
+      "label": "Store sites",
+      "sublabel": "pasted product pages",
+      "row": 4,
+      "col": 4,
       "size": [
         150,
         64
@@ -360,6 +372,13 @@
       "from": "functions",
       "to": "expo",
       "label": "opt-in notices"
+    },
+    {
+      "id": "links",
+      "from": "functions",
+      "to": "stores",
+      "label": "page · photo",
+      "labelSegment": 2
     }
   ],
   "cards": [
@@ -388,7 +407,8 @@
       "items": [
         "Claude: a 784 px cut-out and enum values",
         "Jev: height, age and body buckets, never photos",
-        "Brevo: the reset email; Open-Meteo: the city; Expo: opt-in notices"
+        "Brevo: the reset email; Open-Meteo: the city; Expo: opt-in notices",
+        "Store sites: a GET for the pasted page and photo, nothing about the user"
       ]
     }
   ]

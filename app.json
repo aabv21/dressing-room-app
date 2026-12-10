@@ -2,7 +2,7 @@
   "expo": {
     "name": "Dressing Room",
     "slug": "dressing-room-app",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "runtimeVersion": {
       "policy": "fingerprint"
     },
@@ -36,7 +36,11 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "intentFilters": [
+        { "action": "SEND", "category": ["DEFAULT"], "data": [{ "mimeType": "text/plain" }] },
+        { "action": "SEND", "category": ["DEFAULT"], "data": [{ "mimeType": "image/*" }] }
+      ]
     },
     "plugins": [
       "expo-router",

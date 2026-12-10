@@ -175,7 +175,7 @@ describe('fixture mode', () => {
     setFixturesUrl('http://127.0.0.1:8787');
     await render(<ClosetScreen />);
 
-    expect(screen.getByRole('button', { name: 'Gallery' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add from…' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Take photos' })).toBeDisabled();
   });
 });
@@ -517,6 +517,66 @@ describe('real mode', () => {
     expect(router.push).toHaveBeenCalledWith('/garment/g-3');
   });
 
+  const SOURCES = new Map([
+    ['gallery', 'Photos from your gallery. Up to 30 at once'],
+    ['screenshot', 'A screenshot. Crop it to the piece'],
+    ['link', "A store link. Paste a product page's link"],
+  ] as const);
+
+  /** "Add from…", then one of the sheet's sources. */
+  async function addFrom(source: 'gallery' | 'screenshot' | 'link'): Promise<void> {
+    await fireEvent.press(screen.getByRole('button', { name: 'Add from…' }));
+    await fireEvent.press(screen.getByRole('button', { name: SOURCES.get(source) ?? source }));
+  }
+
+  test('Add from… offers the gallery, a screenshot and a store link', async () => {
+    await render(<ClosetScreen />);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Add from…' }));
+
+    const sheet = screen.getByTestId('closet-add-sheet');
+    expect(within(sheet).getByRole('header')).toHaveTextContent('Add to your closet');
+    for (const name of SOURCES.values()) {
+      expect(within(sheet).getByRole('button', { name })).toBeOnTheScreen();
+    }
+  });
+
+  test('A store link opens the link screen', async () => {
+    await render(<ClosetScreen />);
+
+    await addFrom('link');
+
+    expect(router.push).toHaveBeenCalledWith('/add-link');
+    expect(screen.queryByTestId('closet-add-sheet')).not.toBeOnTheScreen();
+  });
+
+  test('A screenshot picks one photo with the crop step and enqueues it', async () => {
+    jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValue({
+      canceled: false,
+      assets: [{ uri: 'file:///shot.png' }] as ImagePicker.ImagePickerAsset[],
+    });
+    await render(<ClosetScreen />);
+
+    await addFrom('screenshot');
+
+    await waitFor(() => {
+      expect(mockQueueActions.enqueue).toHaveBeenCalledWith(['file:///shot.png'], null);
+    });
+    expect(ImagePicker.launchImageLibraryAsync).toHaveBeenCalledWith({ mediaTypes: ['images'], allowsEditing: true, quality: 1 });
+  });
+
+  test('a canceled screenshot enqueues nothing', async () => {
+    jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValue({ canceled: true, assets: null });
+    await render(<ClosetScreen />);
+
+    await addFrom('screenshot');
+
+    await waitFor(() => {
+      expect(ImagePicker.launchImageLibraryAsync).toHaveBeenCalledTimes(1);
+    });
+    expect(mockQueueActions.enqueue).not.toHaveBeenCalled();
+  });
+
   test('Gallery opens a multi-select picker of up to 30 photos and enqueues the picks', async () => {
     jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValue({
       canceled: false,
@@ -524,7 +584,7 @@ describe('real mode', () => {
     });
     await render(<ClosetScreen />);
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Gallery' }));
+    await addFrom('gallery');
 
     await waitFor(() => {
       expect(mockQueueActions.enqueue).toHaveBeenCalledWith(['file:///a.jpg', 'file:///b.heic']);
@@ -541,7 +601,7 @@ describe('real mode', () => {
     jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValue({ canceled: true, assets: null });
     await render(<ClosetScreen />);
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Gallery' }));
+    await addFrom('gallery');
 
     await waitFor(() => {
       expect(ImagePicker.launchImageLibraryAsync).toHaveBeenCalledTimes(1);
@@ -554,7 +614,7 @@ describe('real mode', () => {
     jest.mocked(ImagePicker.launchImageLibraryAsync).mockRejectedValue(new Error('no photo access'));
     await render(<ClosetScreen />);
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Gallery' }));
+    await addFrom('gallery');
 
     await waitFor(() => {
       expect(alert).toHaveBeenCalledWith("Couldn't open your photos. Try again.");

@@ -137,6 +137,10 @@ Every quota's limit lives in `public.quota_limits` ([`database.md`](database.md#
 seeded with the values on this page; the functions pass only the user, the kind and the day. The app
 shows what's left ([`app.md`](app.md#quota-srcquota)); changing a limit is a row update
 ([`owner-runbook.md`](owner-runbook.md#changing-an-ai-quota)), and this page's cost bounds follow it.
+One kind isn't AI: `link_import` (20 a day) bounds `import-link`'s page and image fetches
+([`api.md`](api.md#import-link)), which read the page without a model. A garment it adds costs one
+extraction like any photo; the extraction prompt is unchanged for a cropped store screenshot, since it
+already ignores text in the image.
 
 ### Cost
 

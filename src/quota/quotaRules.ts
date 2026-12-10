@@ -11,7 +11,7 @@ export type QuotaCount = { used: number; limit: number; resetsAt: string | null 
 export type QuotaStatus = ReadonlyMap<QuotaKind, QuotaCount>;
 
 /** Every kind the app knows, in the order Profile lists them. */
-export const QUOTA_KINDS: readonly QuotaKind[] = ['lucky', 'rating', 'stylist', 'buy_check', 'trip', 'for_you', 'extraction'];
+export const QUOTA_KINDS: readonly QuotaKind[] = ['lucky', 'rating', 'stylist', 'buy_check', 'trip', 'for_you', 'extraction', 'link_import'];
 
 /** At or under this many left, an entry point says so. */
 export const LOW_QUOTA = 3;

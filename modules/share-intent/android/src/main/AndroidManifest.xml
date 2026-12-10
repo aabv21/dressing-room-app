@@ -1,0 +1,2 @@
+<!-- The intent filters live on the app's MainActivity, from app.json's android.intentFilters. -->
+<manifest />

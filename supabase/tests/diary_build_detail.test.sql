@@ -404,8 +404,8 @@ select ok(
   not has_column_privilege('anon', 'public.garments', 'brand', 'UPDATE')
     and not has_column_privilege('anon', 'public.garments', 'size', 'UPDATE')
     and not has_column_privilege('anon', 'public.garments', 'notes', 'UPDATE')
-    and not has_column_privilege('authenticated', 'public.garments', 'notes', 'INSERT'),
-  'anon may not write them, and a garment is still inserted with its id only'
+    and not has_column_privilege('authenticated', 'public.garments', 'size', 'INSERT'),
+  'anon may not write them, and size is never inserted with a garment (a store link prefills only brand and notes)'
 );
 
 -- Save changes to a saved outfit --------------------------------------------------------------------------

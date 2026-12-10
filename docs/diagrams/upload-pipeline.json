@@ -43,7 +43,7 @@
       "id": "capture",
       "type": "frontend",
       "label": "Camera · gallery",
-      "sublabel": "burst or multi-select",
+      "sublabel": "+ screenshot · link · share",
       "stage": 0,
       "row": 1,
       "width": 152

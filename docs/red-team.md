@@ -1,9 +1,9 @@
 # AI red team: attack surface, defenses and the tests that pin them
 
 This page covers what a hostile user, or a manipulated model, can put in front of Dressing Room's AI
-calls and its data, and what stops it. It has five parts: prompt injection through garment photos,
-free-text fields and the stylist chat, the enum-bounded outputs and their sanitizers, quota abuse, crash-report
-abuse, and cross-user access. Every row names the defense and the test that pins it, as `file: test name`.
+calls and its data, and what stops it. It has six parts: prompt injection through garment photos,
+free-text fields and the stylist chat, the enum-bounded outputs and their sanitizers, quota abuse, the
+link import's server-side fetch (SSRF), crash-report abuse, and cross-user access. Every row names the defense and the test that pins it, as `file: test name`.
 
 The audit behind this page was static: prompts, schemas, parsers, Edge Function handlers,
 migrations and policies, with no live model calls. So every guard listed here is verified by a
@@ -53,6 +53,10 @@ Untrusted input reaches those calls only as:
   to them.
 - **The garment rows.** Every attribute column is a Postgres enum, a bounded smallint or an enum
   array; there is no free-text column.
+- **A store link.** "Add from a store link" sends a URL the user pasted or shared; `import-link`
+  fetches it and its product image from the server, calls no model, and answers only parsed, capped
+  fields and the image's bytes ([below](#link-import-ssrf)). The photo then goes through extraction like
+  any other, so a product image with printed instructions is the photo case above.
 - **The stylist chat.** Whatever the user types or dictates, sent only to the stylist's model call as
   their own turns. The function only ever loads the caller's garments and profile, with their token,
   so no message can make it read anyone else's.
@@ -127,6 +131,30 @@ URL-encoded (`src/outfits/storeLinks.ts`), so no query can point a link elsewher
 
 Not capped by this repo, and accepted at 4 users (see "Parked" below): new accounts each get their
 own quotas, and the photo bucket has no per-user total.
+
+## Link import: SSRF
+
+`import-link` fetches pages the caller chooses, from Supabase's network, so the link is the attack
+surface: an attacker wants it to reach something only the server can (the cloud metadata service,
+the database, Kong, another internal host), to read what comes back, or to use the function as a
+free crawler or proxy.
+
+| Attack | Defense | Pinned by |
+| --- | --- | --- |
+| A link to an internal host by IP: `https://127.0.0.1/`, `https://169.254.169.254/`, `https://[::1]/`, or an IPv4 in another form (`2130706433`, `0x7f.1`, `127.1`) | Every IP literal is refused before any network use (the WHATWG parser turns each IPv4 form into dotted decimal first) | `_shared/__tests__/linkGuard.test.ts`: "%s is refused as %s"; `import-link/__tests__/handler.test.ts`: "%s is blocked before any network use, without spending a use"; `integration/linkImport.int.test.ts` |
+| An internal name: `localhost`, `metadata.google.internal`, `host.docker.internal`, `nas.local`, `kubernetes.default.svc`, a single label | Refused by name: no dot, `localhost` and the suffixes `.localhost`, `.local`, `.internal`, `.intranet`, `.lan`, `.home`, `.corp`, `.localdomain`, `.svc`, `.arpa` | `linkGuard.test.ts`: "%s is refused as %s" |
+| A public name that resolves to a private address (`127.0.0.1.sslip.io`), or to a public and a private one, or whose other lookup fails | Every hop's name is resolved with `Deno.resolveDns` (A and AAAA); a lookup that fails for any reason but "no such record" refuses the host (it may have hidden a private answer), at least one answer is needed, and the host is refused if any answer is loopback, private, CGNAT, link-local (metadata), reserved, documentation, multicast, or any IPv6 outside global unicast (ULA such as AWS's `fd00:ec2::254`, mapped IPv4, 6to4, Teredo) | `linkGuard.test.ts`: "%s is not public", "one private address among public ones: private", "a lookup that fails (a timeout, a server error) refuses the host, even beside a public answer", "denoResolver…"; `guardedFetch.test.ts`: "a first host that resolves to a metadata address is never fetched"; `integration/linkImport.int.test.ts`: "a public name that resolves to loopback is blocked by the runtime's DNS check…" |
+| A public page that redirects to an internal one, to `http`, an odd port or `user:pass@` | `fetch` follows nothing (`redirect: 'manual'`); each `Location` is checked like the first link and resolved again; at most 3 redirects | `guardedFetch.test.ts`: "a redirect %s is blocked before it is fetched", "a redirect to a name that resolves to a private address is blocked", "three redirects are followed; a fourth is refused as unreachable" |
+| A product image URL pointing inside the network | The image goes through the same guard as the page; a refused image is `no_image` | `handler.test.ts`: "an image on a host that resolves privately is never fetched: no_image" |
+| Reading an internal response | Only parsed, capped fields leave the function (a name, a price, a brand, a color, an https image URL), and the image only when its bytes are a JPEG, PNG or WebP; never the body | `handler.test.ts`: "an image that %s: no_image"; `productPage.test.ts` |
+| Slow, huge or compressed-bomb answers to tie the function up | One 10 s deadline for DNS, every hop and the body; the body is streamed and cancelled past 2 MB (page) or 5 MB (image), decompressed bytes counted; `text/html` or the three image types only | `guardedFetch.test.ts`: "a streamed body past 2 MB is cut off and cancelled", "a declared length over the cap is refused unread", "a server that never answers times out at 10 s", "a body that stalls mid-stream counts against the same deadline", "a page served as %j is the wrong type" |
+| Markup built to hurt the parser: pathological tags, deep JSON-LD, script in a title, bidi overrides, `javascript:` images | A linear tag scanner (no backtracking regex over the body), at most 20 JSON-LD blocks of 256 KB, depth 8 and 2,000 nodes; text decoded, tags and control or bidi characters stripped, capped; only absolute https image URLs | `productPage.test.ts`: "malicious markup: …", "a page of 200,000 unterminated <meta tags parses in under a second", "a page of 50,000 unterminated JSON-LD scripts parses in under a second" |
+| Using the function as a crawler, a proxy or a scanner | 20 links a day per user (`link_import`, local day), spent before the first DNS lookup; a link refused by its syntax spends nothing and fetches nothing; no cookie is ever sent and the User-Agent says who is asking | `handler.test.ts`: "over the quota: 429 and the page is never fetched", "spends one link_import use…"; `supabase/tests/link_import.test.sql`; `integration/linkImport.int.test.ts`: "the twenty-first link of the day is 429…" |
+| Learning what users browse from the logs | Logs carry outcome words only (`imported`, `link_failed`, a reason, a step, the parsing source), never the link or its host; nothing is stored | `handler.test.ts`: "the logs carry outcome words, never the link or its host" |
+| Another app sharing a stream that points back at Dressing Room's own files (a confused deputy): a `file://` path into its private folder, or a `content://` URI of one of its own providers (a library's FileProvider), which the app would open with its own permissions and upload | `modules/share-intent` resolves the URI's authority with `resolveContentProvider` before touching the stream, and reads it only when it is `content://` and the provider belongs to another package (`ShareRules.sourceAllowed`); an unresolvable or missing authority and `file://` are refused; then only an `image/*` type, at most 20 MB | `ShareRulesTest.kt` (JVM, `./gradlew :share-intent:testDebugUnitTest`): "thisAppsOwnProviderIsRefused", "anAuthorityThatResolvesToNoProviderIsRefused", "aMissingAuthorityIsRefused", "anythingButContentIsRefused"; `scripts/__tests__/share-intent-config.test.ts`: "the module reads only another app's content:// provider, checked before the stream is opened" |
+| A share or a deep link that acts without the user: an image queued on arrival, another app starting a link read (a fetch and a quota use), a crafted `dressingroom://add-link?text=…`, or an old share replayed when the app is reopened after its process died | Nothing shared acts by itself: a shared image opens a preview (`/add-shared`) and is queued only on "Add to closet" (Cancel and leaving delete its copy); a shared link only fills the field, and nothing is fetched until "Find it". A share reaches its screen only through memory (`src/share/heldShare.ts`), never a route param, so a deep link to either screen starts nothing. The module keeps the consumed launch share's identity (task id and a SHA-256 of its content) and skips it when a restored process or the launcher hands the same root intent back; a launch from Recents is never read | `src/__tests__/add-shared.test.tsx`: "shows the shared photo and queues nothing until Add", "opened with no shared photo (a link to the screen) adds nothing"; `src/share/__tests__/ShareIntentSync.test.tsx`: "a shared image waits for confirmation…"; `src/__tests__/add-link.test.tsx`: "opened from a share, it fills the field with the link alone and waits for Find it", "a route param can never start a read…"; `ShareRulesTest.kt`: "aLaunchShareAlreadyConsumedIsNotReadAgain", "aNewerShareWinsOverTheLaunchShareReadLater"; `scripts/__tests__/share-intent-config.test.ts`; the device check in [`owner-runbook.md`](owner-runbook.md#5-live-checks-on-the-phone) |
+
+Residual, parked below: DNS rebinding between the check and the connect.
 
 ## Crash-report abuse
 
@@ -235,6 +263,14 @@ Owner decisions or accepted limits, not code changes:
   sign-up hardening above.
 - **Garment rows.** Inserts aren't capped either. Each one fires one pg_net call, and past the
   extraction quota that call costs only a `consume_quota` round trip. Accepted for the same reason.
+- **DNS rebinding against `import-link`.** The guard resolves each hop and refuses a private answer,
+  but Deno's `fetch` resolves the name again with no way to pin the checked address, so a name with a
+  very short TTL could answer public to the check and private to the connect. Bounded by what leaves
+  the function (parsed, capped fields; an image only if its bytes are one), the https-only rule (an
+  internal service must also present a certificate valid for the attacker's name) and the 20-a-day
+  quota. A lookup that fails rather than finding no record refuses the host, so a flaky resolver can't
+  turn one public answer into a pass. Upgrade path: pin the address once the runtime offers a resolver
+  hook, or fetch through an egress proxy that enforces the same rules.
 - **Provider spend caps.** Quotas bound the spend per user; they don't enforce the monthly ceiling.
   The Anthropic and TypeSafe spend limits and alerts are console settings for the owner
   ([`owner-runbook.md`](owner-runbook.md#3-secrets-keys-and-spend-caps)).

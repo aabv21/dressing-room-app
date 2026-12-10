@@ -4,7 +4,7 @@ This page follows a garment from the camera to a rated outfit, then covers the o
 paths, the data model, failures, security, scaling and costs, the reasons behind each design
 choice, and how to regenerate the diagrams.
 
-![System context: the Expo app talks only to the Supabase project through its API gateway; the Edge Functions reach Postgres and Storage with the user's token or the service role and call Anthropic, TypeSafe, Open-Meteo, Apple and Expo's push service, a garment insert starts the extraction function and a weekly cron job the summary function, Auth mails through Brevo, GitHub Actions calls the keep-alive daily, and the owner's Mac backs up the database and photos](diagrams/system-context.svg)
+![System context: the Expo app talks only to the Supabase project through its API gateway; the Edge Functions reach Postgres and Storage with the user's token or the service role and call Anthropic, TypeSafe, Open-Meteo, Apple and Expo's push service and fetch the public store pages users paste or share, a garment insert starts the extraction function and a weekly cron job the summary function, Auth mails through Brevo, GitHub Actions calls the keep-alive daily, and the owner's Mac backs up the database and photos](diagrams/system-context.svg)
 
 System context: [interactive page](diagrams/system-context.html) · [source](diagrams/system-context.json)
 
@@ -18,16 +18,18 @@ Dressing Room is a digital closet with an AI outfit rater. You photograph your c
 app then suggests an outfit each day, rates an outfit you build piece by piece, tracks what you
 wear and suggests what's missing. It speaks English and Spanish.
 
-It runs in three places:
+It runs in three places, and fetches public store pages from one of them:
 
 - **The phone.** An Expo SDK 58 app (React Native 0.88, strict TypeScript, Expo Router) for iOS
   and Android. Background removal, resizing and the upload queue run here, and so do Stats and
   Diary, which are computed from the garments and wears already on the device.
 - **One Supabase project.** Auth, Postgres 17 with row-level security on every table, a private
-  Storage bucket, and thirteen Edge Functions. Every request from the app goes through the project's
+  Storage bucket, and fourteen Edge Functions. Every request from the app goes through the project's
   API gateway with the user's session token; the app holds no other credential.
 - **Three AI and data services,** called only from the Edge Functions: Anthropic (Claude Haiku
-  5.5), TypeSafe (its Jev judgment model) and Open-Meteo (weather and geocoding). Apple and Google
+  5.5), TypeSafe (its Jev judgment model) and Open-Meteo (weather and geocoding). One function,
+  `import-link`, also fetches the public store page a user pastes or shares, and its product photo,
+  through an SSRF guard ([`red-team.md`](red-team.md#link-import-ssrf)). Apple and Google
   only take part in sign-in, and Apple once more when an account is deleted. Auth sends its emails
   (the password-reset code) through Brevo's SMTP relay, and the functions send the opted-in push
   notices through Expo's push service, which hands them to FCM and APNs. The app itself also asks
@@ -44,6 +46,7 @@ Open-Meteo, Apple and Expo push call goes to a mock on the host (`integration/mo
 | Expo app | Phone | Five tabs (Today, Closet, Build, For you, Profile) plus the camera, review, garment detail, rating and city screens. Keeps the closet, today's lucky list, the last For you ideas and the last fetched wear history in a key-value store for offline reading. A root error boundary and a global handler report JavaScript errors to `report_client_error`; `expo-updates` fetches JavaScript-only updates; a launch check against `min_app_version` asks a build the server no longer supports to update. |
 | Upload queue | Phone | `src/closet/upload/`: a SQLite queue that takes each photo through prepare, upload and commit, saving the stage reached before the next starts. Two items at a time, backoff from 5 s doubling to 10 min, 8 attempts. |
 | `garment-cutout` | Phone | A local native module: iOS 17+ Vision foreground masks and Android ML Kit subject segmentation remove the photo's background. Without it, the original photo is kept. |
+| `share-intent` | Phone (Android) | A local native module that reads what another app shares to Dressing Room (a link or an image) from the `SEND` intents `app.json` registers; the app opens the add flow with it. |
 | Auth | Supabase | Email and password (8 characters or more), Sign in with Apple and Sign in with Google through native ID tokens, a 6-digit password-reset code by email, and, signed in, a password change (with a 6-digit reauthentication code when the project asks) and an email change confirmed by a 6-digit code to each address, sent through Brevo's SMTP relay (Mailpit catches them locally). |
 | Postgres 17 | Supabase | Profiles, garments, outfits, wears, the daily quota counters and their limits (`quota_limits`, read back by the app through `quota_status`), the AI result caches, the Apple refresh tokens, the opted-in phones' push tokens, the app's crash reports (30 days) and the minimum app version. RLS on every table. Garment writes are narrowed by column grants; the app creates outfits and wears through the `log_wear` and `save_outfit` RPCs (and changes a saved outfit through `update_saved_outfit`), and RLS limits any direct insert, a wear's photo update or delete, or a saved outfit's rename, to the caller's own rows. |
 | Storage | Supabase | The private `garments` bucket: `{user id}/{garment id}/full.webp` and `thumb.webp`, and the diary's outfit photos at `{user id}/wears/{wear id}/`, 2 MiB at most per object, with folder policies that match RLS. |
@@ -56,6 +59,7 @@ Open-Meteo, Apple and Expo push call goes to a mock on the host (`integration/mo
 | `for-you` | Edge Function | Ranks the wardrobe staples for the user's clothing type (41–58) by how many new outfits each opens, weighted by a Jev fit, and returns 3–5 with a Claude line and a store-search query. |
 | `trip-plan` | Edge Function | Plans a trip's outfits day by day from the closet, the destination's daily forecast and the lucky rules, with a packing list; no model call. |
 | `buy-check` | Edge Function | "Should I buy it?": sends a photo the user takes or picks through the extraction request, then finds duplicates in the closet, counts the new outfits the piece opens and picks a rule verdict. Stores nothing. |
+| `import-link` | Edge Function | "Add from a store link": fetches a product page and its photo through an SSRF guard (https, public addresses only, re-checked redirects, a deadline and size caps), reads JSON-LD, Open Graph and the title without AI, and returns the product and the photo. Stores nothing. |
 | `stylist` | Edge Function | "Ask your stylist": a chat with Claude about the caller's closet. Sends an enum-only closet summary and runs three tools for the model (an outfit from the lucky rules, a garment search, today's weather) over the caller's own rows, in at most three rounds within 25 s. Stores nothing. |
 | `apple-token` | Edge Function | Exchanges a Sign in with Apple authorization code for the refresh token deletion needs, and stores it only when the token's Apple user is the caller. |
 | `delete-account` | Edge Function | Removes the caller's photos, revokes the Apple token and deletes the auth user, whose rows cascade. Safe to retry. |
@@ -71,20 +75,24 @@ weights in [`ai.md`](ai.md); and the tables, policies and grants in [`database.m
 
 ## How a garment gets into the closet
 
-![Upload pipeline: a photo goes from the camera or gallery into the upload queue, which uploads both WebP files and inserts the garment row; the insert trigger calls extract-attributes, which reads the photo, asks Claude and writes the attributes back only while the garment is still pending, unreviewed and unedited, and the app polls until the review queue can ask about the doubts](diagrams/upload-pipeline.svg)
+![Upload pipeline: a photo goes from the camera, the gallery, a cropped screenshot, a store link's product photo or an Android share into the upload queue, which uploads both WebP files and inserts the garment row; the insert trigger calls extract-attributes, which reads the photo, asks Claude and writes the attributes back only while the garment is still pending, unreviewed and unedited, and the app polls until the review queue can ask about the doubts](diagrams/upload-pipeline.svg)
 
 Upload pipeline: [interactive page](diagrams/upload-pipeline.html) · [source](diagrams/upload-pipeline.json)
 
 1. **Capture.** The burst camera takes one garment per shot; the gallery takes up to 30 photos at
-   once. Each photo is copied into the app's own folder and gets a queue row with a garment id the
-   phone generates.
+   once; a screenshot is picked alone and cropped with the system's editor; a store link's product
+   photo comes back from `import-link` and a photo shared from another app (Android) comes from
+   `share-intent`, both through the app's cache and each added only on a tap after its preview. Each photo is copied into the app's own folder and
+   gets a queue row with a garment id the phone generates (and, from a store link, the page's price,
+   currency, brand and name).
 2. **Prepare.** `garment-cutout` removes the background where it can. `preparePhoto` decodes the
    result once, capped at 784 px on the longest side, saves it as WebP at quality 0.8, and builds a
    256 px thumbnail at quality 0.7 from that image.
 3. **Upload.** Both files go to `garments/{user id}/{garment id}/` as upserts, so a retried upload
    overwrites instead of duplicating. Uploads get 60 s; other requests 12 s.
-4. **Commit.** The queue inserts the garment row with only its id and owner
-   (`on conflict do nothing`, so a retry inserts nothing new), and deletes its local copy. A step
+4. **Commit.** The queue inserts the garment row with its id and owner, plus a store link's price,
+   currency, brand and notes when the row carries them (`on conflict do nothing`, so a retry inserts
+   nothing new), and deletes its local copy. A step
    that runs under another account's session refuses to run and waits for its owner.
 5. **Extraction.** The insert trigger reads the function URL and secret from the Vault and queues a
    `pg_net` request, sent after the insert commits. `extract-attributes` counts the garment
@@ -282,8 +290,13 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
   lines and the stylist's replies are length-checked, sanitized and shown as plain text. The
   stylist's tools are fixed, enum-checked and read only the caller's rows. [`red-team.md`](red-team.md) maps each attack to
   its defense and test.
+- **Server-side fetches of user links.** `import-link` is the one function that fetches a URL a
+  user chose. Every hop is checked (https, the default port, no credentials, no IP literal or
+  internal name, every resolved address public), redirects are followed by hand (at most 3), one 10 s
+  deadline and streamed size caps bound it, and only parsed, capped fields and a verified image leave
+  it; 20 links a day per user ([`red-team.md`](red-team.md#link-import-ssrf)).
 - **Spend limits.** Per-user daily quotas (100 extractions, 50 ratings, 10 lucky lists, 1 For you,
-  5 trips, 5 buy checks)
+  5 trips, 5 buy checks, 20 stylist messages, and 20 store links, which cost no model call)
   count before any paid call, and caches answer repeats for free.
 - **Logs.** Functions log an outcome word per call (and the garment id for extraction), never a
   photo, the profile, a prompt or a model answer.
@@ -427,6 +440,20 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   whichever rule the project applies. What the flag can't close: a stolen access token can call
   `PUT /auth/v1/user` directly, which was true before the screen existed
   ([`red-team.md`](red-team.md#parked)).
+- **A store link read without AI, and its photo proxied by the function.** JSON-LD, Open Graph and
+  the title cover the shops users paste, for free and deterministically; a model would add cost and a
+  prompt-injection surface for no gain. The product photo comes through the same function instead of
+  the phone downloading it: the function can resolve and vet every address (the phone could be
+  pointed at the user's own network by a public name) and abort a body past its cap, which React
+  Native's `fetch` and `File.downloadFileAsync` can't. The cost is up to 5 MB through the function
+  per import, at most 20 a day per user. The photo then joins the upload queue like any other, so the
+  cut-out and Claude's attribute reading are unchanged; the name lands in `notes` (garments have no
+  name column) and the link is never kept.
+- **A local share-intent module, over `expo-share-intent`.** One Android intent read: `app.json`'s
+  `intentFilters` declare the filters with Expo's own plugin, and about 150 lines of Kotlin read them.
+  The library would bring a single-maintainer package without provenance, three dependencies and a
+  config plugin that rewrites native projects. iOS waits for its share extension and the Apple
+  account ([`native-config.md`](native-config.md#share-sheet)).
 - **The phone's own voices and recognizer for Listen and dictation.** `expo-speech` and the
   community `expo-speech-recognition` cost nothing per use and keep the server out of it; iOS
   recognizes on the device when it can, and Android uses its default recognizer (usually Google's),

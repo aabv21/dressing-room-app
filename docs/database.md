@@ -85,9 +85,9 @@ desc)` backs the closet grid's per-user, newest-first query.
 | `count_from`                  | `timestamptz`              | `not null default now()`; server-only; when `wears_since_wash` began counting (the migration's time for older rows) |
 | `counted_since`               | `date`                     | `not null`; server-only; the user's calendar day `wears_since_wash` counts from: the last wash's, else the one counting began on |
 | `suggest`                     | `boolean`                  | `not null default true`; client-writable; false keeps the piece out of suggested outfits |
-| `price`                       | `numeric(10,2)`            | nullable; CHECK `>= 0`; client-writable; what the user paid, for cost per wear |
+| `price`                       | `numeric(10,2)`            | nullable; CHECK `>= 0`; client-writable; what the user paid, for cost per wear; a store link prefills the page's price |
 | `currency`                    | `text`                     | nullable; CHECK `~ '^[A-Z]{3}$'` (an ISO 4217 code); client-writable; set exactly when `price` is (CHECK `(price is null) = (currency is null)`) |
-| `brand`, `size`, `notes`      | `text`                     | nullable; CHECK 1–60, 1–20 and 1–500 characters; client-writable; the user's own words, null when empty, never sent to an AI provider |
+| `brand`, `size`, `notes`      | `text`                     | nullable; CHECK 1–60, 1–20 and 1–500 characters; client-writable; the user's own words, null when empty, never sent to an AI provider; a store link prefills `brand` and puts the product's name in `notes` (garments have no name column), and never stores the link |
 | `created_at`, `updated_at`   | `timestamptz`              | `not null default now()`; kept/set by the same triggers as `profiles` |
 
 Enums added here (exact values):
@@ -312,16 +312,19 @@ export" below for how the row is written and used.
 
 Backs the extraction quota (100 per user per UTC day), the rating quota (50 per user per day), the
 feeling-lucky quota (10 per user per day), the For-you quota (1 per user per day, counting cache
-misses only), the trip quota (5 per user per day), the buy-check quota (5 per user per day) and the
-stylist quota (20 messages per user per day). The limits live in `public.quota_limits` (below), not
+misses only), the trip quota (5 per user per day), the buy-check quota (5 per user per day), the
+stylist quota (20 messages per user per day) and the store-link quota (20 links per user per day, no
+AI: every page `import-link` fetches). The limits live in `public.quota_limits` (below), not
 in the functions. All but extraction count the user's local day (see `quota_day` below), so they
 reset at the user's midnight wherever they live.
 `(user_id uuid references auth.users on delete cascade, day date, kind quota_kind, count integer
-not null default 0 check (count >= 0))`, primary key `(user_id, day, kind)`. `quota_kind` has seven
+not null default 0 check (count >= 0))`, primary key `(user_id, day, kind)`. `quota_kind` has eight
 values: `extraction` (Plan 3), `rating`/`lucky` (Plan 4, added by `alter type … add value` in
 `20261108120000_outfits_wears_caches.sql`), `for_you` (Plan 5, added the same way in
 `20261109000000_insights_account.sql`), `trip` (`20261122120000_planner_trips.sql`), `buy_check`
-(`20261123120000_buy_check_quota.sql`) and `stylist` (`20261124120000_stylist_quota.sql`), each the same way — each `add value` is its own statement, and the new value
+(`20261123120000_buy_check_quota.sql`), `stylist` (`20261124120000_stylist_quota.sql`) and
+`link_import` (`20261213120000_link_import_quota_kind.sql`, alone in its file because the next one
+seeds its limit), each the same way — each `add value` is its own statement, and the new value
 isn't referenced anywhere else in that migration, so it commits in the same transaction as the rest
 of it; Postgres only forbids using a brand new enum value in the same transaction that added it, not
 adding it). RLS is enabled with **no policies at all** and `revoke all` from
@@ -330,7 +333,7 @@ through `public.consume_quota()` and `public.quota_status()`.
 
 `public.quota_limits (kind quota_kind primary key, daily_limit integer not null check (daily_limit >=
 1))` (`20261212120000_quota_status.sql`) holds each kind's daily limit, seeded with the values above
-(the functions' former constants). A table rather than constants in SQL: the owner can raise a limit
+(the functions' former constants), plus `link_import` = 20 (`20261213120100_link_import.sql`). A table rather than constants in SQL: the owner can raise a limit
 for a demo day from the SQL editor with no deploy, as with `app_config`
 ([`owner-runbook.md`](owner-runbook.md#changing-an-ai-quota)). RLS with no policies and `revoke all`
 from `anon` and `authenticated`; only the two definer functions read it. pgTAP pins one row per
@@ -450,7 +453,10 @@ insert, update on public.garments from authenticated` (removing Supabase's defau
 privileges), the client gets back only:
 
 - `grant insert (id)` plus `grant insert (user_id)` (migration `…_garments_insert_user_id.sql`)
-  — a client insert supplies `id` and may state `user_id` (default `auth.uid()`); every other
+  — a client insert supplies `id` and may state `user_id` (default `auth.uid()`); and
+  `grant insert (price, currency, brand, notes)` (`20261213120100_link_import.sql`), so a garment
+  added from a store link carries what the page said in the same insert (a retried commit stays a
+  no-op), under the columns' own checks; `size` and every attribute stay out. Every other
   column takes its own default (`status = 'available'`, `extraction_status = 'pending'`, empty
   arrays, `photo_version = 1`, `wear_count = 0`, …). The app always states the owner it queued the
   photo for, so `garments_insert_own`'s `with check (user_id = (select auth.uid()))` rejects
