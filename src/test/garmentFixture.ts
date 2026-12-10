@@ -27,6 +27,7 @@ export function garment(overrides: Partial<Garment> = {}): Garment {
     count_from: '2026-11-08T12:00:00.000Z',
     counted_since: '2026-11-08',
     suggest: true,
+    sold: false,
     price: null,
     brand: null,
     size: null,

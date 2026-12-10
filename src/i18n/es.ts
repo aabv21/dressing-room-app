@@ -1179,6 +1179,7 @@ export const es: Record<MessageKey, string> = {
   'quota.kind.for_you': 'Ideas nuevas de Para ti',
   'quota.kind.extraction': 'Lecturas de fotos',
   'quota.kind.link_import': 'Enlaces de tiendas',
+  'quota.kind.resale_draft': 'Anuncios de reventa',
   'quota.row.one': 'Queda {left} de {limit}',
   'quota.row.other': 'Quedan {left} de {limit}',
   'quota.rowLabel': '{kind}, {text}',

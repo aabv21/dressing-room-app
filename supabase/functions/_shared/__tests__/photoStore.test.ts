@@ -15,6 +15,7 @@ import {
   signedUrls,
   type StorageEnv,
   wearPhotoPath,
+  wishlistPhotoPath,
 } from '../photoStore.ts';
 
 const USER_ID = '8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
@@ -119,6 +120,22 @@ describe('wearPhotoPath', () => {
     ['a wear id with a slash', USER_ID, `${WEAR_ID}/x`],
   ])('refuses %s', (_name, userId, wear) => {
     expect(() => wearPhotoPath(userId, wear, 'full')).toThrow();
+  });
+});
+
+describe('wishlistPhotoPath', () => {
+  const ITEM_ID = '6f2e3d4c-5b6a-4798-8b1c-2d3e4f5a6b7c';
+
+  test('builds {uid}/wishlist/{itemId}/{kind}.webp', () => {
+    expect(wishlistPhotoPath(USER_ID, ITEM_ID, 'full')).toBe(`${USER_ID}/wishlist/${ITEM_ID}/full.webp`);
+    expect(wishlistPhotoPath(USER_ID, ITEM_ID, 'thumb')).toBe(`${USER_ID}/wishlist/${ITEM_ID}/thumb.webp`);
+  });
+
+  test.each([
+    ['a user id that climbs a folder', '..', ITEM_ID],
+    ['an item id with a slash', USER_ID, `${ITEM_ID}/x`],
+  ])('refuses %s', (_name, userId, itemId) => {
+    expect(() => wishlistPhotoPath(userId, itemId, 'full')).toThrow();
   });
 });
 

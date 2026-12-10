@@ -512,6 +512,10 @@ verify_jwt = true
 [functions.import-link]
 verify_jwt = true
 
+# The resale helper: reads one garment with the caller's token and has Claude draft its listing.
+[functions.resale-draft]
+verify_jwt = true
+
 # Called by signed-in users; removes their photos, revokes Apple, then deletes the auth user (service role).
 [functions.delete-account]
 verify_jwt = true

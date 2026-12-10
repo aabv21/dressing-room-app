@@ -1176,6 +1176,7 @@ export const en = {
   'quota.kind.for_you': 'New For you ideas',
   'quota.kind.extraction': 'Photo readings',
   'quota.kind.link_import': 'Store links',
+  'quota.kind.resale_draft': 'Resale listings',
   'quota.row.one': '{left} of {limit} left',
   'quota.row.other': '{left} of {limit} left',
   'quota.rowLabel': '{kind}, {text}',

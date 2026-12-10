@@ -176,6 +176,8 @@ const EXPORT: DataExport = {
   pushPreferences: [],
   photos: [],
   wearPhotos: [],
+  wishlistItems: [],
+  wishlistPhotos: [],
 };
 
 function profileRow(): Profile {

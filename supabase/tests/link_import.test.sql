@@ -68,10 +68,10 @@ select is(
 );
 
 select throws_ok(
-  $$ insert into public.garments (id, category) values ('dddddddd-0000-0000-0000-000000000002', 'jeans') $$,
+  $$ insert into public.garments (id, extraction_status) values ('dddddddd-0000-0000-0000-000000000002', 'done') $$,
   '42501',
   null,
-  'attributes stay outside the insert grant'
+  'the extraction state stays outside the insert grant'
 );
 
 select throws_ok(
