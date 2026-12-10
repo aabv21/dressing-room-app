@@ -1,5 +1,6 @@
 // Today's "Planned for today": the plan's pieces still there and available, and its own "I'll wear it".
 // A plan is never a wear by itself: only this tap logs one, through the shared `useWearLog`.
+import { router } from 'expo-router';
 import { CalendarCheck, Check } from 'lucide-react-native';
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -7,6 +8,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { slotOf } from '../closet/catalog';
 import type { Garment } from '../closet/garmentRepository';
 import { useI18n } from '../i18n';
+import { buildLink } from '../outfits/buildParams';
 import { OutfitStack } from '../outfits/OutfitStack';
 import type { WearLog } from '../outfits/useWearLog';
 import { wearableToday } from '../outfits/wornToday';
@@ -55,6 +57,18 @@ export function PlannedTodayCard({
           {t('today.planned')}
         </Text>
         {plan.occasion === null ? null : <Text style={styles.muted}>{t(`occasion.${plan.occasion}`)}</Text>}
+        <Pressable
+          accessibilityRole="button"
+          // A 20 pt line; the slop keeps the 44 pt target.
+          hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
+          onPress={() => {
+            // Every planned piece: Build leaves out the ones gone or in the laundry, and says so.
+            router.navigate(buildLink({ garmentIds: plan.garmentIds, occasion: plan.occasion }));
+          }}
+          style={styles.edit}
+        >
+          <Text style={styles.editText}>{t('outfit.editInBuild')}</Text>
+        </Pressable>
       </View>
       <OutfitStack garments={pieces} thumbUrls={thumbUrls} compact />
       {wearable || logged ? null : <Text style={styles.muted}>{t('saved.unavailable')}</Text>}
@@ -103,6 +117,16 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     alignItems: 'center',
     gap: 5,
+  },
+  edit: {
+    marginLeft: 'auto',
+    minHeight: 20,
+    justifyContent: 'center',
+  },
+  editText: {
+    color: colors.accentText,
+    fontSize: fontSizes.bodySmall,
+    fontWeight: '700',
   },
   title: {
     flexShrink: 1,

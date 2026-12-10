@@ -12,6 +12,7 @@ import type { Garment } from '../closet/garmentRepository';
 import { useI18n } from '../i18n';
 import { localDate } from '../lib/localDate';
 import type { RequestError } from '../lib/requestResult';
+import { buildLink } from '../outfits/buildParams';
 import { OutfitStack } from '../outfits/OutfitStack';
 import { storedLuckyOutfits } from '../outfits/storedLucky';
 import { useSavedOutfits } from '../outfits/useSavedOutfits';
@@ -191,6 +192,12 @@ export default function PlanScreen(): React.JSX.Element {
           </Text>
           <OutfitStack garments={piecesOf(dayPlan.garmentIds)} thumbUrls={thumbUrls} compact />
           <View style={styles.cardFooter}>
+            <MiniButton
+              label={t('outfit.editInBuild')}
+              onPress={() => {
+                router.navigate(buildLink({ garmentIds: dayPlan.garmentIds, occasion: dayPlan.occasion }));
+              }}
+            />
             <MiniButton
               label={t('plan.remove')}
               onPress={() => {

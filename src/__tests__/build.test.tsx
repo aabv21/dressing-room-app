@@ -1,11 +1,15 @@
 // The Build tab (mockup 01 screen 2): slot rows, category chips for the active slot, the grid of
-// available garments, and "How does it look?" once the outfit is complete. Rendered directly with
-// the closet mocked.
-import { fireEvent, render, screen, within } from '@testing-library/react-native';
+// available garments, and "How does it look?" once the outfit is complete; an outfit link prefills
+// it, and a past day logs from it. Rendered directly with the closet mocked.
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
 
 import BuildScreen from '../app/(tabs)/build';
 import type { Garment } from '../closet/garmentRepository';
+import { kvRemove } from '../lib/kv';
+import { logWear } from '../outfits/outfitRepository';
+import { queuedWears, wearQueueKey } from '../outfits/wearQueue';
 import { garment } from '../test/garmentFixture';
 
 const BLOUSE = '00000000-0000-4000-8000-000000000001';
@@ -16,21 +20,31 @@ const HEELS = '00000000-0000-4000-8000-000000000005';
 const DRESS = '00000000-0000-4000-8000-000000000006';
 const BLAZER = '00000000-0000-4000-8000-000000000007';
 const BAG = '00000000-0000-4000-8000-000000000008';
+const LENT_SHIRT = '00000000-0000-4000-8000-000000000009';
+const DONATED_JEANS = '00000000-0000-4000-8000-00000000000a';
+const SAVED = '00000000-0000-4000-8000-0000000000aa';
 
-const mockParams: { planFor?: string } = {};
-jest.mock('expo-router', () => ({ router: { push: jest.fn(), setParams: jest.fn() }, useLocalSearchParams: () => mockParams }));
+const mockParams: { planFor?: string; logFor?: string; ids?: string; occasion?: string; saved?: string; link?: string } = {};
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn(), setParams: jest.fn(), navigate: jest.fn() },
+  useLocalSearchParams: () => mockParams,
+}));
 jest.mock('../lib/localDate', () => ({ localDate: () => '2026-11-21' }));
+jest.mock('expo-crypto', () => ({ randomUUID: jest.fn() }));
+jest.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ userId: 'user-1' }) }));
+jest.mock('../outfits/outfitRepository', () => ({ logWear: jest.fn() }));
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('@shopify/flash-list', () => require('../test/flashListMock'));
 
 const mockCloset: { garments: Garment[] } = { garments: [] };
+const mockRefresh = jest.fn(() => Promise.resolve());
 jest.mock('../closet/ClosetProvider', () => ({
   useCloset: () => ({
     garments: mockCloset.garments,
     thumbUrls: new Map<string, string>(),
     status: 'ready',
-    refresh: () => Promise.resolve(),
+    refresh: mockRefresh,
     replaceLocal: jest.fn(),
     removeLocal: jest.fn(),
   }),
@@ -55,13 +69,20 @@ const CLOSET: Garment[] = [
   garment({ ...done, id: DRESS, category: 'dress', colors: ['black'], wear_count: 2 }),
   garment({ ...done, id: BLAZER, category: 'blazer', colors: ['navy'], wear_count: 3 }),
   garment({ ...done, id: BAG, category: 'bag', colors: ['brown'], wear_count: 0 }),
+  garment({ ...done, id: LENT_SHIRT, category: 'shirt', colors: ['white'], wear_count: 4, status: 'lent' }),
+  garment({ ...done, id: DONATED_JEANS, category: 'jeans', colors: ['blue'], wear_count: 40, status: 'donated' }),
 ];
 
 beforeEach(() => {
   mockCloset.garments = CLOSET;
-  delete mockParams.planFor;
+  for (const key of Object.keys(mockParams)) Reflect.deleteProperty(mockParams, key);
   jest.mocked(router.setParams).mockClear();
+  jest.mocked(router.navigate).mockClear();
   mockedPush.mockClear();
+  mockRefresh.mockClear();
+  jest.mocked(logWear).mockReset();
+  jest.mocked(randomUUID).mockReset().mockReturnValueOnce('wear-1').mockReturnValueOnce('wear-2');
+  kvRemove(wearQueueKey('user-1'));
   mockWindow.fontScale = 1;
 });
 
@@ -300,6 +321,176 @@ describe('planning from Build', () => {
     mockParams.planFor = '2027-01-30';
     await view.rerender(<BuildScreen />);
     expect(screen.queryByText(/^Planning for/)).toBeNull();
+    expect(cta()).toBeOnTheScreen();
+  });
+});
+
+describe('an outfit opened from elsewhere ("Edit in Build")', () => {
+  test('prefills the rows, says what was left out, and rates with the occasion', async () => {
+    Object.assign(mockParams, { ids: `${BLOUSE},${HEELS},${SNEAKERS}`, occasion: 'office', link: '1' });
+    await render(<BuildScreen />);
+
+    expect(screen.getByText('Adjusting an outfit')).toBeOnTheScreen();
+    expect(row('Top, Blouse · Black ✓')).toBeOnTheScreen();
+    expect(row('Shoes, Sneakers · White ✓')).toBeOnTheScreen();
+    // The heels are in the laundry: left out, with a note.
+    expect(screen.getByText("1 piece isn't available, so it was left out.")).toBeOnTheScreen();
+    expect(screen.getByRole('radio', { name: 'Office' })).toBeSelected();
+
+    await fireEvent.press(cell('Skirt, 21 wears'));
+    await fireEvent.press(cta());
+    expect(mockedPush).toHaveBeenCalledWith({
+      pathname: '/rate',
+      params: { ids: `${BLOUSE},${SKIRT},${SNEAKERS}`, occasion: 'office' },
+    });
+  });
+
+  test('from a saved outfit it says so and hands the saved id on to the rating', async () => {
+    Object.assign(mockParams, { ids: `${BLOUSE},${SKIRT},${SNEAKERS}`, saved: SAVED, link: '1' });
+    await render(<BuildScreen />);
+
+    expect(screen.getByText('Editing a saved outfit')).toBeOnTheScreen();
+    expect(screen.queryByText(/left out/)).toBeNull();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Home' }));
+    await fireEvent.press(cta());
+
+    expect(mockedPush).toHaveBeenCalledWith({
+      pathname: '/rate',
+      params: { ids: `${BLOUSE},${SKIRT},${SNEAKERS}`, occasion: 'home', saved: SAVED },
+    });
+  });
+
+  test('a malformed id and a garment of someone else (not in the closet) are left out and counted', async () => {
+    Object.assign(mockParams, { ids: `${BLOUSE},not-an-id,00000000-0000-4000-8000-0000000000ff`, saved: 'outfit-1', link: '1' });
+    await render(<BuildScreen />);
+
+    expect(screen.getByText("2 pieces aren't available, so they were left out.")).toBeOnTheScreen();
+    // A malformed saved id is ignored: the plain "Adjusting" mode, rated without it.
+    expect(screen.getByText('Adjusting an outfit')).toBeOnTheScreen();
+  });
+
+  test('Cancel clears the picks and the link', async () => {
+    Object.assign(mockParams, { ids: `${BLOUSE},${SKIRT},${SNEAKERS}`, occasion: 'office', link: '1' });
+    await render(<BuildScreen />);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Stop adjusting this outfit' }));
+
+    expect(router.setParams).toHaveBeenCalledWith({ ids: undefined, occasion: undefined, saved: undefined, link: undefined });
+    expect(row('Top, Pick one')).toBeOnTheScreen();
+  });
+
+  test('a new link starts over from its outfit, even after the picks changed', async () => {
+    Object.assign(mockParams, { ids: `${BLOUSE},${SKIRT},${SNEAKERS}`, link: '1' });
+    const view = await render(<BuildScreen />);
+    await fireEvent.press(row('Shoes, Sneakers · White ✓'));
+    await fireEvent.press(cell('Boots, 12 wears'));
+    expect(row('Shoes, Boots · Brown ✓')).toBeOnTheScreen();
+
+    mockParams.link = '2';
+    await view.rerender(<BuildScreen />);
+
+    expect(row('Shoes, Sneakers · White ✓')).toBeOnTheScreen();
+  });
+});
+
+describe('logging a past day from Build', () => {
+  const logButton = () => screen.getByRole('button', { name: /^(Log this outfit|Pick .+ to log)$/ });
+
+  test('offers the 30 days before today with the linked one chosen, and every piece still in the closet', async () => {
+    mockParams.logFor = '2026-11-19';
+    await render(<BuildScreen />);
+
+    expect(screen.getByText('Log a past day')).toBeOnTheScreen();
+    const strip = screen.getByTestId('plan-days');
+    expect(strip).toHaveProp('accessibilityLabel', 'Day to log');
+    expect(within(strip).getAllByRole('radio')).toHaveLength(30);
+    expect(screen.getByRole('radio', { name: 'Thu, Nov 19' })).toBeSelected();
+    // A shirt lent out now can have been worn then (its badge says where it is); a donated piece has left the closet.
+    expect(cell('Shirt, Lent out, 4 wears')).toBeOnTheScreen();
+    await fireEvent.press(row('Bottom, Pick one'));
+    expect(screen.queryByLabelText(/^Jeans/)).toBeNull();
+    await fireEvent.press(row('Shoes, Pick one'));
+    expect(cell('Heels, In the laundry, 6 wears')).toBeOnTheScreen();
+    expect(logButton()).toBeDisabled();
+  });
+
+  test('logs the outfit on the chosen day with the occasion, then opens that day in the Diary', async () => {
+    mockParams.logFor = '2026-11-19';
+    jest.mocked(logWear).mockResolvedValue({ ok: true });
+    await render(<BuildScreen />);
+
+    await fireEvent.press(screen.getByRole('radio', { name: 'Tue, Nov 17' }));
+    await fireEvent.press(cell('Shirt, Lent out, 4 wears'));
+    await fireEvent.press(cell('Skirt, 21 wears'));
+    await fireEvent.press(cell('Heels, In the laundry, 6 wears'));
+    await fireEvent.press(screen.getByRole('radio', { name: 'Going out' }));
+    await act(async () => {
+      await fireEvent.press(logButton());
+    });
+
+    expect(logWear).toHaveBeenCalledWith({
+      wearId: 'wear-1',
+      garmentIds: [LENT_SHIRT, SKIRT, HEELS],
+      wornOn: '2026-11-17',
+      occasion: 'going_out',
+      score: null,
+    });
+    expect(mockRefresh).toHaveBeenCalled();
+    expect(router.setParams).toHaveBeenCalledWith({ logFor: undefined });
+    expect(router.navigate).toHaveBeenCalledWith({ pathname: '/closet', params: { segment: 'diary', day: '2026-11-17' } });
+  });
+
+  test('offline it queues the wear and still opens the Diary', async () => {
+    mockParams.logFor = '2026-11-19';
+    jest.mocked(logWear).mockResolvedValue({ ok: false, error: 'network' });
+    await render(<BuildScreen />);
+
+    await fireEvent.press(cell('Blouse, 9 wears'));
+    await fireEvent.press(cell('Skirt, 21 wears'));
+    await fireEvent.press(cell('Sneakers, 30 wears'));
+    await act(async () => {
+      await fireEvent.press(logButton());
+    });
+
+    expect(queuedWears('user-1').map((wear) => wear.wornOn)).toEqual(['2026-11-19']);
+    expect(router.navigate).toHaveBeenCalledWith({ pathname: '/closet', params: { segment: 'diary', day: '2026-11-19' } });
+  });
+
+  test('a refused wear says so, keeps the picks, and a retry sends the same wear id', async () => {
+    mockParams.logFor = '2026-11-19';
+    jest.mocked(logWear).mockResolvedValueOnce({ ok: false, error: 'unknown' }).mockResolvedValueOnce({ ok: true });
+    await render(<BuildScreen />);
+
+    await fireEvent.press(cell('Blouse, 9 wears'));
+    await fireEvent.press(cell('Skirt, 21 wears'));
+    await fireEvent.press(cell('Sneakers, 30 wears'));
+    await act(async () => {
+      await fireEvent.press(logButton());
+    });
+
+    expect(screen.getByText('Something went wrong. Try again.')).toBeOnTheScreen();
+    expect(router.navigate).not.toHaveBeenCalled();
+    expect(row('Top, Blouse · Black ✓')).toBeOnTheScreen();
+    await act(async () => {
+      await fireEvent.press(logButton());
+    });
+    expect(jest.mocked(logWear).mock.calls.map(([input]) => input.wearId)).toEqual(['wear-1', 'wear-1']);
+  });
+
+  test('Cancel goes back to rating today', async () => {
+    mockParams.logFor = '2026-11-19';
+    await render(<BuildScreen />);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel logging a past day' }));
+
+    expect(router.setParams).toHaveBeenCalledWith({ logFor: undefined });
+  });
+
+  test('a day outside the last 30 (or today) is ignored', async () => {
+    mockParams.logFor = '2026-11-21';
+    await render(<BuildScreen />);
+
+    expect(screen.queryByText('Log a past day')).toBeNull();
     expect(cta()).toBeOnTheScreen();
   });
 });

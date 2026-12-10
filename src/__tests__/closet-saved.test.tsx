@@ -25,7 +25,7 @@ jest.mock('../perf/useFrameStats', () => ({
   }),
 }));
 jest.mock('expo-router', () => ({
-  router: { push: jest.fn(), setParams: jest.fn() },
+  router: { push: jest.fn(), setParams: jest.fn(), navigate: jest.fn() },
   useIsFocused: jest.fn(() => true),
   useLocalSearchParams: jest.fn(() => ({})),
 }));
@@ -123,6 +123,17 @@ test('lists the saved outfits newest first, with the saved date, the score when 
   expect(screen.getByText('2 saved outfits')).toBeOnTheScreen();
   // Stored for offline use.
   expect(readStoredSaved('user-1')).toEqual([NEWEST, OLDER]);
+});
+
+test('"Edit in Build" opens the saved outfit in Build, naming it for "Save changes"', async () => {
+  await openSaved();
+
+  await fireEvent.press(within(card('o-2')).getByRole('button', { name: 'Edit in Build' }));
+
+  expect(router.navigate).toHaveBeenCalledWith({
+    pathname: '/build',
+    params: { ids: [JEANS, BLOUSE, SNEAKERS].join(','), saved: 'o-2', link: expect.any(String) as unknown },
+  });
 });
 
 test('Rate opens the rating for that outfit', async () => {

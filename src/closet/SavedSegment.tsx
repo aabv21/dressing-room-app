@@ -6,6 +6,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { pluralKey, useI18n, type Locale } from '../i18n';
+import { buildLink } from '../outfits/buildParams';
 import type { RequestError } from '../lib/requestResult';
 import { localDate } from '../lib/localDate';
 import { OutfitStack } from '../outfits/OutfitStack';
@@ -106,6 +107,12 @@ function SavedCard({
       )}
       {wearable || logged ? null : <Text style={styles.muted}>{t('saved.unavailable')}</Text>}
       <View style={styles.footer}>
+        <MiniButton
+          label={t('outfit.editInBuild')}
+          onPress={() => {
+            router.navigate(buildLink({ garmentIds: outfit.garmentIds, occasion: null, savedId: outfit.id }));
+          }}
+        />
         <MiniButton
           label={t('saved.rate')}
           disabled={presentIds.length < 2}

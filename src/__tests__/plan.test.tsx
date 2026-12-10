@@ -104,6 +104,19 @@ test('a Saved outfit planned for the chosen day is stored and shown as that dayâ
   expect(day('Tue, Nov 24, planned')).toBeSelected();
 });
 
+test('"Edit in Build" opens a planned day\'s outfit in Build with its occasion', async () => {
+  mockedList.mockResolvedValue([{ ...MONDAY_PLAN, occasion: 'office' }]);
+  await render(<PlanScreen />);
+
+  await fireEvent.press(await screen.findByRole('radio', { name: 'Mon, Nov 23, planned' }));
+  await fireEvent.press(within(await screen.findByTestId('day-plan')).getByRole('button', { name: 'Edit in Build' }));
+
+  expect(router.navigate).toHaveBeenCalledWith({
+    pathname: '/build',
+    params: { ids: [BLOUSE, SKIRT, SNEAKERS].join(','), occasion: 'office', link: expect.any(String) as unknown },
+  });
+});
+
 test('one of Todayâ€™s suggestions can be planned', async () => {
   storeLucky('user-1', '2026-11-21', null, {
     kind: 'ok',

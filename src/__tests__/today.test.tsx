@@ -36,7 +36,7 @@ const BAG = '00000000-0000-4000-8000-000000000005';
 
 const mockFocus = { focused: true };
 jest.mock('expo-router', () => ({
-  router: { push: jest.fn() },
+  router: { push: jest.fn(), navigate: jest.fn() },
   useIsFocused: () => mockFocus.focused,
 }));
 
@@ -194,6 +194,21 @@ describe('the lucky list', () => {
     expect(rows).toEqual([TOP, JEANS, SNEAKERS, BAG].map((id) => `outfit-piece-${id}`));
     expect(mockedFetch).toHaveBeenCalledTimes(1);
     expect(mockedFetch).toHaveBeenCalledWith({ occasion: null, date: '2026-11-08' });
+  });
+
+  test('"Edit in Build" opens the shown outfit in Build with the chosen occasion', async () => {
+    mockedFetch.mockReturnValue(ok(list()));
+    await render(<TodayScreen />);
+    await screen.findByText('Jeans · Blue');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Office' }));
+    await screen.findByText('Jeans · Blue');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Edit in Build' }));
+
+    expect(router.navigate).toHaveBeenCalledWith({
+      pathname: '/build',
+      params: { ids: FIRST.garmentIds.join(','), occasion: 'office', link: expect.any(String) as unknown },
+    });
   });
 
   test('"Another" shows the second outfit, then wraps to the first', async () => {
@@ -1491,6 +1506,20 @@ describe('Planned for today', () => {
     });
     expect(await within(card).findByRole('button', { name: 'Logged ✓' })).toBeDisabled();
     expect(within(card).getByRole('button', { name: 'Undo' })).toBeOnTheScreen();
+  });
+
+  test('"Edit in Build" opens the plan\'s pieces still there with its occasion', async () => {
+    mockedListPlans.mockResolvedValue([PLAN]);
+    mockedFetch.mockReturnValue(ok(list()));
+    await render(<TodayScreen />);
+
+    const card = await screen.findByTestId('planned-today');
+    await fireEvent.press(within(card).getByRole('button', { name: 'Edit in Build' }));
+
+    expect(router.navigate).toHaveBeenCalledWith({
+      pathname: '/build',
+      params: { ids: [TOP, SKIRT, SNEAKERS].join(','), occasion: 'going_out', link: expect.any(String) as unknown },
+    });
   });
 
   test('the stored plan shows at once, before the refresh answers', async () => {

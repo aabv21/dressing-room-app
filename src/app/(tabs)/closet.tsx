@@ -592,12 +592,17 @@ function ItemsSegment({
   );
 }
 
-/** Items | Stats | Diary | Saved, each under the same title and pills. `?segment=` opens one (the rating's "See it in Saved"). */
+const DAY_PARAM = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Items | Stats | Diary | Saved, each under the same title and pills. `?segment=` opens one (the rating's
+ * "See it in Saved"); `?day=` opens the Diary on a day (a past day just logged, a garment's history).
+ */
 function RealCloset(): React.JSX.Element {
   const { t } = useI18n();
   const focused = useIsFocused();
   const [segment, setSegment] = useState<Segment>('items');
-  const { segment: requested, slot, show } = useLocalSearchParams<{ segment?: string; slot?: string; show?: string }>();
+  const { segment: requested, slot, show, day } = useLocalSearchParams<{ segment?: string; slot?: string; show?: string; day?: string }>();
   const opened = SEGMENTS.find((value) => value === requested);
   if (opened !== undefined && opened !== segment) {
     // Storing derived state during render (React's documented pattern); the effect clears the param.
@@ -606,6 +611,19 @@ function RealCloset(): React.JSX.Element {
   useEffect(() => {
     if (opened !== undefined) router.setParams({ segment: undefined });
   }, [opened]);
+  const openedDay = typeof day === 'string' && DAY_PARAM.test(day) ? day : null;
+  const [dayLink, setDayLink] = useState<{ day: string; seq: number } | null>(null);
+  const [appliedDay, setAppliedDay] = useState<string | null>(null);
+  if (openedDay !== appliedDay) {
+    setAppliedDay(openedDay);
+    if (openedDay !== null) {
+      setSegment('diary');
+      setDayLink((current) => ({ day: openedDay, seq: (current?.seq ?? 0) + 1 }));
+    }
+  }
+  useEffect(() => {
+    if (openedDay !== null) router.setParams({ day: undefined });
+  }, [openedDay]);
   const [filter, setFilter] = useState<Slot | 'all'>('all');
   const [colorFilter, setColorFilter] = useState<ColorFilter | null>(null);
   const [excludedOnly, setExcludedOnly] = useState(false);
@@ -666,7 +684,7 @@ function RealCloset(): React.JSX.Element {
       <View style={styles.segmentBody}>
         {tabs}
         {segment === 'stats' ? <StatsSegment onColorSelect={onColorSelect} /> : null}
-        {segment === 'diary' ? <DiarySegment /> : null}
+        {segment === 'diary' ? <DiarySegment openDay={dayLink} /> : null}
         {segment === 'saved' ? <SavedSegment /> : null}
       </View>
     </Screen>
