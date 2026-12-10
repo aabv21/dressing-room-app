@@ -26,6 +26,7 @@ import { clearDismissed } from '../../outfits/storedDismissed';
 import { countDismissed, restoreDismissed } from '../../outfits/suggestionFeedback';
 import { AboutSection } from '../../profile/AboutSection';
 import { LaundrySection } from '../../profile/LaundrySection';
+import { SecuritySection } from '../../profile/SecuritySection';
 import { PushSection } from '../../push/PushSection';
 import { QuotaSection } from '../../quota/QuotaSection';
 import { ReminderSection } from '../../reminder/ReminderSection';
@@ -225,10 +226,13 @@ function HouseholdSection(): React.JSX.Element {
 
 /** Account and Privacy share the Privacy actions' busy state. */
 function AccountAndPrivacy(): React.JSX.Element {
+  const { t } = useI18n();
   const privacy = usePrivacyActions();
   return (
     <>
       <AccountSection privacyBusy={privacy.exporting.busy || privacy.deleting.busy} />
+      <SectionHeading>{t('profile.section.security')}</SectionHeading>
+      <SecuritySection />
       <PrivacySection {...privacy} />
       <HiddenSuggestionsSection />
     </>

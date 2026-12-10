@@ -76,9 +76,10 @@ insert is `on conflict do nothing`.
 | pg_net, cron → `weekly-summary` | 30 s | `request_weekly_summary()`'s `timeout_milliseconds`; same |
 
 **Quotas and caches.** Quotas count cache misses only, through `consume_quota`, before any paid
-call (or, for `trip-plan`, any outbound call). Rating, the lucky list, For you, trips, buy checks and the stylist count the user's local day sent in the request, accepted
+call (or, for `trip-plan`, any outbound call), against the limit stored in `public.quota_limits`
+(the functions send none). Rating, the lucky list, For you, trips, buy checks and the stylist count the user's local day sent in the request, accepted
 when it is within one day of the server's UTC date (else the UTC day); extraction, started by a
-trigger with no client day, counts the UTC day.
+trigger with no client day, counts the UTC day. The app reads what's left with `quota_status`.
 
 | Function | Quota per user per day | Cache |
 | --- | --- | --- |
@@ -111,18 +112,19 @@ A daily `pg_cron` job prunes the caches ([Server-started work](#server-started-w
 | `POST /functions/v1/push-claim` | `src/push/pushRegistration.ts` (after a `42501` from `register_push_token`) | User JWT | `{ token, step: 'start', nonce }` or `{ token, step: 'confirm', code, nonce, device_secret, platform, review_ready, weekly }` | 202 `{ outcome: 'accepted' }` / 200 `{ outcome: 'claimed' }` | 400, 401, 403, 405, 500 |
 | `POST /functions/v1/push-unregister` | `src/push/pushRegistration.ts` (the pending-list flush) | Anon key or user JWT; the device secret is the credential | `{ token, device_secret }` | 204 | 400, 405, 413, 500 |
 | `POST /rest/v1/rpc/log_wear` | `src/outfits/outfitRepository.ts` `logWear` | User JWT | wear id, garment ids, day, occasion?, score? | the wear id | `22023`, `42501`, `23505` |
-| `POST /rest/v1/rpc/save_outfit` | `outfitRepository.ts` `saveOutfit` | User JWT | garment ids, score? | the outfit id | `22023`, `42501` |
-| `POST /rest/v1/rpc/update_saved_outfit` | `outfitRepository.ts` `updateSavedOutfit` ("Save changes") | User JWT | saved outfit id, garment ids, score? | the same outfit id | `22023`, `42501`, `P0002` |
+| `POST /rest/v1/rpc/save_outfit` | `outfitRepository.ts` `saveOutfit` | User JWT | garment ids, score?, name?, occasion? | the outfit id | `22023`, `42501`, `23514` (a name over 40) |
+| `POST /rest/v1/rpc/update_saved_outfit` | `outfitRepository.ts` `updateSavedOutfit` ("Save changes") | User JWT | saved outfit id, garment ids, score?, name?, occasion? | the same outfit id | `22023`, `42501`, `P0002`, `23514` |
+| `POST /rest/v1/rpc/quota_status` | `src/quota/quotaClient.ts` `fetchQuotaStatus` | User JWT | local day | one row per kind: used, limit, reset instant or null | — |
 | `POST /rest/v1/rpc/plan_outfit` | `src/planner/plannedOutfits.ts` `planOutfit` | User JWT | day, garment ids, occasion? | the plan id | `22023`, `42501` |
 | `POST /rest/v1/rpc/keep_alive` | `.github/workflows/keepalive.yml` | Anon key | `{}` | the server time | none |
 | `POST /rest/v1/rpc/report_client_error` | `src/lib/errorReport.ts` (the root `ErrorBoundary`, the global error handler, the launch flush) | Anon key or user JWT | message, stack?, route?, app version?, update id?, platform? | 204, nothing (stored or dropped alike) | 400 for a body PostgREST can't take (a NUL or a lone surrogate, which the app removes first; it drops a report refused this way instead of retrying it) |
 | `POST /rest/v1/rpc/min_app_version` | `src/lib/minVersion.ts` (at launch) | Anon key or user JWT | `{}` | the minimum version, `"X.Y.Z"` | — |
-| `POST /rest/v1/rpc/consume_quota` | The functions | Service role | user, kind, limit, day? | `true` / `false` | — |
+| `POST /rest/v1/rpc/consume_quota` | The functions | Service role | user, kind, day (null for extraction) | `true` / `false` | — |
 | `POST /rest/v1/rpc/register_push_token` | `src/push/pushRegistration.ts` `setPushPreferences` | User JWT | token, platform, both choices, device secret | — | `22023`, `42501` |
 | `POST /rest/v1/rpc/claim_review_push`, `weekly_summary_targets` | `extract-attributes`, `weekly-summary` | Service role | user / `{}` | rows | — |
 | `/rest/v1/profiles`, `garments`, `wears`, `outfits`, `dismissed_outfits`, `planned_outfits`, `saved_trips`, `push_tokens` | The repositories | User JWT + RLS | select, update, insert, delete | rows | `42501`, `23514` |
 | `/storage/v1/object/garments/…` | Upload queue, `garmentRepository.ts`, functions, backup | User JWT or service role | upload, sign, remove, download | — | Storage error statuses ([Storage](#storage)) |
-| `/auth/v1/*` | `src/auth/emailAuth.ts`, `socialAuth.ts`, `accountClient.ts` | Anon key or session | sign-up, sign-in, recovery, ID tokens | session | Auth error codes |
+| `/auth/v1/*` | `src/auth/emailAuth.ts`, `socialAuth.ts`, `accountSecurity.ts`, `accountClient.ts` | Anon key or session | sign-up, sign-in, recovery, ID tokens, password and email changes | session | Auth error codes |
 
 ## Edge Functions
 
@@ -407,15 +409,16 @@ never waits for it.
 | RPC | Signature | Who may call | Notes |
 | --- | --- | --- | --- |
 | `log_wear` | `(p_wear_id uuid, p_garment_ids uuid[], p_worn_on date, p_occasion occasion default null, p_score smallint default null) returns uuid` | `authenticated` | `security invoker`. Idempotent on `p_wear_id`. `22023` for fewer than 2 or duplicate ids, `42501` for a garment that isn't the caller's, `23505` for another user's wear id. In the same transaction its wear counts toward each garment's wash and may move one to the laundry ([`database.md`](database.md#laundry)) |
-| `save_outfit` | `(p_garment_ids uuid[], p_score smallint default null) returns uuid` | `authenticated` | Same validation; stamps `saved_at` and stores `p_score` (0–100), logs no wear. A call with `p_garment_ids` alone (older builds) still resolves to it |
-| `update_saved_outfit` | `(p_outfit_id uuid, p_garment_ids uuid[], p_score smallint default null) returns uuid` | `authenticated` | `security invoker`. Replaces a saved outfit's pieces and score, keeping its id, `saved_at` and `created_at`. Same validation; `P0002` when the id isn't one of the caller's saved, never-worn outfits (deleted elsewhere, worn, another account's), with nothing written ([`database.md`](database.md#logging-a-wear)) |
+| `save_outfit` | `(p_garment_ids uuid[], p_score smallint default null, p_name text default null, p_occasion occasion default null) returns uuid` | `authenticated` | Same validation; stamps `saved_at` and stores `p_score` (0–100), the name (1–40 characters, else `23514`) and the occasion, logs no wear. A call with `p_garment_ids` and `p_score` only (older builds) still resolves to it |
+| `update_saved_outfit` | `(p_outfit_id uuid, p_garment_ids uuid[], p_score smallint default null, p_name text default null, p_occasion occasion default null) returns uuid` | `authenticated` | `security invoker`. Replaces a saved outfit's pieces and score, keeping its id, `saved_at` and `created_at`, and its name and occasion unless new ones are given. Same validation; `P0002` when the id isn't one of the caller's saved, never-worn outfits (deleted elsewhere, worn, another account's), with nothing written ([`database.md`](database.md#logging-a-wear)) |
+| `quota_status` | `(p_local_day date) returns table (kind quota_kind, used integer, daily_limit integer, resets_at timestamptz)` | `authenticated` | `security definer`, `stable`. The caller's own uses of each kind on `p_local_day` (the UTC day for extraction, or when the day is over a day from UTC) with the stored limit; `resets_at` null at the caller's midnight, else the next UTC midnight ([`database.md`](database.md#publicusage_counters)) |
 | `plan_outfit` | `(p_planned_on date, p_garment_ids uuid[], p_occasion occasion default null) returns uuid` | `authenticated` | `security invoker`. Plans the day, replacing its plan (same id). `22023` for fewer than 2, more than 6 or duplicate ids, or a day outside the UTC date − 1 to + 14; `42501` for a garment that isn't the caller's |
 | `keep_alive` | `() returns timestamptz` | `anon` | Answers `now()`, reads no table |
 | `report_client_error` | `(p_message text, p_stack text default null, p_route text default null, p_app_version text default null, p_update_id text default null, p_platform text default null) returns void` | `anon`, `authenticated` | `security definer`. Stores a crash report for `auth.uid()` (null signed out), each field cut to its limit (message 500, stack 4000, route 200, version and platform 40, update id 64); a blank message stores nothing. Two pools, each advisory-locked before it's counted: signed-out callers share 30 an hour; signed-in users get 20 an hour each under 2,000 an hour together. A full pool adds 1 to `client_error_drops` for the hour and reason. Void either way ([`database.md`](database.md#crash-reports)) |
 | `min_app_version` | `() returns text` | `anon`, `authenticated` | `security definer`, `stable`. The oldest supported app version, `app_config.min_app_version` ([`database.md`](database.md#minimum-app-version)) |
 | `garment_slot` | `(p_category garment_category) returns text` | `service_role` | `immutable`. The catalog slot of a category, for the laundry thresholds; only the drift check in `integration/laundry.int.test.ts` calls it |
-| `consume_quota` | `(p_user_id uuid, p_kind quota_kind, p_limit integer) returns boolean` | `service_role` | The UTC day; extraction only |
-| `consume_quota` | `(p_user_id uuid, p_kind quota_kind, p_limit integer, p_day date) returns boolean` | `service_role` | `p_day` when within one day of the UTC date, else the UTC day (`20261120120000_quota_local_day.sql`) |
+| `consume_quota` | `(p_user_id uuid, p_kind quota_kind, p_day date default null) returns boolean` | `service_role` | The limit from `quota_limits` (no row: `false`); `p_day` when within one day of the UTC date, else (or null) the UTC day (`20261212120000_quota_status.sql`) |
+| `consume_quota` | `(p_user_id uuid, p_kind quota_kind, p_limit integer)`, `(…, p_limit integer, p_day date)` | `service_role` | The limit as an argument; kept only for functions deployed before `20261212120000_quota_status.sql`, to drop in the next migration |
 | `start_push_claim`, `push_claim_attempt`, `finish_push_claim` | `(user, token, code hash, nonce hash) returns boolean`, `(user, token, nonce hash) returns text`, `(user, token, platform, review_ready, weekly, device secret) returns boolean` | `service_role` | `security definer`. The reclaim steps ([`push-claim`](#push-claim)) |
 | `register_push_token` | `(p_token text, p_platform text, p_review_ready boolean, p_weekly boolean, p_device_secret text) returns void` | `authenticated` | `security definer`. Stores the caller's token, both choices and the secret's SHA-256. `22023` for a bad token, platform or secret (under 128 bits); `42501` when another account holds the token under another secret; the same secret (that phone, a new account) deletes the other accounts' rows first ([`database.md`](database.md#push-notifications)) |
 | `claim_review_push` | `(p_user_id uuid) returns table (token text, language text, ready integer)` | `service_role` | `security definer`. The "ready to review" check and the 60-minute claim ([`extract-attributes`](#extract-attributes)) |
@@ -433,7 +436,7 @@ All through PostgREST with the user's JWT; RLS limits every row to the caller's 
 | `profiles` | select own; update changed columns only (never upsert); `completeOnboarding` sends `'now'` | No insert or delete policy; `created_at` kept and `onboarding_completed_at` stamped by triggers | `src/profile/profileRepository.ts` |
 | `garments` | select all own, newest first; upsert `{ id, user_id }` ignoring duplicates; update attributes, status, `pinned_on`, `suggest`, `price` with `currency`, `brand`, `size`, `notes`, `photo_version`, `reviewed_at`; the closet's bulk actions and Laundry day update `status` or `suggest` with `id=in.(…)`, at most 100 ids a request (`updateGarments`); delete | Insert only `id`, `user_id`; update only the attribute columns, `status`, `photo_version`, `reviewed_at`, `pinned_on`, `suggest`, `price`, `currency`, `brand`, `size`, `notes` (the laundry columns are server-only) | `src/closet/garmentRepository.ts`, `src/closet/upload/queueSteps.ts` |
 | `wears` | select by `worn_on` range with `outfits(outfit_items(garment_id))`, pages of 1000, at most 20; a garment's history ([below](#garment-wear-history)); update `photo_updated_at` (`'now'` once an outfit photo is uploaded, null once removed); delete own, its photo first | Update only `photo_updated_at`; insert only through `log_wear` in practice | `src/stats/wearsRepository.ts`, `src/closet/garmentWears.ts` |
-| `outfits`, `outfit_items` | select saved outfits with `outfit_items(garment_id)`, newest first; delete a saved one (its items cascade); otherwise through the RPCs and inside `wears` selects | No update; delete only on `outfits`, and only a saved outfit no wear points at | `src/outfits/savedOutfits.ts` |
+| `outfits`, `outfit_items` | select saved outfits with `name`, `occasion` and `outfit_items(garment_id)`, newest first, at most 200; update a saved one's `name` and `occasion` (Rename); delete a saved one (its items cascade); otherwise through the RPCs and inside `wears` selects | Update only `name` and `occasion` of a saved outfit; delete only on `outfits`, and only a saved outfit no wear points at | `src/outfits/savedOutfits.ts` |
 | `planned_outfits` | select own by `planned_on` range (today to today + 13); delete one by id; writes through `plan_outfit` | Select, insert, update, delete own; insert and update only for the caller's own distinct garments on a day in the window | `src/planner/plannedOutfits.ts` |
 | `saved_trips` | select own, newest first (at most 50); insert `{ city, start_on, end_on, occasion, result }`; delete one by id | Select, insert, delete own; no update | `src/trips/savedTrips.ts` |
 | `dismissed_outfits` | insert `{ outfit_key }` ignoring duplicates (upsert on `user_id,outfit_key`); delete one by key (Today's Undo) or all own (Profile's restore); count own (head) | Select, insert, delete own; no update | `src/outfits/suggestionFeedback.ts` (which also sets `garments.suggest` false, or true for the Undo) |
@@ -455,7 +458,7 @@ the same filter from the first of the month. The inner join runs on indexes that
 garment_id)` primary keys (or, from the garment, `outfit_items_garment_id_idx` and
 `wears_outfit_id_idx`), so no new index.
 
-The caches, `usage_counters` and `apple_tokens` have no client grants at all.
+The caches, `usage_counters`, `quota_limits` and `apple_tokens` have no client grants at all.
 
 ## Storage
 
@@ -481,6 +484,9 @@ All through supabase-js against `/auth/v1/`; the session is stored in SQLite (`s
 | `signInWithPassword` | `emailAuth.ts` | |
 | `resetPasswordForEmail(email)` | `emailAuth.ts` | Sends the 6-digit recovery code (`supabase/templates/recovery.html`); `over_email_send_rate_limit` inside the address's resend window is reported as sent, any other (the hourly cap) as `auth.error.tooManyCodes`. Mailpit catches it locally (`http://127.0.0.1:54424`); hosted, Brevo sends it from `hello.aabv21@gmail.com` |
 | `verifyOtp({ email, token, type: 'recovery' })`, then `updateUser({ password })` | `emailAuth.ts` | The reset's second step; a failed update signs out locally |
+| `getUser()`, else `getSession()` offline | `accountSecurity.ts` `loadSecurityState` | Profile's "Sign-in and security": the identities (an `email` one may change its password and email) and `new_email` (a change waiting for its code) |
+| `updateUser({ password })`, then `reauthenticate()` and `updateUser({ password, nonce })` | `accountSecurity.ts` | "Change password". `reauthentication_needed` only with "Secure password change" on (local `secure_password_change = false`) and a session over 24 h old; the code uses `supabase/templates/reauthentication.html`. `same_password` → `auth.error.samePassword` |
+| `updateUser({ email })`, then `verifyOtp({ email, token, type: 'email_change' })` | `accountSecurity.ts` | "Change email". A code goes to the new address and, with `double_confirm_changes` ("Secure email change"), one to the current one (`supabase/templates/email_change.html`); each is tried against the new address, then the current one. Done once the answer's user has the new email: locally either code alone finishes it (`GOTRUE_MAILER_AUTOCONFIRM`); with both required, the first leaves the other due. `email_exists` → `auth.error.emailInUse`; `over_email_send_rate_limit` → `rateLimited` inside the resend window, `tooManyCodes` at the hourly cap |
 | `signOut()` / `signOut({ scope: 'local' })` | `emailAuth.ts` (through `authService.ts`, used by `useSignOut.ts`) | Offline falls back to a local sign-out |
 | `signInWithIdToken({ provider: 'apple', token, nonce })` | `socialAuth.ts` | iOS only; the raw nonce is sent, its SHA-256 went to Apple |
 | `signInWithIdToken({ provider: 'google', token })` | `socialAuth.ts` | No nonce, so `skip_nonce_check` is on (see [`red-team.md`](red-team.md#parked)) |

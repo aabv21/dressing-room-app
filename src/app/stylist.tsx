@@ -118,6 +118,37 @@ function Bubble({ message, autoPlay }: { message: ChatMessage; autoPlay: boolean
   );
 }
 
+const EXAMPLES = ['stylist.example.1', 'stylist.example.2', 'stylist.example.3', 'stylist.example.4'] as const;
+
+/** An empty chat's starting points: a tap sends the question as the user's own. */
+function Examples({ onPick }: { onPick: (text: string) => void }): React.JSX.Element {
+  const { t } = useI18n();
+  return (
+    <View style={styles.examples} testID="stylist-examples">
+      <Text style={styles.muted}>{t('stylist.examples')}</Text>
+      <View style={styles.exampleChips}>
+        {EXAMPLES.map((key) => {
+          const text = t(key);
+          return (
+            <Pressable
+              key={key}
+              accessibilityRole="button"
+              accessibilityLabel={text}
+              accessibilityHint={t('stylist.example.hint')}
+              onPress={() => {
+                onPick(text);
+              }}
+              style={({ pressed }) => [styles.example, pressed ? styles.pressed : null]}
+            >
+              <Text style={styles.exampleText}>{text}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 export default function StylistScreen(): React.JSX.Element {
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
@@ -145,12 +176,16 @@ export default function StylistScreen(): React.JSX.Element {
   const canSend = draft.trim() !== '' && !stylist.sending && !overQuota;
   const lastId = stylist.messages.at(-1)?.id ?? 0;
 
+  const sendText = (text: string): void => {
+    setAutoPlayFrom(speakReplies ? lastId + 1 : null);
+    void stylist.send(text);
+  };
+
   const send = (): void => {
     if (!canSend) return;
     const text = draft;
     setDraft('');
-    setAutoPlayFrom(speakReplies ? lastId + 1 : null);
-    void stylist.send(text);
+    sendText(text);
   };
 
   return (
@@ -203,6 +238,7 @@ export default function StylistScreen(): React.JSX.Element {
               }}
             />
           </View>
+          {stylist.messages.length === 0 && !stylist.sending && stylist.error === null ? <Examples onPick={sendText} /> : null}
           {stylist.messages.map((message) => (
             <Bubble key={message.id} message={message} autoPlay={autoPlayFrom !== null && message.id >= autoPlayFrom && speakReplies} />
           ))}
@@ -377,6 +413,30 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.body,
     fontWeight: '600',
     lineHeight: 20,
+  },
+  examples: {
+    gap: spacing.sm,
+    paddingTop: spacing.xs,
+  },
+  exampleChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  example: {
+    minHeight: layout.minHitTarget,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.sm + 4,
+    paddingVertical: spacing.xs,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.accentBorder,
+    backgroundColor: colors.surface,
+  },
+  exampleText: {
+    color: colors.accentText,
+    fontSize: fontSizes.bodySmall,
+    fontWeight: '600',
   },
   problem: {
     paddingHorizontal: spacing.md,

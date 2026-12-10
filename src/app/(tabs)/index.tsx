@@ -9,9 +9,11 @@ import {
   EyeOff,
   Layers,
   Luggage,
+  MessageCircle,
   RotateCw,
   Share2,
   Shirt,
+  ShoppingBag,
   Shuffle,
   Sparkles,
   WashingMachine,
@@ -185,28 +187,40 @@ function OfflineNote(): React.JSX.Element {
   );
 }
 
-/** "Plan ahead" and "Pack for a trip": the planner and trip packing start here. */
-function PlanLinks(): React.JSX.Element {
+/**
+ * The other AI helpers, below the outfit so the card keeps its place: the stylist and "Should I buy it?"
+ * (otherwise only on For you's header), the planner and trip packing. Pills wrap at large text.
+ */
+function MoreIdeas(): React.JSX.Element {
   const { t } = useI18n();
   const links = [
+    { label: t('stylist.entry'), icon: MessageCircle, path: '/stylist' as const },
+    { label: t('buyCheck.entry'), icon: ShoppingBag, path: '/buy-check' as const },
     { label: t('today.planAhead'), icon: CalendarDays, path: '/plan' as const },
     { label: t('today.packTrip'), icon: Luggage, path: '/trip' as const },
   ];
+  const heading = t('today.moreIdeas');
   return (
-    <View style={styles.planLinks}>
-      {links.map(({ label, icon: Icon, path }) => (
-        <Pressable
-          key={path}
-          accessibilityRole="button"
-          onPress={() => {
-            router.push(path);
-          }}
-          style={styles.planLink}
-        >
-          <Icon size={15} color={colors.accentText} />
-          <Text style={styles.planLinkText}>{label}</Text>
-        </Pressable>
-      ))}
+    <View style={styles.moreIdeas}>
+      <Text style={styles.moreIdeasHeading} accessibilityRole="header" accessibilityLabel={heading}>
+        {heading.toUpperCase()}
+      </Text>
+      <View style={styles.planLinks} testID="more-ideas">
+        {links.map(({ label, icon: Icon, path }) => (
+          <Pressable
+            key={path}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            onPress={() => {
+              router.push(path);
+            }}
+            style={styles.planLink}
+          >
+            <Icon size={15} color={colors.accentText} />
+            <Text style={styles.planLinkText}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
     </View>
   );
 }
@@ -749,7 +763,7 @@ export default function TodayScreen(): React.JSX.Element {
       {body}
       <LaundryNote />
       {userId === null ? null : <ReminderPromptCard userId={userId} />}
-      <PlanLinks />
+      <MoreIdeas />
       {notice === undefined ? null : <View style={{ height: NOTICE_ROOM * noticeRows }} />}
     </Screen>
   );
@@ -985,6 +999,16 @@ const styles = StyleSheet.create({
   },
   notices: {
     gap: spacing.sm,
+  },
+  moreIdeas: {
+    gap: spacing.sm,
+  },
+  moreIdeasHeading: {
+    color: colors.muted,
+    fontSize: fontSizes.caption,
+    fontWeight: '800',
+    letterSpacing: 1,
+    textAlign: 'center',
   },
   planLinks: {
     flexDirection: 'row',

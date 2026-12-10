@@ -2,6 +2,8 @@
 // the auth service and `useAuth()` mocked at their seams. Lives outside src/app/ because every file
 // there becomes a route.
 // The closet providers wrap the signed-in navigator; this suite doesn't test the closet.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../auth/accountSecurity', () => require('../test/accountSecurityMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('../closet/ClosetProvider', () => require('../test/closetProvidersMock'));
 // Profile's notices and sign-out would load the Supabase client.
@@ -534,4 +536,13 @@ test('lists the daily AI uses under About', async () => {
   expect(await screen.findByLabelText('Outfit suggestions, 7 of 10 left')).toBeOnTheScreen();
   const headers = screen.getAllByRole('header').map((header) => header.props.accessibilityLabel as string);
   expect(headers.indexOf('Daily AI uses')).toBeGreaterThan(headers.indexOf('About'));
+});
+
+test('"Sign-in and security" follows the account, with the changes for an email account', async () => {
+  await openProfile();
+
+  expect(await screen.findByRole('button', { name: 'Change password' })).toBeOnTheScreen();
+  expect(screen.getByRole('button', { name: 'Change email' })).toBeOnTheScreen();
+  const headers = screen.getAllByRole('header').map((header) => header.props.accessibilityLabel as string);
+  expect(headers.indexOf('Sign-in and security')).toBe(headers.indexOf('Account') + 1);
 });

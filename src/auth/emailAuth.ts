@@ -41,7 +41,7 @@ export async function signInWithEmail(email: string, password: string, client: C
 }
 
 /** GoTrue's wording when the address asked again within `[auth.email].max_frequency`. */
-const RESEND_WINDOW = /only request this after/i;
+export const RESEND_WINDOW = /only request this after/i;
 
 /**
  * `{ ok: true }` for an unknown email (Supabase never reveals one) and inside the address's resend

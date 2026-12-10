@@ -5625,7 +5625,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </div>
         <ul>
           <li>&bull; Outfits and wears through log_wear, save_outfit, update_saved_outfit</li>
-          <li>&bull; RLS limits a direct insert, a wear&#39;s photo or delete, to own rows</li>
+          <li>&bull; RLS limits a direct insert, a wear&#39;s photo or delete, a saved name, to own rows</li>
         </ul>
       </div>
 
@@ -5636,7 +5636,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </div>
         <ul>
           <li>&bull; No policies, every client grant revoked</li>
-          <li>&bull; consume_quota is the only way into usage_counters</li>
+          <li>&bull; consume_quota and quota_status are the only ways into the quota tables</li>
           <li>&bull; Crash reports and app_config only through report_client_error and min_app_version</li>
         </ul>
       </div>

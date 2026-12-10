@@ -1,6 +1,6 @@
 // "Ask your stylist": the chat, dictation into the input, Listen and "Speak replies", an outfit reply
 // with Rate it and I'll wear it, New chat, and the error states. The call and the closet are mocked.
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import * as Speech from 'expo-speech';
 
@@ -330,4 +330,31 @@ test('above the input, how many messages are left once few are, but not next to 
   await send('What goes with my jeans?');
   expect(await screen.findByText("You've used today's messages. They reset at midnight.")).toBeOnTheScreen();
   expect(screen.queryByText('None left today. Resets at midnight.')).toBeNull();
+});
+
+describe('example questions', () => {
+  test('an empty chat offers four, and a tap sends it as your message', async () => {
+    await render(<StylistScreen />);
+
+    const examples = screen.getByTestId('stylist-examples');
+    expect(within(examples).getAllByRole('button').map((chip) => chip.props.accessibilityLabel as string)).toEqual([
+      'What goes with my black jeans?',
+      'Plan an outfit for a wedding on Saturday',
+      'What am I not wearing enough?',
+      'What should I wear to work tomorrow?',
+    ]);
+    await fireEvent.press(within(examples).getByRole('button', { name: 'What am I not wearing enough?' }));
+
+    expect(mockedAsk).toHaveBeenCalledWith(
+      expect.objectContaining({ messages: [{ role: 'user', text: 'What am I not wearing enough?' }] }),
+    );
+    expect(await screen.findByText('Try your navy jeans with the white tee.')).toBeOnTheScreen();
+    expect(screen.queryByTestId('stylist-examples')).toBeNull();
+  });
+
+  test('they are in Spanish for a Spanish phone', async () => {
+    mockLocales.tags = ['es-CO'];
+    await render(<StylistScreen />);
+    expect(within(screen.getByTestId('stylist-examples')).getByRole('button', { name: '¿Qué combina con mis jeans negros?' })).toBeOnTheScreen();
+  });
 });

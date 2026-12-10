@@ -12,6 +12,9 @@ describe('toAuthErrorKey', () => {
     ['invalid_otp', 'auth.error.invalidCode'],
     ['over_email_send_rate_limit', 'auth.error.rateLimited'],
     ['over_request_rate_limit', 'auth.error.rateLimited'],
+    ['same_password', 'auth.error.samePassword'],
+    ['reauthentication_not_valid', 'auth.error.invalidCode'],
+    ['email_address_invalid', 'auth.error.emailInvalid'],
   ] as const)('maps AuthError code %s to %s', (code, key) => {
     const error = new AuthError('boom', 400, code);
     expect(toAuthErrorKey(error)).toBe(key);

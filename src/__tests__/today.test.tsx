@@ -1559,15 +1559,38 @@ describe('Planned for today', () => {
     expect(screen.queryByTestId('planned-today')).toBeNull();
   });
 
-  test('"Plan ahead" and "Pack for a trip" open their screens', async () => {
+  test('"More ideas" below the outfit opens the stylist, the buy check, the planner and trip packing', async () => {
     mockedFetch.mockReturnValue(ok(list()));
     await render(<TodayScreen />);
     await screen.findByText('Jeans · Blue');
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Plan ahead' }));
-    expect(mockedPush).toHaveBeenLastCalledWith('/plan');
-    await fireEvent.press(screen.getByRole('button', { name: 'Pack for a trip' }));
-    expect(mockedPush).toHaveBeenLastCalledWith('/trip');
+    const heading = screen.getByRole('header', { name: 'More ideas' });
+    expect(heading).toBeOnTheScreen();
+    const row = screen.getByTestId('more-ideas');
+    expect(within(row).getAllByRole('button').map((entry) => entry.props.accessibilityLabel as string)).toEqual([
+      'Ask your stylist',
+      'Should I buy it?',
+      'Plan ahead',
+      'Pack for a trip',
+    ]);
+    for (const [name, path] of [
+      ['Ask your stylist', '/stylist'],
+      ['Should I buy it?', '/buy-check'],
+      ['Plan ahead', '/plan'],
+      ['Pack for a trip', '/trip'],
+    ] as const) {
+      await fireEvent.press(within(row).getByRole('button', { name }));
+      expect(mockedPush).toHaveBeenLastCalledWith(path);
+    }
+  });
+
+  test('"More ideas" comes after the outfit card, so the card keeps its place', async () => {
+    mockedFetch.mockReturnValue(ok(list()));
+    await render(<TodayScreen />);
+    await screen.findByText('Jeans · Blue');
+
+    const order = screen.getAllByText(/^(Jeans · Blue|MORE IDEAS)$/).map((node) => node.props.children as string);
+    expect(order).toEqual(['Jeans · Blue', 'MORE IDEAS']);
   });
 });
 

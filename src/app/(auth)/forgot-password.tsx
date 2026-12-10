@@ -6,7 +6,7 @@ import { BackHandler, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Tex
 
 import { confirmPasswordReset, requestPasswordReset } from '../../auth/authService';
 import type { Result } from '../../auth/authService';
-import { isValidEmail } from '../../auth/validation';
+import { isValidEmail, newPasswordProblem } from '../../auth/validation';
 import { useI18n } from '../../i18n';
 import { announceForAccessibility } from '../../ui/a11y';
 import { LinkText } from '../../ui/LinkText';
@@ -14,7 +14,6 @@ import { Screen } from '../../ui/Screen';
 import { colors, fontSizes } from '../../ui/theme';
 import { TextField } from '../../ui/TextField';
 
-const MIN_PASSWORD_LENGTH = 8;
 const CODE_LENGTH = 6;
 
 type Step = 'email' | 'code';
@@ -99,14 +98,9 @@ export default function ForgotPasswordScreen() {
       announce(message);
       return;
     }
-    if (newPassword.length < MIN_PASSWORD_LENGTH) {
-      const message = t('auth.error.weakPassword');
-      setPasswordError(message);
-      announce(message);
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      const message = t('auth.error.passwordMismatch');
+    const problem = newPasswordProblem(newPassword, confirmPassword);
+    if (problem !== null) {
+      const message = t(problem);
       setPasswordError(message);
       announce(message);
       return;

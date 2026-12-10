@@ -254,6 +254,17 @@ otp_expiry = 3600
 subject = "Your Dressing Room reset code"
 content_path = "./supabase/templates/recovery.html"
 
+# A code, not a link, like the reset: the app's "Change email" screen takes it (one per address with
+# double_confirm_changes).
+[auth.email.template.email_change]
+subject = "Your Dressing Room code to change your email"
+content_path = "./supabase/templates/email_change.html"
+
+# The code a password change asks for when secure_password_change is on (the app's "Change password").
+[auth.email.template.reauthentication]
+subject = "Your Dressing Room confirmation code"
+content_path = "./supabase/templates/reauthentication.html"
+
 # Uncomment to customize email template
 # [auth.email.template.invite]
 # subject = "You have been invited"

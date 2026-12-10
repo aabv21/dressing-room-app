@@ -46,7 +46,7 @@ init`, the OAuth clients and the store records.
 
 ## 2. Hosted project
 
-**Status (2026-12-10): Done through wave 5b-4 (2026-11-22); waves 6a, 6b, 7a and 7b Pending (after merge).**
+**Status (2026-12-11): Done through wave 5b-4 (2026-11-22); waves 6a, 6b, 7a, 7b and 7c Pending (after merge).**
 
 - **Done.** Create the project, then `pnpm exec supabase login`,
   `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
@@ -177,6 +177,47 @@ init`, the OAuth clients and the store records.
   - The new app with the old `export-data`: the export fails until step 2.
   - A wave 7a app on the new schema and function works as before. It stores no time zone, so a wash's
     day is read at UTC−12 until that phone updates ([`database.md`](database.md#laundry)).
+- **Pending (after merge, after wave 7b).** Wave 7c (how many AI uses are left, saved-outfit names and
+  the occasion filter, changing the password or email in the app, "More ideas" and the stylist's
+  example questions): merged and shipped only once 7b is fully out (its `db push`, `export-data` and
+  EAS Update). The server goes first again, and the functions before the app: the new functions call
+  a `consume_quota` only 7c's first migration creates, and the new app calls `quota_status` and sends
+  `p_name`/`p_occasion` to `save_outfit`.
+  1. `pnpm exec supabase db push` from a checkout of 7c's merge commit, for
+     `20261212120000_quota_status.sql` (`quota_limits` seeded with today's limits, `quota_day()`, the
+     stored-limit `consume_quota`, `quota_status()`; the old `consume_quota` overloads stay, so the
+     deployed functions keep working) and `20261212130000_saved_outfit_names.sql` (`outfits.name` and
+     `occasion`, their update grant and `outfits_update_saved_own`, and the new `save_outfit` and
+     `update_saved_outfit`; older apps' calls still resolve).
+  2. `pnpm exec supabase functions deploy rate-outfit lucky-list for-you trip-plan buy-check stylist
+     extract-attributes`: each now sends no limit. No new secret. Then the old overloads are unused;
+     a later migration drops them.
+  3. The hosted Auth settings, in the dashboard (Authentication → Sign In / Providers → Email, and
+     Emails → Templates). Check:
+     - **Secure email change** on (it matches `double_confirm_changes = true`): the app tells users a
+       code goes to both addresses. Then change a test account's email with the app and confirm it
+       needs the current address's code too; if one code from the new address alone finishes it
+       (what the local stack does, since it auto-confirms), record that here and decide on "Confirm
+       email" ([`red-team.md`](red-team.md#parked)).
+     - **Secure password change**: on or off is fine; on, a session over 24 hours old gets the
+       6-digit reauthentication step.
+     - Email OTP length still 6 (the code screens take 6 digits).
+     - Templates: paste **Change Email Address** (subject `Your Dressing Room code to change your
+       email`, body `supabase/templates/email_change.html`) and **Reauthentication** (subject `Your
+       Dressing Room confirmation code`, body `supabase/templates/reauthentication.html`). Without
+       them, the email change mail holds a link instead of a code: clicking it still confirms the
+       change, and Profile shows it on the next visit, but the app's code field can't use it.
+  4. The app side is JavaScript only (no new native module or `app.json` change): ship it with an EAS
+     Update ([Shipping a JS-only fix](#shipping-a-js-only-fix)) on the wave 6a APK.
+  5. Republish both privacy policies ([section 8](#8-privacy-policy-and-store-forms)): a saved
+     outfit's name. The quota status and the account changes store nothing new.
+
+  Incompatible combinations:
+  - The new functions on the old schema (step 2 before step 1): every AI call answers 500. Hence the
+    migration first.
+  - The new app on the old schema: Profile's "Daily AI uses" says it couldn't load, no entry point
+    shows a count, and Save fails with a name or an occasion. Hence the server first.
+  - An older app on the new schema and functions works as before; its saved outfits have no name.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -661,6 +702,18 @@ after that runs it. Only a fatal error early in an update's first launch (before
 or within about 10 seconds of it) makes `expo-updates` fall back to the previous update by itself; a
 screen that throws while rendering is caught by the app's error screen, which isn't fatal, so it
 needs the forward fix.
+
+## Changing an AI quota
+
+The daily limits live in `public.quota_limits`, one row per kind, and both the functions and the app's
+"3 of 10 left today" read them, so a change takes effect at once with no deploy. In the SQL editor:
+
+```sql
+update quota_limits set daily_limit = 30 where kind = 'stylist';
+```
+
+A limit under 1 is refused. Lowering one under a user's count for the day shows them 0 left and
+refuses their next use; `docs/ai.md`'s cost bounds assume the seeded values.
 
 ## Raising the minimum version
 

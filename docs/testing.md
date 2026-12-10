@@ -291,8 +291,39 @@ Accounts, onboarding and the profile:
   offline launch reading it again, `replaceProfileLocal` merging a saved patch, and another account
   or a sign-out dropping it; a session that ends without Sign out queues that account's push token
   (`forgetPushTokenLater`) and flushes the pending list; a session that ends turns off that account's daily reminder, keeping
-  its time. Screen suites stand it in with
+  its time; another account signing in or a sign-out forgets the quota counts (`forgetQuota`), a token
+  refresh doesn't. Screen suites stand it in with
   `src/test/authMock.ts`, a store that re-renders on `setAuth`.
+- `src/auth/__tests__/accountSecurity.test.ts` — sign-in and security against a fake client: an
+  email, Google-only, Apple-only and email-plus-Google account; a change waiting (`new_email`); the
+  stored session offline; `changePassword` with and without the nonce and its error codes
+  (`reauthentication_needed` → `needsCode`, `same_password`, `weak_password`,
+  `reauthentication_not_valid`); `sendReauthCode` inside the resend window and at the cap;
+  `changeEmail` applied at once or pending, an address in use, the window, the cap and a malformed
+  address; `confirmEmailChange` trying the new address then the current one, done only when the
+  answer's user has the new email, a code neither takes, and offline. `validation.test.ts` pins the
+  8-character rule and the mismatch.
+- `src/__tests__/change-password.test.tsx` and `change-email.test.tsx` — the two screens with the
+  account calls mocked: a mismatch or a short password, an empty, malformed or unchanged address
+  stopped before a request; the reauthentication code step (a malformed code, "Send a new code", a
+  wrong code); the email code step, opened directly for a change already waiting, the partial
+  confirmation asking for the other code, "Send the codes again" and "Use a different email"; the
+  sign-in messages for an address in use, too many requests and a wrong code.
+  `src/profile/__tests__/SecuritySection.test.tsx` — the two rows for an email account (also with
+  Google linked), the provider line for Google, Apple or both, and the pending line. Profile suites
+  stand the module in with `src/test/accountSecurityMock.ts`.
+- `src/quota/__tests__/` — `quotaClient.test.ts` (the read's mapping, an unknown kind skipped, a
+  failure thrown); `quotaStore.test.tsx` (one shared fetch, the 60 s reuse, a new local day, a 429
+  shown at once then refetched, a use during a fetch fetching again, a failure and Try again, a late
+  answer after `forgetQuota` ignored); `quotaRules.test.ts` (never under 0, when the line shows, the
+  reset time in Bogotá in both languages); `QuotaLine.test.tsx` (hidden, "3 of 20 left today" with
+  the kind in its label, the singular, none left, a lowered limit, never for a 1-a-day kind);
+  `QuotaSection.test.tsx` (seven rows in order, the reset lines, loading, failure and Try again). A
+  suite that renders a quota reader without the Supabase client mocks `src/quota/quotaClient.ts`
+  with `src/test/quotaClientMock.ts` (a read that never settles) and builds statuses with
+  `src/test/quotaFixture.ts`; the screen suites check each line's place (Today under the chips, the
+  rating, the stylist's input, the buy check, the trip form, Profile under About, the review's
+  extraction reset time) and that it hides beside a screen's own over-quota message.
 - `src/auth/__tests__/authService.test.ts` — sign-up, sign-in, sign-out (offline falls back to a
   local sign-out), the password-reset request (no account and GoTrue's resend window answer ok; its
   hourly cap and any other `over_email_send_rate_limit` wording answer `tooManyCodes`) and its confirmation, against a fake client. `errors.test.ts` maps Auth and native errors to
@@ -338,7 +369,8 @@ Outfits, Stats and Diary:
   "Yes" storing the answer before the permission prompt and turning the reminder on at the stored
   time, a denial with Profile's message and "Open settings" until closed, a scheduling failure, "Not
   now" asking nothing and never again, hidden with the reminder on, and one flag per account.
-- `src/__tests__/today.test.tsx` — Today's lucky list: the occasion chips, debounced refetches on
+- `src/__tests__/today.test.tsx` — Today's lucky list ("More ideas" after the outfit card, its four
+  buttons opening the stylist, the buy check, the planner and trip packing): the occasion chips, debounced refetches on
   closet changes (a piece taken out of suggestions too), one fetch at a time, "I'll wear it" with a
   reused wear id and its Undo, "Not for me" (the combination dismissed or one piece turned off, the
   next outfit shown, a refetch only with fewer than 3 left, a dismissal surviving a restart, the
@@ -384,7 +416,8 @@ Outfits, Stats and Diary:
   Spanish labels.
 - `src/trips/__tests__/tripClient.test.ts` — `planTripRequest`'s body and error mapping, and
   `isTripResponse` accepting a plan or `too_small` and refusing another shape.
-- `src/__tests__/stylist.test.tsx` — "Ask your stylist": the privacy line; a message sent with the
+- `src/__tests__/stylist.test.tsx` — "Ask your stylist": an empty chat's four example questions (one
+  sent as the user's message, gone after it; Spanish for a Spanish phone); the privacy line; a message sent with the
   local day and language and its reply with Listen; the conversation carried to the next message;
   dictation filling the field, saying when it heard nothing, and stopping speech; a new reply
   announced to VoiceOver (a live region for TalkBack) unless read aloud; "Speak replies" skipping a
@@ -392,7 +425,7 @@ Outfits, Stats and Diary:
   read with it off); an outfit reply with only the pieces still in the closet, "Rate it" and "I'll
   wear it"; New chat; over the quota (sending disabled, no retry); network, unavailable and unknown
   failures with "Try again" resending; Spanish copy; Back.
-- `src/__tests__/buy-check.test.tsx` — "Should I buy it?": the privacy line and both photo sources;
+- `src/__tests__/buy-check.test.tsx` — "Should I buy it?": the first open's line, once per account; the privacy line and both photo sources;
   a gallery photo prepared on the device then sent with the local day and language; the camera
   asked for first (denied: an alert, no camera); a canceled picker; each verdict's sentence, the
   item and the count; duplicates opening their garment (a deleted one left out); "Add to my closet"
@@ -420,7 +453,7 @@ Outfits, Stats and Diary:
   none; `savePlan` and `deletePlan` touching the store only after the server; `usePlans` following
   every write; account deletion and an explicit sign-out clearing the key.
 - `src/__tests__/rate.test.tsx` — the rating screen: the score, label, confidence and reasons,
-  the confidence line only when low or estimated, the success haptic, the swap (hidden when its target is out of suggestions), Save with its score and its link to the Closet's Saved segment (for an outfit adjusted from a saved one: "Save changes" or "Save as new", a saved outfit gone meanwhile, a malformed saved id), "Edit in Build", "I'll wear it" and its Undo, the quota (opening Build) and error states, the staged loading copy, and the ring named in Spanish too. Share: the card with the pieces, score and footer, the captured PNG shared, a failed capture shown in the sheet, no Share while loading, and the Spanish copy.
+  the confidence line only when low or estimated, the success haptic, the swap (hidden when its target is out of suggestions), Save through its sheet with its score, the trimmed name (40 at most) and the occasion, Cancel, and its link to the Closet's Saved segment (for an outfit adjusted from a saved one: "Save changes" with the keep-name hint or "Save as new", a saved outfit gone meanwhile, a malformed saved id offering a plain Save), "Edit in Build", "I'll wear it" and its Undo, the quota (opening Build) and error states, the staged loading copy, and the ring named in Spanish too. Share: the card with the pieces, score and footer, the captured PNG shared, a failed capture shown in the sheet, no Share while loading, and the Spanish copy.
 - `src/__tests__/for-you.test.tsx` — For you's cards, the stored ideas per language (one bought
   since hidden; a donated pair, another first color or another category not counting), the too-small,
   quota and offline states, one request at a time, and "Search in stores": the region's stores in a
@@ -485,7 +518,10 @@ Outfits, Stats and Diary:
   deletion is unconfirmed, Delete, Replace and Remove waiting for a photo being saved (and Add for a wear being
   deleted), the old thumbnail never shown as the new photo, a failed signature tried again on focus, Remove after its question, and none for a wear not synced yet.
 - `src/__tests__/closet-saved.test.tsx` — the Saved segment: saved outfits newest first with the
-  date, the score when known and the pieces; "Edit in Build" naming the saved outfit; Rate, "I'll wear it" with Undo (only the pieces still
+  date, the score when known and the pieces; a name as the title with the date and occasion under it;
+  Rename editing the name (trimmed, 40 at most, blank back to the date) and the occasion, a failed
+  rename keeping the sheet open; the occasion chips listing only the occasions there are and
+  filtering, none without any; the 200 note; "Edit in Build" naming the saved outfit and its occasion; Rate (with the occasion), "I'll wear it" with Undo (only the pieces still
   there and available; disabled with a reason when they no longer make an outfit; "Logged ✓" kept
   when the wear sends a piece to the laundry), Delete after a confirm
   (and a failed delete keeping the outfit); the stored list offline; the empty state; and
@@ -856,6 +892,18 @@ Supabase stack:
   jeans stay, `updateGarments` back to available resets its count and stamps the wash, a bulk update
   naming another user's garment reports it failed and leaves it alone, and a client can't write the
   count.
+- `quota.int.test.ts` — the stored limits: the service role spending through the 3-argument
+  `consume_quota` (extraction with no day), each user reading only their own counts with
+  `fetchQuotaStatus` and extraction's next UTC midnight, the sixth trip refused, and a client neither
+  spending, reading `quota_limits` nor calling `quota_status` signed out. The function suites' 429
+  tests (`buyCheck`, `trip`, `stylist`, `outfits`, `extraction`) prove the limits unchanged.
+- `savedOutfits.int.test.ts` — a saved outfit's name and occasion: saved, kept by "Save changes"
+  without new ones, renamed by the owner, refused to another user and past 40 characters.
+- `accountSecurity.int.test.ts` — against the local Auth: a password change (the old one stops
+  working), the same password and a short one refused, the reauthentication code from Mailpit taken
+  as the nonce; an email change pending with a different code at each address, a wrong code refused,
+  either code finishing it locally (`GOTRUE_MAILER_AUTOCONFIRM`) and the other then spent, the new
+  address signing in and the old one not; another account's address in use.
 - `diary.int.test.ts` — the diary, Build and the garment detail through supabase-js: a past day
   before the last wash adds a wear but no laundry count, a wash stored as its day in the user's zone and an
   unknown zone `invalid`, a photo for an entry deleted meanwhile leaving nothing in storage, a wear dated two days ahead is `invalid`; an
@@ -973,6 +1021,18 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   `extraction_status`, `wear_count` or `user_id`; `updated_at` moves on update.
 - `usage_quota.test.sql` — `consume_quota()`'s per-user, per-day counter and its limit, the local-day version's ±1-day guard, and that
   clients can neither call it nor read `usage_counters`.
+- `quota_status.test.sql` — `quota_limits`: one row per `quota_kind` with the seeded limits, a limit
+  under 1 refused, unreadable to clients; the stored-limit `consume_quota`: five buy checks then a
+  refusal, no day and a far day counting on the UTC day, a lowered limit applying at once, a kind
+  with no limit refused, only the service role; `quota_day` not callable by clients; `quota_status`:
+  the caller's counts only, a local day ahead of UTC, extraction on the UTC day with the next UTC
+  midnight, a far or missing day on the UTC day with a reset instant, the raw count under a lowered
+  limit, no anon.
+- `saved_outfit_names.test.sql` — `outfits.name` and `occasion`: 40 characters pass, 41 and `''`
+  don't; `save_outfit` storing both (and an older caller's ids and score alone); the old signatures
+  gone; "Save changes" keeping them without new ones and replacing them with; the owner renaming,
+  retagging and clearing a saved outfit, but not past 40, nor its score or `saved_at`, nor a worn
+  outfit, nor another user's, nor as anon; the grants, `security invoker` and the policies.
 - `ai_caches.test.sql` — `rating_cache`, `lucky_cache` and `weather_cache` are server-only (no
   client select or insert, anon included), and the `rating` and `lucky` quota kinds count
   separately.

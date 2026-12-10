@@ -6,7 +6,9 @@ import type { ComponentProps } from 'react';
 import { useMemo } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useAuth } from '../auth/AuthProvider';
 import type { BuyCheckResponse } from '../buyCheck/buyCheckClient';
+import { useBuyCheckIntro } from '../buyCheck/buyCheckIntro';
 import { useBuyCheck } from '../buyCheck/useBuyCheck';
 import { useCloset } from '../closet/ClosetProvider';
 import type { Garment } from '../closet/garmentRepository';
@@ -84,6 +86,8 @@ function ResultCard({ result, added }: { result: Ok; added: boolean }): React.JS
 export default function BuyCheckScreen(): React.JSX.Element {
   const { t } = useI18n();
   const { state, start, retry, add, reset } = useBuyCheck();
+  const { userId } = useAuth();
+  const firstOpen = useBuyCheckIntro(userId);
 
   const again: CtaAction = { label: t('buyCheck.again'), tone: 'ghost', icon: RotateCcw, onPress: reset };
   let body: React.ReactNode;
@@ -92,6 +96,7 @@ export default function BuyCheckScreen(): React.JSX.Element {
     case 'idle':
       body = (
         <>
+          {firstOpen ? <Text style={styles.firstOpen}>{t('buyCheck.firstOpen')}</Text> : null}
           <Text style={styles.intro}>{t('buyCheck.intro')}</Text>
           <View style={styles.row}>
             <Lock size={13} color={colors.muted} />
@@ -167,6 +172,16 @@ export default function BuyCheckScreen(): React.JSX.Element {
 }
 
 const styles = StyleSheet.create({
+  firstOpen: {
+    overflow: 'hidden',
+    padding: spacing.sm + 4,
+    borderRadius: radii.cell,
+    backgroundColor: colors.tint,
+    color: colors.accentText,
+    fontSize: fontSizes.bodySmall,
+    fontWeight: '600',
+    lineHeight: 18,
+  },
   intro: {
     color: colors.inkSoft,
     fontSize: fontSizes.body,

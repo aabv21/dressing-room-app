@@ -44,8 +44,8 @@ Open-Meteo, Apple and Expo push call goes to a mock on the host (`integration/mo
 | Expo app | Phone | Five tabs (Today, Closet, Build, For you, Profile) plus the camera, review, garment detail, rating and city screens. Keeps the closet, today's lucky list, the last For you ideas and the last fetched wear history in a key-value store for offline reading. A root error boundary and a global handler report JavaScript errors to `report_client_error`; `expo-updates` fetches JavaScript-only updates; a launch check against `min_app_version` asks a build the server no longer supports to update. |
 | Upload queue | Phone | `src/closet/upload/`: a SQLite queue that takes each photo through prepare, upload and commit, saving the stage reached before the next starts. Two items at a time, backoff from 5 s doubling to 10 min, 8 attempts. |
 | `garment-cutout` | Phone | A local native module: iOS 17+ Vision foreground masks and Android ML Kit subject segmentation remove the photo's background. Without it, the original photo is kept. |
-| Auth | Supabase | Email and password (8 characters or more), Sign in with Apple and Sign in with Google through native ID tokens, and a 6-digit password-reset code by email, sent through Brevo's SMTP relay (Mailpit catches it locally). |
-| Postgres 17 | Supabase | Profiles, garments, outfits, wears, the daily quota counters, the AI result caches, the Apple refresh tokens, the opted-in phones' push tokens, the app's crash reports (30 days) and the minimum app version. RLS on every table. Garment writes are narrowed by column grants; the app creates outfits and wears through the `log_wear` and `save_outfit` RPCs (and changes a saved outfit through `update_saved_outfit`), and RLS limits any direct insert, or a wear's photo update or delete, to the caller's own rows. |
+| Auth | Supabase | Email and password (8 characters or more), Sign in with Apple and Sign in with Google through native ID tokens, a 6-digit password-reset code by email, and, signed in, a password change (with a 6-digit reauthentication code when the project asks) and an email change confirmed by a 6-digit code to each address, sent through Brevo's SMTP relay (Mailpit catches them locally). |
+| Postgres 17 | Supabase | Profiles, garments, outfits, wears, the daily quota counters and their limits (`quota_limits`, read back by the app through `quota_status`), the AI result caches, the Apple refresh tokens, the opted-in phones' push tokens, the app's crash reports (30 days) and the minimum app version. RLS on every table. Garment writes are narrowed by column grants; the app creates outfits and wears through the `log_wear` and `save_outfit` RPCs (and changes a saved outfit through `update_saved_outfit`), and RLS limits any direct insert, a wear's photo update or delete, or a saved outfit's rename, to the caller's own rows. |
 | Storage | Supabase | The private `garments` bucket: `{user id}/{garment id}/full.webp` and `thumb.webp`, and the diary's outfit photos at `{user id}/wears/{wear id}/`, 2 MiB at most per object, with folder policies that match RLS. |
 | `extract-attributes` | Edge Function | Called by the garment insert trigger through `pg_net`, with a shared secret header. Sends the photo to Claude and writes back enum-only attributes and the fields Claude doubted; once the user's batch is done, at most hourly, pushes "N garments are ready to review" to opted-in phones. |
 | `weekly-summary` | Edge Function | Called by a Sunday `pg_cron` job through `pg_net`, with its own secret header. Pushes each opted-in phone its week: outfits logged and pieces unused for 6 months, in the profile language. |
@@ -211,10 +211,11 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 |---|---|---|
 | `public.profiles` | One row per user: clothing type, body type, height, optional chest, waist, hips and sizes, age group, styles, occasions, city and its coordinates, language, time zone | Until the account is deleted |
 | `public.garments` | One row per garment: enum attributes, doubted fields, extraction status, status (available, laundry, lent, donated), photo version, wear count, last worn, a "Suggest tomorrow" pin, and the user's own price, brand, size and notes | Until the user deletes it or the account |
-| `public.outfits`, `outfit_items`, `public.wears` | Saved and worn outfits, their pieces, and each wear's day, occasion, score and photo time | Until deleted (a wear from the diary) or the account |
+| `public.outfits`, `outfit_items`, `public.wears` | Saved and worn outfits, their pieces, a saved outfit's name and occasion, and each wear's day, occasion, score and photo time | Until deleted (a wear from the diary) or the account |
 | `garments` bucket | `full.webp` (784 px) and `thumb.webp` (256 px) per garment; `full.webp` (1280 px) and `thumb.webp` per diary entry with an outfit photo | Until the garment, the photo, its diary entry or the account is deleted |
 | `public.planned_outfits`, `public.saved_trips` | One planned outfit per day (garment ids and occasion); trips the user saved with their plan's snapshot | Until the user removes them or the account |
-| `public.usage_counters` | Per user, day and kind: extraction (UTC day); rating, lucky, for_you, trip (the user's local day) | Until the account is deleted |
+| `public.usage_counters` | Per user, day and kind: extraction (UTC day); rating, lucky, for_you, trip, buy_check, stylist (the user's local day) | Until the account is deleted |
+| `public.quota_limits` | Each AI quota kind's daily limit, with no user id | Until the owner changes it |
 | `public.rating_cache`, `lucky_cache`, `for_you_cache` | AI results by cache key; a degraded entry is served for an hour (a lucky list ranked without weather after a failed weather call, until a request has the weather and it's 15 minutes old), a For you entry for 7 days | A daily `pg_cron` job deletes degraded entries after 2 hours, rating and lucky entries after 30 days and For you entries after 8 days, except each user's newest For you entry; the account's deletion removes the rest |
 | `public.trip_cache` | Trip plans by trip and closet; a degraded one is served for an hour, others for 6 hours | The daily job deletes entries after 7 hours |
 | `public.weather_cache` | Forecast summaries by place and hour, with no user id | 2 days (the same daily job; [`database.md`](database.md) has the details) |
@@ -409,6 +410,15 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   ids is atomic per chunk and one round trip, and RLS and the column grants already cover it, so no
   function surface is added; ids it didn't reach come back as failed. Deletes stay one garment at a
   time through the shared path, photos first.
+- **The daily limits in a table, over constants in each function.** `quota_limits` is the one home
+  both `consume_quota` and the app's `quota_status` read, so the "3 of 10 left today" line can't drift
+  from what the functions enforce, and the owner can raise a limit for a demo day from the SQL editor
+  without a deploy, as with `app_config`. The app caches the answer for a minute and refreshes it after
+  each AI call; it never waits on it, so a slow read only hides the line.
+- **A 6-digit code for an email change, over a link.** Like the password reset, the code stays in the
+  app instead of a browser round trip to a custom scheme; with "Secure email change" both addresses
+  get one. The app treats the change as done only when Auth answers with the new email, so it works
+  whether one code or both are required.
 - **The phone's own voices and recognizer for Listen and dictation.** `expo-speech` and the
   community `expo-speech-recognition` cost nothing per use and keep the server out of it; iOS
   recognizes on the device when it can, and Android uses its default recognizer (usually Google's),

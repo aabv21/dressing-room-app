@@ -2,7 +2,7 @@
 
 [Español](privacy-policy.es.md)
 
-Last updated: December 10, 2026
+Last updated: December 11, 2026
 
 Dressing Room is a digital closet app: you photograph your clothes, and it suggests outfits, rates
 the outfits you build and keeps track of what you wear. This page explains what the app collects,
@@ -54,7 +54,8 @@ where it is kept, who processes it and how you can export or delete it. Question
   often you wear it, whether you took it out of suggestions, and, only if you enter them, what you
   paid for it and in which currency (to show its cost per wear), its brand, its size and your own
   notes (used only in the app, to show and search them; never sent to the AI services).
-- **What you wear.** The outfits you save or log as worn, with the day, the occasion and the score.
+- **What you wear.** The outfits you save or log as worn, with the day, the occasion and the score,
+  and the name you give a saved outfit (used only in the app; never sent to the AI services).
 - **Your plans and trips.** The outfit you planned for a day, up to 14 days ahead (its pieces and
   occasion); a plan is deleted automatically 30 days after its day. Also the trips you save from "Pack for a trip": the destination city, the dates, the
   occasion and the outfits and packing list shown. A trip you don't save is not stored.
