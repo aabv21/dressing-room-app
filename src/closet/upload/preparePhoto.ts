@@ -7,6 +7,8 @@ type Target = { longestSide: number; compress: number };
 
 const FULL: Target = { longestSide: 784, compress: 0.8 };
 const THUMB: Target = { longestSide: 256, compress: 0.7 };
+// A full-body photo is viewed full screen, so it keeps more pixels than a garment's; still far under 2 MiB.
+const OUTFIT_FULL: Target = { longestSide: 1280, compress: FULL.compress };
 
 /** Brings the longer side down to `target` (`null`: never upscale); one side keeps the aspect ratio. */
 export function resizeFor(width: number, height: number, target: number): { width: number } | { height: number } | null {
@@ -56,7 +58,37 @@ async function renderWithin(context: Context, longestSide: number, images: Image
 
 async function saveWebp(image: ImageRef, target: Target): Promise<string> {
   const saved = await image.saveAsync({ format: SaveFormat.WEBP, compress: target.compress });
-  return moveIntoUploads(saved.uri);
+  return saved.uri;
+}
+
+/**
+ * One decode of `input` downsampled to `full` while decoding, then the thumbnail from that image; each
+ * saved WebP goes through `keep` (where it should live). A half-prepared pair is only litter (a retry
+ * starts from the source), so it's deleted on failure.
+ */
+async function renderPair(input: string, full: Target, keep: (uri: string) => string): Promise<{ fullUri: string; thumbUri: string }> {
+  const contexts: Context[] = [];
+  const images: ImageRef[] = [];
+  let fullUri: string | null = null;
+  try {
+    const fullContext = ImageManipulator.manipulate(input, { maxWidth: full.longestSide, maxHeight: full.longestSide });
+    contexts.push(fullContext);
+    const fullImage = await renderWithin(fullContext, full.longestSide, images);
+    fullUri = keep(await saveWebp(fullImage, full));
+
+    const thumbContext = ImageManipulator.manipulate(fullImage);
+    contexts.push(thumbContext);
+    const thumb = await renderWithin(thumbContext, THUMB.longestSide, images);
+    const thumbUri = keep(await saveWebp(thumb, THUMB));
+    return { fullUri, thumbUri };
+  } catch (error) {
+    if (fullUri !== null) deleteQuietly(fullUri);
+    throw error;
+  } finally {
+    // Decoded bitmaps are large; free them now rather than whenever the JS garbage collector runs.
+    for (const image of images) image.release();
+    for (const context of contexts) context.release();
+  }
 }
 
 /**
@@ -66,31 +98,16 @@ async function saveWebp(image: ImageRef, target: Target): Promise<string> {
  */
 export async function preparePhoto(sourceUri: string): Promise<{ fullUri: string; thumbUri: string }> {
   const cutoutUri = await cutOutGarment(sourceUri);
-  const input = cutoutUri ?? sourceUri;
-  const contexts: Context[] = [];
-  const images: ImageRef[] = [];
-  let fullUri: string | null = null;
   try {
-    const fullContext = ImageManipulator.manipulate(input, { maxWidth: FULL.longestSide, maxHeight: FULL.longestSide });
-    contexts.push(fullContext);
-    const full = await renderWithin(fullContext, FULL.longestSide, images);
-    fullUri = await saveWebp(full, FULL);
-
-    const thumbContext = ImageManipulator.manipulate(full);
-    contexts.push(thumbContext);
-    const thumb = await renderWithin(thumbContext, THUMB.longestSide, images);
-    const thumbUri = await saveWebp(thumb, THUMB);
-    return { fullUri, thumbUri };
-  } catch (error) {
-    // The queue retries `prepare` from the source, so a half-prepared pair is only litter.
-    if (fullUri !== null) deleteQuietly(fullUri);
-    throw error;
+    return await renderPair(cutoutUri ?? sourceUri, FULL, moveIntoUploads);
   } finally {
-    // Decoded bitmaps are large; free them now rather than whenever the JS garbage collector runs.
-    for (const image of images) image.release();
-    for (const context of contexts) context.release();
     if (cutoutUri !== null) deleteQuietly(cutoutUri);
   }
+}
+
+/** A diary outfit photo: the same pipeline without the cut-out (it's a person), kept in the cache for the caller to delete once sent. */
+export function prepareOutfitPhoto(sourceUri: string): Promise<{ fullUri: string; thumbUri: string }> {
+  return renderPair(sourceUri, OUTFIT_FULL, (uri) => uri);
 }
 
 /**

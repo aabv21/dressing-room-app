@@ -14,6 +14,7 @@ import {
   SIGN_CHUNK,
   signedUrls,
   type StorageEnv,
+  wearPhotoPath,
 } from '../photoStore.ts';
 
 const USER_ID = '8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
@@ -105,7 +106,30 @@ describe('photoPath', () => {
   });
 });
 
+describe('wearPhotoPath', () => {
+  const WEAR_ID = '5e1d2c3b-4a59-4687-9a0b-1c2d3e4f5a6b';
+
+  test('builds {uid}/wears/{wearId}/{kind}.webp', () => {
+    expect(wearPhotoPath(USER_ID, WEAR_ID, 'full')).toBe(`${USER_ID}/wears/${WEAR_ID}/full.webp`);
+    expect(wearPhotoPath(USER_ID, WEAR_ID, 'thumb')).toBe(`${USER_ID}/wears/${WEAR_ID}/thumb.webp`);
+  });
+
+  test.each([
+    ['a user id that climbs a folder', '..', WEAR_ID],
+    ['a wear id with a slash', USER_ID, `${WEAR_ID}/x`],
+  ])('refuses %s', (_name, userId, wear) => {
+    expect(() => wearPhotoPath(userId, wear, 'full')).toThrow();
+  });
+});
+
 describe('listUserObjects', () => {
+  test('finds an outfit photo two folders down ({uid}/wears/{wearId}/)', async () => {
+    const outfit = [`${USER_ID}/wears/${garmentId(7)}/full.webp`, `${USER_ID}/wears/${garmentId(7)}/thumb.webp`];
+    const { fetch: fetchFn } = listingStorage([...photos(USER_ID, 1), ...outfit]);
+
+    expect((await listUserObjects(ENV, fetchFn, USER_ID)).sort()).toEqual([...photos(USER_ID, 1), ...outfit].sort());
+  });
+
   test('lists every object under {uid}/, recursively, with the service role', async () => {
     const objects = [...photos(USER_ID, 3), `${USER_ID}/loose.webp`, ...photos(OTHER_ID, 2)];
     const { fetch: fetchFn, calls } = listingStorage(objects);

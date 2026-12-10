@@ -72,6 +72,10 @@ select ok(
   'a new garment counts its wears from its creation'
 );
 
+-- Counting since November, so the fixed December days below count; a day before count_from's or the
+-- last wash's wouldn't (diary_build_detail.test.sql). Wears after a wash here are dated today.
+update public.garments set count_from = '2026-11-01', counted_since = '2026-11-01';
+
 -- Wears and the automatic move ----------------------------------------------------------------------
 
 set local role authenticated;
@@ -195,7 +199,7 @@ select is(
 select public.log_wear(
   'dddddddd-0000-0000-0000-000000000004'::uuid,
   array['aaaaaaaa-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000002']::uuid[],
-  '2026-12-04'::date
+  (now() at time zone 'utc')::date
 );
 
 delete from public.wears where id = 'dddddddd-0000-0000-0000-000000000001';
@@ -219,12 +223,12 @@ select is(
 select public.log_wear(
   'dddddddd-0000-0000-0000-000000000005'::uuid,
   array['aaaaaaaa-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000003']::uuid[],
-  '2026-12-05'::date
+  (now() at time zone 'utc')::date
 );
 select public.log_wear(
   'dddddddd-0000-0000-0000-000000000006'::uuid,
   array['aaaaaaaa-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000003']::uuid[],
-  '2026-12-06'::date
+  (now() at time zone 'utc')::date
 );
 
 select is(
@@ -292,8 +296,8 @@ select public.log_wear(
 
 select is(
   (select (status, wears_since_wash)::text from public.garments where id = 'aaaaaaaa-0000-0000-0000-000000000003'),
-  '(laundry,3)',
-  'a threshold the user sets applies from the next wear: shoes already past 2 go at that wear'
+  '(laundry,2)',
+  'a threshold the user sets applies from the next wear: shoes reaching 2 go at that wear'
 );
 
 -- B: off, then on with its own threshold ------------------------------------------------------------
@@ -361,7 +365,7 @@ select set_config('request.jwt.claims', json_build_object('sub', '33333333-3333-
 select public.log_wear(
   'ffffffff-0000-0000-0000-000000000001'::uuid,
   array['cccccccc-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000003']::uuid[],
-  '2026-12-01'::date
+  (now() at time zone 'utc')::date
 );
 -- A wear the count can't drop for: created before the garment's count began.
 reset role;
@@ -382,7 +386,7 @@ update public.garments set status = 'available' where id = 'cccccccc-0000-0000-0
 select public.log_wear(
   'ffffffff-0000-0000-0000-000000000002'::uuid,
   array['cccccccc-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000003']::uuid[],
-  '2026-12-02'::date
+  (now() at time zone 'utc')::date
 );
 reset role;
 update public.wears set created_at = now() - interval '1 day' where id = 'ffffffff-0000-0000-0000-000000000002';
@@ -399,7 +403,7 @@ select is(
 select public.log_wear(
   'ffffffff-0000-0000-0000-000000000003'::uuid,
   array['cccccccc-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000003']::uuid[],
-  '2026-12-03'::date
+  (now() at time zone 'utc')::date
 );
 -- Stands for a wear logged before the migration: its count started after it.
 reset role;

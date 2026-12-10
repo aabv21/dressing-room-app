@@ -135,7 +135,8 @@ function isDataExport(value: unknown): value is DataExport {
     isRows(value.savedTrips) &&
     isRows(value.pushPreferences) &&
     Array.isArray(value.photos) &&
-    value.photos.every(isPhoto)
+    value.photos.every(isPhoto) &&
+    Array.isArray(value.wearPhotos)
   );
 }
 

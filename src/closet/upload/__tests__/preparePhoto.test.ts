@@ -1,7 +1,7 @@
 import { SaveFormat } from 'expo-image-manipulator';
 
 import { cutOutGarment } from '../cutout';
-import { prepareCheckPhoto, preparePhoto, resizeFor } from '../preparePhoto';
+import { prepareCheckPhoto, prepareOutfitPhoto, preparePhoto, resizeFor } from '../preparePhoto';
 
 type Size = { width: number; height: number };
 
@@ -311,5 +311,46 @@ describe('prepareCheckPhoto', () => {
 
     await expect(prepareCheckPhoto('file:///cache/ImagePicker/shot.jpg')).rejects.toThrow('decode failed');
     expect(mockDeletedUris).toEqual(['file:///cache/garment-cutout/b.png']);
+  });
+});
+
+describe('prepareOutfitPhoto', () => {
+  test('never cuts a person out: the full image keeps up to 1280 px as WebP 0.8, the thumbnail 256 px at 0.7', async () => {
+    sourceOfSize({ width: 3000, height: 4000 });
+
+    await prepareOutfitPhoto('file:///cache/ImagePicker/mirror.jpg');
+
+    expect(cutOutMock).not.toHaveBeenCalled();
+    expect(manipulateMock.mock.calls[0]).toEqual(['file:///cache/ImagePicker/mirror.jpg', { maxWidth: 1280, maxHeight: 1280 }]);
+    expect(saveCalls).toEqual([
+      { size: { width: 960, height: 1280 }, options: { format: SaveFormat.WEBP, compress: 0.8 } },
+      { size: { width: 192, height: 256 }, options: { format: SaveFormat.WEBP, compress: 0.7 } },
+    ]);
+  });
+
+  test('nothing waits in a queue, so both WebPs stay in the cache for the caller to delete once sent', async () => {
+    sourceOfSize({ width: 3000, height: 4000 });
+
+    const result = await prepareOutfitPhoto('file:///cache/ImagePicker/mirror.jpg');
+
+    expect(result).toEqual({ fullUri: 'file:///cache/ImageManipulator/1.webp', thumbUri: 'file:///cache/ImageManipulator/2.webp' });
+    expect(mockMovedUris).toEqual([]);
+    for (const image of renderedImages) expect(image.release).toHaveBeenCalledTimes(1);
+  });
+
+  test('when the thumbnail fails, the saved full image is deleted and the error propagates', async () => {
+    sourceOfSize({ width: 2048, height: 1536 });
+    let call = 0;
+    const realImpl = manipulateMock.getMockImplementation();
+    manipulateMock.mockImplementation((source, options) => {
+      call += 1;
+      if (call === 2) throw new Error('decode failed');
+      if (realImpl === undefined) throw new Error('missing implementation');
+      return realImpl(source, options);
+    });
+
+    await expect(prepareOutfitPhoto('file:///cache/ImagePicker/mirror.jpg')).rejects.toThrow('decode failed');
+
+    expect(mockDeletedUris).toEqual(['file:///cache/ImageManipulator/1.webp']);
   });
 });

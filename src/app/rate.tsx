@@ -1,8 +1,8 @@
 // "How does it look?": the AI's rating of an outfit (score ring, confidence, reasons, a one-tap swap
-// for a low score) with Save / I'll wear it. Pushed from Today and Build: `/rate?ids=…[&occasion=…]`.
+// for a low score) with Save / I'll wear it. Pushed from Today and Build: `/rate?ids=…[&occasion=…][&saved=…]`.
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Check, CircleAlert, Layers, RotateCw, Share2, Sparkles } from 'lucide-react-native';
+import { Check, CircleAlert, Layers, PencilLine, RotateCw, Share2, Sparkles } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -24,7 +24,8 @@ import { isMessageKey, useI18n, type Locale } from '../i18n';
 import type { RequestError } from '../lib/requestResult';
 import { localDate } from '../lib/localDate';
 import { rateOutfit, type AiError } from '../outfits/aiClient';
-import { saveOutfit } from '../outfits/outfitRepository';
+import { buildLink } from '../outfits/buildParams';
+import { saveOutfit, updateSavedOutfit } from '../outfits/outfitRepository';
 import { OutfitStack } from '../outfits/OutfitStack';
 import { missingPieceIdea, pieceLabel } from '../outfits/outfitDisplay';
 import { readStoredForYou } from '../outfits/storedForYou';
@@ -36,6 +37,7 @@ import { announceForAccessibility } from '../ui/a11y';
 import { ActionNotice, UndoNotice } from '../ui/ActionNotice';
 import { AnchoredCta, type CtaAction } from '../ui/AnchoredCta';
 import { BackChevron } from '../ui/BackChevron';
+import { BottomSheet } from '../ui/BottomSheet';
 import { CtaBackdrop } from '../ui/CtaBackdrop';
 import { LinkText } from '../ui/LinkText';
 import { tapHaptic } from '../ui/feedback';
@@ -210,6 +212,7 @@ function ResultBody({
   thumbUrls,
   swapDisabled,
   onSwap,
+  onEdit,
 }: {
   result: RatingResult;
   pieces: Garment[];
@@ -217,6 +220,7 @@ function ResultBody({
   thumbUrls: Map<string, string>;
   swapDisabled: boolean;
   onSwap: (fromId: string, toId: string) => void;
+  onEdit: () => void;
 }): React.JSX.Element {
   const { t, locale } = useI18n();
   const note = confidenceNote(result, t);
@@ -267,6 +271,10 @@ function ResultBody({
           <OutfitStack garments={pieces} thumbUrls={thumbUrls} compact />
         </View>
       )}
+      <Pressable accessibilityRole="button" onPress={onEdit} style={styles.edit}>
+        <PencilLine size={15} color={colors.accentText} />
+        <Text style={styles.editText}>{t('outfit.editInBuild')}</Text>
+      </Pressable>
     </>
   );
 }
@@ -275,10 +283,13 @@ function RateOutfit({
   initialIds,
   initialError,
   occasion,
+  savedId,
 }: {
   initialIds: string[];
   initialError: AiError | null;
   occasion: Occasion | null;
+  /** The saved outfit this one was adjusted from: Save then offers "Save changes". */
+  savedId: string | null;
 }): React.JSX.Element {
   const { t, locale } = useI18n();
   const insets = useScreenContentInsets('none');
@@ -325,26 +336,29 @@ function RateOutfit({
   const saving = useRef(false);
   const [savePending, setSavePending] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [saveError, setSaveError] = useState<RequestError | null>(null);
+  const [saveError, setSaveError] = useState<{ error: RequestError; over: boolean } | null>(null);
+  const [choosing, setChoosing] = useState(false);
   const pending = savePending || wearBusy;
 
-  const save = useCallback(async (score: number) => {
+  /** `over`: "Save changes" to the saved outfit it came from, else a new saved outfit. */
+  const save = useCallback(async (score: number, over: boolean) => {
     if (saving.current || wearBusy) return;
     saving.current = true;
+    setChoosing(false);
     setSavePending(true);
     setSaveError(null);
     clearError();
-    const outcome = await saveOutfit(ids, score);
+    const outcome = over && savedId !== null ? await updateSavedOutfit(savedId, ids, score) : await saveOutfit(ids, score);
     saving.current = false;
     if (!mounted.current) return;
     setSavePending(false);
     if (outcome.ok) {
       setSaved(true);
     } else {
-      setSaveError(outcome.error);
-      announceForAccessibility(t(`outfit.error.${outcome.error}`));
+      setSaveError({ error: outcome.error, over });
+      announceForAccessibility(saveErrorText({ error: outcome.error, over }, t));
     }
-  }, [ids, t, wearBusy, clearError]);
+  }, [ids, savedId, t, wearBusy, clearError]);
 
   const wear = useCallback(
     (score: number) => {
@@ -391,9 +405,11 @@ function RateOutfit({
   let notice: React.ReactNode = undefined;
   // The queued note and Undo stack for the first seconds after an offline wear.
   let noticeRows = 1;
-  const actionError = saveError ?? errorFor(ids);
-  if (actionError !== null) {
-    notice = <ActionNotice tone="error">{t(`outfit.error.${actionError}`)}</ActionNotice>;
+  const wearError = errorFor(ids);
+  if (saveError !== null) {
+    notice = <ActionNotice tone="error">{saveErrorText(saveError, t)}</ActionNotice>;
+  } else if (wearError !== null) {
+    notice = <ActionNotice tone="error">{t(`outfit.error.${wearError}`)}</ActionNotice>;
   } else if (canUndo(ids)) {
     const undoFailed = undoFailedFor(ids);
     const queued = isQueued(ids);
@@ -475,6 +491,10 @@ function RateOutfit({
         // A logged wear is of this outfit; swapping after it would rate one that wasn't worn.
         swapDisabled={pending || logged}
         onSwap={trySwap}
+        onEdit={() => {
+          // Back down to the tabs under this screen, on Build (as "Build your own" does).
+          router.dismissTo(buildLink({ garmentIds: ids, occasion, savedId }));
+        }}
       />
     );
     cta = (
@@ -486,7 +506,8 @@ function RateOutfit({
           tone: 'ghost',
           disabled: saved || pending,
           onPress: () => {
-            void save(result.score);
+            if (savedId === null) void save(result.score, false);
+            else setChoosing(true);
           },
         }}
         primary={{
@@ -533,6 +554,38 @@ function RateOutfit({
         </View>
         {body}
       </ScrollView>
+      {rating.kind === 'result' && savedId !== null ? (
+        <BottomSheet
+          visible={choosing}
+          title={t('rate.save.title')}
+          testID="save-choice"
+          onClose={() => {
+            setChoosing(false);
+          }}
+        >
+          <AnchoredChoice
+            label={t('rate.save.changes')}
+            tone="commit"
+            onPress={() => {
+              void save(rating.result.score, true);
+            }}
+          />
+          <AnchoredChoice
+            label={t('rate.save.new')}
+            tone="plain"
+            onPress={() => {
+              void save(rating.result.score, false);
+            }}
+          />
+          <AnchoredChoice
+            label={t('rate.save.cancel')}
+            tone="quiet"
+            onPress={() => {
+              setChoosing(false);
+            }}
+          />
+        </BottomSheet>
+      ) : null}
       {rating.kind === 'result' ? (
         <ShareOutfitSheet
           visible={shareOpen}
@@ -554,17 +607,46 @@ function RateOutfit({
   );
 }
 
+/** Why a save failed: a "Save changes" refused because the saved outfit is gone says to save it as new. */
+function saveErrorText(failure: { error: RequestError; over: boolean }, t: Translate): string {
+  return failure.over && failure.error === 'invalid' ? t('rate.save.changes.error') : t(`outfit.error.${failure.error}`);
+}
+
+/** A full-width choice in the save sheet, 48 pt tall like the anchored buttons. */
+function AnchoredChoice({
+  label,
+  tone,
+  onPress,
+}: {
+  label: string;
+  tone: 'commit' | 'plain' | 'quiet';
+  onPress: () => void;
+}): React.JSX.Element {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={[styles.choice, tone === 'commit' ? styles.choiceCommit : tone === 'plain' ? styles.choicePlain : null]}
+    >
+      <Text style={[styles.choiceLabel, tone === 'commit' ? styles.choiceLabelCommit : null]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 export default function RateScreen(): React.JSX.Element {
-  const params = useLocalSearchParams<{ ids?: string | string[]; occasion?: string | string[] }>();
+  const params = useLocalSearchParams<{ ids?: string | string[]; occasion?: string | string[]; saved?: string | string[] }>();
   const ids = parseIds(params.ids);
   const occasion = parseOccasion(first(params.occasion));
+  const saved = first(params.saved);
+  const savedId = saved !== undefined && UUID.test(saved) ? saved : null;
   // Keyed by the outfit: a link while open (new params, same instance) starts over with fresh state.
   return (
     <RateOutfit
-      key={`${ids.join(',')}|${occasion ?? ''}`}
+      key={`${ids.join(',')}|${occasion ?? ''}|${savedId ?? ''}`}
       initialIds={ids}
       initialError={invalidIds(ids)}
       occasion={occasion}
+      savedId={savedId}
     />
   );
 }
@@ -675,6 +757,41 @@ const styles = StyleSheet.create({
     color: colors.muted,
     fontSize: fontSizes.bodySmall,
     textAlign: 'center',
+  },
+  edit: {
+    alignSelf: 'center',
+    minHeight: layout.minHitTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: spacing.sm,
+  },
+  editText: {
+    color: colors.accentText,
+    fontSize: fontSizes.bodySmall,
+    fontWeight: '700',
+  },
+  choice: {
+    minHeight: layout.ctaHeight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+  },
+  choiceCommit: {
+    backgroundColor: colors.commit,
+  },
+  choicePlain: {
+    borderWidth: 1,
+    borderColor: colors.hairline,
+  },
+  choiceLabel: {
+    color: colors.ink,
+    fontSize: fontSizes.body,
+    fontWeight: '700',
+  },
+  choiceLabelCommit: {
+    color: colors.onFill,
   },
   forYouLink: {
     alignSelf: 'center',

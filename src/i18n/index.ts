@@ -78,6 +78,7 @@ export type PluralBase =
   | 'closet.failed'
   | 'closet.reviewBanner'
   | 'closet.select.count'
+  | 'build.dropped'
   | 'closet.bulk.done'
   | 'closet.bulk.deleteTitle'
   | 'closet.bulk.deleteMessage'

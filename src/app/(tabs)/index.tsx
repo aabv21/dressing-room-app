@@ -27,6 +27,7 @@ import type { Garment } from '../../closet/garmentRepository';
 import { useI18n } from '../../i18n';
 import type { RequestError } from '../../lib/requestResult';
 import { formatWeather, formatWeekday, orderPieces, pieceLabel } from '../../outfits/outfitDisplay';
+import { buildLink } from '../../outfits/buildParams';
 import { OutfitStack } from '../../outfits/OutfitStack';
 import { ShareOutfitSheet } from '../../outfits/ShareOutfitSheet';
 import { noOutfitCause, type NoOutfitCause } from '../../outfits/noOutfitCause';
@@ -626,16 +627,28 @@ export default function TodayScreen(): React.JSX.Element {
         <View style={styles.cardFooter}>
           {outfit.freshThisWeek ? <Text style={[styles.muted, styles.fresh]}>{t('today.fresh')}</Text> : <View />}
           {feedbackOpen ? null : (
-            <Pressable
-              accessibilityRole="button"
-              hitSlop={NOT_FOR_ME_SLOP}
-              onPress={() => {
-                openFeedback(garmentIds);
-              }}
-              style={styles.notForMe}
-            >
-              <Text style={styles.notForMeText}>{t('today.notForMe')}</Text>
-            </Pressable>
+            <View style={styles.cardLinks}>
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={NOT_FOR_ME_SLOP}
+                onPress={() => {
+                  router.navigate(buildLink({ garmentIds, occasion }));
+                }}
+                style={styles.notForMe}
+              >
+                <Text style={styles.notForMeText}>{t('outfit.editInBuild')}</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={NOT_FOR_ME_SLOP}
+                onPress={() => {
+                  openFeedback(garmentIds);
+                }}
+                style={styles.notForMe}
+              >
+                <Text style={styles.notForMeText}>{t('today.notForMe')}</Text>
+              </Pressable>
+            </View>
           )}
         </View>
         {feedbackOpen ? (
@@ -857,6 +870,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.xs,
+  },
+  // At a large text size the two links wrap under each other rather than off the card.
+  cardLinks: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    marginLeft: 'auto',
   },
   notForMe: {
     minHeight: NOT_FOR_ME_HEIGHT,

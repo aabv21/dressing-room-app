@@ -176,7 +176,7 @@ export function useWearLog(day: string): WearLog {
       setUndoable(null);
       // A queued wear never reached the server. Otherwise it's deleted there; one a flush is still sending
       // isn't there yet, so the delete finds no row and fails, and Undo comes back for a retry.
-      const result = dequeueWear(userId, target.wearId) ? { ok: true as const } : await deleteWear(target.wearId);
+      const result = dequeueWear(userId, target.wearId) ? { ok: true as const } : await deleteWear(userId, target.wearId);
       sending.current = false;
       if (result.ok) {
         unmarkWornToday(userId, garmentIds);

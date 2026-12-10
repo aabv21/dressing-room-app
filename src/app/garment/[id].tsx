@@ -1,5 +1,5 @@
-// A garment's detail: every attribute editable, the status, replacing the photo and deleting. Reuses
-// Review's photo, chip editors and anchored CTA.
+// A garment's detail: every attribute, the price, brand, size and notes editable, the status, replacing
+// the photo, deleting, and its history. Reuses Review's photo, chip editors and anchored CTA.
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
@@ -11,6 +11,7 @@ import { GARMENT_FIELDS } from '../../closet/catalog';
 import { useCloset, usePendingPolling } from '../../closet/ClosetProvider';
 import { isLivePending, isSuggestable } from '../../closet/closetSelectors';
 import { changedFields, FieldEditor, fieldValuesOf, type FieldValues } from '../../closet/GarmentFields';
+import { GarmentHistory } from '../../closet/GarmentHistory';
 import { GarmentPhoto } from '../../closet/GarmentPhoto';
 import { deleteGarment, updateGarment, type Garment, type GarmentPatch } from '../../closet/garmentRepository';
 import { leaveToCloset } from '../../closet/leaveToCloset';
@@ -35,6 +36,10 @@ type GarmentStatus = Garment['status'];
 // Donating happens only from Stats' unused list, a deliberate action; the picker never offers it.
 const STATUSES = Constants.public.Enums.garment_status.filter((value) => value !== 'donated');
 const CLOCK_TICK_MS = 30_000;
+// The database's limits on the user's own words (docs/database.md), which the fields stop at.
+const BRAND_MAX = 60;
+const SIZE_MAX = 20;
+const NOTES_MAX = 500;
 // Room for a message shown above the buttons, so it never covers the last field.
 const ERROR_ROOM = 56;
 
@@ -42,6 +47,13 @@ type Failure = { action: 'save' | 'delete'; error: RequestError };
 
 function failureText(failure: Failure, t: ReturnType<typeof useI18n>['t']): string {
   return failure.action === 'delete' ? t(`garment.deleteError.${failure.error}`) : t(`closet.error.${failure.error}`);
+}
+
+/** An edited text field's new value: trimmed, null once cleared; undefined when it matches the stored one. */
+function changedText(draft: string | null, stored: string | null | undefined): string | null | undefined {
+  if (draft === null) return undefined;
+  const next = draft.trim() === '' ? null : draft.trim();
+  return next === (stored ?? null) ? undefined : next;
 }
 
 function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: () => void }): React.JSX.Element {
@@ -110,7 +122,22 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
     [device, storedCurrency],
   );
 
-  const patch = useMemo<GarmentPatch>(() => ({ ...fieldPatch, ...pricePatch }), [fieldPatch, pricePatch]);
+  // Brand, size and notes join the same Save; a row cached by an older build has none of them.
+  const [brandDraft, setBrandDraft] = useState<string | null>(null);
+  const [sizeDraft, setSizeDraft] = useState<string | null>(null);
+  const [notesDraft, setNotesDraft] = useState<string | null>(null);
+  const textPatch = useMemo<GarmentPatch>(() => {
+    const brand = changedText(brandDraft, garment.brand);
+    const size = changedText(sizeDraft, garment.size);
+    const notes = changedText(notesDraft, garment.notes);
+    return {
+      ...(brand === undefined ? {} : { brand }),
+      ...(size === undefined ? {} : { size }),
+      ...(notes === undefined ? {} : { notes }),
+    };
+  }, [brandDraft, sizeDraft, notesDraft, garment.brand, garment.size, garment.notes]);
+
+  const patch = useMemo<GarmentPatch>(() => ({ ...fieldPatch, ...pricePatch, ...textPatch }), [fieldPatch, pricePatch, textPatch]);
   const dirty = Object.keys(patch).length > 0 || priceInvalid;
   const onChange = useCallback(
     (next: FieldValues) => {
@@ -137,7 +164,10 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
     setDraft((current) => changedFields({ ...stored, ...fieldPatch }, { ...stored, ...current }));
     setPriceDraft((current) => (current === priceDraft ? null : current));
     setCurrencyDraft((current) => (current === currencyDraft ? null : current));
-  }, [garment.id, patch, fieldPatch, priceDraft, currencyDraft, stored, replaceLocal, report]);
+    setBrandDraft((current) => (current === brandDraft ? null : current));
+    setSizeDraft((current) => (current === sizeDraft ? null : current));
+    setNotesDraft((current) => (current === notesDraft ? null : current));
+  }, [garment.id, patch, fieldPatch, priceDraft, currencyDraft, brandDraft, sizeDraft, notesDraft, stored, replaceLocal, report]);
 
   // The status saves on tap, one at a time (chips disabled until it lands). The tapped chip shows at
   // once; a failure reverts to the last confirmed status, which a refresh resets to the stored one.
@@ -400,6 +430,32 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
             }}
           />
         </View>
+        <View style={styles.section}>
+          <TextField
+            label={t('garment.brand')}
+            value={brandDraft ?? garment.brand ?? ''}
+            onChangeText={setBrandDraft}
+            maxLength={BRAND_MAX}
+            autoCapitalize="words"
+          />
+          <TextField
+            label={t('garment.size')}
+            value={sizeDraft ?? garment.size ?? ''}
+            onChangeText={setSizeDraft}
+            maxLength={SIZE_MAX}
+            autoCapitalize="characters"
+          />
+          <TextField
+            label={t('garment.notes')}
+            value={notesDraft ?? garment.notes ?? ''}
+            onChangeText={setNotesDraft}
+            maxLength={NOTES_MAX}
+            autoCapitalize="sentences"
+            multiline
+            hint={t('garment.notes.hint')}
+          />
+        </View>
+        <GarmentHistory garment={garment} />
       </ScrollView>
       <CtaBackdrop />
       <AnchoredCta

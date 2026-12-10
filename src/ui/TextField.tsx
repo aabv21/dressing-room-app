@@ -32,6 +32,8 @@ type TextFieldProps = {
   testID?: string;
   /** Default 'none' (emails, codes); free-text fields such as a city name pass 'words'. */
   autoCapitalize?: TextInputProps['autoCapitalize'];
+  /** Free text over several lines (a note): the field grows to a few lines and Return breaks the line. */
+  multiline?: boolean;
   /** Inside the field's frame, before / after the input, so the field still reads as one box. */
   leading?: React.ReactNode;
   trailing?: React.ReactNode;
@@ -58,6 +60,7 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(function 
     hint,
     testID,
     autoCapitalize = 'none',
+    multiline = false,
     leading,
     trailing,
   } = props;
@@ -98,10 +101,16 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(function 
           onBlur={onBlur}
           submitBehavior={submitBehavior}
           autoCapitalize={autoCapitalize}
-          autoCorrect={false}
+          autoCorrect={multiline}
+          multiline={multiline}
           placeholder={placeholder}
           placeholderTextColor={colors.muted}
-          style={[styles.input, isPassword ? styles.inputWithToggle : null, framed ? styles.inputInFrame : null]}
+          style={[
+            styles.input,
+            isPassword ? styles.inputWithToggle : null,
+            framed ? styles.inputInFrame : null,
+            multiline ? styles.inputMultiline : null,
+          ]}
         />
         {trailing}
         {isPassword ? (
@@ -130,6 +139,12 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(function 
 });
 
 const styles = StyleSheet.create({
+  // About three lines before it scrolls, starting at the top like a note.
+  inputMultiline: {
+    minHeight: 88,
+    paddingTop: spacing.sm + 2,
+    textAlignVertical: 'top',
+  },
   container: {
     gap: spacing.xs,
   },

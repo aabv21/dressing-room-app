@@ -17,7 +17,7 @@ import type { ForYouCard } from '../outfits/types';
 import { dequeueWear, queuedWears, wearQueueKey } from '../outfits/wearQueue';
 import type { Garment } from '../closet/garmentRepository';
 import { rateOutfit, type AiOutcome } from '../outfits/aiClient';
-import { logWear, saveOutfit } from '../outfits/outfitRepository';
+import { logWear, saveOutfit, updateSavedOutfit } from '../outfits/outfitRepository';
 import type { RatingResult } from '../outfits/types';
 import { garment } from '../test/garmentFixture';
 
@@ -26,8 +26,9 @@ const TOP = '00000000-0000-4000-8000-000000000001';
 const SKIRT = '00000000-0000-4000-8000-000000000002';
 const HEELS = '00000000-0000-4000-8000-000000000003';
 const BOOTS = '00000000-0000-4000-8000-000000000004';
+const SAVED = '00000000-0000-4000-8000-0000000000aa';
 
-const mockParams: { ids?: string; occasion?: string } = {};
+const mockParams: { ids?: string; occasion?: string; saved?: string } = {};
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), replace: jest.fn(), push: jest.fn(), dismissTo: jest.fn(), canGoBack: jest.fn(() => true) },
   useLocalSearchParams: () => mockParams,
@@ -59,6 +60,7 @@ jest.mock('../lib/localDate', () => ({ localDate: () => '2026-11-08' }));
 jest.mock('../outfits/outfitRepository', () => ({
   logWear: jest.fn(),
   saveOutfit: jest.fn(),
+  updateSavedOutfit: jest.fn(),
 }));
 
 jest.mock('expo-crypto', () => ({ randomUUID: jest.fn() }));
@@ -74,6 +76,7 @@ jest.mock('../stats/wearsRepository', () => ({ deleteWear: jest.fn(() => Promise
 const mockedRate = jest.mocked(rateOutfit);
 const mockedLogWear = jest.mocked(logWear);
 const mockedSaveOutfit = jest.mocked(saveOutfit);
+const mockedUpdateSaved = jest.mocked(updateSavedOutfit);
 const mockedUuid = jest.mocked(randomUUID);
 const mockedCanGoBack = jest.mocked(router.canGoBack);
 
@@ -105,7 +108,9 @@ function ok(value: RatingResult): Promise<AiOutcome<RatingResult>> {
 beforeEach(() => {
   mockParams.ids = `${TOP},${SKIRT},${HEELS}`;
   mockParams.occasion = 'office';
+  delete mockParams.saved;
   mockCloset.garments = CLOSET;
+  mockedUpdateSaved.mockReset();
   mockedRate.mockReset();
   mockedLogWear.mockReset();
   mockedSaveOutfit.mockReset();
@@ -906,5 +911,74 @@ describe('listening to the rating', () => {
     await view.unmount();
 
     expect(Speech.stop).toHaveBeenCalled();
+  });
+});
+
+describe('an outfit adjusted from a saved one', () => {
+  beforeEach(() => {
+    mockParams.saved = SAVED;
+    mockedRate.mockReturnValue(ok(result()));
+  });
+
+  test('Save asks whether to save over it or as a new one; "Save changes" updates it', async () => {
+    mockedUpdateSaved.mockResolvedValue({ ok: true });
+    await render(<RateScreen />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Save' }));
+    const sheet = screen.getByTestId('save-choice');
+    expect(within(sheet).getByRole('header', { name: 'Save this outfit' })).toBeOnTheScreen();
+    await fireEvent.press(within(sheet).getByRole('button', { name: 'Save changes' }));
+
+    expect(mockedUpdateSaved).toHaveBeenCalledWith(SAVED, [TOP, SKIRT, HEELS], 78);
+    expect(mockedSaveOutfit).not.toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: 'Saved ✓' })).toBeDisabled();
+  });
+
+  test('"Save as new" keeps the saved one and saves another', async () => {
+    mockedSaveOutfit.mockResolvedValue({ ok: true });
+    await render(<RateScreen />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Save' }));
+    await fireEvent.press(within(screen.getByTestId('save-choice')).getByRole('button', { name: 'Save as new' }));
+
+    expect(mockedSaveOutfit).toHaveBeenCalledWith([TOP, SKIRT, HEELS], 78);
+    expect(mockedUpdateSaved).not.toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: 'Saved ✓' })).toBeOnTheScreen();
+  });
+
+  test('a saved outfit gone meanwhile says to save it as new instead, and nothing else is saved', async () => {
+    mockedUpdateSaved.mockResolvedValue({ ok: false, error: 'invalid' });
+    await render(<RateScreen />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Save' }));
+    await fireEvent.press(within(screen.getByTestId('save-choice')).getByRole('button', { name: 'Save changes' }));
+
+    expect(await screen.findByText("Couldn't update the saved outfit. Save it as new instead.")).toBeOnTheScreen();
+    expect(mockedSaveOutfit).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  test('a malformed saved id is ignored: Save saves a new outfit at once', async () => {
+    mockParams.saved = 'outfit-1';
+    mockedSaveOutfit.mockResolvedValue({ ok: true });
+    await render(<RateScreen />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Save' }));
+
+    expect(screen.queryByTestId('save-choice')).toBeNull();
+    expect(mockedSaveOutfit).toHaveBeenCalledWith([TOP, SKIRT, HEELS], 78);
+  });
+});
+
+test('"Edit in Build" takes the rated pieces, the occasion and the saved outfit back to Build', async () => {
+  mockParams.saved = SAVED;
+  mockedRate.mockReturnValue(ok(result()));
+  await render(<RateScreen />);
+
+  await fireEvent.press(await screen.findByRole('button', { name: 'Edit in Build' }));
+
+  expect(router.dismissTo).toHaveBeenCalledWith({
+    pathname: '/build',
+    params: { ids: `${TOP},${SKIRT},${HEELS}`, occasion: 'office', saved: SAVED, link: expect.any(String) as unknown },
   });
 });

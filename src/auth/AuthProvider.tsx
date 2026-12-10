@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { forgetInterruptedDeletions } from '../account/deletionMarker';
 import { useLocalePreference } from '../i18n/I18nProvider';
 import type { LocalePreference } from '../i18n/I18nProvider';
+import { deviceTimeZone } from '../lib/deviceTimeZone';
 import { allowUserKeys } from '../lib/kv';
 import { useOnResume } from '../lib/useOnResume';
 import { readStoredSession, startAuthAutoRefresh, supabase } from '../lib/supabase';
@@ -90,6 +91,17 @@ function syncLanguage(
   }
 }
 
+/**
+ * Stores the phone's time zone, which decides the day a wash falls on (docs/database.md#laundry), once per
+ * sign-in or launch and only when it changed. A failure is silent: the next launch tries again.
+ */
+function syncTimeZone(userId: string, saved: string | null, syncedFor: { current: string | null }): void {
+  if (syncedFor.current === userId) return;
+  syncedFor.current = userId;
+  const timezone = deviceTimeZone();
+  if (timezone !== null && timezone !== saved) void saveProfile(userId, { timezone });
+}
+
 export function AuthProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [userId, setUserId] = useState<string | null>(null);
@@ -108,6 +120,7 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
     localeRef.current = locale;
   }, [locale]);
   const languageSyncedForRef = useRef<string | null>(null);
+  const timeZoneSyncedForRef = useRef<string | null>(null);
   // The account whose profile read last succeeded: a token refresh doesn't need to read it again.
   const profileLoadedForRef = useRef<string | null>(null);
 
@@ -130,6 +143,7 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
       onboarding = row?.onboarding_completed_at !== null && row?.onboarding_completed_at !== undefined;
       cacheOnboarding(nextUserId, onboarding);
       syncLanguage(nextUserId, row?.language ?? null, localeRef.current, languageSyncedForRef);
+      syncTimeZone(nextUserId, row?.timezone ?? null, timeZoneSyncedForRef);
       setProfile(row ?? {});
       setProfileStatus('ready');
     } else {
@@ -177,6 +191,7 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
         currentUserIdRef.current = null;
         unconfirmedSessionRef.current = false;
         languageSyncedForRef.current = null;
+        timeZoneSyncedForRef.current = null;
         profileLoadedForRef.current = null;
         clearCachedOnboarding();
         setUserId(null);

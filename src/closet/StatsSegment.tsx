@@ -33,7 +33,7 @@ import { useLargeText } from '../ui/layout';
 import { colors, fontSizes, layout, radii, shadows, spacing } from '../ui/theme';
 import type { GarmentColor } from './catalog';
 import { useCloset } from './ClosetProvider';
-import { formatMonthDay } from './DiarySegment';
+import { formatMonthDay } from './dayLabels';
 import { COUNTED_COLORS, donatedGarments, isActive, type ColorFilter } from './closetSelectors';
 import { deleteGarment, updateGarment, type Garment } from './garmentRepository';
 import { formatMoney } from './price';

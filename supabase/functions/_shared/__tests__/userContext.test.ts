@@ -8,12 +8,14 @@ import {
   consumeQuota,
   getLocalWeather,
   DISMISSED_PAGE,
+  GARMENT_COLUMNS,
   isIsoDate,
   loadDismissed,
   loadGarments,
   loadProfile,
   mapLimit,
   POSTGREST_TIMEOUT_MS,
+  PROFILE_COLUMNS,
   type ProfileRow,
   runClaude,
   runJev,
@@ -732,4 +734,14 @@ describe('runJev and runClaude', () => {
     await jest.advanceTimersByTimeAsync(1);
     expect(await pending).toBeNull();
   });
+});
+
+test("the AI's garment read never asks for the user's own words: brand, size or notes", () => {
+  expect(GARMENT_COLUMNS.split(',')).not.toEqual(expect.arrayContaining(['brand']));
+  expect(GARMENT_COLUMNS.split(',')).not.toEqual(expect.arrayContaining(['size']));
+  expect(GARMENT_COLUMNS.split(',')).not.toEqual(expect.arrayContaining(['notes']));
+});
+
+test("the AI's profile read never asks for the time zone", () => {
+  expect(PROFILE_COLUMNS.split(',')).not.toContain('timezone');
 });

@@ -46,11 +46,14 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   slot counts, grid cells, the donated garments in closet order), `ClosetGrid.test.tsx` (a long
   press reported, the header kept mounted when a filter empties the grid), `closetSearch.test.ts`
   (case and accents folded, every word needed, slot, status, season and occasion labels, the shown
-  name of an uncategorized garment), `closetSort.test.ts` (each of the six orders with its ties, the
+  name of an uncategorized garment, the brand and notes but not the size), `closetSort.test.ts` (each of the six orders with its ties, the
   input left unsorted, the per-user choice in kv), `laundry.test.ts` (the laundry and the automatic
   moves, a garment that left it no longer counting), `LaundryNote.test.tsx` (hidden until a wear moved
   something, "Got it" and "Undo the move" storing the answer, a failed undo keeping the note, one
-  answer per account, its buttons stacking at a large text size), `GarmentFields.test.tsx` (each field's chips and
+  answer per account, its buttons stacking at a large text size), `garmentOutfits.test.ts` (the last worn
+  day and how long ago; the planned days ahead then the saved outfits a garment is in, at most 6),
+  `garmentWears.test.ts` (the history query and the month's count through the inner join, ten distinct
+  days, a failure of either), `GarmentFields.test.tsx` (each field's chips and
   what they store, a disabled editor, `changedFields`), `garmentRepository.test.ts` (the queries and
   storage calls against a fake client, error mapping, delete order; `updateGarments` in chunks of
   100, an id it didn't reach failed, offline the rest unsent, a rejected chunk not stopping the next;
@@ -91,7 +94,8 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   `resumeQueue`), `preparePhoto.test.ts` (the resize arguments for portrait, landscape and small
   photos, one decode capped at 784 px with the thumbnail built from it, WebP qualities, the cut-out
   or the source photo; `prepareCheckPhoto`'s base64 WebP from the cut-out, nothing moved into
-  uploads and both temporary files deleted, even when the decode fails), `cutout.test.ts` (the native module present, missing, or throwing) and
+  uploads and both temporary files deleted, even when the decode fails; `prepareOutfitPhoto` with no
+  cut-out, 1280 px, left in the cache, a half-prepared pair deleted), `cutout.test.ts` (the native module present, missing, or throwing) and
   `queueSteps.test.ts` (the real steps, the session check, replacements).
 - `src/__tests__/camera.test.tsx` — the burst camera: permissions, the shutter and shot strip, Done,
   the Discard / Keep shooting confirm on Close and on a back gesture, and "Choose from gallery"
@@ -107,7 +111,10 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   failed delete keeps the screen, Replace photo queues the picked photo, editors are disabled while
   the AI is still reading, and an unknown id shows "not found". The price: a typed price saves with
   the device's currency or a picked one, clearing it clears the currency, a currency with no price
-  saves nothing, an invalid price disables Save with a hint, cost per wear shows for a priced
+  saves nothing, an invalid price disables Save with a hint. Brand, size and notes: their limits,
+  saved trimmed, null once cleared, nothing to save for the same value. The history: last worn (today,
+  yesterday, days ago, never), this month and in all, the diary days opening the Diary, the planned
+  days and saved outfits it's in, the empty and offline texts. Cost per wear shows for a priced
   garment (also never worn, in Spanish, and nothing for a row cached without the columns).
 - `src/closet/__tests__/price.test.ts` — `parsePrice` in both decimal styles with grouping, junk,
   a leading-zero group refused ("0.001", "0,500", "00.500") and the `numeric(10,2)` ceiling;
@@ -276,7 +283,9 @@ Accounts, onboarding and the profile:
 - `src/profile/__tests__/AboutSection.test.tsx` — Profile's About: the version alone, "built-in" on
   the build's own bundle, the channel and a short update id once an update runs, an unknown version, the policy per language, the contact
   `mailto:`, and 44 pt link rows whose text isn't clamped.
-- `src/auth/__tests__/AuthProvider.test.tsx` — the session, an offline launch, the language sync,
+- `src/auth/__tests__/AuthProvider.test.tsx` — the session, an offline launch, the language sync, the time
+  zone stored only when it changed (a failed save silent, retried at the next launch; `src/lib/__tests__/deviceTimeZone.test.ts`
+  reads it),
   and the shared profile: read at sign-in (no row as `{}`), an error until a retry succeeds (loading
   while it runs), a failed refresh keeping the last good profile, a foreground or reconnect after an
   offline launch reading it again, `replaceProfileLocal` merging a saved patch, and another account
@@ -353,7 +362,15 @@ Outfits, Stats and Diary:
   row, a pick moving on to the next empty slot, the disabled button naming what's missing,
   unavailable garments left out, and a slot row at a large text size. Opened with `?planFor=`: the
   "Planning for" line, "Plan this outfit" sending the ids to `/plan` (and leaving plan mode), Cancel,
-  and a day outside the window ignored.
+  and a day outside the window ignored. "Edit in Build" (`?ids=`): the rows prefilled, what was left
+  out counted (in the laundry, gone, malformed), the occasion and the saved outfit handed to the
+  rating, Cancel, a new link starting over, switching to and from a past day (its picks never carried into planning), and a link opened before
+  the closet loads. A past day (`?logFor=`): the 30-day strip, every piece
+  still in the closet (lent and in the laundry too, not donated), the wear logged on the chosen day with
+  its occasion, then the Diary opened on it, queued offline, a refused one keeping the picks and the
+  wear id, Cancel, today or an older day ignored, and while it's being sent: leaving Build, Cancel waiting, and
+  another link taking over. `src/outfits/__tests__/buildParams.test.ts` covers
+  the links themselves: the past days, the ids, occasion and saved id, the prefill and `buildLink`.
 - `src/__tests__/plan.test.tsx` — the planner: 14 days from today with planned days marked, a Saved
   outfit or one of Today's stored suggestions planned for the chosen day (stored and shown as the
   day's plan), "Build one" opening Build for that day, an outfit sent back from Build preselected, a
@@ -403,7 +420,7 @@ Outfits, Stats and Diary:
   none; `savePlan` and `deletePlan` touching the store only after the server; `usePlans` following
   every write; account deletion and an explicit sign-out clearing the key.
 - `src/__tests__/rate.test.tsx` — the rating screen: the score, label, confidence and reasons,
-  the confidence line only when low or estimated, the success haptic, the swap (hidden when its target is out of suggestions), Save with its score and its link to the Closet's Saved segment, "I'll wear it" and its Undo, the quota (opening Build) and error states, the staged loading copy, and the ring named in Spanish too. Share: the card with the pieces, score and footer, the captured PNG shared, a failed capture shown in the sheet, no Share while loading, and the Spanish copy.
+  the confidence line only when low or estimated, the success haptic, the swap (hidden when its target is out of suggestions), Save with its score and its link to the Closet's Saved segment (for an outfit adjusted from a saved one: "Save changes" or "Save as new", a saved outfit gone meanwhile, a malformed saved id), "Edit in Build", "I'll wear it" and its Undo, the quota (opening Build) and error states, the staged loading copy, and the ring named in Spanish too. Share: the card with the pieces, score and footer, the captured PNG shared, a failed capture shown in the sheet, no Share while loading, and the Spanish copy.
 - `src/__tests__/for-you.test.tsx` — For you's cards, the stored ideas per language (one bought
   since hidden; a donated pair, another first color or another category not counting), the too-small,
   quota and offline states, one request at a time, and "Search in stores": the region's stores in a
@@ -461,19 +478,26 @@ Outfits, Stats and Diary:
   priced, in Spanish) and donated garments left out of Items and Build.
 - `src/__tests__/closet-diary.test.tsx` — the month calendar (worn days, month navigation, day
   numbers that stay inside their cells at a large text size, where the thumbnail shrinks), a day's
-  wears, deleting a wear (today's too), and the empty and Spanish months.
+  wears, deleting a wear (today's too; a photo named in the question), and the empty and Spanish
+  months. "Add a past day" opening Build on the picked day or yesterday, and a link to a day, used once. The
+  outfit photo: the thumbnail and the larger view, one from the gallery prepared and attached with its
+  files deleted, the camera's permission refused, a failed save, nothing uploaded while an account
+  deletion is unconfirmed, Delete, Replace and Remove waiting for a photo being saved (and Add for a wear being
+  deleted), the old thumbnail never shown as the new photo, a failed signature tried again on focus, Remove after its question, and none for a wear not synced yet.
 - `src/__tests__/closet-saved.test.tsx` — the Saved segment: saved outfits newest first with the
-  date, the score when known and the pieces; Rate, "I'll wear it" with Undo (only the pieces still
+  date, the score when known and the pieces; "Edit in Build" naming the saved outfit; Rate, "I'll wear it" with Undo (only the pieces still
   there and available; disabled with a reason when they no longer make an outfit; "Logged ✓" kept
   when the wear sends a piece to the laundry), Delete after a confirm
   (and a failed delete keeping the outfit); the stored list offline; the empty state; and
   `?segment=saved` opening it.
 - `src/stats/__tests__/` — `periods.test.ts` (the period ranges and the Monday-first month grid),
-  `statsModel.test.ts` (the KPIs, most worn, color shares, slot balance and cost per wear per
-  currency) and
-  `wearsRepository.test.ts` (the wears query, its paging in ranges of 1000 until a short page,
-  at most 20 pages, a failed later page throwing, and Diary's delete) and `storedWears.test.ts` (the
-  stored year round-trips, a malformed value reads as null, `wearsInRange` refuses a range before
+  `statsModel.test.ts` (the KPIs, a past day logged later filling its gap in the streak, most worn,
+  color shares, slot balance and cost per wear per currency) and
+  `wearsRepository.test.ts` (the wears query with each photo's time, its paging in ranges of 1000 until a short page,
+  at most 20 pages, a failed later page throwing, Diary's delete (the photo pair first, stopping when
+  it fails), and attaching (both sizes, then the server's time; after a failure, the files kept only
+  where the entry points at them) and removing a wear's photo) and
+  `storedWears.test.ts` (the stored year round-trips, with and without photos, a malformed value reads as null, `wearsInRange` refuses a range before
   the stored one, and a fetched month merges into the stored range) and `useWears.test.tsx` (a
   range with its queued wears, replaced or merged into the stored record, the stored fallback
   for each, a new range never showing the previous one's wears, reload and a local delete).
@@ -680,7 +704,8 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   client secret (a PEM with literal `\n`s too), the id_token's Apple user, and the token exchange
   and revoke calls.
 - `supabase/functions/_shared/__tests__/photoStore.test.ts` — the Storage boundary against a fake
-  `fetch`: photo paths (non-uuid ids refused), the URL, method and service-role headers of every
+  `fetch`: garment and outfit photo paths (non-uuid ids refused), an outfit photo found two folders
+  down, the URL, method and service-role headers of every
   call, listing past 1000 entries and at most 5 folders at a time, removal in chunks of 1000,
   signing 500 paths per call, a missing object as `null` (a 404, or Storage's 400 with
   `"statusCode": "404"`), a throw on a 5xx, and that no function file outside `photoStore.ts`
@@ -781,12 +806,12 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   the 6th attempt, an expired claim, another caller's claim and a claim ended meanwhile all answering
   403, the attempt carrying the nonce's hash; 401 and every 400 (a missing or short nonce too) before
   any fetch; logs without the token, code or secret.
-- `supabase/functions/export-data/__tests__/handler.test.ts` — every section (dismissed outfits, plans, saved trips and the notification preferences without the push token included), rows read with the
-  caller's token and only the caller's paths signed for 7 days, another user's rows dropped, paging
+- `supabase/functions/export-data/__tests__/handler.test.ts` — every section (dismissed outfits, plans, saved trips, the notification preferences without the push token and the outfit photos included), rows read with the
+  caller's token and only the caller's paths signed for 7 days (an outfit photo only for a wear that has one), another user's rows dropped, paging
   until an empty page (also when the server caps a page below 1000 rows), a brand-new account, a
   failed read or signing answering 500, and a log of only an outcome word.
 - `supabase/functions/delete-account/__tests__/handler.test.ts` — the order (photos, Apple revoke,
-  user), paging and chunks, the caller check (only `user_not_found` means already deleted), a
+  user), outfit photos two folders down swept too, paging and chunks, the caller check (only `user_not_found` means already deleted), a
   retry after the user is gone sweeping only the caller's folder (photos that landed while the
   answer was lost), a 404 from the user deletion sweeping again, the final best-effort sweep after
   the deletion (a photo uploaded meanwhile is removed; a failed sweep still answers `deleted`),
@@ -804,7 +829,7 @@ Supabase stack:
 - `account.int.test.ts` — the account functions end to end through the gateway: `apple-token`
   exchanges a code with the mock Apple and stores the refresh token (and stores nothing for a code
   whose Apple user isn't the caller's); `export-data` returns the
-  caller's rows (dismissed outfits, plans, saved trips and garment prices included) and signed photo URLs; `delete-account` removes the caller's photos, revokes the
+  caller's rows (dismissed outfits, plans, saved trips, garment prices, brand, size and notes included) and signed garment and outfit photo URLs; `delete-account` removes the caller's photos (an outfit photo included), revokes the
   Apple token with the mock and deletes the auth user, whose rows cascade, and a retry with the
   same token answers `deleted` without calling Apple again. A second user is untouched throughout.
 - `rls.int.test.ts` — the cross-user RLS boundary: user A can never read, update, list or delete
@@ -831,6 +856,13 @@ Supabase stack:
   jeans stay, `updateGarments` back to available resets its count and stamps the wash, a bulk update
   naming another user's garment reports it failed and leaves it alone, and a client can't write the
   count.
+- `diary.int.test.ts` — the diary, Build and the garment detail through supabase-js: a past day
+  before the last wash adds a wear but no laundry count, a wash stored as its day in the user's zone and an
+  unknown zone `invalid`, a photo for an entry deleted meanwhile leaving nothing in storage, a wear dated two days ahead is `invalid`; an
+  outfit photo stored under the user's folder, unreadable and unchangeable by a second user, gone with
+  its wear, and removed alone; the garment history's month count and ten distinct days, nothing for
+  the other user; "Save changes" keeping the saved outfit's id and refused to the other user; brand,
+  size and notes within their limits, and one over them `invalid`.
 - `clientErrors.int.test.ts` — `report_client_error` through the API: anon and a signed-in user
   report (nothing answered), the rows carry the caller's id or none, no client reads
   `client_errors` or `client_error_drops`, and a 21st report in an hour adds only a `user_cap` drop.
@@ -962,6 +994,17 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   no client write of the laundry columns; own
   thresholds only, 1–30; moves off with `laundry_auto` false and back on at the next wear; no client
   execute of `garment_slot()`, `wears_before_wash()` or `track_laundry()`.
+- `diary_build_detail.test.sql` — the wash's day in the user's zone: washed at 09:00 in Bogotá, Madrid and
+  Tokyo, the day before doesn't count and the day itself does; the UTC−12 day with no zone stored; a zone
+  changed between logging and deleting leaving no drift; a wash and a new garment taking the zone of the
+  moment; a wear before a wash on the same day; an unknown zone or a POSIX rule refused; no client write of
+  the stored day nor of another user's zone; a past day before the last wash (or before the
+  count began) adding a wear but nothing toward the laundry, one on the wash's day or after it
+  counting and moving, its deletion leaving the count, a backdated wear keeping a later
+  `last_worn_at`, a lent garment never moving, today's wear after a wash always counting; no wear two
+  days ahead; a wear's photo column as its only client-writable one, own rows only; brand, size and
+  notes within their limits, own rows only; `update_saved_outfit()` keeping the id, times and place,
+  refusing one piece, a foreign piece, a worn, missing or another user's outfit, and who may call it.
 - `suggestion_feedback.test.sql` — `dismissed_outfits`: own rows only between two users, no
   update, no anon access, the key's shape check and the cascade on user delete; `garments.suggest`
   defaults to true and is client-writable on the caller's own garments only; `save_outfit` stores

@@ -44,3 +44,25 @@ export function saveOutfit(garmentIds: readonly string[], score: number | null, 
     client.rpc('save_outfit', { p_garment_ids: [...garmentIds], ...(score !== null && { p_score: score }) }),
   );
 }
+
+/** `update_saved_outfit`'s own refusals (the saved outfit is gone, a piece isn't the caller's) can't succeed on retry. */
+const isUpdateRefusal = (error: { message?: string }): boolean => error.message?.startsWith('update_saved_outfit') === true;
+
+/** Replaces a saved outfit's pieces and score, keeping its id and its place in Saved. */
+export function updateSavedOutfit(
+  id: string,
+  garmentIds: readonly string[],
+  score: number | null,
+  client: Client = supabase,
+): Promise<RequestResult> {
+  return runRequest(
+    () =>
+      client.rpc('update_saved_outfit', {
+        p_outfit_id: id,
+        p_garment_ids: [...garmentIds],
+        ...(score !== null && { p_score: score }),
+      }),
+    undefined,
+    isUpdateRefusal,
+  );
+}

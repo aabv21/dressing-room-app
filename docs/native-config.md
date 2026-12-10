@@ -33,6 +33,11 @@ create or edit them by hand. Native behavior lives in `app.json` and its config 
   makes iOS pick the translated string instead of the base one. The camera and photo strings name both uses,
   the closet and comparing a piece with it ("Should I buy it?"); `app.json`'s plugin strings repeat
   the English ones (`scripts/__tests__/usage-strings.test.ts`).
+- **The Diary's outfit photo** takes its shot with expo-image-picker's `launchCameraAsync`, after
+  `requestCameraPermissionsAsync`, under the same declarations: Android needs `android.permission.CAMERA`
+  granted for that too, since the manifest declares it. The strings don't name the diary yet: changing
+  them changes the native fingerprint, so an EAS Update would no longer reach the installed builds. Add
+  it with the next native build (the first iOS one).
 - **Verify a change** with `pnpm expo prebuild -p ios --clean` (read `ios/<app>/Info.plist` and
   `ios/<app>/Supporting/<locale>.lproj/InfoPlist.strings`) and `pnpm expo prebuild -p android --clean`
   (look for `android.permission.CAMERA` in `android/app/src/main/AndroidManifest.xml`), then delete

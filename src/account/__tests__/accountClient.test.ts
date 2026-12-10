@@ -203,6 +203,7 @@ describe('exportData', () => {
     savedTrips: [],
     pushPreferences: [],
     photos: [],
+    wearPhotos: [],
   };
 
   test("returns the function's document", async () => {
@@ -222,6 +223,7 @@ describe('exportData', () => {
     ['a document without its plans (an older function)', { data: { ...EXPORT, plannedOutfits: undefined }, error: null }, 'unknown'],
     ['a document without its saved trips', { data: { ...EXPORT, savedTrips: undefined }, error: null }, 'unknown'],
     ['a document without its notification preferences (an older function)', { data: { ...EXPORT, pushPreferences: undefined }, error: null }, 'unknown'],
+    ['a document without its outfit photos (an older function)', { data: { ...EXPORT, wearPhotos: undefined }, error: null }, 'unknown'],
   ] as const)('%s is a failure', async (_label, answer, expected) => {
     const { client } = fakeClient(() => Promise.resolve(answer));
 

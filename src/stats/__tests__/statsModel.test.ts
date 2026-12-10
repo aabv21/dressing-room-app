@@ -40,8 +40,12 @@ function garment(overrides: Partial<Garment> = {}): Garment {
     washed_at: null,
     laundry_wear_id: null,
     count_from: '2026-01-01T00:00:00Z',
+    counted_since: '2026-01-01',
     suggest: true,
     price: null,
+    brand: null,
+    size: null,
+    notes: null,
     currency: null,
     photo_version: 1,
     wear_count: 0,
@@ -95,6 +99,17 @@ describe('kpis', () => {
       wear({ wornOn: '2026-11-04' }),
     ];
     expect(kpis([], wears, 'week', '2026-11-09').streak).toBe(3);
+  });
+
+  test('a past day logged later fills its gap: the streak and the period count it on its own day', () => {
+    const before = [wear({ wornOn: '2026-11-09' }), wear({ wornOn: '2026-11-07' }), wear({ wornOn: '2026-11-06' })];
+    expect(kpis([], before, 'week', '2026-11-09').streak).toBe(1);
+
+    // Wherever it lands in the list (a queued wear comes first), its worn day is what counts.
+    const after = [wear({ wornOn: '2026-11-08', score: 60 }), ...before];
+    expect(kpis([], after, 'week', '2026-11-09')).toMatchObject({ streak: 4, outfits: 4, avgScore: 60 });
+    // A past day before the period changes nothing in it.
+    expect(kpis([], [...after, wear({ wornOn: '2026-10-20' })], 'week', '2026-11-09').outfits).toBe(4);
   });
 
   test('a streak looks back past the period start', () => {
