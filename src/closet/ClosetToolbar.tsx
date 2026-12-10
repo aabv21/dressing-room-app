@@ -120,6 +120,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   pill: {
+    flexShrink: 1,
     minHeight: layout.minHitTarget,
     flexDirection: 'row',
     alignItems: 'center',
@@ -131,6 +132,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.tint,
   },
   pillText: {
+    flexShrink: 1,
     color: colors.accentText,
     fontSize: fontSizes.bodySmall,
     fontWeight: '700',

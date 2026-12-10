@@ -53,6 +53,9 @@ function changedColumns(stored: Thresholds, draft: Thresholds): ProfilePatch {
   return patch;
 }
 
+const fewer = (value: WashAfter): WashAfter => (value === null || value <= 1 ? null : value - 1);
+const more = (value: WashAfter): WashAfter => (value === null ? 1 : Math.min(value + 1, WASH_AFTER_MAX));
+
 function washAfterText(value: WashAfter, t: (key: MessageKey, params?: Readonly<Record<string, string | number>>) => string): string {
   return value === null ? t('laundry.wears.never') : t(pluralKey('laundry.wears.after', value), { count: value });
 }
@@ -77,12 +80,27 @@ function WashAfterSheet({
       {SLOTS.map((slot) => {
         const value = draft.get(slot) ?? null;
         const label = t(`garment.slot.${slot}`);
+        const text = washAfterText(value, t);
         return (
-          <View key={slot} style={styles.stepRow} testID={`wash-after-${slot}`}>
+          // One adjustable element for a screen reader (swipe up or down); the buttons are for touch.
+          <View
+            key={slot}
+            style={styles.stepRow}
+            testID={`wash-after-${slot}`}
+            accessible
+            accessibilityRole="adjustable"
+            accessibilityLabel={label}
+            accessibilityValue={{ text }}
+            accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+            onAccessibilityAction={(event) => {
+              if (event.nativeEvent.actionName === 'increment') step(slot, more(value));
+              else if (event.nativeEvent.actionName === 'decrement') step(slot, fewer(value));
+            }}
+          >
             <View style={styles.stepText}>
               <Text style={styles.rowLabel}>{label}</Text>
               <Text style={styles.stepValue} testID="wash-after-value">
-                {washAfterText(value, t)}
+                {text}
               </Text>
             </View>
             <Pressable
@@ -91,7 +109,7 @@ function WashAfterSheet({
               accessibilityState={{ disabled: value === null }}
               disabled={value === null}
               onPress={() => {
-                step(slot, value === null || value <= 1 ? null : value - 1);
+                step(slot, fewer(value));
               }}
               style={[styles.stepButton, value === null ? styles.dimmed : null]}
             >
@@ -103,7 +121,7 @@ function WashAfterSheet({
               accessibilityState={{ disabled: value === WASH_AFTER_MAX }}
               disabled={value === WASH_AFTER_MAX}
               onPress={() => {
-                step(slot, value === null ? 1 : Math.min(value + 1, WASH_AFTER_MAX));
+                step(slot, more(value));
               }}
               style={[styles.stepButton, value === WASH_AFTER_MAX ? styles.dimmed : null]}
             >

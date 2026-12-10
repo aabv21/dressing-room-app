@@ -185,8 +185,9 @@ export function useLuckyList(occasion: Occasion | null): LuckyList {
     setWorn({ query, outfits: [...keptWorn, ...newlyWorn] });
   }
 
+  // A `too_small` answer still keeps today's worn outfits: the wear may be what emptied a slot.
   const outfits = useMemo(() => {
-    if (response?.kind !== 'ok') return [];
+    if (response === null) return [];
     const byId = new Map(garments.map((g) => [g.id, g]));
     const kept = new Set(keptWorn.map(outfitKey));
     // First, so a list that left the worn outfit out still opens on it.
@@ -245,7 +246,7 @@ export function useLuckyList(occasion: Occasion | null): LuckyList {
   );
 
   let state: LuckyState;
-  if (response !== null) state = response.kind === 'too_small' ? 'too_small' : 'ready';
+  if (response !== null) state = response.kind === 'too_small' && outfits.length === 0 ? 'too_small' : 'ready';
   else state = status === 'loading' ? 'loading' : 'error';
 
   return {

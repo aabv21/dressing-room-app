@@ -536,6 +536,31 @@ describe("I'll wear it", () => {
     expect(screen.getByRole('button', { name: 'Logged ✓' })).toBeOnTheScreen();
   });
 
+  test('in a minimal closet, the worn outfit stays with its Undo when the refetch answers too_small', async () => {
+    jest.useFakeTimers();
+    const minimal = CLOSET.filter((g) => g.id === TOP || g.id === JEANS || g.id === SNEAKERS);
+    const only: LuckyOutfit = { garmentIds: [SNEAKERS, JEANS, TOP], score: 75, freshThisWeek: false };
+    mockCloset.garments = minimal;
+    mockedFetch.mockReturnValue(ok(list([only])));
+    mockedLogWear.mockResolvedValue({ ok: true });
+    const view = await render(<TodayScreen />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: "I'll wear it" }));
+    expect(await screen.findByRole('button', { name: 'Logged ✓' })).toBeDisabled();
+
+    // The wear moved the only top to the laundry, so the server now has no available top.
+    mockCloset.garments = minimal.map((g) => (g.id === TOP ? { ...g, status: 'laundry', laundry_wear_id: 'wear-1' } : g));
+    mockedFetch.mockReturnValue(ok({ kind: 'too_small', missing: ['top'], weather: SUNNY }));
+    await view.rerender(<TodayScreen />);
+    await advance(CLOSET_REFETCH_DELAY_MS);
+
+    expect(mockedFetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Blouse · White')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Logged ✓' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeOnTheScreen();
+    expect(screen.queryByText(/Add 1 more to get outfits/)).not.toBeOnTheScreen();
+  });
+
   test('a planned outfit worn today keeps its pieces and Logged ✓ after they go to the laundry', async () => {
     const plan: PlannedOutfit = { id: 'p-1', day: '2026-11-08', garmentIds: [TOP, SKIRT, SNEAKERS], occasion: null };
     mockedListPlans.mockResolvedValue([plan]);

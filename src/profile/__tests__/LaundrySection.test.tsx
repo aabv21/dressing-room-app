@@ -97,3 +97,19 @@ test('Done with nothing changed saves nothing', async () => {
 
   expect(mockedSave).not.toHaveBeenCalled();
 });
+
+test('each stepper is one adjustable element a screen reader can raise and lower', async () => {
+  await openSheet();
+  const tops = screen.getByRole('adjustable', { name: 'Tops' });
+  expect(tops).toHaveAccessibilityValue({ text: 'After 2 wears' });
+
+  await fireEvent(tops, 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
+  expect(screen.getByRole('adjustable', { name: 'Tops' })).toHaveAccessibilityValue({ text: 'After 3 wears' });
+
+  for (let step = 0; step < 3; step += 1) {
+    await fireEvent(screen.getByRole('adjustable', { name: 'Tops' }), 'accessibilityAction', {
+      nativeEvent: { actionName: 'decrement' },
+    });
+  }
+  expect(screen.getByRole('adjustable', { name: 'Tops' })).toHaveAccessibilityValue({ text: 'Never' });
+});

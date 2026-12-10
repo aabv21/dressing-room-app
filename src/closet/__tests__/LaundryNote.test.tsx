@@ -14,6 +14,11 @@ jest.mock('../ClosetProvider', () => ({
   useCloset: () => ({ garments: mockCloset.garments, patchLocal: mockPatchLocal, refresh: () => Promise.resolve() }),
 }));
 jest.mock('../garmentRepository', () => ({ updateGarments: jest.fn() }));
+const mockWindow = { width: 390, height: 844, scale: 3, fontScale: 1 };
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => mockWindow,
+}));
 
 const mockedUpdate = jest.mocked(updateGarments);
 
@@ -23,6 +28,7 @@ const BY_HAND = garment({ id: 'jeans', category: 'jeans', colors: ['blue'], stat
 beforeEach(() => {
   jest.clearAllMocks();
   mockAuth.userId = 'user-1';
+  mockWindow.fontScale = 1;
   mockCloset.garments = [MOVED, BY_HAND];
   kvRemove(laundryNoteKey('user-1'));
   kvRemove(laundryNoteKey('user-2'));
@@ -85,5 +91,15 @@ test("each account answers it once: another user's answer doesn't hide it", asyn
 
   mockAuth.userId = 'user-1';
   await view.rerender(<LaundryNote />);
+  expect(screen.getByRole('button', { name: 'Got it' })).toBeOnTheScreen();
+});
+
+test('its buttons wrap at the default text size and stack at a large one', async () => {
+  const view = await render(<LaundryNote />);
+  expect(screen.getByTestId('laundry-note-buttons')).toHaveStyle({ flexDirection: 'row', flexWrap: 'wrap' });
+
+  mockWindow.fontScale = 3.1;
+  await view.rerender(<LaundryNote />);
+  expect(screen.getByTestId('laundry-note-buttons')).toHaveStyle({ flexDirection: 'column' });
   expect(screen.getByRole('button', { name: 'Got it' })).toBeOnTheScreen();
 });

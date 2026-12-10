@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { pluralKey, useI18n, type MessageKey } from '../i18n';
+import { announceForAccessibility } from '../ui/a11y';
 import { BottomSheet } from '../ui/BottomSheet';
 import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
 import type { BulkAction } from './useBulkActions';
@@ -41,10 +42,9 @@ export function BulkActionsSheet({
 }): React.JSX.Element {
   const { t } = useI18n();
   const [asking, setAsking] = useState<Question | null>(null);
-  const title =
-    asking === null
-      ? t(pluralKey('closet.select.count', count), { count })
-      : t(pluralKey(asking === 'delete' ? 'closet.bulk.deleteTitle' : 'closet.bulk.donateTitle', count), { count });
+  const questionTitle = (question: Question): string =>
+    t(pluralKey(question === 'delete' ? 'closet.bulk.deleteTitle' : 'closet.bulk.donateTitle', count), { count });
+  const title = asking === null ? t(pluralKey('closet.select.count', count), { count }) : questionTitle(asking);
   return (
     <BottomSheet visible title={title} onClose={onClose} testID="closet-bulk-sheet">
       {asking === null ? (
@@ -56,8 +56,13 @@ export function BulkActionsSheet({
               accessibilityRole="button"
               accessibilityLabel={t(label)}
               onPress={() => {
-                if (action === 'delete' || action === 'donate') setAsking(action);
-                else onChoose(action);
+                if (action === 'delete' || action === 'donate') {
+                  setAsking(action);
+                  // The title changes in place; iOS wouldn't say so (Android hears the message's live region).
+                  announceForAccessibility(questionTitle(action));
+                } else {
+                  onChoose(action);
+                }
               }}
               style={styles.row}
             >
@@ -68,7 +73,7 @@ export function BulkActionsSheet({
         })
       ) : (
         <View style={styles.question}>
-          <Text style={styles.message}>
+          <Text style={styles.message} accessibilityLiveRegion="polite">
             {asking === 'delete' ? t(pluralKey('closet.bulk.deleteMessage', count)) : t('closet.bulk.donateMessage')}
           </Text>
           <Pressable

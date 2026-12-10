@@ -51,6 +51,12 @@ jest.mock('../../outfits/outfitRepository', () => require('../../test/outfitClie
 jest.mock('../../auth/AuthProvider', () => ({ useAuth: () => ({ userId: 'user-1' }) }));
 const mockNetwork: { current: { isConnected?: boolean; isInternetReachable?: boolean } } = { current: {} };
 jest.mock('expo-network', () => ({ useNetworkState: () => mockNetwork.current }));
+// The device's text size (iOS Dynamic Type, Android font scale).
+const mockWindow = { width: 390, height: 844, scale: 3, fontScale: 1 };
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => mockWindow,
+}));
 jest.mock('../garmentRepository', () => ({ updateGarment: jest.fn(), updateGarments: jest.fn(), deleteGarments: jest.fn() }));
 
 type ClosetState = {
@@ -131,6 +137,7 @@ beforeEach(() => {
   kvRemove(closetSortKey('user-1'));
   kvRemove('laundryNote.user-1');
   mockParams.current = {};
+  mockWindow.fontScale = 1;
 });
 
 const cellIds = (): string[] => screen.getAllByTestId(/^grid-cell-/).map((cell) => String(cell.props.testID).slice('grid-cell-'.length));
@@ -670,6 +677,27 @@ describe('real mode', () => {
       expect(screen.getByRole('button', { name: 'Take photos' })).toBeOnTheScreen();
     });
 
+    test('the tools and selection rows wrap at the default text size', async () => {
+      setCloset(closetOf(SEVEN));
+      await render(<ClosetScreen />);
+      expect(screen.getByTestId('closet-tools')).toHaveStyle({ flexDirection: 'row', flexWrap: 'wrap' });
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Select' }));
+      expect(screen.getByTestId('closet-selection-bar')).toHaveStyle({ flexDirection: 'row', flexWrap: 'wrap' });
+    });
+
+    test('at a large text size the tools and selection rows stack, and Cancel stays reachable', async () => {
+      mockWindow.fontScale = 3.1;
+      setCloset(closetOf(SEVEN));
+      await render(<ClosetScreen />);
+      expect(screen.getByTestId('closet-tools')).toHaveStyle({ flexDirection: 'column' });
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Select' }));
+      expect(screen.getByTestId('closet-selection-bar')).toHaveStyle({ flexDirection: 'column' });
+      await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByRole('button', { name: 'Select' })).toBeOnTheScreen();
+    });
+
     test('"Select all" picks only the garments the filters leave', async () => {
       setCloset(closetOf(SEVEN));
       await render(<ClosetScreen />);
@@ -784,6 +812,7 @@ describe('real mode', () => {
     });
 
     test('Delete asks first, then deletes through the shared path, photos included', async () => {
+      const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
       setCloset(closetOf(SEVEN));
       mockedDelete.mockResolvedValue({ done: ['g-3', 'g-4'], failed: [], error: null });
       await render(<ClosetScreen />);
@@ -792,6 +821,8 @@ describe('real mode', () => {
       await chooseAction('Delete');
       expect(screen.getByText('Delete 2 garments?')).toBeOnTheScreen();
       expect(screen.getByText("Their photos are deleted too. This can't be undone.")).toBeOnTheScreen();
+      // The sheet's title changed in place, which a screen reader wouldn't otherwise say.
+      expect(announce).toHaveBeenCalledWith('Delete 2 garments?');
       await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
 
       await waitFor(() => {

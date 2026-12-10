@@ -109,22 +109,24 @@ init`, the OAuth clients and the store records.
   The app and the functions don't depend on each other's version: an older `lucky-list` only keeps
   a list ranked after a geocode timeout for the day, as before.
 - **Pending (after merge, after wave 6b).** Wave 7a (search, sort and bulk actions in the closet;
-  the laundry): no function deploy and no new secret.
-  1. `pnpm exec supabase db push` for `20261210120000_laundry.sql`: the profile's `laundry_auto` and
-     `wash_after_<slot>` columns (existing rows get the defaults), the garments' `wears_since_wash`,
-     `washed_at` and `laundry_wear_id` (every count starts at 0), `garment_slot()`,
-     `wears_before_wash()`, the new `maintain_wear_counts()` and the `garments_track_laundry`
-     trigger. From then on a wear moves an available garment to the laundry at its threshold, for
-     every app version.
-  2. The app side is JavaScript only: once the wave 6a APK is installed, ship it with an EAS Update
-     ([Shipping a JS-only fix](#shipping-a-js-only-fix)); before that, it rides in that APK. No
-     privacy-policy change: the wash count and date are closet state derived from wears the app
+  the laundry): no function deploy and no new secret. The app goes first, the migration second: an
+  old app on the new schema swaps Today away after a wear and moves pieces to the laundry silently.
+  1. Get the 7a app code onto the phones: the wave 6a APK plus an EAS Update carrying 7a
+     ([Shipping a JS-only fix](#shipping-a-js-only-fix)), or any build that includes 7a. The app side
+     is JavaScript only, so no new build is needed once the wave 6a APK is installed. No
+     privacy-policy change: the wash count and dates are closet state derived from wears the app
      already stores, and nothing new leaves the phone.
+  2. Only then, `pnpm exec supabase db push` for `20261210120000_laundry.sql`: the profile's
+     `laundry_auto` and `wash_after_<slot>` columns (existing rows get the defaults), the garments'
+     `wears_since_wash`, `washed_at`, `laundry_wear_id` and `count_from` (every count starts at 0 and
+     counts from the push), `garment_slot()`, `wears_before_wash()`, the new `maintain_wear_counts()`
+     and the `garments_track_laundry` trigger. From then on a wear moves an available garment to the
+     laundry at its threshold, for every app version.
 
   Incompatible combinations:
-  - The new app on the old schema: the closet's rows have no laundry columns, so no note shows;
-    Profile's Laundry shows "Never" and the switch on, and a change there fails with the save error.
-    Search, sort and the bulk actions work.
+  - The new app on the old schema (between steps 1 and 2): the closet's rows have no laundry columns,
+    so no note shows; Profile's Laundry shows "Never" and the switch on, and a change there fails
+    with the save error. Search, sort and the bulk actions work.
   - An old app on the new schema works, but it doesn't know the move: after "I'll wear it" the worn
     outfit's pieces may go to the laundry, so Today shows the next outfit, and there is no note or
     Laundry day (the garment detail still sets a garment available, which resets its count).

@@ -6,12 +6,13 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(40);
+select plan(44);
 
 insert into auth.users (id, instance_id, aud, role, email, encrypted_password, raw_app_meta_data, raw_user_meta_data)
 values
   ('11111111-1111-1111-1111-111111111111', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'laundry-a@example.com', crypt('password', gen_salt('bf')), '{}', '{}'),
-  ('22222222-2222-2222-2222-222222222222', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'laundry-b@example.com', crypt('password', gen_salt('bf')), '{}', '{}');
+  ('22222222-2222-2222-2222-222222222222', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'laundry-b@example.com', crypt('password', gen_salt('bf')), '{}', '{}'),
+  ('33333333-3333-3333-3333-333333333333', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'laundry-c@example.com', crypt('password', gen_salt('bf')), '{}', '{}');
 
 -- Defaults ----------------------------------------------------------------------------------------
 
@@ -64,6 +65,11 @@ select is(
   (select (wears_since_wash, washed_at, laundry_wear_id)::text from public.garments where id = 'aaaaaaaa-0000-0000-0000-000000000001'),
   '(0,,)',
   'a new garment has no wears since washing, no wash and no move'
+);
+
+select ok(
+  (select count_from = now() from public.garments where id = 'aaaaaaaa-0000-0000-0000-000000000001'),
+  'a new garment counts its wears from its creation'
 );
 
 -- Wears and the automatic move ----------------------------------------------------------------------
@@ -286,8 +292,8 @@ select public.log_wear(
 
 select is(
   (select (status, wears_since_wash)::text from public.garments where id = 'aaaaaaaa-0000-0000-0000-000000000003'),
-  '(laundry,2)',
-  'a threshold the user sets applies from the next wear: shoes set to 2 go at their second'
+  '(laundry,3)',
+  'a threshold the user sets applies from the next wear: shoes already past 2 go at that wear'
 );
 
 -- B: off, then on with its own threshold ------------------------------------------------------------
@@ -339,6 +345,75 @@ select is(
   'B cannot see A''s garments'
 );
 
+-- C: a wash is only ever a client's laundry -> available -------------------------------------------------
+
+reset role;
+-- C washes tops after every wear; C's sneakers never go.
+update public.profiles set wash_after_top = 1 where user_id = '33333333-3333-3333-3333-333333333333';
+insert into public.garments (id, user_id, category, status)
+values
+  ('cccccccc-0000-0000-0000-000000000001', '33333333-3333-3333-3333-333333333333', 't_shirt', 'available'),
+  ('cccccccc-0000-0000-0000-000000000002', '33333333-3333-3333-3333-333333333333', 'jeans', 'available'),
+  ('cccccccc-0000-0000-0000-000000000003', '33333333-3333-3333-3333-333333333333', 'sneakers', 'available');
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', '33333333-3333-3333-3333-333333333333', 'role', 'authenticated')::text, true);
+
+select public.log_wear(
+  'ffffffff-0000-0000-0000-000000000001'::uuid,
+  array['cccccccc-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000003']::uuid[],
+  '2026-12-01'::date
+);
+-- A wear the count can't drop for: created before the garment's count began.
+reset role;
+update public.wears set created_at = now() - interval '1 day' where id = 'ffffffff-0000-0000-0000-000000000001';
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', '33333333-3333-3333-3333-333333333333', 'role', 'authenticated')::text, true);
+delete from public.wears where id = 'ffffffff-0000-0000-0000-000000000001';
+
+select is(
+  (select (status, wears_since_wash, washed_at is null)::text from public.garments where id = 'cccccccc-0000-0000-0000-000000000001'),
+  '(available,1,t)',
+  'at threshold 1, deleting the moving wear the count never dropped for takes the move back with no wash'
+);
+
+-- Washed by hand, then moved by a wear created (here, backdated) before that wash.
+update public.garments set status = 'laundry' where id = 'cccccccc-0000-0000-0000-000000000001';
+update public.garments set status = 'available' where id = 'cccccccc-0000-0000-0000-000000000001';
+select public.log_wear(
+  'ffffffff-0000-0000-0000-000000000002'::uuid,
+  array['cccccccc-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000003']::uuid[],
+  '2026-12-02'::date
+);
+reset role;
+update public.wears set created_at = now() - interval '1 day' where id = 'ffffffff-0000-0000-0000-000000000002';
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', '33333333-3333-3333-3333-333333333333', 'role', 'authenticated')::text, true);
+delete from public.wears where id = 'ffffffff-0000-0000-0000-000000000002';
+
+select is(
+  (select (status, wears_since_wash)::text from public.garments where id = 'cccccccc-0000-0000-0000-000000000001'),
+  '(available,1)',
+  'deleting a moving wear from before the last wash takes the move back without stamping another wash'
+);
+
+select public.log_wear(
+  'ffffffff-0000-0000-0000-000000000003'::uuid,
+  array['cccccccc-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000003']::uuid[],
+  '2026-12-03'::date
+);
+-- Stands for a wear logged before the migration: its count started after it.
+reset role;
+update public.wears set created_at = now() - interval '1 day' where id = 'ffffffff-0000-0000-0000-000000000003';
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', '33333333-3333-3333-3333-333333333333', 'role', 'authenticated')::text, true);
+delete from public.wears where id = 'ffffffff-0000-0000-0000-000000000003';
+
+select is(
+  (select wears_since_wash from public.garments where id = 'cccccccc-0000-0000-0000-000000000002'),
+  1,
+  'deleting a wear from before the count began (count_from) leaves the count alone'
+);
+
 -- Grants -------------------------------------------------------------------------------------------------
 
 reset role;
@@ -368,8 +443,10 @@ select ok(
 select ok(
   not has_column_privilege('authenticated', 'public.garments', 'wears_since_wash', 'UPDATE')
     and not has_column_privilege('authenticated', 'public.garments', 'washed_at', 'UPDATE')
-    and not has_column_privilege('authenticated', 'public.garments', 'laundry_wear_id', 'UPDATE'),
-  'the three laundry columns have no client update grant'
+    and not has_column_privilege('authenticated', 'public.garments', 'laundry_wear_id', 'UPDATE')
+    and not has_column_privilege('authenticated', 'public.garments', 'count_from', 'UPDATE')
+    and not has_column_privilege('authenticated', 'public.garments', 'count_from', 'INSERT'),
+  'the laundry columns have no client write grant'
 );
 
 select ok(

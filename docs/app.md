@@ -111,7 +111,9 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   a tap then toggles (`accessibilityState.selected`), the header shows "N selected" with "Select all"
   (the cells shown) and Cancel, and the anchored button becomes "Actions". The sheet offers in the
   laundry, available, lent out, out of or back in suggestions, Donate and Delete; the last two ask in
-  the sheet itself (an alert raised while a modal closes can be lost on iOS). Statuses and
+  the sheet itself (an alert raised while a modal closes can be lost on iOS), and the changed title is
+  announced. Above the large-text scale the tools row, the selection bar and the laundry note's
+  buttons stack; below it they wrap. Statuses and
   suggestions are one `updateGarments` write ([`api.md`](api.md#tables-the-app-reads-and-writes)),
   patched into the closet's copy at once (`patchLocal`) and followed by a refresh; Delete is
   `deleteGarments` (the shared delete path) and `removeManyLocal`. Donate offers Undo for the app's
@@ -228,7 +230,8 @@ only while there's a change (or a save, its error, or "Saved" for 2 seconds), wi
 the button's notice slot until the next edit, holds Laundry (`LaundrySection.tsx`: the switch
 "Move worn clothes to the laundry automatically", saved at once and put back if the save fails, and
 "Wears before washing", a sheet with a − and + stepper per slot from "Never" to 30 whose Done saves
-only the changed `wash_after_<slot>` columns; the defaults come from the profile row), the daily
+only the changed `wash_after_<slot>` columns; each stepper row is one adjustable element for a screen
+reader; the defaults come from the profile row), the daily
 reminder's section
 ([below](#the-daily-reminder-srcreminder)), and lists household mode as "Coming soon", a row with no action.
 `AboutSection.tsx` closes the tab: the version (`installedVersion()`), the channel with "built-in"
@@ -289,10 +292,11 @@ sign-in options.
   A dismissal refetches only when fewer than 3 outfits are left; a piece turned off changes the
   closet fingerprint, so the list refetches 3 s later, and `lucky-list` answers from its cache
   minus those outfits.
-  An outfit worn today stays listed though the wear sent its pieces to the laundry, and stays for
-  that day and occasion though the server's next list (drawn from available pieces only, fetched 3 s
-  after the status change) leaves it out; such an outfit goes first, so Today keeps showing it with
-  "Logged ✓" and its Undo.
+  An outfit worn today stays listed though the wear sent its pieces to the laundry, and though the
+  server's next list (drawn from available pieces only, fetched 3 s after the status change) leaves
+  it out or answers `too_small`; such an outfit goes first, so Today keeps showing it with "Logged ✓"
+  and its Undo. It's kept in memory only, so it stays until the app restarts or the occasion
+  changes.
 - `storedDismissed.ts`: the dismissed combinations on the device, in kv `outfits.dismissed.<userId>`
   (the latest 500), read through `useDismissed`, so a stored or older list never shows one again,
   also after a restart. Profile's restore clears it.

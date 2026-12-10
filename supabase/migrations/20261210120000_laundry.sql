@@ -34,17 +34,21 @@ comment on column public.profiles.wash_after_top is
 
 -- public.garments: the count, the last wash and the wear that moved it ---------------------------
 
--- Server-only like wear_count: no column grant, so a client update of any of them raises 42501.
+-- Server-only like wear_count: no column grant, so a client write of any of them raises 42501.
 alter table public.garments
   add column wears_since_wash integer not null default 0,
   add column washed_at timestamptz,
   add column laundry_wear_id uuid,
+  add column count_from timestamptz not null default now(),
   add constraint garments_wears_since_wash_check check (wears_since_wash >= 0);
 
 comment on column public.garments.wears_since_wash is
   'Wears since the garment last left the laundry for available; kept by maintain_wear_counts() and track_laundry().';
 comment on column public.garments.washed_at is
   'When the garment last left the laundry for available (its count reset); null if never.';
+comment on column public.garments.count_from is
+  'When wears_since_wash began counting: the garment''s creation, or this migration for older rows, '
+  'whose earlier wears were never counted.';
 comment on column public.garments.laundry_wear_id is
   'The wear that moved the garment to the laundry automatically, while it is still there; deleting that wear moves it back. '
   'No foreign key: the wear trigger reads it after the wear row is gone.';
@@ -141,8 +145,8 @@ begin
   end if;
 
   if tg_op = 'DELETE' then
-    -- A wear from before the last wash was never in the count. A garment this wear moved and still
-    -- in the laundry goes back to available; the count moving tells track_laundry() it's no wash.
+    -- A wear from before the count began or the last wash was never in it. A garment this wear moved
+    -- and still in the laundry goes back to available; clearing the move tells track_laundry() it's no wash.
     update public.garments g
     set wear_count = greatest(g.wear_count - 1, 0),
         last_worn_at = (
@@ -152,7 +156,8 @@ begin
           where oi.garment_id = g.id and w.id <> old.id and w.user_id = old.user_id
         ),
         wears_since_wash = case
-          when g.washed_at is null or old.created_at >= g.washed_at then greatest(g.wears_since_wash - 1, 0)
+          when old.created_at >= greatest(g.count_from, coalesce(g.washed_at, '-infinity'::timestamptz))
+            then greatest(g.wears_since_wash - 1, 0)
           else g.wears_since_wash
         end,
         status = case
@@ -175,13 +180,14 @@ $$;
 comment on function public.maintain_wear_counts() is
   'Keeps garments.wear_count/last_worn_at/wears_since_wash in sync with public.wears, and moves an '
   'available garment to the laundry when its count reaches wears_before_wash() (recording the wear in '
-  'laundry_wear_id). On delete it lowers the counts (wears_since_wash only for a wear at or after '
-  'washed_at) and takes back the laundry move that wear made. Scoped to g.user_id = new/old.user_id '
-  'as defense in depth; worn_on converted at time zone UTC (docs/database.md#wear-count-maintenance-trigger).';
+  'laundry_wear_id). On delete it lowers the counts (wears_since_wash only for a wear at or after the '
+  'later of count_from and washed_at) and takes back the laundry move that wear made. Scoped to '
+  'g.user_id = new/old.user_id as defense in depth; worn_on converted at time zone UTC '
+  '(docs/database.md#wear-count-maintenance-trigger).';
 
 -- public.track_laundry(): the reset when a garment leaves the laundry -----------------------------
 
--- A client can't write wears_since_wash, so an update that moves it is maintain_wear_counts() taking
+-- A client can't write laundry_wear_id, so an update that clears it is maintain_wear_counts() taking
 -- its own move back, which isn't a wash.
 create function public.track_laundry()
 returns trigger
@@ -189,7 +195,7 @@ language plpgsql
 set search_path = ''
 as $$
 begin
-  if old.status = 'laundry' and new.status = 'available' and new.wears_since_wash = old.wears_since_wash then
+  if old.status = 'laundry' and new.status = 'available' and new.laundry_wear_id is not distinct from old.laundry_wear_id then
     new.wears_since_wash := 0;
     new.washed_at := now();
   end if;
@@ -201,8 +207,8 @@ end;
 $$;
 
 comment on function public.track_laundry() is
-  'Before a garment update: laundry -> available resets wears_since_wash and stamps washed_at (unless '
-  'the wear trigger is undoing its own move); leaving the laundry clears laundry_wear_id.';
+  'Before a garment update: laundry -> available resets wears_since_wash and stamps washed_at, unless '
+  'the update clears laundry_wear_id (the wear trigger undoing its own move); leaving the laundry clears it.';
 
 revoke execute on function public.track_laundry() from public, anon, authenticated;
 

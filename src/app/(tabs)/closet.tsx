@@ -45,6 +45,7 @@ import { announceForAccessibility } from '../../ui/a11y';
 import { ActionNotice, UndoNotice } from '../../ui/ActionNotice';
 import type { AnchoredCta } from '../../ui/AnchoredCta';
 import { ChipGroup } from '../../ui/ChipGroup';
+import { useLargeText } from '../../ui/layout';
 import { Screen, ScreenTitle, useScreenContentInsets } from '../../ui/Screen';
 import { colors, fontSizes, layout, radii, spacing } from '../../ui/theme';
 
@@ -220,8 +221,9 @@ function SelectionBar({
   onCancel: () => void;
 }): React.JSX.Element {
   const { t } = useI18n();
+  const largeText = useLargeText();
   return (
-    <View style={styles.tools}>
+    <View style={[styles.tools, largeText ? styles.stacked : null]} testID="closet-selection-bar">
       <Text style={styles.selectionCount} accessibilityLiveRegion="polite">
         {t(pluralKey('closet.select.count', count), { count })}
       </Text>
@@ -277,6 +279,8 @@ function ItemsSegment({
   }, [dismissNote]);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useClosetSort(userId);
+  // Above the large-text scale the tool rows stack, so a label grows without pushing a button off.
+  const largeText = useLargeText();
   // The search and sort apply before the chips, which count what every filter leaves.
   const shown = useMemo(() => {
     const kept = garments.filter((g) => (!excludedOnly || !isSuggestable(g)) && matchesSearch(g, query, t));
@@ -459,7 +463,7 @@ function ItemsSegment({
         <>
           <ClosetSearchField value={query} onChange={setQuery} />
           {selection === null ? (
-            <View style={styles.tools}>
+            <View style={[styles.tools, largeText ? styles.stacked : null]} testID="closet-tools">
               <SortControl value={sort} onChange={setSort} />
               <Pressable accessibilityRole="button" onPress={startSelecting} style={styles.toolButton}>
                 <ListChecks size={14} color={colors.accentText} />
@@ -684,9 +688,14 @@ const styles = StyleSheet.create({
   },
   tools: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
+  },
+  stacked: {
+    flexDirection: 'column',
+    alignItems: 'flex-start',
   },
   toolButton: {
     minHeight: layout.minHitTarget,
@@ -709,6 +718,7 @@ const styles = StyleSheet.create({
   },
   selectionButtons: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
   },
   colorChip: {

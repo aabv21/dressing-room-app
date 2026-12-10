@@ -81,6 +81,7 @@ desc)` backs the closet grid's per-user, newest-first query.
 | `wears_since_wash`            | `integer`                  | `not null default 0`; CHECK `>= 0`; server-only; wears since the garment last left the laundry for available ([Laundry](#laundry)) |
 | `washed_at`                   | `timestamptz`              | nullable; server-only; when it last left the laundry for available    |
 | `laundry_wear_id`             | `uuid`                     | nullable; server-only; the wear that moved it to the laundry, while it's still there (no foreign key) |
+| `count_from`                  | `timestamptz`              | `not null default now()`; server-only; when `wears_since_wash` began counting (the migration's time for older rows) |
 | `suggest`                     | `boolean`                  | `not null default true`; client-writable; false keeps the piece out of suggested outfits |
 | `price`                       | `numeric(10,2)`            | nullable; CHECK `>= 0`; client-writable; what the user paid, for cost per wear |
 | `currency`                    | `text`                     | nullable; CHECK `~ '^[A-Z]{3}$'` (an ISO 4217 code); client-writable; set exactly when `price` is (CHECK `(price is null) = (currency is null)`) |
@@ -407,7 +408,8 @@ privileges), the client gets back only:
 - `grant update (category, colors, pattern, material, formality, seasons, warmth, fit, occasions,
   status, photo_version, reviewed_at)` — the client can edit a garment's attributes and status, but
   **can never write** `user_id`, `extraction_status`, `uncertain_fields`, `wear_count`,
-  `last_worn_at`, `wears_since_wash`, `washed_at`, `laundry_wear_id`, `created_at` or `updated_at`. Attempting to `set extraction_status = …` (or any
+  `last_worn_at`, `wears_since_wash`, `washed_at`, `laundry_wear_id`, `count_from`, `created_at` or
+  `updated_at`. Attempting to `set extraction_status = …` (or any
   other ungranted column) in the same `update` statement as a granted column raises `42501` for the
   whole statement, even if the row would otherwise be the caller's own — a column-privilege
   violation is checked before row filtering, so it fails the same way regardless of which row is
@@ -877,17 +879,19 @@ laundry on its own when the count reaches its slot's threshold.
   outfit. A garment that is `available` and reaches `wears_before_wash` goes to `laundry`, and
   `laundry_wear_id` records the wear; a lent garment, or one already in the laundry, only counts.
 - **Deleting a wear** (Today's Undo, Diary's Delete) lowers `wears_since_wash` by 1 (floor 0) only
-  when the wear was created at or after `washed_at`: a wear from before the last wash was never in
-  the count. A garment whose `laundry_wear_id` is that wear and is still in the laundry goes back to
-  `available`, with no wash recorded.
+  when the wear was created at or after the later of `count_from` and `washed_at`: a wear from before
+  the migration, the garment or the last wash was never in the count. A garment whose
+  `laundry_wear_id` is that wear and is still in the laundry goes back to `available`, and its
+  `laundry_wear_id` is cleared, so no wash is recorded.
 - **Washing** is any client update from `laundry` to `available` (the garment detail, a bulk update,
   Laundry day, the first-move note's Undo): `public.track_laundry()` (`before update` trigger
   `garments_track_laundry`, execute revoked) sets the count to 0 and `washed_at` to `now()`. Because
-  a client can't write `wears_since_wash`, an update that moves the count is the wear trigger taking
-  its own move back, which the reset skips. `lent → available` keeps the count; leaving the laundry
-  for any status clears `laundry_wear_id`.
-- **No backfill:** every count started at 0 on deploy; one rebuilt from the wear history would send
-  garments washed long ago to the laundry.
+  a client can't write `laundry_wear_id`, an update that clears it is the wear trigger taking its own
+  move back, which the reset skips, whether or not the count could drop. `lent → available` keeps the
+  count; leaving the laundry for any status clears `laundry_wear_id`.
+- **No backfill:** every count started at 0 on deploy, and `count_from` (the migration's time for
+  existing rows) keeps a deleted older wear from lowering it; a count rebuilt from the wear history
+  would send garments washed long ago to the laundry.
 - **No new index:** every new path filters by a primary key (the outfit's garment ids, the
   profile's `user_id`, a bulk update's ids).
 

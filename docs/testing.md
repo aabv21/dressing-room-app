@@ -50,7 +50,7 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   input left unsorted, the per-user choice in kv), `laundry.test.ts` (the laundry and the automatic
   moves, a garment that left it no longer counting), `LaundryNote.test.tsx` (hidden until a wear moved
   something, "Got it" and "Undo the move" storing the answer, a failed undo keeping the note, one
-  answer per account), `GarmentFields.test.tsx` (each field's chips and
+  answer per account, its buttons stacking at a large text size), `GarmentFields.test.tsx` (each field's chips and
   what they store, a disabled editor, `changedFields`), `garmentRepository.test.ts` (the queries and
   storage calls against a fake client, error mapping, delete order; `updateGarments` in chunks of
   100, an id it didn't reach failed, offline the rest unsent, a rejected chunk not stopping the next;
@@ -73,7 +73,9 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   choice; selecting by a long press or "Select", a tap toggling, "Select all" taking only the cells
   shown, each bulk action's write and local patch, a partial failure keeping the failed ones selected,
   offline keeping the selection, Donate and Delete asking in the sheet and Donate's Undo putting back
-  each status; "Laundry day" only with garments in the laundry, and the first-move note; slot chips,
+  each status, the Delete question announced, the tools row and the selection bar (with its Cancel)
+  stacking at a large text size and wrapping otherwise; "Laundry day" only with garments in the
+  laundry, and the first-move note; slot chips,
   the review banner, the processing and failed tiles, opening a garment, and the gallery through
   `useGalleryImport`: a multi-select picker of up to 30 photos whose picks are enqueued, a cancelled
   picker enqueuing nothing, and a picker that fails to open showing its error),
@@ -305,7 +307,7 @@ Accounts, onboarding and the profile:
   leaves, a partial failure staying, offline putting the switch back, and an empty laundry.
 - `src/profile/__tests__/LaundrySection.test.tsx` — Profile's Laundry: the switch saved at once and
   put back on a failure, the sheet's value per slot, "Never" below 1 and 30 at most, Done saving only
-  the changed columns and nothing when unchanged.
+  the changed columns and nothing when unchanged, and each stepper row adjustable by a screen reader.
 - `src/__tests__/city.test.tsx` — Today's city sheet: a typed city, the current location (or a
   denied permission), an unchanged city, a failed save or profile read.
 - `src/profile/__tests__/` — `profileRepository.test.ts` (updates of only the patch, an update that
@@ -334,7 +336,8 @@ Outfits, Stats and Diary:
   5-second Undo, a failure keeping the outfit), a closet row cached without `suggest` still shown,
   an empty list's cause with its action and "Build your own" (the laundry's "Laundry day", also in
   place of a `too_small` caused by the laundry), the outfit just worn kept on Today with "Logged ✓"
-  and its Undo after the wear sent its pieces to the laundry and after the refetch that drops it, the
+  and its Undo after the wear sent its pieces to the laundry and after the refetch that drops it or
+  answers `too_small`, the
   first-move laundry note, the reminder card after the first wear
   (never with the reminder on, never again once answered),
   the too-small, weather,
@@ -953,7 +956,10 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   shoes counting without moving, a lent coat counting but staying lent; deleting the moving wear
   putting it back one wear less with no wash; laundry → available resetting the count and stamping
   the wash; a wear from before the wash not lowering the count, one after it lowering it; lent →
-  available and laundry → lent keeping the count; no client write of the three columns; own
+  available and laundry → lent keeping the count; a garment counting from its creation
+  (`count_from`), and a deleted wear from before it leaving the count; taking a move back stamping
+  no wash at threshold 1 when the count can't drop, nor for a moving wear from before the last wash;
+  no client write of the laundry columns; own
   thresholds only, 1–30; moves off with `laundry_auto` false and back on at the next wear; no client
   execute of `garment_slot()`, `wears_before_wash()` or `track_laundry()`.
 - `suggestion_feedback.test.sql` — `dismissed_outfits`: own rows only between two users, no

@@ -7,6 +7,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { pluralKey, useI18n } from '../i18n';
 import { pieceLabel } from '../outfits/outfitDisplay';
 import { announceForAccessibility } from '../ui/a11y';
+import { useLargeText } from '../ui/layout';
 import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { bulkOutcomeText } from './bulkOutcome';
 import { useCloset } from './ClosetProvider';
@@ -18,6 +19,7 @@ export function LaundryNote(): React.JSX.Element | null {
   const { userId } = useAuth();
   const { garments, patchLocal, refresh } = useCloset();
   const { pieces, visible, dismiss } = useLaundryNote(userId, garments);
+  const largeText = useLargeText();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!visible) return null;
@@ -52,7 +54,7 @@ export function LaundryNote(): React.JSX.Element | null {
         <Text style={styles.body}>{t(pluralKey('laundry.note', pieces.length), { pieces: names })}</Text>
       </View>
       {error === null ? null : <Text style={styles.error}>{error}</Text>}
-      <View style={styles.buttons}>
+      <View style={[styles.buttons, largeText ? styles.stacked : null]} testID="laundry-note-buttons">
         <Pressable
           accessibilityRole="button"
           accessibilityHint={t('closet.bulk.undoHint')}
@@ -105,11 +107,18 @@ const styles = StyleSheet.create({
   },
   buttons: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'flex-end',
     gap: spacing.sm,
   },
+  // Above the large-text scale each button takes a full row, so neither is pushed off the card.
+  stacked: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+  },
   button: {
     minHeight: layout.minHitTarget,
+    alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 16,
     borderRadius: radii.pill,
