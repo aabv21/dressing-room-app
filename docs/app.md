@@ -21,7 +21,7 @@ code (components, hooks, utils) stays outside `src/app/`.
   pushed from the same two), `laundry` (Laundry day, pushed from the closet's banner and from
   Today's laundry cause), `change-password` and `change-email` (pushed from Profile's
   [Sign-in and security](#sign-in-and-security-srcauth)), and `add-link` ("Add from a store link",
-  pushed from the closet's "Add from…" and, with `?text=<what was shared>`, from the share sheet;
+  pushed from the closet's "Add from…" and by the share sheet, which hands it the shared text in memory;
   [below](#add-from-a-store-link-srclinkimport)), and `add-shared` (a photo shared from another app,
   shown before it's added; [below](#the-share-sheet-srcshare)).
 - The root `_layout.tsx` also exports the `ErrorBoundary` expo-router wraps it in ([Crash
@@ -628,9 +628,10 @@ run exactly as for a picked photo.
   whatever the page did say ("Your screenshot keeps the price and brand found."). Try again resends
   the link, except over the quota; after a bad link the secondary button is Find it again.
 - Opened by the share sheet (the text held by `src/share/heldShare.ts`, never a route param), it fills
-  the field with the shared link and reads it at once; a share with no link says "That share has no
-  link in it." A late answer for a screen that's gone, or for a link replaced since, is dropped and its
-  photo never kept, and a second tap on "Add to closet" adds nothing more.
+  the field with the shared link and waits for "Find it": another app never spends a use or starts a
+  fetch. A share with no link says "That share has no link in it." at once, with no request. A late
+  answer for a screen that's gone, or for a link replaced since, is dropped and its photo never kept,
+  and a second tap on "Add to closet" adds nothing more.
 
 ## The share sheet (`src/share/`)
 
@@ -645,14 +646,14 @@ Dressing Room opens the add flow. iOS has no share extension yet ([`native-confi
   `takeHeldImage`); a newer share replaces it, deleting a replaced image's copy. Never a route param, so
   a deep link to either screen starts nothing.
 - `ShareIntentSync.tsx`: mounted inside the upload queue while signed in and onboarded. It reads the
-  module once across mounts (a remount mid-read gets the same share), holds it, and pushes `/add-link`
-  for a text or `/add-shared` for an image. A share made while signed out waits, in the module or held,
+  module once across mounts (a remount mid-read gets the same share), reads again when a share is
+  announced mid-read, holds it, and pushes `/add-link` for a text or `/add-shared` for an image. A share made while signed out waits, in the module or held,
   until then.
 - `src/app/add-shared.tsx`: the shared photo's preview with "Add to closet" (queued like a gallery
   pick, its copy deleted, back to the closet) and Cancel; leaving without adding deletes the copy, and
   a copy the queue couldn't take (already alerted) stays for another try. Opened with nothing held, it
-  says "There's no shared photo to add." Nothing shared ever uploads without that tap; a shared link
-  is read at once, and adding it waits for "Add to closet" the same way.
+  says "There's no shared photo to add." Nothing shared ever uploads without that tap, and a shared
+  link waits for "Find it", then for "Add to closet".
 
 ## Ask your stylist (`src/stylist/`)
 

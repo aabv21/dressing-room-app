@@ -2,7 +2,7 @@
 // supabase/functions/_shared/__tests__/productPage.test.ts
 import { readFileSync } from 'node:fs';
 
-import { NAME_MAX, parseAmount, parseProductPage } from '../productPage.ts';
+import { decodePage, NAME_MAX, parseAmount, parseProductPage } from '../productPage.ts';
 
 const PAGE = new URL('https://shop.example/p/brisa');
 
@@ -124,6 +124,11 @@ describe('parseProductPage: the rules', () => {
     expect(performance.now() - started).toBeLessThan(1_000);
   });
 
+  test("a bare value with an apostrophe (content=Women's) doesn't swallow the tags after it", () => {
+    const page = head(`<meta name=x content=Women's><meta property="og:title" content="Linen shirt"><meta property="og:image" content="https://cdn.example/s.jpg">`);
+    expect(parseProductPage(page, PAGE)).toEqual({ from: 'meta', data: { name: 'Linen shirt', imageUrl: 'https://cdn.example/s.jpg' } });
+  });
+
   test('a lone < in a name is kept as text; only whole tags are stripped', () => {
     expect(parseProductPage(head('<title>Socks < 3 pairs <b>pack</b></title>'), PAGE).data.name).toBe('Socks < 3 pairs pack');
   });
@@ -140,29 +145,87 @@ describe('parseProductPage: the rules', () => {
   });
 });
 
+describe('decodePage: the page as text in its own charset', () => {
+  // "<title>Café crème</title>" in windows-1252: é is 0xE9, è is 0xE8 (invalid as UTF-8).
+  const latin = (before = ''): Uint8Array =>
+    Uint8Array.from([...Buffer.from(`${before}<title>Caf`, 'latin1'), 0xe9, ...Buffer.from(' cr', 'latin1'), 0xe8, ...Buffer.from('me</title>', 'latin1')]);
+
+  test('the header charset decides', () => {
+    expect(decodePage(latin(), 'windows-1252')).toContain('Café crème');
+  });
+
+  test('without one, a <meta charset> in the first 1 KB does', () => {
+    expect(decodePage(latin('<meta charset="windows-1252">'), null)).toContain('Café crème');
+    expect(decodePage(latin('<meta http-equiv="Content-Type" content="text/html; charset=ISO-8859-1">'), null)).toContain('Café crème');
+  });
+
+  test('a meta charset after the first 1 KB is ignored, and UTF-8 is the default', () => {
+    expect(decodePage(latin(`${' '.repeat(1100)}<meta charset="windows-1252">`), null)).not.toContain('Café');
+    expect(decodePage(new TextEncoder().encode('<title>Café</title>'), null)).toContain('Café');
+  });
+
+  test('a label TextDecoder does not know falls back to UTF-8', () => {
+    expect(decodePage(new TextEncoder().encode('<title>Café</title>'), 'x-made-up')).toContain('Café');
+  });
+});
+
 describe('parseAmount: a price the garment can hold, or nothing', () => {
+  const text = (currency: string | null) => ({ source: 'text', currency }) as const;
+  const jsonLd = (currency: string | null) => ({ source: 'json_ld', currency }) as const;
+
   test.each([
     ['129900', 129900],
     ['129900.00', 129900],
-    ['129.900', 129900],
     ['1.299,00', 1299],
     ['1,299.00', 1299],
-    ['1,299', 1299],
+    ['1.200.000', 1200000],
     ['49.99', 49.99],
     ['19,90', 19.9],
     [49.99, 49.99],
     [49.999, 50],
     ['$ 49.99', 49.99],
-    ['COP 129.900', 129900],
     ['99999999.99', 99999999.99],
-  ])('%j → %d', (value, amount) => {
-    expect(parseAmount(value)).toBe(amount);
+  ])('unambiguous %j → %d whatever the currency', (value, amount) => {
+    expect(parseAmount(value, text('USD'))).toBe(amount);
+    expect(parseAmount(value, jsonLd('USD'))).toBe(amount);
   });
 
   test.each([0, '0', -1, '-1', 'abc', '', '1e5', 1e12, '100000000', Number.NaN, Number.POSITIVE_INFINITY, '0.500', '1.2.3', null, undefined, {}, ['10']])(
     '%j → null',
     (value) => {
-      expect(parseAmount(value)).toBeNull();
+      expect(parseAmount(value, text('USD'))).toBeNull();
     },
   );
+
+  test.each(['.99', ',99', '$.99', 'USD .99'])('a leading separator is no price: %j', (value) => {
+    expect(parseAmount(value, text('USD'))).toBeNull();
+    expect(parseAmount(value, jsonLd('USD'))).toBeNull();
+  });
+
+  test('in JSON-LD a dot is always the decimal point, as schema.org says; a comma groups', () => {
+    expect(parseAmount('129.900', jsonLd('COP'))).toBe(129.9);
+    expect(parseAmount('1.299', jsonLd('USD'))).toBe(1.3);
+    expect(parseAmount('1,299', jsonLd('USD'))).toBe(1299);
+  });
+
+  test.each([
+    ['129.900', 'COP', 129900],
+    ['COP 129.900', 'COP', 129900],
+    ['1.299', 'CLP', 1299],
+    ['25,000', 'PYG', 25000],
+    ['150.000', 'VND', 150000],
+    ['12.345', 'KWD', 12.35],
+    ['1,250', 'BHD', 1.25],
+  ] as const)('in page text an ambiguous %j reads by its currency (%s) → %d', (value, currency, amount) => {
+    expect(parseAmount(value, text(currency))).toBe(amount);
+  });
+
+  test.each([
+    ['1.299', 'USD'],
+    ['1,299', 'EUR'],
+    ['129.900', 'MXN'],
+    ['129.900', null],
+  ] as const)('in page text an ambiguous %j with %s is no price', (value, currency) => {
+    expect(parseAmount(value, text(currency))).toBeNull();
+  });
 });

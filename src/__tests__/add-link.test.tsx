@@ -247,22 +247,16 @@ test('a photo that cannot be saved on the phone says so', async () => {
   expect(await screen.findByText("Couldn't save the photo. Try again.")).toBeTruthy();
 });
 
-test('opened from a share, it reads the link in the shared text at once', async () => {
+test('opened from a share, it fills the field with the link alone and waits for Find it', async () => {
   holdShare({ kind: 'text', text: 'Mira esto! https://shop.example/p/brisa.' });
   await render(<AddLinkScreen />);
 
-  expect(await screen.findByText('Camisa Brisa')).toBeTruthy();
-  expect(mockedImport).toHaveBeenCalledTimes(1);
-  expect(mockedImport).toHaveBeenCalledWith({ url: LINK, date: '2026-12-12' });
-});
-
-test('a shared text fills the field with its link alone', async () => {
-  holdShare({ kind: 'text', text: 'Mira esto! https://shop.example/p/brisa.' });
-  mockedImport.mockResolvedValue({ ok: false, error: 'network' });
-  await render(<AddLinkScreen />);
-
-  await screen.findByText("Couldn't connect. Check your internet and try again.");
   expect(screen.getByLabelText('Product link').props.value).toBe(LINK);
+  expect(mockedImport).not.toHaveBeenCalled();
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Find it' }));
+  expect(await screen.findByText('Camisa Brisa')).toBeTruthy();
+  expect(mockedImport).toHaveBeenCalledWith({ url: LINK, date: '2026-12-12' });
 });
 
 test('a share without a link says so, and reads nothing', async () => {

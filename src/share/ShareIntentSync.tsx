@@ -7,17 +7,31 @@ import { heldShareKind, holdShare } from './heldShare';
 import { addShareListener, takeIncomingShare } from './incomingShare';
 
 // One read across mounts: taking a share consumes it in the module, so a remount mid-read (a sign-in
-// settling, dev's double effects) waits for the same read instead of losing what it returns.
+// settling, dev's double effects) waits for the same read instead of losing what it returns. A share
+// announced mid-read may have come after the module answered, so the read runs once more.
 let reading: Promise<void> | null = null;
+let again = false;
+
+/** Read through a function: `receive` sets it while a read awaits, which the loop's narrowing can't see. */
+const askedAgain = (): boolean => again;
+
+async function readUntilSettled(): Promise<void> {
+  for (;;) {
+    again = false;
+    const share = await takeIncomingShare();
+    if (share !== null) holdShare(share);
+    if (!askedAgain()) return;
+  }
+}
 
 function receive(): Promise<void> {
-  reading ??= takeIncomingShare()
-    .then((share) => {
-      if (share !== null) holdShare(share);
-    })
-    .finally(() => {
-      reading = null;
-    });
+  if (reading !== null) {
+    again = true;
+    return reading;
+  }
+  reading = readUntilSettled().finally(() => {
+    reading = null;
+  });
   return reading;
 }
 

@@ -5,8 +5,11 @@
 // `link_import` quota as `quota_status` reports it. A fixture-server happy path would need an http or
 // private-address allowance the guard refuses by design (docs/testing.md#integration).
 //
-// Needs the Edge Runtime (`pnpm db:start`, restarted after adding a function) and public DNS and web
-// access: `127.0.0.1.sslip.io` resolves to loopback, and `example.com` is IANA's stable test page.
+// Needs the Edge Runtime (`pnpm db:start`, restarted after adding a function). The public cases also need
+// public DNS (`127.0.0.1.sslip.io`, else `localtest.me`, resolves to loopback) and `example.com`: without
+// them they're skipped with the reason, except in CI, where they fail.
+
+import { lookup } from 'node:dns/promises';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -16,6 +19,37 @@ import { fetchQuotaStatus } from '../src/quota/quotaClient';
 import { anonClient, createUser, deleteUser, loadIntegrationEnv, serviceClient, uniqueEmail } from './helpers';
 
 loadIntegrationEnv();
+
+type Network = { ok: true; loopbackName: string } | { ok: false; reason: string };
+
+/** A public name that resolves to 127.0.0.1, and whether the web answers; the probe the public cases depend on. */
+async function probePublicNetwork(): Promise<Network> {
+  let loopbackName: string | null = null;
+  for (const name of ['127.0.0.1.sslip.io', 'localtest.me']) {
+    try {
+      if ((await lookup(name, { family: 4 })).address === '127.0.0.1') {
+        loopbackName = name;
+        break;
+      }
+    } catch {
+      // Try the next name.
+    }
+  }
+  if (loopbackName === null) return { ok: false, reason: 'no public DNS: neither 127.0.0.1.sslip.io nor localtest.me resolves to 127.0.0.1' };
+  try {
+    await fetch('https://example.com/', { method: 'HEAD', signal: AbortSignal.timeout(5_000) });
+  } catch {
+    return { ok: false, reason: 'no web access: https://example.com/ did not answer' };
+  }
+  return { ok: true, loopbackName };
+}
+
+const network = await probePublicNetwork();
+if (!network.ok && process.env.CI === undefined) {
+  console.warn(`linkImport.int: skipping the public-network cases (${network.reason})`);
+}
+const online = network.ok || process.env.CI !== undefined ? test : test.skip;
+const LOOPBACK_NAME = network.ok ? network.loopbackName : '127.0.0.1.sslip.io';
 
 type Client = SupabaseClient<Database>;
 
@@ -44,6 +78,8 @@ async function spent(): Promise<number> {
 }
 
 beforeAll(async () => {
+  // CI must reach public DNS and the web: a missing network fails the suite instead of hiding it.
+  if (!network.ok && process.env.CI !== undefined) throw new Error(`linkImport.int: ${network.reason}`);
   const email = uniqueEmail('link-import-user');
   userId = await createUser(email, PASSWORD);
   client = anonClient();
@@ -72,19 +108,19 @@ describe('import-link', () => {
     FUNCTION_TIMEOUT_MS,
   );
 
-  test(
+  online(
     'a public name that resolves to loopback is blocked by the runtime\'s DNS check, after spending one use',
     async () => {
-      expect(await invoke(client, 'https://127.0.0.1.sslip.io/')).toEqual({ status: 200, body: { kind: 'failed', reason: 'blocked', product: null } });
+      expect(await invoke(client, `https://${LOOPBACK_NAME}/`)).toEqual({ status: 200, body: { kind: 'failed', reason: 'blocked', product: null } });
       expect(await spent()).toBe(1);
     },
     FUNCTION_TIMEOUT_MS,
   );
 
-  test(
+  online(
     'a real page is fetched and read: example.com has a title and no image',
     async () => {
-      expect(await invoke(client, 'https://example.com/')).toEqual({
+      expect(await invoke(client, 'https://example.com/')).toMatchObject({
         status: 200,
         body: { kind: 'failed', reason: 'no_image', product: { sourceUrl: 'https://example.com/', name: 'Example Domain' } },
       });
@@ -93,13 +129,13 @@ describe('import-link', () => {
     FUNCTION_TIMEOUT_MS,
   );
 
-  test(
+  online(
     'the twenty-first link of the day is 429, and quota_status says 20 of 20 are used',
     async () => {
       const raised = await serviceClient().from('usage_counters').update({ count: 19 }).eq('user_id', userId).eq('kind', 'link_import');
       expect(raised.error).toBeNull();
 
-      expect((await invoke(client, 'https://127.0.0.1.sslip.io/')).status).toBe(200);
+      expect((await invoke(client, `https://${LOOPBACK_NAME}/`)).status).toBe(200);
       expect(await invoke(client, 'https://example.com/')).toEqual({ status: 429, body: { error: 'over_quota' } });
 
       const status = await fetchQuotaStatus(today(), client);

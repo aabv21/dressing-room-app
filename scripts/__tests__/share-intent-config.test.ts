@@ -35,5 +35,25 @@ test("the module reads only another app's content:// provider, checked before th
   expect(check).toBeLessThan(kotlin.indexOf('resolver.getType(uri)'));
   expect(check).toBeLessThan(kotlin.indexOf('resolver.openInputStream(uri)'));
   expect(kotlin).toContain('MAX_IMAGE_BYTES');
-  expect(kotlin).toContain('ShareRules.isFreshLaunch(');
 });
+
+describe('the module reads a share once, whole, and never waits on a sender forever', () => {
+  const kotlin = (): string => readFileSync(`${root}modules/share-intent/android/src/main/java/expo/modules/shareintent/ShareIntentModule.kt`, 'utf8');
+
+  test('a launch share is skipped once consumed (stored per task and content), and a newer share wins over it', () => {
+    expect(kotlin()).toContain('ShareRules.shouldReadLaunch(intent.flags, identity, prefs.getString(CONSUMED_LAUNCH_KEY, null))');
+    expect(kotlin()).toContain('pending.offerLaunch(share)');
+    expect(kotlin()).toContain('pending.offerNew(it)');
+  });
+
+  test('styled shared text is read as text', () => {
+    expect(kotlin()).toContain('getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()');
+    expect(kotlin()).not.toContain('getStringExtra(Intent.EXTRA_TEXT)');
+  });
+
+  test('copying a shared image has a deadline, and a partial copy is deleted', () => {
+    expect(kotlin()).toContain('withTimeoutOrNull(COPY_TIMEOUT_MS)');
+    expect(kotlin()).toContain('target.delete()');
+  });
+});
+

@@ -79,6 +79,21 @@ test('a share while the app is open is taken when the module says so', async () 
   expect(router.push).toHaveBeenCalledWith('/add-link');
 });
 
+test('a share that arrives while another is being read is read right after it', async () => {
+  let first: (share: IncomingShare | null) => void = () => undefined;
+  mockedTake.mockReturnValueOnce(new Promise((done) => (first = done))).mockResolvedValueOnce({ kind: 'text', text: 'https://shop.example/p/5' });
+  await render(<ShareIntentSync />);
+
+  await act(() => {
+    onShare?.();
+  });
+  first(null);
+  await settle();
+
+  expect(mockedTake).toHaveBeenCalledTimes(2);
+  expect(router.push).toHaveBeenCalledWith('/add-link');
+});
+
 test('a share still being read when the sync mounts again is opened once, not lost', async () => {
   let resolve: (share: IncomingShare | null) => void = () => undefined;
   mockedTake.mockReturnValueOnce(new Promise((done) => (resolve = done)));

@@ -7,7 +7,7 @@ import { guardedFetch, IMAGE_LIMITS, PAGE_LIMITS, type FetchFailure } from '../_
 import { isRecord } from '../_shared/guards.ts';
 import { callerOf, readJson, reply } from '../_shared/http.ts';
 import { checkLink, MAX_LINK_LENGTH, type ResolveDns } from '../_shared/linkGuard.ts';
-import { parseProductPage, type ProductData } from '../_shared/productPage.ts';
+import { decodePage, parseProductPage, type ProductData } from '../_shared/productPage.ts';
 import { consumeQuota, isIsoDate } from '../_shared/userContext.ts';
 
 export type ImportLinkDeps = { env: ServiceEnv; fetch: typeof fetch; resolveDns: ResolveDns };
@@ -75,7 +75,7 @@ export async function handleImportLink(request: Request, deps: ImportLinkDeps): 
 
   const page = await guardedFetch(link.url, PAGE_LIMITS, deps);
   if (!page.ok) return failed(PAGE_FAILURE[page.failure], null, 'page');
-  const { data, from } = parseProductPage(new TextDecoder().decode(page.body), page.finalUrl);
+  const { data, from } = parseProductPage(decodePage(page.body, page.charset), page.finalUrl);
   const product: LinkProduct = { sourceUrl: page.finalUrl.href, ...data };
   if (data.name === undefined && data.imageUrl === undefined) return failed('no_product', product, 'page');
   if (data.imageUrl === undefined) return failed('no_image', product, 'page');

@@ -64,16 +64,16 @@ export default function AddLinkScreen(): React.JSX.Element {
   const { t } = useI18n();
   const { state, find, add, reset, fallbackDetails } = useLinkImport();
   const { pickScreenshot } = useGalleryImport();
-  const [field, setField] = useState('');
-  // Only a share the app took itself, never a route param, so a deep link can't start a read.
+  // Only a share the app took itself, never a route param. A shared link only fills the field: another
+  // app must never spend a use or start a fetch; "Find it" does.
   const [sharedText] = useState(() => takeHeldText());
+  const [field, setField] = useState(() => (sharedText === null ? '' : (firstLink(sharedText) ?? sharedText.trim())));
   const shared = useRef(false);
 
-  // The link in a share is read at once, since sharing was the ask; adding still waits for a tap.
+  // Shared text with no link says so at once, with no request.
   useEffect(() => {
-    if (shared.current || sharedText === null) return;
+    if (shared.current || sharedText === null || firstLink(sharedText) !== null) return;
     shared.current = true;
-    setField(firstLink(sharedText) ?? sharedText.trim());
     void find(sharedText, 'shared');
   }, [sharedText, find]);
 

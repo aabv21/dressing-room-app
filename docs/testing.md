@@ -458,8 +458,8 @@ Outfits, Stats and Diary:
   cache copy and returning to the closet; "Another link" and leaving deleting the photo; each failure
   reason's line with "Use a screenshot instead" and Try again; the screenshot queued with what the
   page said, a canceled one staying; over the quota with no Try again; offline's Try again; a photo
-  the phone couldn't save; a share read at once with its link alone in the field, a share without
-  one, and no read from the route alone; leaving while the page is read (no photo written) or while
+  the phone couldn't save; a share filling the field with its link alone and waiting for Find it, a
+  share without one, and no read from the route alone; leaving while the page is read (no photo written) or while
   the photo is written (deleted once written); a double tap on "Add to closet" adding once; the quota
   line at 3 left.
 - `src/linkImport/__tests__/linkImportClient.test.ts` — `importLink`'s body and error mapping;
@@ -471,8 +471,9 @@ Outfits, Stats and Diary:
   cache copy; a blank text, a non-file image, an unknown kind, a malformed answer or a failing module
   → none; the `onShare` subscription and its removal. `ShareIntentSync.test.tsx` — a shared link
   opening `/add-link`, which takes its text; a shared image opening `/add-shared` with nothing queued;
-  nothing pending; a share while the app is open; a share still being read when the sync mounts again
-  opened once; a share read as the sync went away opened at its next mount.
+  nothing pending; a share while the app is open; a share announced mid-read read right after; a share
+  still being read when the sync mounts again opened once; a share read as the sync went away opened
+  at its next mount.
 - `src/__tests__/add-shared.test.tsx` — the shared photo shown with nothing queued or deleted; "Add to
   closet" queuing it once (a double tap too), deleting the copy and returning to the closet; Cancel
   and leaving deleting it unqueued; a copy the queue couldn't take kept; nothing held → "There's no
@@ -656,10 +657,13 @@ installs lazy globals (`fetch`, `structuredClone`, …) that conflict with a `sc
 - `scripts/__tests__/share-intent-config.test.ts` — `app.json`'s two `SEND` filters (`text/plain`,
   `image/*`), `modules/share-intent` linked on Android only, and its Kotlin checking the provider
   (`resolveContentProvider`, `ShareRules.sourceAllowed`) before the stream's type or bytes are read,
-  with a size cap and the Recents check.
+  with a size cap; the consumed launch share skipped and a newer share winning; `EXTRA_TEXT` read as a
+  `CharSequence`; the image copy's deadline and its partial file deleted.
 - `modules/share-intent/android/src/test/.../ShareRulesTest.kt` — JUnit on the JVM, not a Jest project:
   another app's provider allowed; this app's own providers, an unresolvable or missing authority and
-  anything but `content://` refused; a launch from Recents not read as a share. Run it with
+  anything but `content://` refused; a launch from Recents not read as a share; a launch share's
+  identity per task and content (never holding the content), a consumed one not read again, and a newer
+  share winning over the launch share in the pending slot. Run it with
   `JAVA_HOME=<Java 17> ./gradlew :share-intent:testDebugUnitTest` in a prebuilt `android/`; CI builds no
   Android.
 - `scripts/__tests__/usage-strings.test.ts` — the camera and photo-library usage strings name both
@@ -848,13 +852,16 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   loopback, CGNAT, link-local and metadata, reserved, documentation and multicast IPv4, and IPv6
   outside global unicast (ULA, mapped, 6to4, Teredo, link-local, multicast, zone ids) not public;
   `resolvesPublic` with one private answer among public ones, AAAA only, no answer, and the deadline
-  signal passed; `firstLink` in shared texts (punctuation, parentheses, quotes, Shein's share).
+  signal passed, and a failed lookup (not "no records") refusing the host even beside a public answer;
+  `denoResolver` turning `NotFound` into no records and keeping any other failure; `firstLink` in shared
+  texts (punctuation, quotes and guillemets, trailing emoji, parentheses balanced inside a path, Shein's
+  share).
 - `supabase/functions/_shared/__tests__/guardedFetch.test.ts` — a fake `fetch` and resolver: the
   body, type and final URL; the User-Agent, `redirect: 'manual'` and no cookie on every hop; a
   relative `Location`; 3 redirects followed and a 4th refused; redirects to a private IP, http,
   `localhost`, another port or credentials, and to a name resolving privately, blocked before they're
   fetched; a metadata address never fetched; no address, an error status, a refused connection;
-  the wrong type for a page and an image; a declared length over the cap unread, a streamed body cut
+  the wrong type for a page and an image; the Content-Type's charset; a declared length over the cap unread, a streamed body cut
   and cancelled past 2 MB, exactly 2 MB read; the 10 s deadline for a silent server and a stalled body.
 - `supabase/functions/_shared/__tests__/productPage.test.ts` — the four fixture pages in
   `fixtures/pages/` (a JSON-LD shop over its Open Graph and title, Open Graph only, no data, malicious
@@ -862,14 +869,17 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   protocol-relative images resolved, unsafe image schemes dropped, a `ProductGroup`'s variant price,
   `AggregateOffer` and `priceSpecification`, a price dropped with a bad currency, schema.org types as
   URLs, long brands and colors dropped, pathological pages (unterminated tags and scripts, a million
-  unclosed `<` in a value) parsed in under a second, `İ` before a script not shifting where it ends; `parseAmount`'s
-  formats and refusals.
+  unclosed `<` in a value) parsed in under a second, `İ` before a script not shifting where it ends, a
+  bare `content=Women's` not swallowing the tags after it; `decodePage` (the header's charset, a
+  `<meta>` one in the first 1 KB, UTF-8 otherwise or for an unknown label); `parseAmount`'s unambiguous
+  formats, refusals and leading separators, and a one-separator, three-digit price read as a decimal in
+  JSON-LD and by its currency in text (three-decimal, whole-unit, else none).
 - `supabase/functions/import-link/__tests__/handler.test.ts` — 405, 401 and each 400 before any call;
   syntax-blocked links answered with no network use and no quota; one `link_import` use on the local
   day before the page; 429 with nothing fetched; a failed quota call → 500; the product with the
   final URL and the WebP, JPEG and PNG image; `no_image` for a missing image, one that's HTML, a GIF,
   empty, mistyped, failing or on a private host (never fetched); `no_product`; each page failure's
-  reason; logs with outcome words only, never the link or host.
+  reason; a windows-1252 page's accents; logs with outcome words only, never the link or host.
 - `supabase/functions/buy-check/__tests__/handler.test.ts` — 401/405 before any fetch; every 400
   (not base64, a PNG, bytes that aren't the declared type, the date, the language) and 413 for a
   body over 2.1 MB (not JSON, a declared `Content-Length` read no further, an endless stream cut
@@ -1026,7 +1036,9 @@ Supabase stack:
   `127.0.0.1`, `localhost`, `[::1]` and another port blocked with nothing spent; `127.0.0.1.sslip.io`
   blocked by the runtime's real `Deno.resolveDns` after one use; `https://example.com/` fetched and
   read (its title, no image: `no_image`); the 21st link of the day 429 and `quota_status` at 20 of 20.
-  It needs public DNS and web access (sslip.io, example.com). A happy path against a local fixture
+  A probe first looks for a public name resolving to loopback (`127.0.0.1.sslip.io`, else
+  `localtest.me`) and for `example.com`: without them the three public cases are skipped with the
+  reason locally and fail in CI. A happy path against a local fixture
   server isn't possible: the guard refuses http and private addresses by design, and an allowance for
   tests would weaken it. `garmentRepository.int.test.ts` also inserts a garment with a store link's
   price, currency, brand and notes under RLS, twice, as one row.

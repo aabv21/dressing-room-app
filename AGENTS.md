@@ -5,7 +5,7 @@ Guidance for anyone, human or AI, working in this repository.
 ## Project
 
 Dressing Room is a digital closet and AI outfit rater for iPhone and Android, built as a portfolio demo with Expo (SDK 58) and Supabase.
-The app talks to one Supabase project (Auth, Postgres with RLS, a private photo bucket, fourteen Edge Functions), and in a release build to EAS Update for JavaScript-only updates; only the functions call Claude, Jev (TypeSafe), Open-Meteo, Apple and Expo's push service. Auth sends email through Brevo.
+The app talks to one Supabase project (Auth, Postgres with RLS, a private photo bucket, fourteen Edge Functions), and in a release build to EAS Update for JavaScript-only updates; only the functions call Claude, Jev (TypeSafe), Open-Meteo, Apple, Expo's push service and, through `import-link`'s SSRF guard, the public store pages users paste or share. Auth sends email through Brevo.
 What it does and what works now: [`README.md`](README.md). How it works: [`docs/architecture.md`](docs/architecture.md).
 
 ## Expo has changed — do not trust your training data

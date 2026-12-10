@@ -69,8 +69,19 @@ describe('guardedFetch', () => {
       ok: true,
       body: new TextEncoder().encode('<html><title>Shirt</title></html>'),
       type: 'text/html',
+      charset: 'utf-8',
       finalUrl: url('https://shop.example/p/1'),
     });
+  });
+
+  test.each([
+    ['text/html; charset=Windows-1252', 'windows-1252'],
+    ['text/html;charset="ISO-8859-1"', 'iso-8859-1'],
+    ['text/html', null],
+  ])('the charset of %j is %j', async (type, charset) => {
+    const { fetch } = fakeFetch({ 'https://shop.example/p': () => new Response('<p>', { status: 200, headers: { 'content-type': type } }) });
+    const result = await guardedFetch(url('https://shop.example/p'), PAGE_LIMITS, deps(fetch));
+    expect(result.ok ? result.charset : 'failed').toBe(charset);
   });
 
   test('sends a fixed, honest User-Agent, follows no redirect itself and sends no cookie', async () => {

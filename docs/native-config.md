@@ -118,10 +118,14 @@ installed on the phone. On an iPhone in silent mode it makes no sound.
   them (no custom config plugin); `scripts/__tests__/share-intent-config.test.ts` pins them.
 - **Reading the intent.** `expo-linking`'s initial URL carries only an intent's data URI, never
   `EXTRA_TEXT` or `EXTRA_STREAM`, so the local Android-only module `modules/share-intent`
-  ([its README](../modules/share-intent/README.md)) reads them: the launch intent once (then
-  replaced, so a recreated activity doesn't hand the same share over again) and each later one
-  through `OnNewIntent`, since `MainActivity` is `singleTask`; a launch from Recents
-  (`FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`) redelivers an old intent, so it isn't read. An image is copied
+  ([its README](../modules/share-intent/README.md)) reads them: the launch intent once and each later
+  one through `OnNewIntent`, since `MainActivity` is `singleTask`. A `SEND` that started the app stays
+  the task's root intent, so after the process dies, reopening from Recents or the launcher hands it
+  back: the module stores the consumed launch share's identity (the task id and a SHA-256 of its
+  action, type, text and stream) in SharedPreferences and skips a launch intent that matches it, and
+  one from Recents (`FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`) is never read. A share delivered while the
+  app runs wins over a launch share not yet read. Shared text is read as a `CharSequence`, so styled
+  text isn't dropped, and an image copy has a 10 s deadline. An image is copied
   into the cache while the read grant lasts, and only from another app's `content://` provider: the
   authority is resolved with `resolveContentProvider` first, and one of this app's own providers, an
   unresolvable one or a `file://` path is refused (`ShareRules.kt`, tested on the JVM with

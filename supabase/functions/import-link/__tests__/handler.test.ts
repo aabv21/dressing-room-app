@@ -169,6 +169,13 @@ describe('import-link: the answer', () => {
     expect(result.body).toMatchObject({ kind: 'ok', image: { mediaType: type, data: Buffer.from(bytes).toString('base64') } });
   });
 
+  test('a windows-1252 page reads its accents right', async () => {
+    const body = Uint8Array.from([...Buffer.from('<title>Camisa de lino ', 'latin1'), 0xf1, ...Buffer.from('a</title>', 'latin1')]);
+    const pages = { [PAGE_URL]: () => new Response(body, { status: 200, headers: { 'content-type': 'text/html; charset=windows-1252' } }) };
+    const result = await run({ url: PAGE_URL, date: TODAY }, { quota: true, pages });
+    expect(result.body).toMatchObject({ kind: 'failed', reason: 'no_image', product: { name: 'Camisa de lino ña' } });
+  });
+
   test('a page with a product but no image: no_image, keeping the product for a screenshot', async () => {
     const result = await run(
       { url: PAGE_URL, date: TODAY },

@@ -1,8 +1,11 @@
 import { readEnv } from '../_shared/env.ts';
+import { denoResolver } from '../_shared/linkGuard.ts';
 import { handleImportLink } from './handler.ts';
 
 const env = readEnv((name) => Deno.env.get(name), ['service']);
-
-Deno.serve((req) =>
-  handleImportLink(req, { env, fetch, resolveDns: (host, type, options) => Deno.resolveDns(host, type, options) }),
+const resolveDns = denoResolver(
+  (host, type, options) => Deno.resolveDns(host, type, options),
+  (error) => error instanceof Deno.errors.NotFound,
 );
+
+Deno.serve((req) => handleImportLink(req, { env, fetch, resolveDns }));

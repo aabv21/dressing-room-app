@@ -381,14 +381,19 @@ couldn't delete, with or without a session.
   `{ kind: 'failed', reason, product }`. `product` is `{ sourceUrl, name?, imageUrl?, price?, currency?,
   brand?, color? }`: `sourceUrl` is the page after redirects; name ≤ 120, brand ≤ 60, color ≤ 40
   characters, tags, entities and control or bidi characters removed; `price` (> 0, ≤ 99,999,999.99,
-  cents) only with its ISO `currency`. `image` is `{ data: base64, mediaType: 'image/jpeg' |
+  rounded half up to cents) only with its ISO `currency`; one separator before exactly three digits
+  ("1.299") reads as a decimal point in JSON-LD (schema.org), and in meta text as a decimal for a
+  three-decimal currency (BHD, IQD, JOD, KWD, LYD, OMR, TND), as thousands for one priced in whole units
+  (COP, CLP, PYG, VND, IDR, JPY, KRW and similar), and as no price for any other. The page is decoded in
+  the Content-Type's charset, else a `<meta>` charset in its first 1 KB, else UTF-8. `image` is `{ data: base64, mediaType: 'image/jpeg' |
   'image/png' | 'image/webp' }`, at most 5 MB. `reason` is `blocked`, `unreachable`, `timeout`,
   `not_a_page`, `too_large`, `no_product` (no name and no image) or `no_image` (the product without a
   usable photo); `product` is null when the page wasn't read. Nothing is stored or cached.
 - Both fetches (the page, then `imageUrl`) go through `_shared/guardedFetch.ts`: https on the default
   port, no credentials, no IP literal or internal name (`localhost`, `.local`, `.internal`, …), every
   A and AAAA answer public (no private, loopback, link-local, CGNAT, metadata, documentation or
-  multicast address), at most 3 redirects with each hop checked again, one 10 s deadline for DNS, hops
+  multicast address; a lookup that fails other than "no such record" refuses the host), at most 3
+  redirects with each hop checked again, one 10 s deadline for DNS, hops
   and body together, the body streamed and cut past its cap (page 2 MB, image 5 MB), `text/html` for
   the page and the declared image type matching its first bytes, `User-Agent:
   DressingRoom-LinkImport/1.0 (+https://aabv21.github.io/dressing-room-privacy/)`, no cookie.

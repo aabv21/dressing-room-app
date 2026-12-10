@@ -8,4 +8,8 @@ declare namespace Deno {
   }
 
   function resolveDns(query: string, recordType: 'A' | 'AAAA', options?: { signal?: AbortSignal }): Promise<string[]>;
+
+  namespace errors {
+    class NotFound extends Error {}
+  }
 }

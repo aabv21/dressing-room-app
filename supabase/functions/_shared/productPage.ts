@@ -22,6 +22,22 @@ const MAX_LD_NODES = 2_000;
 const PRODUCT_TYPES = new Set(['Product', 'ProductGroup', 'IndividualProduct', 'ProductModel']);
 const CURRENCY = /^[A-Z]{3}$/;
 
+// --- Bytes to text -------------------------------------------------------------------------------
+
+/** Where a page may declare its charset when the header doesn't: HTML's own limit for the prescan. */
+const SNIFF_BYTES = 1024;
+const META_CHARSET = /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i;
+
+/** The page in the header's charset, else its `<meta>` one in the first 1 KB, else UTF-8 (also for a label TextDecoder doesn't know). */
+export function decodePage(body: Uint8Array, charset: string | null): string {
+  const declared = charset ?? META_CHARSET.exec(new TextDecoder('latin1').decode(body.subarray(0, SNIFF_BYTES)))?.[1] ?? 'utf-8';
+  try {
+    return new TextDecoder(declared).decode(body);
+  } catch {
+    return new TextDecoder().decode(body);
+  }
+}
+
 // --- Text -----------------------------------------------------------------------------------------
 
 const NAMED_ENTITIES = new Map([
@@ -126,41 +142,66 @@ function amountOf(value: number): number | null {
   return Number.isFinite(value) && value > 0 && value <= PRICE_MAX ? Math.round(value * 100) / 100 : null;
 }
 
+export type AmountContext = { source: 'json_ld' | 'text'; currency: string | null };
+
+/** ISO 4217's three-decimal currencies: an ambiguous "12.345" in their text is 12.345 (stored to cents). */
+const THREE_DECIMAL = new Set(['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND']);
+/** Currencies priced in whole units in practice: an ambiguous "129.900" in their text is 129900. */
+const WHOLE_UNITS = new Set(['BIF', 'CLP', 'COP', 'DJF', 'GNF', 'IDR', 'ISK', 'JPY', 'KMF', 'KRW', 'PYG', 'RWF', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF']);
+
+/** How one separator before exactly three digits reads ("1.299"); null when nothing says. */
+function ambiguousReading(separator: string, { source, currency }: AmountContext): 'decimal' | 'grouping' | null {
+  // schema.org: a JSON-LD price uses a dot for the decimal point, never to group thousands.
+  if (source === 'json_ld') return separator === '.' ? 'decimal' : 'grouping';
+  if (currency !== null && THREE_DECIMAL.has(currency)) return 'decimal';
+  if (currency !== null && WHOLE_UNITS.has(currency)) return 'grouping';
+  return null;
+}
+
+/** Whole and fraction digits rounded half up to cents in integers, so "12.345" is 12.35, not 12.34. */
+function amountFromDigits(whole: string, fraction: string): number | null {
+  const cents = Number(whole) * 100 + Number(fraction.padEnd(2, '0').slice(0, 2)) + (Number(fraction.charAt(2) || '0') >= 5 ? 1 : 0);
+  return amountOf(cents / 100);
+}
+
 /**
- * A page's price in either decimal style, read like the app's `parsePrice`: one separator followed by
- * exactly three digits groups thousands ("129.900" is 129900, the usual COP price). A symbol or code
- * around it is ignored; zero, negatives and anything else are null rather than a wrong price.
+ * A page's price in either decimal style. Unambiguous forms read alone ("1.299,00", "49.99",
+ * "1.200.000"); one separator before exactly three digits reads by `context` (`ambiguousReading`).
+ * A symbol or code around it is ignored; a leading separator, zero, negatives and anything else are
+ * null rather than a wrong price.
  */
-export function parseAmount(value: unknown): number | null {
+export function parseAmount(value: unknown, context: AmountContext): number | null {
   if (typeof value === 'number') return amountOf(value);
   if (typeof value !== 'string') return null;
-  const compact = value.replace(/\s/g, '').replace(/^[^\d-]+/, '').replace(/[^\d]+$/, '');
+  const compact = value.replace(/\s/g, '').replace(/^[^\d.,-]+/, '').replace(/[^\d]+$/, '');
   if (!/^\d[\d.,]*$/.test(compact)) return null;
   const lastDot = compact.lastIndexOf('.');
   const lastComma = compact.lastIndexOf(',');
   let whole = compact;
-  let cents = '';
+  let fraction = '';
   if (lastDot >= 0 && lastComma >= 0) {
     const decimalAt = Math.max(lastDot, lastComma);
     const grouping = lastDot > lastComma ? ',' : '.';
     const groups = compact.slice(0, decimalAt).split(grouping);
     if (!isGrouped(groups)) return null;
     whole = groups.join('');
-    cents = compact.slice(decimalAt + 1);
+    fraction = compact.slice(decimalAt + 1);
   } else if (lastDot >= 0 || lastComma >= 0) {
-    const parts = compact.split(lastDot >= 0 ? '.' : ',');
-    const [first, second] = parts;
-    if (parts.length === 2 && first !== undefined && second !== undefined && second.length !== 3) {
+    const separator = lastDot >= 0 ? '.' : ',';
+    const parts = compact.split(separator);
+    const [first = '', second] = parts;
+    const reading = parts.length === 2 && second?.length === 3 ? ambiguousReading(separator, context) : null;
+    if (parts.length === 2 && second !== undefined && second !== '' && (second.length !== 3 || reading === 'decimal')) {
       whole = first;
-      cents = second;
-    } else if (isGrouped(parts)) {
+      fraction = second;
+    } else if (isGrouped(parts) && (parts.length > 2 || reading === 'grouping')) {
       whole = parts.join('');
     } else {
       return null;
     }
   }
-  if (!DIGITS.test(whole) || (cents !== '' && !DIGITS.test(cents))) return null;
-  return amountOf(Number(cents === '' ? whole : `${whole}.${cents}`));
+  if (!DIGITS.test(whole) || (fraction !== '' && !DIGITS.test(fraction))) return null;
+  return amountFromDigits(whole, fraction);
 }
 
 // --- The tags -------------------------------------------------------------------------------------
@@ -208,15 +249,23 @@ function readTag(html: string, start: number): Tag | 'end' | null {
   const nameMatch = /^[a-zA-Z][a-zA-Z0-9:-]*/.exec(html.slice(start, start + 32));
   if (nameMatch === null) return null;
   let quote: string | null = null;
+  // A quote opens a value only right after `=` (spaces allowed), as `readAttributes` reads it: a bare
+  // `content=Women's` holds an apostrophe, not the start of a value that would swallow the page.
+  let afterEquals = false;
   let at = start + nameMatch[0].length;
   for (; at < html.length; at += 1) {
     const char = html.charAt(at);
     if (quote !== null) {
       if (char === quote) quote = null;
-    } else if (char === '"' || char === "'") {
+    } else if (afterEquals && (char === '"' || char === "'")) {
       quote = char;
+      afterEquals = false;
     } else if (char === '>') {
       break;
+    } else if (char === '=') {
+      afterEquals = true;
+    } else if (char !== ' ' && char !== '\n' && char !== '\t' && char !== '\r' && char !== '\f') {
+      afterEquals = false;
     }
   }
   if (at >= html.length) return 'end';
@@ -303,8 +352,8 @@ function ldPrice(offers: unknown): { price: number; currency: string } | null {
     if (!isRecord(offer)) continue;
     const specification = first(offer.priceSpecification);
     const spec = isRecord(specification) ? specification : {};
-    const price = parseAmount(offer.price ?? offer.lowPrice ?? spec.price);
     const currency = currencyCode(offer.priceCurrency ?? spec.priceCurrency);
+    const price = parseAmount(offer.price ?? offer.lowPrice ?? spec.price, { source: 'json_ld', currency });
     if (price !== null && currency !== null) return { price, currency };
   }
   return null;
@@ -339,8 +388,8 @@ function fromJsonLd(blocks: readonly string[], page: URL): ProductData {
 
 function fromMeta(meta: ReadonlyMap<string, string>, page: URL): ProductData {
   const image = ['og:image:secure_url', 'og:image', 'og:image:url'].map((key) => imageUrl(meta.get(key), page)).find((url) => url !== null);
-  const price = parseAmount(meta.get('product:price:amount') ?? meta.get('og:price:amount'));
   const currency = currencyCode(meta.get('product:price:currency') ?? meta.get('og:price:currency'));
+  const price = parseAmount(meta.get('product:price:amount') ?? meta.get('og:price:amount'), { source: 'text', currency });
   return compact({
     name: capped(cleanText(meta.get('og:title')), NAME_MAX),
     imageUrl: image ?? null,

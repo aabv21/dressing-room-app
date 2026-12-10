@@ -4,7 +4,7 @@ This page follows a garment from the camera to a rated outfit, then covers the o
 paths, the data model, failures, security, scaling and costs, the reasons behind each design
 choice, and how to regenerate the diagrams.
 
-![System context: the Expo app talks only to the Supabase project through its API gateway; the Edge Functions reach Postgres and Storage with the user's token or the service role and call Anthropic, TypeSafe, Open-Meteo, Apple and Expo's push service, a garment insert starts the extraction function and a weekly cron job the summary function, Auth mails through Brevo, GitHub Actions calls the keep-alive daily, and the owner's Mac backs up the database and photos](diagrams/system-context.svg)
+![System context: the Expo app talks only to the Supabase project through its API gateway; the Edge Functions reach Postgres and Storage with the user's token or the service role and call Anthropic, TypeSafe, Open-Meteo, Apple and Expo's push service and fetch the public store pages users paste or share, a garment insert starts the extraction function and a weekly cron job the summary function, Auth mails through Brevo, GitHub Actions calls the keep-alive daily, and the owner's Mac backs up the database and photos](diagrams/system-context.svg)
 
 System context: [interactive page](diagrams/system-context.html) · [source](diagrams/system-context.json)
 
@@ -18,7 +18,7 @@ Dressing Room is a digital closet with an AI outfit rater. You photograph your c
 app then suggests an outfit each day, rates an outfit you build piece by piece, tracks what you
 wear and suggests what's missing. It speaks English and Spanish.
 
-It runs in three places:
+It runs in three places, and fetches public store pages from one of them:
 
 - **The phone.** An Expo SDK 58 app (React Native 0.88, strict TypeScript, Expo Router) for iOS
   and Android. Background removal, resizing and the upload queue run here, and so do Stats and
@@ -27,7 +27,9 @@ It runs in three places:
   Storage bucket, and fourteen Edge Functions. Every request from the app goes through the project's
   API gateway with the user's session token; the app holds no other credential.
 - **Three AI and data services,** called only from the Edge Functions: Anthropic (Claude Haiku
-  5.5), TypeSafe (its Jev judgment model) and Open-Meteo (weather and geocoding). Apple and Google
+  5.5), TypeSafe (its Jev judgment model) and Open-Meteo (weather and geocoding). One function,
+  `import-link`, also fetches the public store page a user pastes or shares, and its product photo,
+  through an SSRF guard ([`red-team.md`](red-team.md#link-import-ssrf)). Apple and Google
   only take part in sign-in, and Apple once more when an account is deleted. Auth sends its emails
   (the password-reset code) through Brevo's SMTP relay, and the functions send the opted-in push
   notices through Expo's push service, which hands them to FCM and APNs. The app itself also asks

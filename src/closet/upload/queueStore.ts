@@ -71,7 +71,7 @@ db.execSync(`
 if (tableExisted && !db.getAllSync<{ name: string }>('PRAGMA table_info(upload_queue)').some((column) => column.name === 'details')) {
   db.execSync('ALTER TABLE upload_queue ADD COLUMN details TEXT');
 }
-// NOTE: only a table created here or at v1 is stamped; a pre-v1 one (none released) lacks the CHECKs and stays at 0 for a migration.
+// NOTE: a pre-v1 table (none released) gains the column but no CHECKs and stays at version 0; upgrade: rebuild it with its CHECKs in a v3 migration; trigger: a phone reporting user_version 0.
 if (!tableExisted || db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version === 1) {
   db.execSync(`PRAGMA user_version = ${String(SCHEMA_VERSION)}`);
 }

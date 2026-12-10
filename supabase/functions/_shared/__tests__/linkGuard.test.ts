@@ -1,6 +1,8 @@
 /** @jest-environment node */
 // supabase/functions/_shared/__tests__/linkGuard.test.ts
-import { checkLink, firstLink, isPublicAddress, MAX_LINK_LENGTH, resolvesPublic, type ResolveDns } from '../linkGuard.ts';
+import { checkLink, denoResolver, firstLink, isPublicAddress, MAX_LINK_LENGTH, resolvesPublic, type ResolveDns } from '../linkGuard.ts';
+
+const { jest } = import.meta;
 
 describe('checkLink: what is refused before any network use', () => {
   test.each([
@@ -115,19 +117,24 @@ describe('resolvesPublic', () => {
   });
 
   test('one private address among public ones: private', async () => {
-    await expect(resolvesPublic('rebind.example', dns({ A: ['93.184.215.14', '127.0.0.1'] }), signal)).resolves.toBe('private');
+    await expect(resolvesPublic('rebind.example', dns({ A: ['93.184.215.14', '127.0.0.1'], AAAA: [] }), signal)).resolves.toBe('private');
   });
 
   test('a private IPv6 answer with a public IPv4 one: private', async () => {
     await expect(resolvesPublic('mixed.example', dns({ A: ['93.184.215.14'], AAAA: ['::1'] }), signal)).resolves.toBe('private');
   });
 
-  test('only an AAAA answer is enough', async () => {
-    await expect(resolvesPublic('v6.example', dns({ A: new Error('NotFound'), AAAA: ['2606:4700:10::ac42:93f3'] }), signal)).resolves.toBe('public');
+  test('only an AAAA answer is enough when there are no A records', async () => {
+    await expect(resolvesPublic('v6.example', dns({ A: [], AAAA: ['2606:4700:10::ac42:93f3'] }), signal)).resolves.toBe('public');
   });
 
-  test('no answer at all: unresolved', async () => {
-    await expect(resolvesPublic('gone.example', dns({}), signal)).resolves.toBe('unresolved');
+  test('no records at all: unresolved', async () => {
+    await expect(resolvesPublic('gone.example', dns({ A: [], AAAA: [] }), signal)).resolves.toBe('unresolved');
+  });
+
+  test('a lookup that fails (a timeout, a server error) refuses the host, even beside a public answer', async () => {
+    await expect(resolvesPublic('flaky.example', dns({ A: new Error('timed out'), AAAA: ['2606:4700:10::ac42:93f3'] }), signal)).resolves.toBe('unresolved');
+    await expect(resolvesPublic('flaky.example', dns({ A: ['93.184.215.14'], AAAA: new Error('SERVFAIL') }), signal)).resolves.toBe('unresolved');
   });
 
   test('passes the deadline signal to each lookup', async () => {
@@ -141,6 +148,29 @@ describe('resolvesPublic', () => {
   });
 });
 
+describe('denoResolver: what the runtime answers, as the guard reads it', () => {
+  class NotFound extends Error {}
+  const signal = new AbortController().signal;
+
+  test('no records of a type (NotFound) is an empty answer', async () => {
+    const resolve = denoResolver(() => Promise.reject(new NotFound('no records found')), (error) => error instanceof NotFound);
+    await expect(resolve('v6only.example', 'A', { signal })).resolves.toEqual([]);
+  });
+
+  test('any other failure stays a failure', async () => {
+    const failure = new Error('timed out');
+    const resolve = denoResolver(() => Promise.reject(failure), (error) => error instanceof NotFound);
+    await expect(resolve('slow.example', 'A', { signal })).rejects.toBe(failure);
+  });
+
+  test('answers pass through with the deadline signal', async () => {
+    const lookup = jest.fn(() => Promise.resolve(['93.184.215.14']));
+    const resolve = denoResolver(lookup, () => false);
+    await expect(resolve('shop.example', 'AAAA', { signal })).resolves.toEqual(['93.184.215.14']);
+    expect(lookup).toHaveBeenCalledWith('shop.example', 'AAAA', { signal });
+  });
+});
+
 describe('firstLink: the link in a shared text', () => {
   test.each([
     ['https://shop.example/p/1', 'https://shop.example/p/1'],
@@ -150,6 +180,16 @@ describe('firstLink: the link in a shared text', () => {
     ['Title\nhttp://old.example/p?x=1!', 'http://old.example/p?x=1'],
     ['"https://q.example/a"', 'https://q.example/a'],
     ['two https://one.example/a and https://two.example/b', 'https://one.example/a'],
+    ['Mira «https://shop.example/p/1» ahora', 'https://shop.example/p/1'],
+    ['Look “https://shop.example/p/1” now', 'https://shop.example/p/1'],
+    ['‘https://shop.example/p/1’', 'https://shop.example/p/1'],
+    ['‹https://shop.example/p/1›', 'https://shop.example/p/1'],
+    ['Me encanta https://shop.example/p/1😍🔥', 'https://shop.example/p/1'],
+    ['https://shop.example/p/1 👗', 'https://shop.example/p/1'],
+    ['https://shop.example/p/1❤️!', 'https://shop.example/p/1'],
+    ['https://shop.example/p/(1)', 'https://shop.example/p/(1)'],
+    ['(https://shop.example/p/1)', 'https://shop.example/p/1'],
+    ['see (https://shop.example/p/(1)).', 'https://shop.example/p/(1)'],
   ])('%j → %s', (text, link) => {
     expect(firstLink(text)).toBe(link);
   });

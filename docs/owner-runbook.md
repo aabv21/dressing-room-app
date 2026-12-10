@@ -271,9 +271,11 @@ init`, the OAuth clients and the store records.
   - The new app on the old schema: a link import answers 500, and a garment added from a link or a
     screenshot that carries a price, brand or name fails its commit with `42501` (no insert grant on
     those columns), retries 8 times and shows as failed; "Retry" works once step 1 is done.
-  - An older app (or an EAS Update on the old APK, which can't carry the native part) on the new
-    schema and function works as before: it never calls `import-link`, and without the module a share
-    to the app isn't offered at all.
+  - An older app on the new schema and function works as before: it never calls `import-link`, and
+    without the module a share to the app isn't offered at all.
+  - The 8a APK changes the native fingerprint, so once 8a merges, every later `eas update` reaches only
+    phones with the 8a APK; a phone still on an older APK keeps its last update until the new APK is
+    installed.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -408,6 +410,12 @@ project:
   in that doc's results and the README's status line.
 - **Pending.** The Spanish category and color names in the app (Closet chips, review, garment
   detail); fix any that read oddly in `src/i18n/es.ts`.
+- **Pending (after the wave 8a APK).** The share sheet on Android: share a product link from a
+  browser and a photo from the gallery to Dressing Room, each with the app open and with it closed
+  (the link fills "Add from a store link" and waits for "Find it"; the photo opens its preview and
+  waits for "Add to closet"). Then a share made with the app closed, Home, `adb shell am kill
+  com.aabv21.dressingroom`, and reopen from Recents and from the launcher: neither may show that share
+  again or spend a store-link use.
 - **Pending.** The cache cleanup job: `select status, return_message from cron.job_run_details
   where jobid = (select jobid from cron.job where jobname = 'prune-expired-caches') order by
   start_time desc limit 1;` shows `succeeded`.

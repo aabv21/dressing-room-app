@@ -25,7 +25,10 @@ export type FetchFailure = 'blocked' | 'unreachable' | 'timeout' | 'wrong_type' 
 
 export type GuardedDeps = { fetch: typeof fetch; resolveDns: ResolveDns };
 
-export type GuardedResult = { ok: true; body: Uint8Array; type: string; finalUrl: URL } | { ok: false; failure: FetchFailure };
+/** `charset`: the Content-Type's, lowercased, or null when it names none. */
+export type GuardedResult =
+  | { ok: true; body: Uint8Array; type: string; charset: string | null; finalUrl: URL }
+  | { ok: false; failure: FetchFailure };
 
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
@@ -34,6 +37,11 @@ const fail = (failure: FetchFailure): GuardedResult => ({ ok: false, failure });
 function mediaType(header: string | null): string | null {
   const type = header?.split(';')[0]?.trim().toLowerCase();
   return type === undefined || type === '' ? null : type;
+}
+
+function charsetOf(header: string | null): string | null {
+  const match = /;\s*charset\s*=\s*"?([^";\s]+)/i.exec(header ?? '');
+  return match?.[1]?.toLowerCase() ?? null;
 }
 
 async function discard(response: Response): Promise<void> {
@@ -129,7 +137,7 @@ export async function guardedFetch(start: URL, limits: FetchLimits, deps: Guarde
       }
       const body = await readCapped(response, limits.maxBytes, signal);
       if (body === 'too_large' || body === 'timeout') return fail(body);
-      return { ok: true, body, type, finalUrl: url };
+      return { ok: true, body, type, charset: charsetOf(response.headers.get('content-type')), finalUrl: url };
     }
   } catch {
     // A refused connection, a TLS or DNS failure, or the deadline aborting the request.

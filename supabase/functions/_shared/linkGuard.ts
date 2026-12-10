@@ -5,8 +5,17 @@ export const MAX_LINK_LENGTH = 2048;
 
 export type LinkRefusal = 'invalid' | 'not_https' | 'port' | 'credentials' | 'ip_literal' | 'internal_name';
 
-/** `Deno.resolveDns`'s shape for the two record types used; rejects when there is no answer. */
+/** A lookup of the two record types used: `[]` when the name has none of that type; rejects when the lookup fails. */
 export type ResolveDns = (host: string, type: 'A' | 'AAAA', options: { signal: AbortSignal }) => Promise<string[]>;
+
+/** `Deno.resolveDns` as a `ResolveDns`: its `NotFound` (no records of that type) is an empty answer; any other failure stays one. */
+export function denoResolver(lookup: ResolveDns, isNotFound: (error: unknown) => boolean): ResolveDns {
+  return (host, type, options) =>
+    lookup(host, type, options).catch((error: unknown) => {
+      if (isNotFound(error)) return [];
+      throw error;
+    });
+}
 
 const DOTTED_IPV4 = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
 
@@ -116,20 +125,33 @@ export function isPublicAddress(address: string): boolean {
 
 /**
  * Every A and AAAA answer must be public: one private address among public ones (a rebinding setup)
- * refuses the host. `unresolved` when neither lookup answers (a missing name, or the deadline).
+ * refuses the host. `unresolved` when either lookup fails (it may have hidden a private answer, so the
+ * other's public one isn't trusted) or neither has a record.
  */
 export async function resolvesPublic(host: string, resolveDns: ResolveDns, signal: AbortSignal): Promise<'public' | 'private' | 'unresolved'> {
   const answers = await Promise.allSettled([resolveDns(host, 'A', { signal }), resolveDns(host, 'AAAA', { signal })]);
+  if (answers.some((answer) => answer.status === 'rejected')) return 'unresolved';
   const addresses = answers.flatMap((answer) => (answer.status === 'fulfilled' ? answer.value : []));
   if (addresses.length === 0) return 'unresolved';
   return addresses.every(isPublicAddress) ? 'public' : 'private';
 }
 
-const LINK = /https?:\/\/[^\s<>"'()[\]{}]+/i;
-const TRAILING_PUNCTUATION = /[.,;:!?…]+$/;
+// Quotes (ASCII, curly and guillemets), angle brackets and braces can't be in a shared link; parentheses
+// can (a product path), so they're balanced afterwards.
+const LINK = /https?:\/\/[^\s<>"'«»“”‘’‹›{}[\]]+/iu;
+/** What can end a sentence but not a link: punctuation, emoji (with their modifiers and joiners) and symbols. */
+const TRAILING = /[.,;:!?…\p{Extended_Pictographic}\p{Emoji_Modifier}\p{So}‍️⃣]$/u;
 
-/** The first web link in a shared text ("Look at this! https://…."), without the sentence's punctuation. */
+/** The first web link in a shared text ("Look at this! https://…."), without the sentence's punctuation or emoji. */
 export function firstLink(text: string): string | null {
   const match = LINK.exec(text);
-  return match === null ? null : match[0].replace(TRAILING_PUNCTUATION, '');
+  if (match === null) return null;
+  let link = match[0];
+  for (;;) {
+    const opened = link.split('(').length;
+    const closed = link.split(')').length;
+    if (TRAILING.test(link)) link = Array.from(link).slice(0, -1).join('');
+    else if (link.endsWith(')') && closed > opened) link = link.slice(0, -1);
+    else return link;
+  }
 }
