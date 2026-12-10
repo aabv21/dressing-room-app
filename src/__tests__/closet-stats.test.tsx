@@ -279,11 +279,17 @@ describe('stats', () => {
     expect(header).toHaveStyle({ flexWrap: 'wrap' });
   });
 
-  test('an unused row keeps its label and buttons on one line at the default text size', async () => {
+  test('at the default text size the three buttons sit under the label, which keeps the row\'s width', async () => {
     await openStats();
     const row = screen.getByTestId(`unused-row-${OLD_COAT}`);
-    expect(row).toHaveStyle({ flexDirection: 'row' });
+    expect(row).toHaveStyle({ flexDirection: 'column' });
+    expect(within(row).getByText('Coat · Green')).toHaveStyle({ flex: 1 });
     expect(within(row).getByText('Coat · Green')).toHaveProp('numberOfLines', 1);
+    const minis = screen.getByTestId(`unused-minis-${OLD_COAT}`);
+    expect(minis).toHaveStyle({ flexDirection: 'row', flexWrap: 'wrap' });
+    expect(within(minis).getAllByRole('button')).toHaveLength(3);
+    expect(within(minis).queryByText('Coat · Green')).toBeNull();
+    expect(screen.getByTestId(`donated-minis-${DONATED_TEE}`)).toHaveStyle({ flexWrap: 'wrap' });
   });
 
   test('at the largest text sizes an unused row puts its label on its own line, with the buttons wrapping under it', async () => {

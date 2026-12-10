@@ -15,16 +15,10 @@ import { LinkText } from '../ui/LinkText';
 import { MiniButton } from '../ui/MiniButton';
 import { Screen, ScreenTitle, useScreenContentInsets } from '../ui/Screen';
 import { colors, fontSizes, radii, spacing } from '../ui/theme';
-import { useWishlist, type Wishlist, type WishlistProblem } from '../wishlist/useWishlist';
+import { useWishlist, type Wishlist } from '../wishlist/useWishlist';
 import type { WishlistItem } from '../wishlist/wishlistRepository';
 
 const THUMB_SIZE = 64;
-
-function problemText(problem: WishlistProblem, t: ReturnType<typeof useI18n>['t']): string {
-  if (problem.action === 'buy') return t('wishlist.error.download');
-  if (problem.action === 'remove') return t(`wishlist.error.${problem.error}`);
-  return problem.error === 'over_quota' || problem.error === 'network' ? t(`buyCheck.error.${problem.error}`) : t('buyCheck.error.unknown');
-}
 
 function ItemCard({ item, list }: { item: WishlistItem; list: Wishlist }): React.JSX.Element {
   const { t, locale } = useI18n();
@@ -66,6 +60,7 @@ function ItemCard({ item, list }: { item: WishlistItem; list: Wishlist }): React
         {list.busy === item.id ? <ActivityIndicator color={colors.accent} /> : null}
       </View>
       {bought && list.busy !== item.id ? <ActionNotice tone="error">{t('wishlist.error.removeAfterAdd')}</ActionNotice> : null}
+      {list.problem?.itemId === item.id && !bought ? <ActionNotice tone="error">{list.problem.text}</ActionNotice> : null}
       <View style={styles.actions}>
         {bought ? null : (
           <>
@@ -91,7 +86,7 @@ export default function WishlistScreen(): React.JSX.Element {
   else {
     empty = (
       <View>
-        <Text style={styles.muted} accessibilityRole="alert">
+        <Text style={styles.muted} accessibilityRole="alert" accessibilityLiveRegion="polite">
           {t('wishlist.error.load')}
         </Text>
         <LinkText role="button" onPress={list.reload} style={styles.link}>
@@ -118,12 +113,16 @@ export default function WishlistScreen(): React.JSX.Element {
             />
             <ScreenTitle title={t('wishlist.title')} />
             <QuotaLine kind="buy_check" />
-            {list.added ? <ActionNotice tone="queued">{t('wishlist.addedNotice')}</ActionNotice> : null}
-            {list.problem === null ? null : <ActionNotice tone="error">{problemText(list.problem, t)}</ActionNotice>}
           </View>
         }
         ListEmptyComponent={empty}
       />
+      {/* Under the list, not in it: the piece it's about has no card left, and the header may be scrolled away. */}
+      {list.message === null ? null : (
+        <View style={[styles.message, { paddingBottom: insets.bottom }]} testID="wishlist-message">
+          <ActionNotice tone={list.message.tone}>{list.message.text}</ActionNotice>
+        </View>
+      )}
     </Screen>
   );
 }
@@ -136,6 +135,10 @@ const styles = StyleSheet.create({
   header: {
     gap: spacing.sm,
     alignItems: 'flex-start',
+  },
+  message: {
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
   },
   card: {
     gap: spacing.sm,

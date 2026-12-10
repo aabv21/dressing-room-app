@@ -1,4 +1,4 @@
-// Review's duplicate note (docs/app.md#the-closet-srccloset): `buy-check`'s own rule, run on the closet already loaded.
+// Review's duplicate note (docs/app.md#the-closet-srccloset): `buy-check`'s rule, strict, on the closet already loaded.
 import { findDuplicates } from '../../supabase/functions/_shared/duplicates.ts';
 import type { Garment } from './garmentRepository';
 
@@ -8,10 +8,18 @@ function addedBefore(a: Garment, b: Garment): boolean {
   return difference < 0 || (difference === 0 && a.id < b.id);
 }
 
-/** The closest piece added before `garment` that it likely repeats; null until its attributes are read. */
+/**
+ * Confirmed before `garment` was read (an unreviewed row's `updated_at`), so its own card couldn't name
+ * `garment`. Confirmed later, it did, and a second note would ask about the same pair again.
+ */
+function confirmedBeforeRead(other: Garment, garment: Garment): boolean {
+  return other.reviewed_at !== null && Date.parse(other.reviewed_at) <= Date.parse(garment.updated_at);
+}
+
+/** The closest piece already there that `garment` likely repeats; null until its attributes are read. */
 export function duplicateOf(garment: Garment, garments: readonly Garment[]): Garment | null {
   if (garment.extraction_status !== 'done') return null;
-  const earlier = garments.filter((other) => addedBefore(other, garment));
-  const [closest] = findDuplicates(garment, earlier);
-  return earlier.find(({ id }) => id === closest) ?? null;
+  const owned = garments.filter((other) => other.id !== garment.id && (addedBefore(other, garment) || confirmedBeforeRead(other, garment)));
+  const [closest] = findDuplicates(garment, owned, { strict: true });
+  return owned.find(({ id }) => id === closest) ?? null;
 }

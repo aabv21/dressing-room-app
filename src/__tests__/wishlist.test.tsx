@@ -1,8 +1,8 @@
 // The wishlist: the saved checks, checking one again, turning one into a garment and removing one.
 // Rendered directly with the repository, the check, the download and the upload queue mocked.
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
-import { Alert, type AlertButton } from 'react-native';
+import { AccessibilityInfo, Alert, type AlertButton } from 'react-native';
 
 import WishlistScreen from '../app/wishlist';
 import { recheckWishlistItem } from '../buyCheck/buyCheckClient';
@@ -13,8 +13,9 @@ import { forgetQuota } from '../quota/quotaStore';
 import { resetAuth } from '../test/authMock';
 import { wishlistItem } from '../test/wishlistFixture';
 import { detailsFromWishlist } from '../wishlist/boughtDetails';
+import { sweepPendingSaves } from '../wishlist/pendingSaves';
 import { downloadWishlistPhoto } from '../wishlist/wishlistPhoto';
-import { listWishlist, removeWishlistItem } from '../wishlist/wishlistRepository';
+import { isSaved, listWishlist, removeWishlistItem } from '../wishlist/wishlistRepository';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
 jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
@@ -27,8 +28,10 @@ jest.mock('../lib/localDate', () => ({ localDate: () => '2026-12-10' }));
 jest.mock('../closet/upload/preparePhoto', () => ({ deletePhoto: jest.fn() }));
 jest.mock('../closet/garmentRepository', () => ({ signedPhotoUrls: jest.fn(() => Promise.resolve(new Map())) }));
 jest.mock('../buyCheck/buyCheckClient', () => ({ recheckWishlistItem: jest.fn() }));
+jest.mock('../wishlist/pendingSaves', () => ({ sweepPendingSaves: jest.fn(() => Promise.resolve()) }));
 jest.mock('../wishlist/wishlistPhoto', () => ({ downloadWishlistPhoto: jest.fn() }));
 jest.mock('../wishlist/wishlistRepository', () => ({
+  isSaved: jest.fn(),
   listWishlist: jest.fn(),
   removeWishlistItem: jest.fn(),
   wishlistPhotoPath: (userId: string, id: string, variant: string) => `${userId}/wishlist/${id}/${variant}.webp`,
@@ -38,6 +41,9 @@ jest.mock('../closet/UploadQueueProvider', () => ({ useUploadQueue: () => ({ enq
 
 const JEANS = wishlistItem({ price: 49.99, currency: 'USD', brand: 'Acme', note: 'Wait for the sale' });
 const PHOTO = 'file:///cache/wishlist-item-1.webp';
+const SHIRT = wishlistItem({ id: 'item-2', category: 'shirt', colors: ['white'] });
+const GONE = 'Jeans · Navy is no longer in your wishlist: it was removed on another device.';
+let announced: jest.SpiedFunction<typeof AccessibilityInfo.announceForAccessibility>;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -48,6 +54,7 @@ beforeEach(() => {
   jest.mocked(removeWishlistItem).mockResolvedValue({ ok: true });
   jest.mocked(downloadWishlistPhoto).mockResolvedValue(PHOTO);
   mockEnqueue.mockReturnValue(1);
+  announced = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
 });
 
 async function open(): Promise<void> {
@@ -65,6 +72,22 @@ test('lists each saved piece with its result, price, note and when it was checke
   expect(screen.getByText('$49.99')).toBeOnTheScreen();
   expect(screen.getByText('Wait for the sale')).toBeOnTheScreen();
   expect(screen.getByText('Checked Dec 1')).toBeOnTheScreen();
+});
+
+test('opening it settles the photos of saves that ended unknown', async () => {
+  await open();
+  expect(sweepPendingSaves).toHaveBeenCalledWith('user-1');
+});
+
+test('an error shows on its own item’s card, wherever the list is scrolled', async () => {
+  jest.mocked(listWishlist).mockResolvedValue([JEANS, SHIRT]);
+  jest.mocked(recheckWishlistItem).mockResolvedValue({ ok: false, error: 'network' });
+  await open();
+  await press('Check again, Shirt · White');
+  const message = "Couldn't reach the AI. Check your internet and try again.";
+  expect(within(screen.getByTestId('wishlist-item-2')).getByText(message)).toBeOnTheScreen();
+  expect(screen.getAllByText(message)).toHaveLength(1);
+  expect(announced).toHaveBeenCalledWith(message);
 });
 
 test('an empty list says how to fill it', async () => {
@@ -92,6 +115,7 @@ describe('Check again', () => {
     expect(recheckWishlistItem).toHaveBeenCalledWith({ id: 'item-1', date: '2026-12-10', language: 'en' });
     expect(await screen.findByText('Worth buying')).toBeOnTheScreen();
     expect(screen.getByText('14 new outfits')).toBeOnTheScreen();
+    expect(announced).toHaveBeenCalledWith('Worth buying. 14 new outfits');
   });
 
   test('over the daily checks keeps the old result and says so', async () => {
@@ -107,6 +131,8 @@ describe('Check again', () => {
     await open();
     await press('Check again, Jeans · Navy');
     expect(screen.queryByText('Jeans · Navy')).toBeNull();
+    expect(screen.getByText(GONE)).toBeOnTheScreen();
+    expect(announced).toHaveBeenCalledWith(GONE);
   });
 });
 
@@ -117,7 +143,9 @@ describe('I bought it', () => {
     expect(mockEnqueue).toHaveBeenCalledWith([PHOTO], detailsFromWishlist(JEANS));
     expect(removeWishlistItem).toHaveBeenCalledWith('user-1', 'item-1');
     expect(deletePhoto).toHaveBeenCalledWith(PHOTO);
-    expect(await screen.findByText("Added: it's on its way to your closet.")).toBeOnTheScreen();
+    // Its card is gone, so the note is pinned under the list, not in its header.
+    expect(within(screen.getByTestId('wishlist-message')).getByText("Added: it's on its way to your closet.")).toBeOnTheScreen();
+    expect(announced).toHaveBeenCalledWith("Added: it's on its way to your closet.");
     expect(screen.queryByText('Jeans · Navy')).toBeNull();
   });
 
@@ -139,6 +167,24 @@ describe('I bought it', () => {
     expect(await screen.findByText("Couldn't get its photo. Check your internet and try again.")).toBeOnTheScreen();
     expect(mockEnqueue).not.toHaveBeenCalled();
     expect(removeWishlistItem).not.toHaveBeenCalled();
+  });
+
+  test('on a piece another phone removed, it leaves the list and says why', async () => {
+    jest.mocked(downloadWishlistPhoto).mockResolvedValue(null);
+    jest.mocked(isSaved).mockResolvedValue(false);
+    await open();
+    await press('I bought it, Jeans · Navy');
+    expect(screen.queryByText('Jeans · Navy')).toBeNull();
+    expect(within(screen.getByTestId('wishlist-message')).getByText(GONE)).toBeOnTheScreen();
+    expect(mockEnqueue).not.toHaveBeenCalled();
+  });
+
+  test.each([true, null])('with no photo to sign but the item there, or unknown (%p), the item stays', async (saved) => {
+    jest.mocked(downloadWishlistPhoto).mockResolvedValue(null);
+    jest.mocked(isSaved).mockResolvedValue(saved);
+    await open();
+    await press('I bought it, Jeans · Navy');
+    expect(within(screen.getByTestId('wishlist-item-1')).getByText(/Couldn't get its photo/)).toBeOnTheScreen();
   });
 
   test('a photo the queue couldn’t take keeps the item', async () => {

@@ -85,8 +85,8 @@ create policy "wishlist_items_delete_own" on public.wishlist_items
 
 revoke all on public.wishlist_items from anon;
 
--- The save writes the item; only a new check rewrites it afterwards (no edit screen), and the
--- server's clock stamps checked_at and the row's times.
+-- The save writes the item, and its retry may find the row already there with older values; a new
+-- check rewrites only the result. The server's clock stamps checked_at and the row's times.
 revoke insert, update, truncate, trigger, references on public.wishlist_items from authenticated;
 
 grant insert (
@@ -94,7 +94,7 @@ grant insert (
   price, currency, brand, note, verdict, duplicate_ids, new_outfits
 ) on public.wishlist_items to authenticated;
 
-grant update (verdict, duplicate_ids, new_outfits, checked_at) on public.wishlist_items to authenticated;
+grant update (price, currency, brand, note, verdict, duplicate_ids, new_outfits, checked_at) on public.wishlist_items to authenticated;
 
 create trigger wishlist_items_set_updated_at
   before update on public.wishlist_items

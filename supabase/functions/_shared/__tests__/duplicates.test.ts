@@ -87,3 +87,26 @@ describe('findDuplicates', () => {
     expect(findDuplicates({ category: 't_shirt', colors: ['white'], pattern: null, formality: null }, [row])).toEqual(['row-1']);
   });
 });
+
+describe('findDuplicates, strict (the note on a new upload)', () => {
+  const strict = { strict: true };
+  const tee = (extra: Partial<DuplicateCandidate>): DuplicateCandidate => ({
+    id: 'owned', category: 't_shirt', colors: ['white'], pattern: 'solid', formality: 2, status: 'available', ...extra,
+  });
+
+  it('also needs the same material and fit when both pieces have them', () => {
+    expect(findDuplicates(item(), [tee({ material: 'cotton', fit: 'regular' })], strict)).toEqual(['owned']);
+    expect(findDuplicates(item(), [tee({ material: 'linen', fit: 'regular' })], strict)).toEqual([]);
+    expect(findDuplicates(item(), [tee({ material: 'cotton', fit: 'oversized' })], strict)).toEqual([]);
+  });
+
+  it('a missing value on either side rules nothing out', () => {
+    expect(findDuplicates(item(), [tee({ material: null, fit: null })], strict)).toEqual(['owned']);
+    expect(findDuplicates(item(), [tee({})], strict)).toEqual(['owned']);
+    expect(findDuplicates(item({ material: null, fit: null }), [tee({ material: 'linen', fit: 'loose' })], strict)).toEqual(['owned']);
+  });
+
+  it('the buy check stays broad: another fabric or fit still counts', () => {
+    expect(findDuplicates(item(), [tee({ material: 'linen', fit: 'oversized' })])).toEqual(['owned']);
+  });
+});

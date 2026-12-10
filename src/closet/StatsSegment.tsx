@@ -158,11 +158,10 @@ function PieceRow({
   children: React.ReactNode;
 }): React.JSX.Element {
   const { t } = useI18n();
-  // At the largest text sizes the label gets its own line and the buttons wrap under it, so none
-  // of them is pushed off the card.
+  // The buttons always go under the label: beside it, three of them leave it no width on a 360 pt phone.
   const largeText = useLargeText();
   const head = (
-    <>
+    <View style={styles.unusedHead}>
       <View style={styles.thumb}>
         {thumbUri === undefined ? null : (
           <Image
@@ -176,12 +175,12 @@ function PieceRow({
       <Text style={styles.unusedLabel} {...(largeText ? {} : { numberOfLines: 1 })}>
         {pieceLabel(garment, t)}
       </Text>
-    </>
+    </View>
   );
   return (
-    <View style={largeText ? styles.unusedRowStacked : styles.unusedRow} testID={`${kind}-row-${garment.id}`}>
-      {largeText ? <View style={styles.unusedHead}>{head}</View> : head}
-      <View style={[styles.minis, largeText ? styles.minisWrap : null]} testID={`${kind}-minis-${garment.id}`}>
+    <View style={styles.unusedRow} testID={`${kind}-row-${garment.id}`}>
+      {head}
+      <View style={styles.minis} testID={`${kind}-minis-${garment.id}`}>
         {children}
       </View>
     </View>
@@ -848,12 +847,6 @@ const styles = StyleSheet.create({
     color: colors.ink,
   },
   unusedRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: layout.minHitTarget,
-  },
-  unusedRowStacked: {
     flexDirection: 'column',
     gap: spacing.sm,
     paddingVertical: spacing.xs,
@@ -884,9 +877,7 @@ const styles = StyleSheet.create({
   minis: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs + 2,
-  },
-  minisWrap: {
+    columnGap: spacing.xs + 2,
     flexWrap: 'wrap',
     rowGap: spacing.sm,
   },

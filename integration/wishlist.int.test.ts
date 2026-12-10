@@ -89,6 +89,11 @@ test('the owner saves an item with its photos, and another user reaches neither'
     expect(await saveWishlistItemBytes(owner.id, itemId, input, { full: photo, thumb: photo }, owner.client)).toEqual({ ok: true });
   }
   expect((await listWishlist(owner.client)).map(({ id }) => id)).toEqual([itemId]);
+  // Edited before retrying: the earlier row takes the new values.
+  const edited = { ...input, price: 99900, note: 'Seen on sale' };
+  expect(await saveWishlistItemBytes(owner.id, itemId, edited, { full: photo, thumb: photo }, owner.client)).toEqual({ ok: true });
+  expect(await listWishlist(owner.client)).toEqual([expect.objectContaining({ id: itemId, price: 99900, note: 'Seen on sale' })]);
+  expect(await saveWishlistItemBytes(owner.id, itemId, input, { full: photo, thumb: photo }, owner.client)).toEqual({ ok: true });
 
   expect((await other.client.from('wishlist_items').select('id').eq('id', itemId)).data).toEqual([]);
   expect((await other.client.storage.from('garments').download(photoPath('full'))).error).not.toBeNull();

@@ -38,30 +38,43 @@ const BASIC_FIELDS: readonly GarmentField[] = ['category', 'colors', 'seasons', 
 const DETAIL_FIELDS: readonly GarmentField[] = GARMENT_FIELDS.filter((field) => !BASIC_FIELDS.includes(field));
 
 /** Never deletes by itself: "Delete this one" asks first, and takes only the new upload. */
-function DuplicateNote({ garment, original, onKeep }: { garment: Garment; original: Garment; onKeep: () => void }): React.JSX.Element {
+function DuplicateNote({
+  garment,
+  original,
+  busy,
+  onDeleting,
+  onKeep,
+}: {
+  garment: Garment;
+  original: Garment;
+  /** The card is being confirmed or deleted, or the batch is running. */
+  busy: boolean;
+  onDeleting: (deleting: boolean) => void;
+  onKeep: () => void;
+}): React.JSX.Element {
   const { t } = useI18n();
   const { removeLocal } = useCloset();
-  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<RequestError | null>(null);
   const remove = async (): Promise<void> => {
-    setDeleting(true);
+    onDeleting(true);
     setError(null);
     const result = await deleteGarment(garment.user_id, garment.id);
     if (result.ok) {
       removeLocal(garment.id);
       return;
     }
-    setDeleting(false);
+    onDeleting(false);
     setError(result.error);
+    announceForAccessibility(t(`garment.deleteError.${result.error}`));
   };
   return (
     <View style={styles.doubt}>
       <Text style={styles.doubtText}>{t('review.duplicate', { piece: pieceLabel(original, t) })}</Text>
-      <SheetChoice label={t('review.duplicate.keep')} tone="plain" disabled={deleting} onPress={onKeep} />
+      <SheetChoice label={t('review.duplicate.keep')} tone="plain" disabled={busy} onPress={onKeep} />
       <SheetChoice
         label={t('review.duplicate.delete')}
         tone="quiet"
-        disabled={deleting}
+        disabled={busy}
         onPress={() => {
           Alert.alert(t('garment.delete.title'), t('garment.delete.message'), [
             { text: t('garment.delete.cancel'), style: 'cancel' },
@@ -70,7 +83,7 @@ function DuplicateNote({ garment, original, onKeep }: { garment: Garment; origin
         }}
       />
       {error === null ? null : (
-        <Text style={styles.error} accessibilityRole="alert">
+        <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
           {t(`garment.deleteError.${error}`)}
         </Text>
       )}
@@ -103,6 +116,9 @@ function ReviewCard(props: {
   const [editing, setEditing] = useState<ReadonlySet<GarmentField>>(() => new Set());
   const [error, setError] = useState<RequestError | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  // One decision at a time: a piece being deleted can't be confirmed, and the other way round.
+  const busy = saving || deleting || batch?.running === true;
 
   const confirm = useCallback(async () => {
     setSaving(true);
@@ -171,8 +187,8 @@ function ReviewCard(props: {
             {batch.count >= 2 ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityState={{ disabled: batch.running || saving }}
-                disabled={batch.running || saving}
+                accessibilityState={{ disabled: busy }}
+                disabled={busy}
                 onPress={batch.onPress}
                 style={({ pressed }) => [styles.batchButton, pressed || batch.running ? styles.batchButtonDim : null]}
               >
@@ -193,6 +209,8 @@ function ReviewCard(props: {
           <DuplicateNote
             garment={garment}
             original={original}
+            busy={busy}
+            onDeleting={setDeleting}
             onKeep={() => {
               onKeep(garment.id);
             }}
@@ -228,12 +246,12 @@ function ReviewCard(props: {
                 </Text>
               ),
             })}
-        secondary={{ label: t('review.skip'), tone: 'ghost', onPress: onSkip, disabled: saving || batch?.running === true }}
+        secondary={{ label: t('review.skip'), tone: 'ghost', onPress: onSkip, disabled: busy }}
         primary={{
           label: t('review.confirm'),
           tone: 'commit',
           icon: Check,
-          disabled: saving || batch?.running === true || values.category === null,
+          disabled: busy || values.category === null,
           onPress: () => {
             void confirm();
           },

@@ -68,13 +68,20 @@ export function buildResaleRequest(piece: ResalePiece, language: Language): Reco
   };
 }
 
-const MONEY = /[$€£¥]|\b(?:USD|COP|MXN|EUR|ARS|CLP|PEN|BRL|VES|UYU)\b/i;
+// Plain classes, not `\p{L}`: the app loads this file too, on Hermes. `\b` alone would end "mil" inside "milímetros".
+/** Only capitals next to a number: "te ves" and "pen" are words. */
+const CODED_AMOUNT =
+  /\b(?:USD|COP|MXN|EUR|ARS|CLP|PEN|BRL|VES|UYU)\s*\d|\d\s*(?:USD|COP|MXN|EUR|ARS|CLP|PEN|BRL|VES|UYU)(?![A-Za-zÀ-ÿ])/;
+/** "80 mil", "45 soles", "mil pesos", "S/ 45". */
+const SPOKEN_AMOUNT =
+  /\d\s*mil(?![a-zà-ÿ])|(?:\d|\bmil)\s*(?:pesos?|soles|reales|reais|bol[ií]vares|d[oó]lares|dollars?|euros?)(?![a-zà-ÿ])|\bS\/\.?\s*\d/i;
 /** This many digits in one line is a phone number or an amount, never a description. */
 const MAX_DIGITS = 6;
 
 const clean = (text: string): string => plainText(text.replace(/\S+@\S+/g, ' ').replace(/^\s*[-•]\s+/, ''));
 
-const namesPriceOrPhone = (text: string): boolean => MONEY.test(text) || text.replace(/\D/g, '').length > MAX_DIGITS;
+const namesPriceOrPhone = (text: string): boolean =>
+  /[$€£¥]/.test(text) || CODED_AMOUNT.test(text) || SPOKEN_AMOUNT.test(text) || text.replace(/\D/g, '').length > MAX_DIGITS;
 
 /** `text` within `max` code points, cut at a word. */
 function cutAtWord(text: string, max: number): string {

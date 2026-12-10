@@ -12,7 +12,9 @@ import { useUploadQueue } from '../closet/UploadQueueProvider';
 import { useI18n } from '../i18n';
 import { localDate } from '../lib/localDate';
 import type { AiError } from '../outfits/aiClient';
-import { saveWishlistItem, type SaveError, type WishlistExtras } from '../wishlist/wishlistRepository';
+import { announceForAccessibility } from '../ui/a11y';
+import { saveToWishlist } from '../wishlist/pendingSaves';
+import type { SaveError, WishlistExtras } from '../wishlist/wishlistRepository';
 import { checkPurchase, type BuyCheckResponse } from './buyCheckClient';
 
 export type PhotoSource = 'camera' | 'gallery';
@@ -138,6 +140,14 @@ export function useBuyCheck(): {
     if (enqueue([current.uri]) > 0) setState({ ...state, added: true });
   }, [enqueue, state]);
 
+  const endSave = useCallback(
+    (error: SaveError | 'photo' | null) => {
+      setSaving(error === null ? { step: 'saved' } : { step: 'failed', error });
+      announceForAccessibility(error === null ? t('buyCheck.saved') : t(`wishlist.error.${error}`));
+    },
+    [t],
+  );
+
   const save = useCallback(
     (extras: WishlistExtras) =>
       run(async () => {
@@ -146,7 +156,7 @@ export function useBuyCheck(): {
         const { item, verdict, newOutfits, duplicates } = state.result;
         const attributes = savedAttributesFrom(item);
         if (attributes === null) {
-          setSaving({ step: 'failed', error: 'unknown' });
+          endSave('unknown');
           return;
         }
         setSaving({ step: 'saving' });
@@ -154,17 +164,17 @@ export function useBuyCheck(): {
         try {
           files = await prepareWishlistPhoto(current.uri);
         } catch {
-          setSaving({ step: 'failed', error: 'photo' });
+          endSave('photo');
           return;
         }
         itemId.current ??= Crypto.randomUUID();
         const input = { attributes, verdict, newOutfits, duplicateIds: duplicates.map(({ id }) => id), ...extras };
-        const outcome = await saveWishlistItem(userId, itemId.current, input, files);
+        const outcome = await saveToWishlist(userId, itemId.current, input, files);
         deletePhoto(files.fullUri);
         deletePhoto(files.thumbUri);
-        setSaving(outcome.ok ? { step: 'saved' } : { step: 'failed', error: outcome.error });
+        endSave(outcome.ok ? null : outcome.error);
       }),
-    [run, state, userId],
+    [run, state, userId, endSave],
   );
 
   const reset = useCallback(() => {

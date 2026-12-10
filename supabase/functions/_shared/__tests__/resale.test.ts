@@ -115,4 +115,43 @@ describe('parseDraft', () => {
     expect(parseDraft(answer({ title: 'Navy jeans', lines: ['Yours for $20.', LINES[0]] }))).toBeNull();
     expect(parseDraft(answer({ title: 'Navy jeans $20', lines: LINES }))).toBeNull();
   });
+
+  test.each([
+    'Te la dejo en 50.000 pesos.',
+    'Sale a 80 mil.',
+    'Sale a 80mil.',
+    'Por ochenta mil pesos.',
+    'Pide S/ 45.',
+    'Pide S/.45.',
+    'Va por 45 soles.',
+    'Va por 200 bolívares.',
+    'Va por 30 dólares.',
+    'Por R$ 45,00.',
+    'Por 1.299,90 reais.',
+    'Por 120 reales.',
+    'Yours for 20 dollars.',
+    'Only 15 euros.',
+    'COP 50.000 negociable.',
+    'Asking 20 USD.',
+  ])('drops a line that names a price: %s', (line) => {
+    expect(parseDraft(answer({ title: 'Navy jeans', lines: [line, ...LINES] }))?.lines).toEqual(LINES);
+  });
+
+  test.each([
+    'Con ella te ves elegante en la oficina.',
+    'Talla 38, 2 bolsillos.',
+    'Costura de 2 milímetros y 4 botones.',
+    'Ideal para días de sol, algodón 100 %.',
+    'Tejido suave de mil usos.',
+    'Combina com 3 cores reais e neutras.',
+    'Has a pen pocket and a cop-style collar.',
+    'Pairs with 2 of your favorite looks.',
+  ])('keeps an ordinary line: %s', (line) => {
+    expect(parseDraft(answer({ title: 'Navy jeans', lines: [line, ...LINES] }))?.lines[0]).toBe(line);
+  });
+
+  test('refuses a title that names a price, and keeps one that only reads like a currency code', () => {
+    expect(parseDraft(answer({ title: 'Camisa azul a 80 mil', lines: LINES }))).toBeNull();
+    expect(parseDraft(answer({ title: 'Con esta camisa te ves bien', lines: LINES }))?.title).toBe('Con esta camisa te ves bien');
+  });
 });

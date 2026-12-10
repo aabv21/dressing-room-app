@@ -17,6 +17,7 @@ import { sellLinksFor } from '../../outfits/storeLinks';
 import { QuotaLine } from '../../quota/QuotaLine';
 import { resalePriceRange } from '../../resale/resalePrice';
 import { useResaleDraft } from '../../resale/useResaleDraft';
+import { announceForAccessibility } from '../../ui/a11y';
 import { ActionNotice } from '../../ui/ActionNotice';
 import type { AnchoredCta } from '../../ui/AnchoredCta';
 import { BackChevron } from '../../ui/BackChevron';
@@ -46,6 +47,7 @@ function SellGarment({ garment }: { garment: Garment }): React.JSX.Element {
     setMarking(false);
     if (result.ok) replaceLocal({ ...garment, ...sold });
     else setMarkError(result.error);
+    announceForAccessibility(result.ok ? t('sell.sold') : t(`closet.error.${result.error}`));
   };
   const confirmSold = (): void => {
     Alert.alert(t('sell.markSoldTitle'), t('sell.markSoldMessage'), [
@@ -76,7 +78,7 @@ function SellGarment({ garment }: { garment: Garment }): React.JSX.Element {
     );
   } else if (state.step === 'failed') {
     body = (
-      <Text style={styles.intro} accessibilityRole="alert">
+      <Text style={styles.intro} accessibilityRole="alert" accessibilityLiveRegion="polite">
         {t(`sell.error.${state.error}`)}
       </Text>
     );

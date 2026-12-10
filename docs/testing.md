@@ -447,14 +447,16 @@ Outfits, Stats and Diary:
   list and a failed load; "Check again" (the new result, over the quota, an item removed elsewhere); "I bought
   it" (the photo queued with the price, brand and attributes, then the item removed; once on a double tap;
   nothing without the photo; only Remove left when the removal failed, also after reopening); Remove asking
-  first. The repository: a full list said before any upload, photos before the row, photos taken away after a
-  refused insert, and a lost answer read as saved.
+  first; errors on their own card, and results and errors announced. The repository: a full list said before any
+  upload or after another phone filled it, photos taken away after a refused insert, a lost answer read as saved, a
+  retry writing the edited values. `pendingSaves.test.ts`: the record kept until a save's end is known, and the sweep.
 - `src/__tests__/sell.test.tsx`, `src/resale/__tests__/` — "Sell it": nothing drafted until asked, and once on a
   double tap; the edited text shared; the price range (rounding, none without a price); the listing's size, brand
   and condition lines; the country's sites and none elsewhere; failures; "Mark as sold" asking first.
 - `src/closet/__tests__/duplicates.test.ts` — Review's duplicate rule: an exact duplicate, another color, a lent,
-  laundry, donated and sold original, and two photos of one piece. `src/__tests__/review.test.tsx` holds its note:
-  keeping, deleting only after the confirmation, and staying out of the batch.
+  laundry, donated and sold original, another fabric or fit, and two photos of one piece read in either order.
+  `src/__tests__/review.test.tsx` holds its note: keeping, deleting only after the confirmation and moving on to the
+  next card, the buttons that wait meanwhile, and staying out of the batch.
 - `src/__tests__/buy-check.test.tsx` — saving to the wishlist (the optional fields, a full list, a retry under the
   same id) and "Should I buy it?": the first open's line, once per account; the privacy line and both photo sources;
   a gallery photo prepared on the device then sent with the local day and language; the camera
@@ -560,7 +562,7 @@ Outfits, Stats and Diary:
   growing with them).
 - `src/__tests__/closet-stats.test.tsx` — the segments, a failed history read and its retry, the KPIs per period ("1 outfit logged",
   "2 outfits logged"), most worn, a color opening the filtered closet, the balance, the unused list
-  (Suggest tomorrow and Donate, its row at the largest text sizes), Donate's Undo (the previous
+  (Suggest tomorrow, Donate and Sell it, its row's layout at the default and the largest text sizes), Donate's Undo (the previous
   status back, gone after 5 s, a failure leaving it donated, announced and offering Undo again,
   whose retry puts a lent garment back lent), the Donated card (Restore back to available and in
   suggestions, Delete for good after a confirm, each failure kept with its message and announced),
@@ -1063,7 +1065,7 @@ Supabase stack:
   no object in the bucket and no new garment; `not_garment` still spending one; a mistyped image
   refused for free; and 429 on the sixth check of the day with no Claude call.
 - `wishlist.int.test.ts` — the wishlist through the app's repository: an item and its photos under RLS, saved once
-  when retried; a garment inserted with its attributes `done` at once with no Claude call; `buy-check` comparing the
+  when retried, with the values last typed; a garment inserted with its attributes `done` at once with no Claude call; `buy-check` comparing the
   item again (the new result stored, one `buy_check`, no Claude call) and 404 for another user; the export; and the
   photos gone with the item.
 - `resale.int.test.ts` — `resale-draft` with the mock Claude: the draft, a request without the garment's brand or
@@ -1208,7 +1210,7 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   row; the owner inserting a garment with price, currency, brand and notes (still `pending`);
   `extraction_status` outside the insert grant; a price without its currency, a 61-character brand and
   501-character notes refused; another user's row and anon refused.
-- `wishlist_resale.test.sql` — `wishlist_items`: own rows only, anon nothing, the snapshot the only update, the
+- `wishlist_resale.test.sql` — `wishlist_items`: own rows only, anon nothing, the attributes never updated, the
   checks, 200 items per user, the cascade; the `resale_draft` limit of 10; `sold` only on a donated garment and
   cleared by a Restore; a garment inserted with its attributes `done` with no extraction request.
 - `push_tokens.test.sql` — `push_tokens`: no client insert or update, the hash unreadable, own rows

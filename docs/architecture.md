@@ -455,7 +455,7 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   cut-out and Claude's attribute reading are unchanged; the name lands in `notes` (garments have no
   name column) and the link is never kept.
 - **The duplicate note on the phone, over a step in `extract-attributes`.** Review already has the closet
-  loaded and imports the same rule `buy-check` uses, so the note needs no column, no redeploy and no stored
+  loaded and imports the rule `buy-check` uses (stricter: the fabric and fit count too), so the note needs no column, no redeploy and no stored
   answer that goes stale when the original is deleted.
 - **Sold as a flag on `donated`, over a fifth status.** Everything that leaves donated pieces out leaves sold
   ones out too, with one column; a new status would break every deployed function until all were

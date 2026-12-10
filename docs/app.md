@@ -177,16 +177,20 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   `suggest` is off) and Delete for good (the garment detail's confirmation, then `deleteGarment`:
   photos first, then the row); each failure is shown in the card and announced. The card lives in Stats, where donating starts, because every other
   closet view leaves donated garments out on purpose (`isActive`).
-- **Sold pieces** (Stats): each unused row also has "Sell it" ([Resale](#resale-srcresale)). A sold piece is a
+- **Sold pieces** (Stats): each unused row also has "Sell it" ([Resale](#resale-srcresale)); a row's buttons sit
+  under its label at every text size and wrap, since three beside it leave the name no width on a 360 pt phone. A sold piece is a
   donated one with `sold` set (`isSold`): the Donated card tags it "Sold" and reads "Donated and sold" when
   it holds one; Restore works the same and clears the flag.
-- **`duplicates.ts`** (Review): `duplicateOf(garment, garments)` runs `buy-check`'s own rule
-  (`_shared/duplicates.ts`) on a garment whose attributes are read, against the pieces added before it that
-  aren't donated or sold (lent and laundry ones count), so of two photos of one shirt only the later has a
-  duplicate. Review then shows "Looks like your Shirt · Navy" with "It's a different piece" (hides the note while
+- **`duplicates.ts`** (Review): `duplicateOf(garment, garments)` runs `buy-check`'s rule
+  (`_shared/duplicates.ts`) on a garment whose attributes are read, with `strict`: the material and the fit must
+  match too when both pieces have them, or every second plain black T-shirt would be flagged. It compares with the
+  pieces that aren't donated or sold (lent and laundry ones count) and were added before it, or were confirmed
+  before it was read (its `updated_at`). So of two photos of one shirt exactly one gets the note, whichever is
+  read first. Review then shows "Looks like your Shirt · Navy" with "It's a different piece" (hides the note while
   Review is open) and "Delete this one" (the usual confirmation, then only the new upload goes). Nothing is
   blocked or deleted by itself, and a likely duplicate stays out of "Confirm the N the AI was sure of", which
-  would confirm it before its note was seen.
+  would confirm it before its note was seen. While the piece is being deleted nothing on the card can be confirmed
+  or skipped, and its note waits while the card is being confirmed.
 - **`GarmentFields.tsx`**: the per-field chip editors (`FieldEditor`, which can be disabled), the
   read-only `ConfirmedRow` and `changedFields` (the save patch: only the fields that differ), used by
   the review queue (`src/app/review.tsx`) and the garment detail (`src/app/garment/[id].tsx`).
@@ -625,13 +629,22 @@ pieces and Profile holds settings. Table: [`database.md`](database.md#publicwish
 
 - `SaveWishlistSheet.tsx`: an optional price and currency, brand and note (200 characters).
 - `wishlistRepository.ts`: `saveWishlistItem` counts first (a full list of 200 is said before any upload),
-  uploads the two photos, then inserts the row. The id stays the same across retries of one check: after a
-  failure it looks the row up, and either the save went through (only its answer was lost) or the photos are
-  removed again. `removeWishlistItem` takes the photos first, then the row.
-- `useWishlist.ts`: the list (newest first, thumbnails signed for an hour) and one action at a time. **Check
-  again** shows the new result, and drops an item removed on another phone. **I bought it** downloads the full
+  uploads the two photos, then inserts the row. The id stays the same across retries of one check. When the insert
+  fails or finds the row already there, it looks the row up: with the same price, brand and note it's saved (only
+  the answer was lost); with older ones it's updated, so "Saved" always means what the user typed last; with no row
+  the photos are removed, and a refusal is counted again to tell a list another phone filled from a bad value.
+  `removeWishlistItem` takes the photos first, then the row.
+- `pendingSaves.ts`: kv `wishlistPending.<userId>`, the ids whose save has no known end. An id is recorded before
+  its photos are uploaded and cleared once the row is there or the photos are gone; offline, or with the app killed,
+  it stays. The next wishlist visit or successful save looks each one up (`sweepPendingSaves`) and removes photos
+  with no row; a failed lookup keeps the record. Saves and sweeps run one at a time, so a sweep never takes away
+  photos still being saved.
+- `useWishlist.ts`: the list (newest first, thumbnails signed for an hour) and one action at a time. An error shows on
+  its item's card. What's about a piece with no card left (added to the closet, or removed on another phone) is
+  pinned under the list. **Check again** shows the new result. **I bought it** downloads the full
   photo (`wishlistPhoto.ts`), hands it to the upload queue with the item's price, brand and attributes
-  (`boughtDetails.ts`; the note stays behind, it's about the decision), then removes the item. **Remove** asks
+  (`boughtDetails.ts`; the note stays behind, it's about the decision), then removes the item; with no photo to sign
+  it checks whether the item is still there, and drops it when it isn't. **Remove** asks
   first.
 - `boughtItems.ts`: kv `wishlistBought.<userId>`, the items already in the queue whose removal failed. They offer
   only Remove, also after reopening the app, so a piece is never added twice.

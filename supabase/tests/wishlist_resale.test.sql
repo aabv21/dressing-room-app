@@ -101,11 +101,9 @@ select lives_ok(
   'A rewrites the snapshot after a new check'
 );
 
-select throws_ok(
-  $$ update public.wishlist_items set note = 'x' where id = 'aaaaaaaa-0000-0000-0000-000000000001' $$,
-  '42501',
-  null,
-  'the note isn''t editable'
+select lives_ok(
+  $$ update public.wishlist_items set price = 99900, currency = 'COP', brand = 'Acme', note = 'x' where id = 'aaaaaaaa-0000-0000-0000-000000000001' $$,
+  'A rewrites the price, brand and note, as a retried save does'
 );
 
 select throws_ok(

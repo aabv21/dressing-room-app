@@ -50,7 +50,8 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
 - **Anuncios de reventa.** Cuando tocas "Escribir el anuncio" en "Véndela", la categoría, los colores, el
   estampado, el material, el corte, las temporadas y la formalidad de la prenda, y el idioma de la app, se
   envían a Anthropic para escribir un título y dos frases. No se envían su foto, marca, talla, notas ni
-  precio. Ni la app ni su servidor guardan el anuncio. Tú decides qué compartes y dónde lo publicas.
+  precio. Ni la app ni su servidor guardan el anuncio; Anthropic trata lo que recibe según sus propias reglas de
+  conservación (ver "Cuánto tiempo se guardan"). Tú decides qué compartes y dónde lo publicas.
 - **Enlaces de tiendas y lo que compartes con la app.** Cuando agregas una prenda desde el enlace
   de una tienda (pegado, o compartido a la app desde otra app en Android), el servidor de la app
   abre esa página y la foto del producto para leer su nombre, foto, precio, marca y color. No se
@@ -70,8 +71,8 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   servidor guardan los mensajes ni el resumen; Anthropic los trata según sus propias reglas de
   conservación (ver "Cuánto tiempo se guardan").
 - **Tu clóset.** Los atributos de cada prenda (categoría, colores, estampado, material, formalidad,
-  temporadas, abrigo, corte, ocasiones), su estado (disponible, en la lavandería, en préstamo o
-  donada), cuántas veces la usas, si la sacaste de las sugerencias y, solo si los escribes, cuánto
+  temporadas, abrigo, corte, ocasiones), su estado (disponible, en la lavandería, en préstamo,
+  donada o vendida), cuántas veces la usas, si la sacaste de las sugerencias y, solo si los escribes, cuánto
   pagaste por ella y en qué moneda (para mostrar su costo por uso), su marca, su talla y tus propias
   notas (se usan solo en la app, para mostrarlas y buscarlas; nunca se envían a los servicios de IA).
 - **Lo que usas.** Los outfits que guardas o registras como usados, con el día, la ocasión y el

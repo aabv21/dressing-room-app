@@ -51,7 +51,7 @@ where it is kept, who processes it and how you can export or delete it. Question
 - **Resale listings.** When you tap "Write the listing" in "Sell it", the piece's category, colors, pattern,
   material, fit, seasons and formality, and the app's language, are sent to Anthropic to write a title and
   two lines. Its photo, brand, size, notes and price are not sent. Neither the app nor its server stores the
-  listing. What you share, and where you post it, is up to you.
+  listing; Anthropic handles what it receives under its own retention rules (see "How long it is kept"). What you share, and where you post it, is up to you.
 - **Store links and what you share to the app.** When you add a garment from a store link (pasted,
   or shared to the app from another app on Android), the app's server opens that page and its
   product photo to read the product's name, photo, price, brand and color. Neither the page nor the

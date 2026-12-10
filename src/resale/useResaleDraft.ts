@@ -5,6 +5,7 @@ import type { Garment } from '../closet/garmentRepository';
 import { useI18n } from '../i18n';
 import { localDate } from '../lib/localDate';
 import type { AiError } from '../outfits/aiClient';
+import { announceForAccessibility } from '../ui/a11y';
 import { listingText, type Listing } from './listingText';
 import { draftListing } from './resaleClient';
 
@@ -28,6 +29,7 @@ export function useResaleDraft(): {
       const outcome = await draftListing({ garmentId: garment.id, date: localDate(), language: locale });
       busy.current = false;
       setState(outcome.ok ? { step: 'drafted', listing: listingText(outcome.result, garment, t) } : { step: 'failed', error: outcome.error });
+      announceForAccessibility(outcome.ok ? t('sell.ready') : t(`sell.error.${outcome.error}`));
     },
     [locale, t],
   );

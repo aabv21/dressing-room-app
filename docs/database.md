@@ -618,8 +618,9 @@ trigger, references from authenticated`: a saved trip is kept or deleted, never 
 
 `wishlist_items_select_own`, `_insert_own`, `_update_own` and `_delete_own`, all comparing `user_id = (select
 auth.uid())`. `revoke all from anon`. Insert is granted on every column the save writes (not `checked_at` or
-the row's times); update only on `verdict`, `duplicate_ids`, `new_outfits` and `checked_at`, which `buy-check`
-rewrites with the caller's token: there is no edit screen.
+the row's times); update on `verdict`, `duplicate_ids`, `new_outfits` and `checked_at`, which `buy-check`
+rewrites with the caller's token, and on `price`, `currency`, `brand` and `note`, for a retried save that finds its
+earlier row. The attributes are never updated: there is no edit screen.
 
 ### `public.push_tokens`
 

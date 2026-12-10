@@ -1,7 +1,7 @@
 // "Sell it": a drafted listing the user edits, shares and posts, and marking the piece sold. Rendered
 // directly with the draft call, the garment write, the share sheet and the browser mocked.
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Alert, Linking, Share, type AlertButton } from 'react-native';
+import { AccessibilityInfo, Alert, Linking, Share, type AlertButton } from 'react-native';
 
 import SellScreen from '../app/sell/[id]';
 import { updateGarment, type Garment } from '../closet/garmentRepository';
@@ -36,11 +36,14 @@ const DRAFT = { kind: 'ok' as const, title: 'Navy straight jeans', lines: ['Clas
 let share: jest.SpiedFunction<typeof Share.share>;
 let openURL: jest.SpiedFunction<typeof Linking.openURL>;
 let alert: jest.SpiedFunction<typeof Alert.alert>;
+let announced: jest.SpiedFunction<typeof AccessibilityInfo.announceForAccessibility>;
 
 beforeEach(() => {
   jest.clearAllMocks();
   forgetQuota();
   mockLocale.regionCode = 'CO';
+  mockLocale.languageTag = 'en-US';
+  announced = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
   mockCloset.garments = [JEANS];
   jest.mocked(draftListing).mockResolvedValue({ ok: true, result: DRAFT });
   jest.mocked(updateGarment).mockResolvedValue({ ok: true });
@@ -62,9 +65,44 @@ test('says what is sent, and drafts nothing until asked', async () => {
   await render(<SellScreen />);
   expect(screen.getByText('Jeans · Navy')).toBeOnTheScreen();
   expect(
-    screen.getByText('Its category, colors, fabric and fit (not its photo, brand or price) go to Anthropic to write the text; nothing is kept.'),
+    screen.getByText(
+      "Its category, colors, pattern, fabric, fit, seasons and formality (not its photo, brand, size, notes or price) go to Anthropic to write the text. The app and its server don't store it; Anthropic applies its own retention rules.",
+    ),
   ).toBeOnTheScreen();
   expect(draftListing).not.toHaveBeenCalled();
+});
+
+test('says it in Spanish too, with Anthropic’s own retention', async () => {
+  mockLocale.languageTag = 'es-CO';
+  await render(<SellScreen />);
+  expect(
+    screen.getByText(
+      'Su categoría, colores, estampado, tela, corte, temporadas y formalidad (no su foto, marca, talla, notas ni precio) se envían a Anthropic para escribir el texto. Ni la app ni su servidor lo guardan; Anthropic aplica sus propias reglas de conservación.',
+    ),
+  ).toBeOnTheScreen();
+});
+
+test('announces the draft, its failure, and a piece marked sold or not', async () => {
+  jest.mocked(draftListing).mockResolvedValueOnce({ ok: false, error: 'unavailable' });
+  await render(<SellScreen />);
+  await press('Write the listing');
+  expect(announced).toHaveBeenLastCalledWith("Couldn't write the listing right now. Try again in a moment.");
+  await press('Try again');
+  expect(announced).toHaveBeenLastCalledWith('Your listing is ready to edit.');
+  const sell = async (): Promise<void> => {
+    alert.mockClear();
+    await press('Mark as sold');
+    const buttons: AlertButton[] = alert.mock.calls[0]?.[2] ?? [];
+    await act(async () => {
+      buttons.find(({ text }) => text === 'Mark as sold')?.onPress?.();
+      await Promise.resolve();
+    });
+  };
+  jest.mocked(updateGarment).mockResolvedValueOnce({ ok: false, error: 'network' });
+  await sell();
+  expect(announced).toHaveBeenLastCalledWith("Couldn't save. Check your internet and try again.");
+  await sell();
+  expect(announced).toHaveBeenLastCalledWith('Marked as sold.');
 });
 
 test('tapped twice, it drafts once', async () => {

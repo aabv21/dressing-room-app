@@ -65,7 +65,7 @@ export function SaveWishlistSheet({
         />
       </ScrollView>
       {error === null ? null : (
-        <Text style={styles.error} accessibilityRole="alert">
+        <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
           {t(`wishlist.error.${error}`)}
         </Text>
       )}

@@ -22,12 +22,26 @@ jest.mock('expo-router', () => ({
   useIsFocused: jest.fn(() => true),
 }));
 
-const mockCloset: { garments: Garment[] } = { garments: [] };
+const mockCloset: { garments: Garment[]; listeners: Set<() => void> } = { garments: [], listeners: new Set() };
+/** Changes the closet under the open screen, as the provider does. */
+async function closetBecomes(garments: Garment[]): Promise<void> {
+  await act(async () => {
+    mockCloset.garments = garments;
+    for (const changed of mockCloset.listeners) changed();
+    await Promise.resolve();
+  });
+}
 const mockReplaceLocal = jest.fn();
 const mockRemoveLocal = jest.fn<undefined, [string]>();
 jest.mock('../closet/ClosetProvider', () => ({
   useCloset: () => ({
-    garments: mockCloset.garments,
+    garments: jest.requireActual<typeof import('react')>('react').useSyncExternalStore(
+      (changed) => {
+        mockCloset.listeners.add(changed);
+        return () => mockCloset.listeners.delete(changed);
+      },
+      () => mockCloset.garments,
+    ),
     thumbUrls: new Map(),
     status: 'ready',
     refresh: () => Promise.resolve(),
@@ -553,5 +567,86 @@ describe('a likely duplicate', () => {
     ];
     await renderReview();
     expect(screen.getByText('Confirm the 2 the AI was sure of')).toBeOnTheScreen();
+  });
+
+  /** Presses "Delete this one" and confirms. */
+  async function deleteThisOne(): Promise<void> {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons?: AlertButton[]) => {
+      buttons?.find(({ style }) => style === 'destructive')?.onPress?.();
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete this one' }));
+    alert.mockRestore();
+  }
+
+  test('once deleted, Review moves on to the next card', async () => {
+    jest.mocked(deleteGarment).mockResolvedValue({ ok: true });
+    mockRemoveLocal.mockImplementation((id) => {
+      mockCloset.garments = mockCloset.garments.filter((g) => g.id !== id);
+      for (const changed of mockCloset.listeners) changed();
+      return undefined;
+    });
+    mockCloset.garments = [extracted('g-1', 1), extracted('g-2', 2), extracted('g-3', 3, { category: 'dress' })];
+    await renderReview();
+    await fireEvent.press(screen.getByRole('button', { name: 'Skip' }));
+    expect(screen.getByText(NOTE)).toBeOnTheScreen();
+    await deleteThisOne();
+    expect(deleteGarment).toHaveBeenCalledWith('user-1', 'g-2');
+    expect(screen.getByRole('button', { name: 'Category · Dress' })).toBeOnTheScreen();
+    expect(screen.getByText('2 of 2')).toBeOnTheScreen();
+    expect(screen.queryByText(NOTE)).toBeNull();
+    mockRemoveLocal.mockReset();
+  });
+
+  const others = (): Garment[] => [extracted('s-1', 5, { uncertain_fields: [], category: 'skirt' }), extracted('s-2', 6, { uncertain_fields: [], category: 'coat' })];
+
+  test('while it is being deleted, nothing else can be decided; a failure is announced', async () => {
+    const announced = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+    let finish: (value: { ok: false; error: 'network' }) => void = () => undefined;
+    jest.mocked(deleteGarment).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    mockCloset.garments = [owned(), extracted('g-1', 1), ...others()];
+    await renderReview();
+    await deleteThisOne();
+    for (const name of ['Confirm', 'Skip', 'Confirm the 2 the AI was sure of', "It's a different piece", 'Delete this one']) {
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+    }
+    await act(async () => {
+      finish({ ok: false, error: 'network' });
+      await Promise.resolve();
+    });
+    expect(announced).toHaveBeenCalledWith("Couldn't delete. Check your internet and try again.");
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    announced.mockRestore();
+  });
+
+  test('its buttons wait while the card is being confirmed', async () => {
+    mockedConfirmReview.mockReturnValue(new Promise(() => undefined));
+    mockCloset.garments = [owned(), extracted('g-1', 1)];
+    await renderReview();
+    await fireEvent.press(screen.getByRole('button', { name: 'Confirm' }));
+    expect(screen.getByRole('button', { name: "It's a different piece" })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Delete this one' })).toBeDisabled();
+  });
+
+  test('the later photo confirmed first: the earlier one gets the note once read, and stays out of the batch', async () => {
+    const later = extracted('g-2', 2, { reviewed_at: '2026-11-08T12:05:00Z' });
+    const current = extracted('c-1', 0, { category: 'dress' });
+    const earlier = (overrides: Partial<Garment>): Garment => extracted('g-1', 1, { uncertain_fields: [], ...overrides });
+    mockCloset.garments = [current, earlier({ extraction_status: 'pending', category: null, created_at: new Date().toISOString() }), later, ...others()];
+    await renderReview();
+    expect(screen.getByText('Confirm the 2 the AI was sure of')).toBeOnTheScreen();
+    await closetBecomes([current, earlier({ updated_at: '2026-11-08T12:06:00Z' }), later, ...others()]);
+    expect(screen.getByText('Confirm the 2 the AI was sure of')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Skip' }));
+    expect(screen.getByText(NOTE)).toBeOnTheScreen();
+  });
+
+  test('the same jeans in another fabric get no note, and the batch takes them', async () => {
+    mockCloset.garments = [owned({ material: 'cotton' }), extracted('c-1', 1, { category: 'dress' }), extracted('g-1', 2, { uncertain_fields: [] }), ...others()];
+    await renderReview();
+    expect(screen.getByText('Confirm the 3 the AI was sure of')).toBeOnTheScreen();
   });
 });

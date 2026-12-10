@@ -30,7 +30,8 @@ export type WishlistInput = WishlistExtras & {
 };
 
 export type SaveError = RequestError | 'full';
-export type SaveResult = { ok: true } | { ok: false; error: SaveError };
+/** `settled`: false while photos may be stored with no row (docs/app.md#wishlist-srcwishlist). */
+export type SaveResult = { ok: true } | { ok: false; error: SaveError; settled: boolean };
 
 export function wishlistPhotoPath(userId: string, itemId: string, variant: PhotoVariant): string {
   return `${userId}/wishlist/${itemId}/${variant}.webp`;
@@ -53,16 +54,33 @@ async function removePhotos(userId: string, id: string, client: Client): Promise
   return removed.error === null ? null : storageFailure(removed.error);
 }
 
-/**
- * After a failed save: true when the row is there after all (only its answer was lost). Without a row its
- * photos go; when that can't be read they stay, and a retry under the same id overwrites them.
- */
-async function savedAfterAll(userId: string, id: string, client: Client): Promise<boolean> {
-  const { data, error } = await client.from('wishlist_items').select('id').eq('id', id);
-  if (error !== null) return false;
-  if (data.length > 0) return true;
-  await removePhotos(userId, id, client);
-  return false;
+type Stored = WishlistExtras | 'none' | 'unknown';
+
+async function storedExtras(id: string, client: Client): Promise<Stored> {
+  const { data, error } = await client.from('wishlist_items').select('price, currency, brand, note').eq('id', id);
+  return error === null ? (data[0] ?? 'none') : 'unknown';
+}
+
+const sameExtras = (a: WishlistExtras, b: WishlistExtras): boolean =>
+  a.price === b.price && a.currency === b.currency && a.brand === b.brand && a.note === b.note;
+
+/** Whether the item is still there; null when that can't be read. */
+export async function isSaved(id: string, client: Client = supabase): Promise<boolean | null> {
+  const stored = await storedExtras(id, client).catch((): Stored => 'unknown');
+  return stored === 'unknown' ? null : stored !== 'none';
+}
+
+/** Takes away the photos of a save that left no row; false when that can't be told or done now. */
+export async function settleWishlistPhotos(userId: string, id: string, client: Client = supabase): Promise<boolean> {
+  const stored = await storedExtras(id, client);
+  if (stored === 'unknown') return false;
+  return stored !== 'none' || (await removePhotos(userId, id, client)) === null;
+}
+
+/** How many other items the user has, or why that can't be read. */
+async function countOthers(id: string, client: Client): Promise<{ count: number } | { failure: RequestError }> {
+  const { count, error, status } = await client.from('wishlist_items').select('id', { count: 'exact', head: true }).neq('id', id);
+  return error === null ? { count: count ?? 0 } : { failure: toRequestError(error, status) };
 }
 
 /** Split from `saveWishlistItem` so the integration tests drive the same writes without expo-file-system. */
@@ -74,10 +92,13 @@ export async function saveWishlistItemBytes(
   client: Client = supabase,
 ): Promise<SaveResult> {
   // Before any upload, so a full list costs nothing; the database still holds the limit against a race.
-  const others = await client.from('wishlist_items').select('id', { count: 'exact', head: true }).neq('id', id);
-  if (others.error !== null) return { ok: false, error: toRequestError(others.error, others.status) };
-  if ((others.count ?? 0) >= WISHLIST_LIMIT) return { ok: false, error: 'full' };
+  const before = await countOthers(id, client);
+  if ('failure' in before) return { ok: false, error: before.failure, settled: false };
+  if (before.count >= WISHLIST_LIMIT) return { ok: false, error: 'full', settled: false };
 
+  const { attributes, verdict, duplicateIds, newOutfits, price, currency, brand, note } = input;
+  const extras: WishlistExtras = { price, currency, brand, note };
+  const row = { inserted: false };
   const result = await runRequest(async () => {
     for (const [variant, bytes] of [
       ['full', photos.full],
@@ -88,13 +109,35 @@ export async function saveWishlistItemBytes(
       const uploaded = await client.storage.from(BUCKET).upload(wishlistPhotoPath(userId, id, variant), body, { contentType: 'image/webp', upsert: true });
       if (uploaded.error !== null) return storageFailure(uploaded.error);
     }
-    const { attributes, duplicateIds, newOutfits, ...rest } = input;
-    return client
+    const response = await client
       .from('wishlist_items')
-      .upsert({ id, user_id: userId, ...attributes, ...rest, duplicate_ids: duplicateIds, new_outfits: newOutfits }, { onConflict: 'id', ignoreDuplicates: true });
+      .upsert(
+        { id, user_id: userId, ...attributes, ...extras, verdict, duplicate_ids: duplicateIds, new_outfits: newOutfits },
+        { onConflict: 'id', ignoreDuplicates: true },
+      )
+      .select('id');
+    row.inserted = (response.data?.length ?? 0) > 0;
+    return response;
   });
-  if (result.ok) return result;
-  return (await savedAfterAll(userId, id, client).catch(() => false)) ? { ok: true } : result;
+  if (result.ok && row.inserted) return { ok: true };
+
+  // Either the save failed, or an earlier attempt's row was already there and was left as it was.
+  const stored = await storedExtras(id, client).catch((): Stored => 'unknown');
+  const error = result.ok ? 'unknown' : result.error;
+  if (stored === 'unknown') return { ok: false, error, settled: false };
+  if (stored === 'none') {
+    const settled = await removePhotos(userId, id, client).then((failure) => failure === null, () => false);
+    // The limit and the value checks share one code (23514), so a refusal is told apart by counting again.
+    const after = error === 'invalid' ? await countOthers(id, client) : null;
+    const full = after !== null && 'count' in after && after.count >= WISHLIST_LIMIT;
+    return { ok: false, error: full ? 'full' : error, settled };
+  }
+  if (sameExtras(stored, extras)) return { ok: true };
+  const updated = await runRequest(
+    () => client.from('wishlist_items').update(extras).eq('id', id).select('id'),
+    ({ data }) => Array.isArray(data) && data.length > 0,
+  );
+  return updated.ok ? { ok: true } : { ok: false, error: updated.error, settled: true };
 }
 
 /** `id` stays the same across retries of one save, so a lost answer never saves the piece twice. */
@@ -109,7 +152,7 @@ export async function saveWishlistItem(
   try {
     photos = { full: await new File(files.fullUri).bytes(), thumb: await new File(files.thumbUri).bytes() };
   } catch {
-    return { ok: false, error: 'unknown' };
+    return { ok: false, error: 'unknown', settled: false };
   }
   return saveWishlistItemBytes(userId, id, input, photos, client);
 }

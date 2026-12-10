@@ -277,8 +277,10 @@ init`, the OAuth clients and the store records.
     phones with the 8a APK; a phone still on an older APK keeps its last update until the new APK is
     installed.
 - **Pending (after merge, after wave 8a).** Wave 8b (the wishlist, "Sell it" and the duplicate note in Review):
-  shipped only once 8a is fully out, its APK included. The database goes first, then the functions, then the app.
-  It adds no native code and doesn't touch `app.json`, so it ships as **an EAS Update on the 8a APK**.
+  merged and shipped only once 8a is fully out (its `db push`, function deploy and new APK). The database goes first,
+  then the functions, then the app. It adds no native code and doesn't touch `app.json`, so it ships as **an EAS
+  Update on the 8a APK**. No native change (a native module or dependency, or a native `app.json` setting) may merge
+  between the 8a APK's build and 8b's update: the fingerprint would change and the update would reach no phone.
   1. `pnpm exec supabase db push` from a checkout of 8b's merge commit; the dry run must list
      `20261214120000_resale_draft_quota_kind.sql` and `20261214120100_wishlist_resale.sql` (`wishlist_items`,
      the `resale_draft` limit, `garments.sold`, and garments inserted with their attributes).
@@ -442,6 +444,9 @@ project:
   waits for "Add to closet"). Then a share made with the app closed, Home, `adb shell am kill
   com.aabv21.dressingroom`, and reopen from Recents and from the launcher: neither may show that share
   again or spend a store-link use.
+- **Pending (after wave 8b).** The resale links in "Sell it", opened on a phone: GoTrendier in Colombia and Mexico
+  (`gotrendier.com.co`, `gotrendier.mx`) and `vinted.com`. GoTrendier refuses automated requests, and `vinted.com`
+  answers them only sometimes, so no script can confirm what a person sees. Set the phone's region to reach each.
 - **Pending.** The cache cleanup job: `select status, return_message from cron.job_run_details
   where jobid = (select jobid from cron.job where jobname = 'prune-expired-caches') order by
   start_time desc limit 1;` shows `succeeded`.
