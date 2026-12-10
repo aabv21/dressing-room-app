@@ -742,3 +742,32 @@ describe('cost per wear', () => {
     }
   });
 });
+
+describe('selling a piece', () => {
+  test('each unused piece offers Sell it beside Donate, opening its listing', async () => {
+    await openStats();
+    const row = within(screen.getByTestId(`unused-row-${OLD_COAT}`));
+    expect(row.getByRole('button', { name: 'Donate, Coat · Green' })).toBeOnTheScreen();
+    await fireEvent.press(row.getByRole('button', { name: 'Sell it, Coat · Green' }));
+    expect(mockedPush).toHaveBeenCalledWith(`/sell/${OLD_COAT}`);
+    expect(mockedUpdate).not.toHaveBeenCalled();
+  });
+
+  test('a sold piece is listed with the donated ones, tagged, and restored like them', async () => {
+    mockSetGarments(CLOSET.map((g) => (g.id === DONATED_TEE ? { ...g, sold: true } : g)));
+    await openStats();
+    expect(within(screen.getByTestId('donated-card')).getByRole('header', { name: 'Donated and sold' })).toBeOnTheScreen();
+    const row = within(screen.getByTestId(`donated-row-${DONATED_TEE}`));
+    expect(row.getByText('Sold')).toBeOnTheScreen();
+    await fireEvent.press(row.getByRole('button', { name: /^Restore/ }));
+    expect(mockedUpdate).toHaveBeenCalledWith(DONATED_TEE, { status: 'available' });
+    await waitFor(() => {
+      expect(screen.queryByTestId('donated-card')).toBeNull();
+    });
+  });
+
+  test('with nothing sold, the card has no tag', async () => {
+    await openStats();
+    expect(within(screen.getByTestId('donated-card')).queryByText('Sold')).toBeNull();
+  });
+});

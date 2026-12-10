@@ -22,6 +22,7 @@ export type GarmentPatch = Pick<
   | 'fit'
   | 'occasions'
   | 'status'
+  | 'sold'
   | 'pinned_on'
   | 'suggest'
   | 'price'

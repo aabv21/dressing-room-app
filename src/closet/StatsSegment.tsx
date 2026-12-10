@@ -35,7 +35,7 @@ import { colors, fontSizes, layout, radii, shadows, spacing } from '../ui/theme'
 import type { GarmentColor } from './catalog';
 import { useCloset } from './ClosetProvider';
 import { formatMonthDay } from './dayLabels';
-import { COUNTED_COLORS, donatedGarments, isActive, type ColorFilter } from './closetSelectors';
+import { COUNTED_COLORS, donatedGarments, isActive, isSold, type ColorFilter } from './closetSelectors';
 import { deleteGarment, updateGarment, type Garment } from './garmentRepository';
 import { formatMoney } from './price';
 
@@ -233,6 +233,14 @@ function UnusedRow({
           onDonate(garment);
         }}
       />
+      <MiniButton
+        label={t('stats.unused.sell')}
+        piece={label}
+        busy={busy}
+        onPress={() => {
+          router.push(`/sell/${garment.id}`);
+        }}
+      />
     </PieceRow>
   );
 }
@@ -254,6 +262,7 @@ function DonatedRow({
   const label = pieceLabel(garment, t);
   return (
     <PieceRow garment={garment} thumbUri={thumbUri} kind="donated">
+      {isSold(garment) ? <Text style={styles.statusNote}>{t('stats.donated.soldTag')}</Text> : null}
       <MiniButton
         label={t('stats.donated.restore')}
         piece={label}
@@ -467,7 +476,8 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
       const result = await updateGarment(g.id, { status });
       setSaving(false);
       if (result.ok) {
-        replaceLocal({ ...latest(g), status });
+        // Leaving Donated clears `sold` in the database too (`garments_clear_sold`).
+        replaceLocal({ ...latest(g), status, sold: false });
         announceForAccessibility(announcement);
         return true;
       }
@@ -693,7 +703,7 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
 
       {donated.length === 0 ? null : (
         <View testID="donated-card">
-          <Card title={t('stats.donated.title')} aside={String(donated.length)}>
+          <Card title={t(donated.some(isSold) ? 'stats.donated.titleWithSold' : 'stats.donated.title')} aside={String(donated.length)}>
             {donated.map((g) => (
               <DonatedRow
                 key={g.id}

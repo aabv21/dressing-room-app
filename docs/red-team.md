@@ -13,13 +13,13 @@ security-specific view across both.
 
 ## Attack surface map
 
-There are four model calls, and only the stylist has tools, which the function runs itself:
+There are five model calls, and only the stylist has tools, which the function runs itself:
 
 - **Extraction** (`extract-attributes`, Claude Haiku 5.5): the garment photo (a base64 WebP the
   user uploaded) plus one line naming the profile's `clothing_type` enum. The answer comes back
   through structured output with `output_config.format` set to a JSON schema of enums.
-  `buy-check` ("Should I buy it?") sends the same request with a photo or store screenshot that is
-  never stored, and computes its verdict in code from the closet.
+  `buy-check` ("Should I buy it?") sends the same request with a photo or store screenshot that the
+  function never stores, and computes its verdict in code from the closet.
 - **Rating** (`rate-outfit`, `lucky-list`, `for-you`'s fit; Jev through TypeSafe, with a Claude
   Haiku 5.5 fallback in `rate-outfit`): a JSON state of enum values only. That state holds the
   clothing type, body type, height bucket, age group, styles, occasion, weather band, season and
@@ -27,6 +27,8 @@ There are four model calls, and only the stylist has tools, which the function r
   probabilities; the fallback answers through a schema of level indices, booleans and slots.
 - **For you's lines** (`for-you`, Claude Haiku 5.5): the archetype ideas (enum values and two
   counts), never any user data. Its answer is free text shown on a card.
+- **Resale drafts** (`resale-draft`, Claude Haiku 5.5): one garment's enum attributes, never its brand,
+  size, notes, price or photo. Its answer is free text the user edits before sharing it.
 - **The stylist** (`stylist`, Claude Haiku 5.5): the user's own chat turns (free text, at most 12 of
   500 characters), the profile's clothing type and styles, and an enum-only summary of their closet
   (no ids). It can call three tools, `suggest_outfit`, `find_garments` and `today_weather`, which the
@@ -52,7 +54,8 @@ Untrusted input reaches those calls only as:
   `trip-plan` calls no model. Saved, it is the caller's own row in `saved_trips`, shown back only
   to them.
 - **The garment rows.** Every attribute column is a Postgres enum, a bounded smallint or an enum
-  array; there is no free-text column.
+  array. The free-text ones (`brand`, `size`, `notes`, the first and last sometimes prefilled from a store's
+  page) are never selected by a function that calls a model.
 - **A store link.** "Add from a store link" sends a URL the user pasted or shared; `import-link`
   fetches it and its product image from the server, calls no model, and answers only parsed, capped
   fields and the image's bytes ([below](#link-import-ssrf)). The photo then goes through extraction like
@@ -66,8 +69,8 @@ review queue shows them), mark it `failed`, rate an outfit wrongly, or misread a
 photo (wrong enum values, so a skewed comparison). It can't
 reach another user's data, call a tool outside the stylist's three (which only read the caller's own
 closet and the weather), write a column outside the attribute set, show an outfit the server didn't
-pick from the caller's available garments, or put free text anywhere but a For you card or a
-sanitized stylist reply.
+pick from the caller's available garments, or put free text anywhere but a For you card, a sanitized
+stylist reply or a sanitized resale draft.
 
 ## Prompt injection through photos and free-text fields
 
@@ -87,6 +90,7 @@ sanitized stylist reply.
 | A stale outfit shown beside a reply saying nothing fits (an earlier round's suggestion outliving a later "no outfit") | Every non-error `suggest_outfit` result replaces the suggestion, a `null` included; in one round the last call wins | `stylist/__tests__/handler.test.ts`: "an outfit in one round, then none in the next → the reply comes with no outfit", "two suggestions in one round (%s): the last one wins" |
 | An off-topic request (homework, other people, anything but clothes) | Prompt-only: the system prompt limits the stylist to wardrobe topics and asks for a one-sentence polite redirect. The reply still goes through the sanitizer and the quota spends either way. | `stylist/__tests__/handler.test.ts`: "an off-topic request gets the model’s polite redirect, with no tool and no outfit" (a mocked model); `stylist.test.ts`: "the prompt keeps the topic, the length, the brand rule and the injection rule" |
 | User data inside For you's free-text call, to steer the line shown on a card | Claude gets only the archetypes; Jev gets the archetype and the bucketed user | `supabase/functions/for-you/__tests__/handler.test.ts`: "Jev sees the archetype and the bucketed user, never garment ids or measurements; Claude sees no user data" |
+| A brand or note written as an instruction (typed, or prefilled from a store's page) steering the resale draft | It never reaches the model: the function selects only enum columns, keeps only catalog values and builds the prompt field by field | `resale-draft/__tests__/handler.test.ts`: "never asks for or sends the brand, size, notes or price, even if the row had them"; `_shared/__tests__/resale.test.ts`: "sends the piece as data: its enum attributes and nothing else"; `integration/resale.int.test.ts`: "drafts the caller’s own garment from its attributes alone" |
 
 ## Enum-bounded outputs and the sanitizers
 
@@ -107,6 +111,7 @@ should already prevent everything below; the parsers hold even when it doesn't.
 | A weakest slot the outfit doesn't have | Ignored: no closet read, no swap | `rate-outfit/__tests__/handler.test.ts`: "a weakest slot the outfit does not have is ignored: no closet read, no swap" |
 | Rating reasons | Never model text: template keys built from the dimension scores (`docs/ai.md`'s "Reasons") | `rating.test.ts`: "gives at most 2 good and 1 warn reasons keyed by dimension" |
 | The stylist's reply: ids, links, Markdown, control or bidi characters, an over-long answer, a reply cut off at `max_tokens`, a refusal or no text | `sanitizeReply` removes ids, links, Markdown markers and control, zero-width and bidi characters, collapses whitespace and cuts at a word to 500 characters; a reply stopped at `max_tokens` keeps only its complete sentences (503 when none); an empty result, a refusal or a cut-off tool call answers 503 | `stylist.test.ts`: "removes ids, links, Markdown markers and control characters, and collapses whitespace", "cuts at a word before 500 characters, with an ellipsis", "%s → failed"; `stylist/__tests__/handler.test.ts`: "%s → 503 analysis_unavailable, the quota spent", "keeps its complete sentences, logged as truncated", "with no complete sentence → 503, logged as truncated" |
+| A resale draft carrying a link, an email, an id, Markdown, bidi or invisible characters, a price or phone number, an over-long title, or one line | `parseDraft` strips the first group, drops a line (or refuses a title) that names a currency or has more than 6 digits, cuts at a word to 60 and 90 characters, and answers 503 without two usable lines. The suggested price is the app's arithmetic | `_shared/__tests__/resale.test.ts`: "strips links, emails, ids, Markdown markers, bullets and control, zero-width or bidi characters", "drops a line that names a price, a currency or a phone number, so the price only ever comes from the app" |
 | For you's free-text lines: over-length, unknown ids, duplicates, empty, or a refusal | Whitespace collapsed, 90 code points at most, only the requested ids; anything else falls back to the idea's template key | `supabase/functions/_shared/__tests__/forYou.test.ts`: "drops an over-length line, an unknown id, a duplicate and an empty text"; `for-you/__tests__/handler.test.ts`: "a Claude refusal or an answer with only some lines → templates for the missing ones, degraded" |
 
 The app renders every model-derived string as React Native `Text`, never as HTML or a URL, so a
@@ -124,6 +129,10 @@ URL-encoded (`src/outfits/storeLinks.ts`), so no query can point a link elsewher
 | Resetting or reading the counters, reading or raising the limits, or calling `consume_quota` with another limit | `usage_counters` and `quota_limits` have every privilege revoked from clients, and every `consume_quota` is executable only by `service_role`; the functions send no limit (the stored-limit version reads `quota_limits`). The one client read, `quota_status`, is `security definer` and returns only the caller's (`auth.uid()`) counts | `supabase/tests/usage_quota.test.sql`: "authenticated calling consume_quota raises a policy error", "authenticated selecting usage_counters raises a policy error"; `supabase/tests/quota_status.test.sql`: "authenticated cannot call the stored-limit consume_quota", "authenticated cannot read quota_limits", "another user's counter never shows; no counter reads as 0", "anon cannot call quota_status"; `integration/quota.int.test.ts` |
 | Varying trips (city spellings, dates) to make `trip-plan` hammer Open-Meteo | 5 misses a day per user (the `trip` kind), spent before the geocoder and the forecast are called; a hit within 6 hours costs nothing; at most 10 days, starting within a year | `trip-plan/__tests__/handler.test.ts`: "over the quota → 429 before any Open-Meteo call", "spends the trip quota on the local day before any Open-Meteo call"; `integration/trip.int.test.ts`: "the sixth trip of the day answers 429 over_quota" |
 | Sending many photos to `buy-check` to run up Claude spend, or a huge body | The body is counted while it's read and cut off at 2.1 MB (a declared larger `Content-Length` isn't read at all), so a huge or endless body never reaches the JSON parser; a malformed, mistyped or over-1.5 MB image is refused before any read or quota; then 5 checks a day per user (the `buy_check` kind, local day), spent before Claude, a `not_garment` or failed answer included | `buy-check/__tests__/handler.test.ts`: "a body over the cap → 413 before it is parsed, even when it isn’t JSON, and before any fetch", "an endless body with no Content-Length is cut off at the cap", "an image over 1.5 MB → 413 image_too_large before the quota or any read", "over the quota → 429 over_quota and Claude is never called"; `integration/buyCheck.int.test.ts`: "the sixth check of the day answers 429 over_quota without calling Claude"; `supabase/tests/buy_check_quota.test.sql` |
+| Drafting listings to run up Claude spend | 10 a day per user (the `resale_draft` kind, local day), spent before Claude; a missing, foreign or unread garment is refused first | `resale-draft/__tests__/handler.test.ts`: "answers 429 over the quota without calling Claude"; `integration/resale.int.test.ts`: "the eleventh draft of the day is 429 without calling Claude"; `supabase/tests/wishlist_resale.test.sql` |
+| Filling the wishlist without end, or learning another user's count from its limit | `wishlist_items_limit` refuses a 201st item under a per-user lock, and another user's row before counting | `supabase/tests/wishlist_resale.test.sql`: "the 201st item is refused", "A can't save an item for B" |
+| Checking another user's saved item by its id | `buy-check` reads and writes the item with the caller's token, so RLS answers it as missing: 404, nothing spent | `buy-check/__tests__/handler.test.ts`: "an item that is gone or another user’s → 404, spending nothing"; `integration/wishlist.int.test.ts`: "another user checking that item gets 404 and spends nothing" |
+| Inserting a garment as already read, to write server-only state | Only the attribute columns are insertable, under their checks; a trigger derives `done` from the category, and `extraction_status` stays ungranted. It only saves the user's own garment a Claude call | `supabase/tests/wishlist_resale.test.sql`: "extraction_status stays outside the insert grant", "only the garment without attributes asks for an extraction" |
 | Chatting with the stylist to run up Claude spend, or making one message loop on tools | 20 messages a day per user (the `stylist` kind, local day), spent once per request before the first call; invalid turns (over 12, over 500 characters each or 4,000 in all) are refused before any read; at most 3 tool rounds (4 calls) within 25 s, the last with `tool_choice: none` | `stylist/__tests__/handler.test.ts`: "over the quota → 429 over_quota and Claude is never called", "at most 3 tool rounds: the next call allows no tools and must answer", "no model call starts once less than 3000 ms are left of the 25000 ms deadline"; `integration/stylist.int.test.ts`: "the 21st message of the day answers 429 over_quota without calling Claude"; `supabase/tests/stylist_quota.test.sql` |
 | Busting the caches with varied requests to multiply Jev calls | Every cache miss counts: 50 ratings, 10 lucky lists and 1 For you per user per day (the user's local day, within one day of UTC); a hit costs nothing | `rate-outfit/__tests__/handler.test.ts` and `lucky-list/__tests__/handler.test.ts`: "quota false → 429 over_quota with no Jev call and nothing cached"; `for-you/__tests__/handler.test.ts`: "quota false → 429 over_quota with no Jev or Claude call and nothing cached"; `integration/outfits.int.test.ts`: "a used-up daily rating quota answers 429 over_quota without calling Jev" |
 | The quota check itself failing, hoping a function fails open | A failed `consume_quota` call answers 500 with no model call and no cache write; only a literal `true` counts as allowed | `rate-outfit/__tests__/handler.test.ts` and `lucky-list/__tests__/handler.test.ts`: "the quota rpc failing → 500 … (fails closed)"; `userContext.test.ts`: "consumeQuota refuses a 200 whose body is %s, not exactly true", "consumeQuota throws when the rpc fails" |

@@ -2,14 +2,14 @@
 // the photo, deleting, and its history. Reuses Review's photo, chip editors and anchored CTA.
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
+import { router, useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { Check, ImageIcon, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { GARMENT_FIELDS } from '../../closet/catalog';
 import { useCloset, usePendingPolling } from '../../closet/ClosetProvider';
-import { isLivePending, isSuggestable } from '../../closet/closetSelectors';
+import { isLivePending, isSold, isSuggestable } from '../../closet/closetSelectors';
 import { changedFields, FieldEditor, fieldValuesOf, type FieldValues } from '../../closet/GarmentFields';
 import { GarmentHistory } from '../../closet/GarmentHistory';
 import { GarmentPhoto } from '../../closet/GarmentPhoto';
@@ -28,6 +28,7 @@ import { BackChevron } from '../../ui/BackChevron';
 import { ChipGroup } from '../../ui/ChipGroup';
 import { CtaBackdrop } from '../../ui/CtaBackdrop';
 import { ScreenTitle, useScreenContentInsets } from '../../ui/Screen';
+import { SheetChoice } from '../../ui/SheetChoice';
 import { TextField } from '../../ui/TextField';
 import { colors, fontSizes, gradients, layout, radii, spacing } from '../../ui/theme';
 
@@ -357,7 +358,7 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
         <View style={styles.section}>
           <Text style={styles.label}>{t('garment.status')}</Text>
           {garment.status === 'donated' ? (
-            <Text style={styles.donated}>{t('garment.status.donated')}</Text>
+            <Text style={styles.donated}>{t(isSold(garment) ? 'garment.status.sold' : 'garment.status.donated')}</Text>
           ) : (
             <ChipGroup
               options={statusOptions}
@@ -455,6 +456,16 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
             hint={t('garment.notes.hint')}
           />
         </View>
+        {garment.status === 'donated' ? null : (
+          <SheetChoice
+            label={t('garment.sell')}
+            tone="plain"
+            disabled={reading || deleting}
+            onPress={() => {
+              router.push(`/sell/${garment.id}`);
+            }}
+          />
+        )}
         <GarmentHistory garment={garment} />
       </ScrollView>
       <CtaBackdrop />

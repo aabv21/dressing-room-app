@@ -24,7 +24,7 @@ It runs in three places, and fetches public store pages from one of them:
   and Android. Background removal, resizing and the upload queue run here, and so do Stats and
   Diary, which are computed from the garments and wears already on the device.
 - **One Supabase project.** Auth, Postgres 17 with row-level security on every table, a private
-  Storage bucket, and fourteen Edge Functions. Every request from the app goes through the project's
+  Storage bucket, and fifteen Edge Functions. Every request from the app goes through the project's
   API gateway with the user's session token; the app holds no other credential.
 - **Three AI and data services,** called only from the Edge Functions: Anthropic (Claude Haiku
   5.5), TypeSafe (its Jev judgment model) and Open-Meteo (weather and geocoding). One function,
@@ -58,7 +58,8 @@ Open-Meteo, Apple and Expo push call goes to a mock on the host (`integration/mo
 | `lucky-list` | Edge Function | Generates up to 200 candidate outfits from the closet, ranks the top 30 with Jev, and returns them with the day's weather. |
 | `for-you` | Edge Function | Ranks the wardrobe staples for the user's clothing type (41–58) by how many new outfits each opens, weighted by a Jev fit, and returns 3–5 with a Claude line and a store-search query. |
 | `trip-plan` | Edge Function | Plans a trip's outfits day by day from the closet, the destination's daily forecast and the lucky rules, with a packing list; no model call. |
-| `buy-check` | Edge Function | "Should I buy it?": sends a photo the user takes or picks through the extraction request, then finds duplicates in the closet, counts the new outfits the piece opens and picks a rule verdict. Stores nothing. |
+| `buy-check` | Edge Function | "Should I buy it?": sends a photo the user takes or picks through the extraction request, then finds duplicates in the closet, counts the new outfits the piece opens and picks a rule verdict. Stores nothing for a photo; given a saved wishlist item instead, it compares it again without Claude and rewrites its result. |
+| `resale-draft` | Edge Function | "Sell it": has Claude write a listing's title and two lines from one garment's enum attributes. Stores nothing. |
 | `import-link` | Edge Function | "Add from a store link": fetches a product page and its photo through an SSRF guard (https, public addresses only, re-checked redirects, a deadline and size caps), reads JSON-LD, Open Graph and the title without AI, and returns the product and the photo. Stores nothing. |
 | `stylist` | Edge Function | "Ask your stylist": a chat with Claude about the caller's closet. Sends an enum-only closet summary and runs three tools for the model (an outfit from the lucky rules, a garment search, today's weather) over the caller's own rows, in at most three rounds within 25 s. Stores nothing. |
 | `apple-token` | Edge Function | Exchanges a Sign in with Apple authorization code for the refresh token deletion needs, and stores it only when the token's Apple user is the caller. |
@@ -92,7 +93,8 @@ Upload pipeline: [interactive page](diagrams/upload-pipeline.html) · [source](d
    overwrites instead of duplicating. Uploads get 60 s; other requests 12 s.
 4. **Commit.** The queue inserts the garment row with its id and owner, plus a store link's price,
    currency, brand and notes when the row carries them (`on conflict do nothing`, so a retry inserts
-   nothing new), and deletes its local copy. A step
+   nothing new), and deletes its local copy. A bought wishlist item's row also carries the attributes its
+   check read, so the database marks it `done` and step 5 is skipped. A step
    that runs under another account's session refuses to run and waits for its owner.
 5. **Extraction.** The insert trigger reads the function URL and secret from the Vault and queues a
    `pg_net` request, sent after the insert commits. `extract-attributes` counts the garment
@@ -102,7 +104,8 @@ Upload pipeline: [interactive page](diagrams/upload-pipeline.html) · [source](d
    while the garment is still `pending`, not yet reviewed and not edited since it was read (its
    `updated_at`).
 6. **Review.** While a garment is pending, the closet refreshes every 5 s. The review queue then
-   asks only the doubted fields, as quick choices. Any failure (over quota, a refusal, a timeout,
+   asks only the doubted fields, as quick choices, and notes when the piece looks like one already in the
+   closet. Any failure (over quota, a refusal, a timeout,
    or a row still pending after 10 minutes) sends the garment to review with empty fields, so the
    user fills it in by hand.
 
@@ -218,11 +221,12 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | Store | What it holds | How long |
 |---|---|---|
 | `public.profiles` | One row per user: clothing type, body type, height, optional chest, waist, hips and sizes, age group, styles, occasions, city and its coordinates, language, time zone | Until the account is deleted |
-| `public.garments` | One row per garment: enum attributes, doubted fields, extraction status, status (available, laundry, lent, donated), photo version, wear count, last worn, a "Suggest tomorrow" pin, and the user's own price, brand, size and notes | Until the user deletes it or the account |
+| `public.garments` | One row per garment: enum attributes, doubted fields, extraction status, status (available, laundry, lent, donated) and whether a donated one was sold, photo version, wear count, last worn, a "Suggest tomorrow" pin, and the user's own price, brand, size and notes | Until the user deletes it or the account |
 | `public.outfits`, `outfit_items`, `public.wears` | Saved and worn outfits, their pieces, a saved outfit's name and occasion, and each wear's day, occasion, score and photo time | Until deleted (a wear from the diary) or the account |
-| `garments` bucket | `full.webp` (784 px) and `thumb.webp` (256 px) per garment; `full.webp` (1280 px) and `thumb.webp` per diary entry with an outfit photo | Until the garment, the photo, its diary entry or the account is deleted |
+| `garments` bucket | `full.webp` (784 px) and `thumb.webp` (256 px) per garment; `full.webp` (1280 px) and `thumb.webp` per diary entry with an outfit photo; both sizes per wishlist item | Until the garment, the photo, its diary entry, the wishlist item or the account is deleted |
 | `public.planned_outfits`, `public.saved_trips` | One planned outfit per day (garment ids and occasion); trips the user saved with their plan's snapshot | Until the user removes them or the account |
-| `public.usage_counters` | Per user, day and kind: extraction (UTC day); rating, lucky, for_you, trip, buy_check, stylist (the user's local day) | Until the account is deleted |
+| `public.wishlist_items` | Checked pieces the user saved: attributes, price, brand, note and the check's last result | Until removed, bought or the account is deleted |
+| `public.usage_counters` | Per user, day and kind: extraction (UTC day); rating, lucky, for_you, trip, buy_check, stylist, link_import, resale_draft (the user's local day) | Until the account is deleted |
 | `public.quota_limits` | Each AI quota kind's daily limit, with no user id | Until the owner changes it |
 | `public.rating_cache`, `lucky_cache`, `for_you_cache` | AI results by cache key; a degraded entry is served for an hour (a lucky list ranked without weather after a failed weather call, until a request has the weather and it's 15 minutes old), a For you entry for 7 days | A daily `pg_cron` job deletes degraded entries after 2 hours, rating and lucky entries after 30 days and For you entries after 8 days, except each user's newest For you entry; the account's deletion removes the rest |
 | `public.trip_cache` | Trip plans by trip and closet; a degraded one is served for an hour, others for 6 hours | The daily job deletes entries after 7 hours |
@@ -277,7 +281,7 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
   the Apple tokens, the caller's own photo folder and, in `delete-account`, the auth user; the
   `extract-attributes` webhook, which has no user token, uses it for the one garment it was sent.
 - **What reaches the models.** Claude sees a garment photo (cut out where possible, 784 px) and the
-  clothing type for extraction (and a "Should I buy it?" photo the same way, never stored), and the same bucketed state as Jev for a fallback rating.
+  clothing type for extraction (and a "Should I buy it?" photo the same way, stored only if the user saves it to the wishlist), one garment's enum attributes for a resale draft, and the same bucketed state as Jev for a fallback rating.
   For the stylist it sees the user's own chat turns, the clothing type and styles, an enum-only
   closet summary without ids, and tool results with enum values only (the server keeps a suggested
   outfit's ids); never
@@ -340,6 +344,7 @@ Costs, from [`ai.md`](ai.md)'s "Quota and cost":
 | Jev, worst case at the quotas | about $6 a month for 4 users |
 | For you | about $0.0005 per cache miss, at most about $0.06 a month for 4 users |
 | Should I buy it? | about $0.0003 per check, at most about $0.18 a month for 4 users |
+| Resale drafts | about $0.0001 per draft, at most about $0.30 a month for 4 users |
 | Ask your stylist | about $0.0013 per typical message, $0.0134 at worst; at most 20 a day per user |
 | Open-Meteo | free, no key |
 | Supabase | free tier |
@@ -449,6 +454,16 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   per import, at most 20 a day per user. The photo then joins the upload queue like any other, so the
   cut-out and Claude's attribute reading are unchanged; the name lands in `notes` (garments have no
   name column) and the link is never kept.
+- **The duplicate note on the phone, over a step in `extract-attributes`.** Review already has the closet
+  loaded and imports the same rule `buy-check` uses, so the note needs no column, no redeploy and no stored
+  answer that goes stale when the original is deleted.
+- **Sold as a flag on `donated`, over a fifth status.** Everything that leaves donated pieces out leaves sold
+  ones out too, with one column; a new status would break every deployed function until all were
+  redeployed ([`database.md`](database.md#a-sold-garment)).
+- **Only enum attributes in a resale draft.** The brand and size help a listing, but the app can add them
+  itself, so no free text has to enter the prompt. The price range is arithmetic, which a model adds nothing to.
+- **The share sheet for copying, over a clipboard module.** The system sheet already has Copy; a clipboard
+  module is native code, so it would have needed a new build for one button.
 - **A local share-intent module, over `expo-share-intent`.** One Android intent read: `app.json`'s
   `intentFilters` declare the filters with Expo's own plugin, and about 150 lines of Kotlin read them.
   The library would bring a single-maintainer package without provenance, three dependencies and a

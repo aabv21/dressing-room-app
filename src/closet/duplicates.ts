@@ -1,4 +1,4 @@
-// Review's duplicate note (docs/app.md#review): `buy-check`'s own rule, run on the closet already loaded.
+// Review's duplicate note (docs/app.md#the-closet-srccloset): `buy-check`'s own rule, run on the closet already loaded.
 import { findDuplicates } from '../../supabase/functions/_shared/duplicates.ts';
 import type { Garment } from './garmentRepository';
 

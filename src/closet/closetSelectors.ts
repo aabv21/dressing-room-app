@@ -16,6 +16,11 @@ export function isActive(g: Garment): boolean {
   return g.status !== 'donated';
 }
 
+/** A donated garment the user marked sold; a row cached by an older build has no `sold`. */
+export function isSold(g: { status: Garment['status']; sold?: boolean | undefined }): boolean {
+  return g.status === 'donated' && g.sold === true;
+}
+
 /** Stats' Donated card: the garments `isActive` leaves out, in closet order. */
 export function donatedGarments(garments: readonly Garment[]): Garment[] {
   return garments.filter((g) => !isActive(g));

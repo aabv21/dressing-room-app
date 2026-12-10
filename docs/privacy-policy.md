@@ -2,7 +2,7 @@
 
 [Español](privacy-policy.es.md)
 
-Last updated: December 12, 2026
+Last updated: December 13, 2026
 
 Dressing Room is a digital closet app: you photograph your clothes, and it suggests outfits, rates
 the outfits you build and keeps track of what you wear. This page explains what the app collects,
@@ -39,9 +39,19 @@ where it is kept, who processes it and how you can export or delete it. Question
   account. It is never sent to the AI services.
 - **"Should I buy it?" photos.** A photo or screenshot of a piece you're thinking of buying is
   prepared the same way on your phone and sent to Anthropic for analysis, then compared with your
-  closet. The app doesn't store the photo or the answer, and neither does the app's server;
-  Anthropic handles the photo under its own retention rules (see "How long it is kept"). Only if you
-  tap "Add to my closet" is it uploaded, like any garment photo.
+  closet. The app doesn't store the photo or the answer, and neither does the app's server, unless you
+  save it to your wishlist or tap "Add to my closet", which uploads the photo like any garment photo;
+  Anthropic handles the photo under its own retention rules (see "How long it is kept").
+- **Your wishlist, only what you save.** For each checked piece you save: its photo (cut out, like a
+  garment's), the attributes the check recognized, the check's result (the verdict, which of your garments
+  are similar and how many new outfits it opens, and when it was checked) and, only if you enter them, its
+  price, brand and a note. "Check again" compares those attributes with your closet on the app's own
+  server; nothing goes to the AI services. An item and its photo are deleted when you remove it, or when you
+  tap "I bought it", which turns it into a garment.
+- **Resale listings.** When you tap "Write the listing" in "Sell it", the piece's category, colors, pattern,
+  material, fit, seasons and formality, and the app's language, are sent to Anthropic to write a title and
+  two lines. Its photo, brand, size, notes and price are not sent. Neither the app nor its server stores the
+  listing. What you share, and where you post it, is up to you.
 - **Store links and what you share to the app.** When you add a garment from a store link (pasted,
   or shared to the app from another app on Android), the app's server opens that page and its
   product photo to read the product's name, photo, price, brand and color. Neither the page nor the
@@ -60,7 +70,7 @@ where it is kept, who processes it and how you can export or delete it. Question
   screen is open, and neither the app nor its server stores the messages or the summary; Anthropic
   handles them under its own retention rules (see "How long it is kept").
 - **Your closet.** Each garment's attributes (category, colors, pattern, material, formality,
-  seasons, warmth, fit, occasions), its status (available, in the laundry, lent or donated), how
+  seasons, warmth, fit, occasions), its status (available, in the laundry, lent, donated or sold), how
   often you wear it, whether you took it out of suggestions, and, only if you enter them, what you
   paid for it and in which currency (to show its cost per wear), its brand, its size and your own
   notes (used only in the app, to show and search them; never sent to the AI services).
@@ -127,7 +137,7 @@ on your phone too.
 | Processor | What it receives | Why |
 |---|---|---|
 | Supabase | Everything listed above | Hosting: the database, sign-in, photo storage and the server functions that call the services below |
-| Anthropic (Claude) | For each new garment, its prepared photo (cut out and at most 784 pixels) and the clothing type you chose. When the rating service is unavailable, the same anonymous summary that TypeSafe receives. For "For you", only generic descriptions of the suggested pieces, how many of your garments and outfits each one combines with, and the app's language (English or Spanish) to write the lines in, with nothing else about you. For "Should I buy it?", the photo you take or pick (prepared the same way) and your clothing type; neither the app nor its server stores the photo or the answer, and Anthropic handles it under its own retention rules. For "Ask your stylist", your chat messages, the language you use the app in, the closet summary described above and, when useful, today's weather where you are (temperature, condition, season); neither the app nor its server stores them, and Anthropic handles them under its own retention rules. | Recognizing each garment's attributes; a backup outfit rating; the short lines on the "For you" cards; recognizing a piece you're thinking of buying; answering your stylist chat |
+| Anthropic (Claude) | For each new garment, its prepared photo (cut out and at most 784 pixels) and the clothing type you chose. When the rating service is unavailable, the same anonymous summary that TypeSafe receives. For "For you", only generic descriptions of the suggested pieces, how many of your garments and outfits each one combines with, and the app's language (English or Spanish) to write the lines in, with nothing else about you. For "Should I buy it?", the photo you take or pick (prepared the same way) and your clothing type; the app and its server store them only if you save the piece, and Anthropic handles the photo under its own retention rules. For a resale listing, the piece's category, colors, pattern, material, fit, seasons and formality and the app's language, never its photo, brand, size, notes or price. For "Ask your stylist", your chat messages, the language you use the app in, the closet summary described above and, when useful, today's weather where you are (temperature, condition, season); neither the app nor its server stores them, and Anthropic handles them under its own retention rules. | Recognizing each garment's attributes; a backup outfit rating; the short lines on the "For you" cards; recognizing a piece you're thinking of buying; writing a resale listing; answering your stylist chat |
 | TypeSafe (Jev) | An anonymous summary only: your clothing type, body type, a height range (short, medium or tall), age group and styles; the occasion, the weather and the season; and each piece's category, colors, pattern, formality and fit. Never a photo, an exact measurement, a size, your name or your email. | Rating outfits and ranking suggestions |
 | Open-Meteo | Your city's coordinates, or the city's name when there are none; for "Pack for a trip", the destination city's name and the app's language, then that place's coordinates | The day's weather; a trip's daily forecast |
 | Apple | Your Sign in with Apple identity, and, when you delete your account, a request to revoke the app's access | Sign-in, and ending that link when you leave |
@@ -148,6 +158,8 @@ the store's own website, sending nothing about you; the store's privacy policy a
 When you tap "Search in stores" on a "For you" idea and pick a store (Falabella, Mercado Libre,
 Google Shopping or Google, depending on your country), your browser opens that store's search for
 generic words such as "camel blazer women"; the store's own privacy policy applies to that search.
+When you pick a resale site in "Sell it" (GoTrendier, Mercado Libre or Vinted, depending on your country), your
+browser opens that site's page with nothing about you or the piece; its own privacy policy applies there.
 
 ## How long it is kept
 
@@ -156,7 +168,7 @@ their day, crash reports and the hourly counts of turned-away reports, which are
 automatically after 30 days (and a report goes with your account), and your phone's push token, which is deleted when you turn both notices off, when you
 sign out on that phone, when Apple or Google report the phone no longer accepts it, or with your
 account. You can delete any garment (its photos
-are removed too), any logged wear (with its outfit photo), saved outfit, plan or saved trip at any time, put a piece back into
+are removed too), any logged wear (with its outfit photo), saved outfit, plan, saved trip or wishlist item (with its photo) at any time, put a piece back into
 suggestions from its detail screen, and restore every hidden combination from Profile. The owner keeps a nightly backup of the database
 and photos on their own computer, for recovery only, and keeps the 14 most recent ones; data you
 delete disappears from the backups after the next 14 nightly backups (about two weeks when they run
@@ -167,9 +179,9 @@ Each processor above applies its own retention rules to what it receives from th
 ## Your choices: export and deletion
 
 - **Export.** Profile → Privacy → "Export my data" gives you a file with your profile (your time zone included), garments
-  (with any prices, brands, sizes and notes you entered), outfits, wears, planned outfits, saved trips, the combinations you marked "Not for me"
-  and your notification choices (not the push token itself), plus links to your garment and outfit
-  photos that work for 7 days. Crash reports aren't in it: they're kept only to fix errors and go after 30 days,
+  (with any prices, brands, sizes and notes you entered), outfits, wears, planned outfits, saved trips, wishlist, the combinations you marked "Not for me"
+  and your notification choices (not the push token itself), plus links to your garment, outfit and
+  wishlist photos that work for 7 days. Crash reports aren't in it: they're kept only to fix errors and go after 30 days,
   though a message may quote something you typed and the screen's address can carry a garment's id;
   to ask for yours, write to the address below.
 - **Delete your account.** Profile → Privacy → "Delete account", confirmed twice, removes your

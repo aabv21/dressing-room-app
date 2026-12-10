@@ -1,5 +1,5 @@
 // For you's "Search in stores": the stores that sell online in the device's region, each as a search
-// URL for the idea's query (docs/app.md#outfits-srcoutfits).
+// URL for the idea's query, and "Sell it"'s resale sites (docs/app.md#outfits-srcoutfits).
 import type { Locale } from '../i18n';
 
 export type StoreId = 'falabella' | 'mercadolibre' | 'mercadolivre' | 'google_shopping' | 'google';
@@ -73,4 +73,35 @@ export function storeLinksFor(region: string | null, query: string, language: Lo
     const name = NAMES.get(id);
     return url === null || name === undefined ? [] : [{ id, name, url }];
   });
+}
+
+export type SellSiteId = 'gotrendier' | 'mercadolibre' | 'mercadolivre' | 'vinted';
+
+export type SellLink = { id: SellSiteId; name: string; url: string };
+
+const gotrendier = (host: string): SellLink => ({ id: 'gotrendier', name: 'GoTrendier', url: `https://www.${host}/` });
+const mercadoLibre = (host: string): SellLink => ({ id: 'mercadolibre', name: 'Mercado Libre', url: `https://www.${host}/vender` });
+const vinted = (host: string): SellLink => ({ id: 'vinted', name: 'Vinted', url: `https://www.${host}/items/new` });
+
+/** Each region's resale sites, at their public selling page (GoTrendier has none, so its home). No affiliate tags. */
+const SELL_BY_REGION: ReadonlyMap<string, readonly SellLink[]> = new Map([
+  ['CO', [gotrendier('gotrendier.com.co'), mercadoLibre('mercadolibre.com.co')]],
+  ['MX', [gotrendier('gotrendier.mx'), mercadoLibre('mercadolibre.com.mx')]],
+  ['AR', [mercadoLibre('mercadolibre.com.ar')]],
+  ['CL', [mercadoLibre('mercadolibre.cl')]],
+  ['PE', [mercadoLibre('mercadolibre.com.pe')]],
+  ['UY', [mercadoLibre('mercadolibre.com.uy')]],
+  ['EC', [mercadoLibre('mercadolibre.com.ec')]],
+  ['BR', [{ id: 'mercadolivre', name: 'Mercado Livre', url: 'https://www.mercadolivre.com.br/vender' }]],
+  ['ES', [vinted('vinted.es')]],
+  ['PT', [vinted('vinted.pt')]],
+  ['FR', [vinted('vinted.fr')]],
+  ['IT', [vinted('vinted.it')]],
+  ['DE', [vinted('vinted.de')]],
+  ['US', [vinted('vinted.com')]],
+]);
+
+/** The resale sites for `region` (as `storeLinksFor` takes it); none where no site is known. */
+export function sellLinksFor(region: string | null): readonly SellLink[] {
+  return region === null ? [] : (SELL_BY_REGION.get(region.toUpperCase()) ?? []);
 }

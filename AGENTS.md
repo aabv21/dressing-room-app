@@ -5,7 +5,7 @@ Guidance for anyone, human or AI, working in this repository.
 ## Project
 
 Dressing Room is a digital closet and AI outfit rater for iPhone and Android, built as a portfolio demo with Expo (SDK 58) and Supabase.
-The app talks to one Supabase project (Auth, Postgres with RLS, a private photo bucket, fourteen Edge Functions), and in a release build to EAS Update for JavaScript-only updates; only the functions call Claude, Jev (TypeSafe), Open-Meteo, Apple, Expo's push service and, through `import-link`'s SSRF guard, the public store pages users paste or share. Auth sends email through Brevo.
+The app talks to one Supabase project (Auth, Postgres with RLS, a private photo bucket, fifteen Edge Functions), and in a release build to EAS Update for JavaScript-only updates; only the functions call Claude, Jev (TypeSafe), Open-Meteo, Apple, Expo's push service and, through `import-link`'s SSRF guard, the public store pages users paste or share. Auth sends email through Brevo.
 What it does and what works now: [`README.md`](README.md). How it works: [`docs/architecture.md`](docs/architecture.md).
 
 ## Expo has changed — do not trust your training data
@@ -37,9 +37,9 @@ Docs for agents: `https://docs.expo.dev/llms.txt`
 
 ## Where things live
 
-- `src/app/`: Expo Router routes only. `src/ui/`, `src/i18n/`, `src/closet/`, `src/auth/`, `src/profile/`, `src/lib/`, `src/outfits/`, `src/planner/`, `src/trips/`, `src/buyCheck/`, `src/stylist/`, `src/reminder/`, `src/push/`, `src/voice/`, `src/stats/`, `src/account/`, `src/quota/`, `src/linkImport/`, `src/share/`, `src/perf/`: the app's modules ([`docs/app.md`](docs/app.md)).
+- `src/app/`: Expo Router routes only. `src/ui/`, `src/i18n/`, `src/closet/`, `src/auth/`, `src/profile/`, `src/lib/`, `src/outfits/`, `src/planner/`, `src/trips/`, `src/buyCheck/`, `src/wishlist/`, `src/resale/`, `src/stylist/`, `src/reminder/`, `src/push/`, `src/voice/`, `src/stats/`, `src/account/`, `src/quota/`, `src/linkImport/`, `src/share/`, `src/perf/`: the app's modules ([`docs/app.md`](docs/app.md)).
 - `src/test/`: shared Jest helpers, never imported by app code.
-- `supabase/functions/`: fourteen Edge Functions, each a runtime-neutral `handler.ts` plus a Deno-only `index.ts`; `_shared/` holds what they share, including `env.ts` (the startup env read), `http.ts` (replies, the caller, deadlines, the webhook secret compare), `push.ts` (Expo push sends), `guards.ts`, and `linkGuard.ts`/`guardedFetch.ts` (the SSRF guard for `import-link`, the one function that fetches a user's link) ([`docs/api.md`](docs/api.md), [`docs/ai.md`](docs/ai.md)).
+- `supabase/functions/`: fifteen Edge Functions, each a runtime-neutral `handler.ts` plus a Deno-only `index.ts`; `_shared/` holds what they share, including `env.ts` (the startup env read), `http.ts` (replies, the caller, deadlines, the webhook secret compare), `push.ts` (Expo push sends), `guards.ts`, and `linkGuard.ts`/`guardedFetch.ts` (the SSRF guard for `import-link`, the one function that fetches a user's link) ([`docs/api.md`](docs/api.md), [`docs/ai.md`](docs/ai.md)).
 - `supabase/migrations/`, `supabase/tests/`, `supabase/seed.sql`, `supabase/config.toml`: schema, pgTAP, local seed and local config ([`docs/database.md`](docs/database.md), [`docs/local-stack.md`](docs/local-stack.md)).
 - `modules/garment-cutout/`: the local native background-removal module ([its README](modules/garment-cutout/README.md)). `modules/share-intent/`: the local Android module that reads what other apps share ([its README](modules/share-intent/README.md)).
 - `integration/`: Jest suites and mocks against the live local stack ([`docs/testing.md`](docs/testing.md#integration)).

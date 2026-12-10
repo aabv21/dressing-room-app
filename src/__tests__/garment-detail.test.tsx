@@ -910,3 +910,25 @@ describe('brand, size and notes', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 });
+
+describe('selling the piece', () => {
+  test('Sell it opens its listing', async () => {
+    await renderDetail();
+    await fireEvent.press(screen.getByRole('button', { name: 'Sell it' }));
+    expect(router.push).toHaveBeenCalledWith('/sell/g-1');
+  });
+
+  test('a sold piece says so and can\'t be sold again', async () => {
+    mockCloset.garments = [jeans({ status: 'donated', sold: true })];
+    await renderDetail();
+    expect(screen.getByText('Sold')).toBeOnTheScreen();
+    expect(screen.queryByText('Donated')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sell it' })).toBeNull();
+  });
+
+  test('a piece still being read waits: a draft needs its attributes', async () => {
+    mockCloset.garments = [jeans({ extraction_status: 'pending', reviewed_at: null, created_at: new Date().toISOString() })];
+    await renderDetail();
+    expect(screen.getByRole('button', { name: 'Sell it' })).toBeDisabled();
+  });
+});

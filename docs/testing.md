@@ -443,7 +443,20 @@ Outfits, Stats and Diary:
   read with it off); an outfit reply with only the pieces still in the closet, "Rate it" and "I'll
   wear it"; New chat; over the quota (sending disabled, no retry); network, unavailable and unknown
   failures with "Try again" resending; Spanish copy; Back.
-- `src/__tests__/buy-check.test.tsx` — "Should I buy it?": the first open's line, once per account; the privacy line and both photo sources;
+- `src/__tests__/wishlist.test.tsx`, `src/wishlist/__tests__/` — the wishlist: what each item shows, the empty
+  list and a failed load; "Check again" (the new result, over the quota, an item removed elsewhere); "I bought
+  it" (the photo queued with the price, brand and attributes, then the item removed; once on a double tap;
+  nothing without the photo; only Remove left when the removal failed, also after reopening); Remove asking
+  first. The repository: a full list said before any upload, photos before the row, photos taken away after a
+  refused insert, and a lost answer read as saved.
+- `src/__tests__/sell.test.tsx`, `src/resale/__tests__/` — "Sell it": nothing drafted until asked, and once on a
+  double tap; the edited text shared; the price range (rounding, none without a price); the listing's size, brand
+  and condition lines; the country's sites and none elsewhere; failures; "Mark as sold" asking first.
+- `src/closet/__tests__/duplicates.test.ts` — Review's duplicate rule: an exact duplicate, another color, a lent,
+  laundry, donated and sold original, and two photos of one piece. `src/__tests__/review.test.tsx` holds its note:
+  keeping, deleting only after the confirmation, and staying out of the batch.
+- `src/__tests__/buy-check.test.tsx` — saving to the wishlist (the optional fields, a full list, a retry under the
+  same id) and "Should I buy it?": the first open's line, once per account; the privacy line and both photo sources;
   a gallery photo prepared on the device then sent with the local day and language; the camera
   asked for first (denied: an alert, no camera); a canceled picker; each verdict's sentence, the
   item and the count; duplicates opening their garment (a deleted one left out); "Add to my closet"
@@ -765,7 +778,10 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   rules, one-pieces, outerwear, the cap on a large closet), the ranking (an unsuggested garment
   still owns its archetype but adds no gain), the Jev fit, the Claude
   lines and their template fallbacks, and the store-search query.
-- `supabase/functions/_shared/__tests__/buyCheck.test.ts` — "Should I buy it?"'s comparison:
+- `supabase/functions/_shared/__tests__/resale.test.ts` and `resale-draft/__tests__/handler.test.ts` — resale
+  drafts: enum attributes only in the request, the parser (links, emails, ids, invisible characters, prices and
+  phone numbers, the cuts, two lines), and the function's order, statuses and logs.
+- `supabase/functions/_shared/__tests__/buyCheck.test.ts` and `duplicates.test.ts` — "Should I buy it?"'s comparison:
   duplicates (same category, an overlapping primary color, a matching known pattern; donated pieces
   out, laundry, lent and unsuggested ones in; closest first, at most 3), the verdict's thresholds,
   `pieceGain`'s count for candidate shoes (two tops × two bottoms plus a dress), and the new outfits
@@ -1046,6 +1062,12 @@ Supabase stack:
   compared with the user's closet (a duplicate, the new outfits, `skip`) for one `buy_check` quota;
   no object in the bucket and no new garment; `not_garment` still spending one; a mistyped image
   refused for free; and 429 on the sixth check of the day with no Claude call.
+- `wishlist.int.test.ts` — the wishlist through the app's repository: an item and its photos under RLS, saved once
+  when retried; a garment inserted with its attributes `done` at once with no Claude call; `buy-check` comparing the
+  item again (the new result stored, one `buy_check`, no Claude call) and 404 for another user; the export; and the
+  photos gone with the item.
+- `resale.int.test.ts` — `resale-draft` with the mock Claude: the draft, a request without the garment's brand or
+  notes, 404 for another user's garment, 429 on the eleventh; and a garment marked sold, then restored.
 - `stylist.int.test.ts` — `stylist` through the real gateway with the mock Claude answering a
   `suggest_outfit` round then a reply: the outfit made of the user's own garments, one `stylist` quota
   for the two calls, no ids in the closet summary or the tool result and none of another user's
@@ -1183,9 +1205,12 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
 - `buy_check_quota.test.sql` — the `buy_check` quota kind: five checks on a local day, the sixth
   refused, counted apart from `extraction` and from another user.
 - `link_import.test.sql` — the `link_import` kind's limit of 20, the 21st refused, its `quota_status`
-  row; the owner inserting a garment with price, currency, brand and notes (still `pending`); an
-  attribute still outside the insert grant; a price without its currency, a 61-character brand and
+  row; the owner inserting a garment with price, currency, brand and notes (still `pending`);
+  `extraction_status` outside the insert grant; a price without its currency, a 61-character brand and
   501-character notes refused; another user's row and anon refused.
+- `wishlist_resale.test.sql` — `wishlist_items`: own rows only, anon nothing, the snapshot the only update, the
+  checks, 200 items per user, the cascade; the `resale_draft` limit of 10; `sold` only on a donated garment and
+  cleared by a Restore; a garment inserted with its attributes `done` with no extraction request.
 - `push_tokens.test.sql` — `push_tokens`: no client insert or update, the hash unreadable, own rows
   only, anon nothing; `register_push_token` (format, platform and secret checks; another device's
   secret refused; the same secret taking over; the SHA-256 kept); `claim_review_push` (no push while a

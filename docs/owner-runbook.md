@@ -46,7 +46,7 @@ init`, the OAuth clients and the store records.
 
 ## 2. Hosted project
 
-**Status (2026-12-12): Done through wave 5b-4 (2026-11-22); waves 6a, 6b, 7a, 7b, 7c and 8a Pending (after merge).**
+**Status (2026-12-12): Done through wave 5b-4 (2026-11-22); waves 6a, 6b, 7a, 7b, 7c, 8a and 8b Pending (after merge).**
 
 - **Done.** Create the project, then `pnpm exec supabase login`,
   `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
@@ -276,6 +276,32 @@ init`, the OAuth clients and the store records.
   - The 8a APK changes the native fingerprint, so once 8a merges, every later `eas update` reaches only
     phones with the 8a APK; a phone still on an older APK keeps its last update until the new APK is
     installed.
+- **Pending (after merge, after wave 8a).** Wave 8b (the wishlist, "Sell it" and the duplicate note in Review):
+  shipped only once 8a is fully out, its APK included. The database goes first, then the functions, then the app.
+  It adds no native code and doesn't touch `app.json`, so it ships as **an EAS Update on the 8a APK**.
+  1. `pnpm exec supabase db push` from a checkout of 8b's merge commit; the dry run must list
+     `20261214120000_resale_draft_quota_kind.sql` and `20261214120100_wishlist_resale.sql` (`wishlist_items`,
+     the `resale_draft` limit, `garments.sold`, and garments inserted with their attributes).
+  2. Pre-flight, in the SQL editor; this must answer `10` and `wishlist_items`:
+
+     ```sql
+     select daily_limit, to_regclass('public.wishlist_items') from quota_limits where kind = 'resale_draft';
+     ```
+
+     Then `pnpm exec supabase functions deploy buy-check resale-draft export-data`. They need no new secret.
+     `stylist` only moved a helper into `_shared/plainText.ts`; it can wait for its next deploy.
+  3. The EAS Update ([Shipping a JS-only fix](#shipping-a-js-only-fix)). Check on the phone: save a check, "Check
+     again", "I bought it" (the garment reaches Review already filled in), then "Sell it" on a piece, with each
+     resale site opening.
+  4. Republish both privacy policies ([section 8](#8-privacy-policy-and-store-forms)).
+
+  Incompatible combinations:
+  - The new functions on the old schema: `export-data` answers 500 for everyone and `resale-draft` always; a
+    photo check still works. Hence the pre-flight check.
+  - The new app on the old schema: the wishlist doesn't load or save, and "Mark as sold" fails. On the old
+    functions: "Check again" and "Write the listing" fail.
+  - An older app on the new schema and functions works as before: a sold piece shows there as donated, and
+    restoring it clears the flag.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -714,6 +740,9 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
   link, stores the photo like any garment photo; a shared link or image only starts adding a
   garment), the store-link usage count, and the store as the recipient of that request, dated
   December 12, 2026.
+- **Pending (after merge, wave 8b).** Republish both files once 8b ships: the wishlist (what's kept, until when),
+  resale listings (which attributes go to Anthropic, and that the photo, brand, size, notes and price don't) and the
+  resale sites, dated December 13, 2026.
 - **Pending.** Store privacy forms: App Store Connect's privacy policy URL and App Privacy answers,
   and Play Console's Data safety form and policy URL (declare crash logs: collected, not shared,
   not for tracking).
