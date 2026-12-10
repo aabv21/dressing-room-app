@@ -3,12 +3,12 @@
 import { getLocales } from 'expo-localization';
 
 import type { Locale } from '../i18n';
+import { MAX_PRICE } from './garmentDetails';
 
 /** The picker's short list: the main Latin American currencies, the dollar and the euro. */
 export const COMMON_CURRENCIES = ['USD', 'COP', 'MXN', 'EUR', 'VES', 'ARS', 'CLP', 'PEN', 'BRL'] as const;
 
-/** `numeric(10,2)`'s ceiling. */
-export const MAX_PRICE = 99_999_999.99;
+export { MAX_PRICE } from './garmentDetails';
 
 const CURRENCY_CODE = /^[A-Z]{3}$/;
 const DIGITS = /^\d+$/;

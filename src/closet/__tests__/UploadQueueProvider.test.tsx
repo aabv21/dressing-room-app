@@ -67,6 +67,7 @@ function item(overrides: Partial<QueueItem> = {}): QueueItem {
     nextAttemptAt: 0,
     failed: false,
     createdAt: 0,
+    details: null,
     ...overrides,
   };
 }
@@ -144,11 +145,23 @@ test('enqueue stores the photos, then runs the queue', async () => {
     await Promise.resolve();
   });
 
-  expect(enqueuePhotos).toHaveBeenCalledWith('user-1', ['file:///a.jpg', 'file:///b.jpg']);
+  expect(enqueuePhotos).toHaveBeenCalledWith('user-1', ['file:///a.jpg', 'file:///b.jpg'], null);
   expect(mockedRunQueue).toHaveBeenCalledTimes(1);
   expect(jest.mocked(enqueuePhotos).mock.invocationCallOrder[0]).toBeLessThan(
     mockedRunQueue.mock.invocationCallOrder[0] ?? 0,
   );
+});
+
+test('enqueue passes the details a store link found with the photo', async () => {
+  await renderProvider();
+  const details = { price: 129900, currency: 'COP', brand: 'Acme', notes: 'Linen shirt' };
+
+  await act(async () => {
+    queue?.enqueue(['file:///cache/link.webp'], details);
+    await Promise.resolve();
+  });
+
+  expect(enqueuePhotos).toHaveBeenCalledWith('user-1', ['file:///cache/link.webp'], details);
 });
 
 test('enqueue answers how many photos were queued, so a caller can tell a failed copy', async () => {

@@ -2,6 +2,8 @@ import * as Crypto from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 import { openDatabaseSync } from 'expo-sqlite';
 
+import { parseStoredDetails, type GarmentDetails } from '../garmentDetails';
+
 // The persisted upload queue (one row per photo, surviving restarts) and its copies under
 // `Paths.document/uploads/`; `runQueue.ts` drives the stages.
 
@@ -19,6 +21,8 @@ export type QueueItem = {
   nextAttemptAt: number;
   failed: boolean;
   createdAt: number;
+  /** What a store link found, inserted with the garment; null for a camera or gallery photo. */
+  details: GarmentDetails | null;
 };
 
 type QueueRow = {
@@ -33,13 +37,15 @@ type QueueRow = {
   next_attempt_at: number;
   failed: number;
   created_at: number;
+  /** JSON; absent from a row read through an older table shape. */
+  details?: string | null;
 };
 
 // NOTE: the database opens at import (tests mock expo-sqlite first); upgrade: open it lazily if a screen needs this module.
 const db = openDatabaseSync('upload-queue.db');
 
-/** The schema version in `PRAGMA user_version`: a later change migrates from it. */
-const SCHEMA_VERSION = 1;
+/** The schema version in `PRAGMA user_version`: 2 added `details`. */
+const SCHEMA_VERSION = 2;
 
 const tableExisted =
   db.getFirstSync<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'upload_queue'") !==
@@ -57,11 +63,18 @@ db.execSync(`
     attempts INTEGER NOT NULL,
     next_attempt_at INTEGER NOT NULL,
     failed INTEGER NOT NULL CHECK (failed IN (0, 1)),
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    details TEXT
   );
 `);
-// NOTE: only a table created here is stamped; a pre-v1 one (none released) lacks the CHECKs and stays at 0 for a migration.
-if (!tableExisted) db.execSync(`PRAGMA user_version = ${String(SCHEMA_VERSION)}`);
+// A queue from an older build may still hold photos: it gains the column in place, its rows reading no details.
+if (tableExisted && !db.getAllSync<{ name: string }>('PRAGMA table_info(upload_queue)').some((column) => column.name === 'details')) {
+  db.execSync('ALTER TABLE upload_queue ADD COLUMN details TEXT');
+}
+// NOTE: only a table created here or at v1 is stamped; a pre-v1 one (none released) lacks the CHECKs and stays at 0 for a migration.
+if (!tableExisted || db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version === 1) {
+  db.execSync(`PRAGMA user_version = ${String(SCHEMA_VERSION)}`);
+}
 
 function rowToItem(row: QueueRow): QueueItem {
   return {
@@ -76,14 +89,15 @@ function rowToItem(row: QueueRow): QueueItem {
     nextAttemptAt: row.next_attempt_at,
     failed: row.failed === 1,
     createdAt: row.created_at,
+    details: parseStoredDetails(row.details ?? null),
   };
 }
 
 function upsert(item: QueueItem): void {
   db.runSync(
     `INSERT INTO upload_queue
-       (garment_id, user_id, "replace", source_uri, stage, full_uri, thumb_uri, attempts, next_attempt_at, failed, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (garment_id, user_id, "replace", source_uri, stage, full_uri, thumb_uri, attempts, next_attempt_at, failed, created_at, details)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(garment_id) DO UPDATE SET
        user_id = excluded.user_id,
        "replace" = excluded."replace",
@@ -94,7 +108,8 @@ function upsert(item: QueueItem): void {
        attempts = excluded.attempts,
        next_attempt_at = excluded.next_attempt_at,
        failed = excluded.failed,
-       created_at = excluded.created_at;`,
+       created_at = excluded.created_at,
+       details = excluded.details;`,
     [
       item.garmentId,
       item.userId,
@@ -107,6 +122,7 @@ function upsert(item: QueueItem): void {
       item.nextAttemptAt,
       item.failed ? 1 : 0,
       item.createdAt,
+      item.details === null ? null : JSON.stringify(item.details),
     ],
   );
 }
@@ -139,11 +155,15 @@ function deleteIfExists(uri: string | null): void {
 }
 
 /**
- * Copies and queues each photo. A photo that can't be copied (a full disk, a source gone meanwhile)
- * is counted in `failed` and the rest are still queued. Each photo is created one millisecond after
- * the previous one, so a burst uploads in the order it was taken.
+ * Copies and queues each photo, with `details` for its garment's insert. A photo that can't be copied
+ * (a full disk, a source gone meanwhile) is counted in `failed` and the rest are still queued. Each
+ * photo is created one millisecond after the previous one, so a burst uploads in the order it was taken.
  */
-export function enqueuePhotos(userId: string, sourceUris: readonly string[]): { items: QueueItem[]; failed: number } {
+export function enqueuePhotos(
+  userId: string,
+  sourceUris: readonly string[],
+  details: GarmentDetails | null = null,
+): { items: QueueItem[]; failed: number } {
   const now = Date.now();
   const items: QueueItem[] = [];
   let failed = 0;
@@ -168,6 +188,7 @@ export function enqueuePhotos(userId: string, sourceUris: readonly string[]): { 
       nextAttemptAt: 0,
       failed: false,
       createdAt: now + index,
+      details,
     };
     upsert(item);
     items.push(item);
@@ -190,6 +211,7 @@ export function enqueueReplacement(userId: string, garmentId: string, sourceUri:
     nextAttemptAt: 0,
     failed: false,
     createdAt: Date.now(),
+    details: null,
   };
   upsert(item);
   // Only a `captured` or failed row's files are safe to delete: any other may have a worker mid-run,

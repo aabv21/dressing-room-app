@@ -47,9 +47,10 @@ appId: com.aabv21.dressingroom
 
 # The closet: pick the four newest photos (the fixtures `pnpm e2e` just added).
 - extendedWaitUntil:
-    visible: "Gallery"
+    visible: "Add from…"
     timeout: 30000
-- tapOn: "Gallery"
+- tapOn: "Add from…"
+- tapOn: "Photos from your gallery"
 - runFlow:
     when:
       platform: iOS

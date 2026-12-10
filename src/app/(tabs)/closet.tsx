@@ -1,10 +1,11 @@
 import { useNetworkState } from 'expo-network';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
-import { Camera, ChevronRight, EyeOff, ImageIcon, ListChecks, WashingMachine, X } from 'lucide-react-native';
+import { Camera, ChevronRight, EyeOff, ImagePlus, ListChecks, WashingMachine, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '../../auth/AuthProvider';
+import { AddSourceSheet } from '../../closet/AddSourceSheet';
 import { BulkActionsSheet } from '../../closet/BulkActionsSheet';
 import { bulkOutcomeText } from '../../closet/bulkOutcome';
 import { ClosetGrid, type LeadingTile } from '../../closet/ClosetGrid';
@@ -35,7 +36,6 @@ import { GoalCard } from '../../closet/GoalCard';
 import { perfFixtureItems } from '../../closet/perfFixtureItems';
 import { useUploadQueue } from '../../closet/UploadQueueProvider';
 import { useBulkActions, type BulkAction } from '../../closet/useBulkActions';
-import { useGalleryImport } from '../../closet/useGalleryImport';
 import { useNow } from '../../closet/useNow';
 import { pluralKey, useI18n } from '../../i18n';
 import { PERF_HUD_HEIGHT, PerfHud } from '../../perf/PerfHud';
@@ -83,7 +83,7 @@ function PerfFixtureCloset({ baseUrl }: { baseUrl: string }): React.JSX.Element 
   // Disabled, but its fade sits over the scrolling grid as in the real closet, so the gate is representative.
   const cta = useMemo<React.ComponentProps<typeof AnchoredCta>>(
     () => ({
-      secondary: { label: t('closet.gallery'), tone: 'ghost', icon: ImageIcon, onPress: noop, disabled: true },
+      secondary: { label: t('closet.addFrom'), tone: 'ghost', icon: ImagePlus, onPress: noop, disabled: true },
       primary: { label: t('closet.burstMode'), tone: 'commit', icon: Camera, onPress: noop, disabled: true },
     }),
     [t],
@@ -513,7 +513,7 @@ function ItemsSegment({
     </View>
   );
 
-  const { pickFromGallery } = useGalleryImport();
+  const [addOpen, setAddOpen] = useState(false);
 
   let notice: React.ReactNode = undefined;
   if (bulkNotice !== null) {
@@ -546,11 +546,11 @@ function ItemsSegment({
           }
         : {
             secondary: {
-              label: t('closet.gallery'),
+              label: t('closet.addFrom'),
               tone: 'ghost',
-              icon: ImageIcon,
+              icon: ImagePlus,
               onPress: () => {
-                void pickFromGallery();
+                setAddOpen(true);
               },
             },
             primary: {
@@ -562,7 +562,7 @@ function ItemsSegment({
               },
             },
           },
-    [t, pickFromGallery, selecting, chosen.length, bulk.busy],
+    [t, selecting, chosen.length, bulk.busy],
   );
 
   return (
@@ -577,6 +577,13 @@ function ItemsSegment({
         {...(leadingTile === undefined ? {} : { leadingTile })}
         {...(query.trim() === '' ? {} : { emptyText: t('closet.search.empty', { query: query.trim() }) })}
       />
+      {addOpen ? (
+        <AddSourceSheet
+          onClose={() => {
+            setAddOpen(false);
+          }}
+        />
+      ) : null}
       {actionsOpen ? (
         <BulkActionsSheet
           count={chosen.length}

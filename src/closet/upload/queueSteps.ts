@@ -65,7 +65,7 @@ export function createQueueSteps(client: Client = supabase): QueueSteps {
       if (item.replace) {
         await commitReplacement(item);
       } else {
-        await insertGarment(item.garmentId, item.userId, client);
+        await insertGarment(item.garmentId, item.userId, item.details, client);
       }
     },
   };

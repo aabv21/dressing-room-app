@@ -4,6 +4,7 @@ import { File } from 'expo-file-system';
 import type { Database, Tables, TablesUpdate } from '../lib/database.types';
 import { runRequest, type RequestError, type RequestOutcome, type RequestResult } from '../lib/requestResult';
 import { supabase } from '../lib/supabase';
+import { insertableDetails, type GarmentDetails } from './garmentDetails';
 import { PermanentUploadError } from './upload/permanentUploadError';
 
 export type Garment = Tables<'garments'>;
@@ -124,12 +125,17 @@ export async function uploadGarmentPhoto(
 /**
  * Stating the owner makes RLS reject the insert (42501, thrown so the queue retries) if another account
  * signed in meanwhile, instead of filing the garment under it. An existing row is left alone, so a
- * commit retried after a lost response is harmless.
+ * commit retried after a lost response is harmless; `details` ride in the same insert.
  */
-export async function insertGarment(id: string, userId: string, client: Client = supabase): Promise<void> {
+export async function insertGarment(
+  id: string,
+  userId: string,
+  details: GarmentDetails | null = null,
+  client: Client = supabase,
+): Promise<void> {
   const { error } = await client
     .from('garments')
-    .upsert({ id, user_id: userId }, { onConflict: 'id', ignoreDuplicates: true });
+    .upsert({ id, user_id: userId, ...insertableDetails(details) }, { onConflict: 'id', ignoreDuplicates: true });
   if (error !== null) {
     throw error;
   }

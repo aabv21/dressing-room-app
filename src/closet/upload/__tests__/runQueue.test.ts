@@ -40,6 +40,7 @@ function makeItem(overrides: Partial<QueueItem> = {}): QueueItem {
     nextAttemptAt: 0,
     failed: false,
     createdAt: 0,
+    details: null,
     ...overrides,
   };
 }

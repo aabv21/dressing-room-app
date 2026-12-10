@@ -135,6 +135,8 @@ function Guards() {
         <Stack.Screen name="camera" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="review" />
         <Stack.Screen name="garment/[id]" />
+        {/* "Add from a store link", pushed from the closet's "Add from…" and from the share sheet. */}
+        <Stack.Screen name="add-link" />
         {/* Laundry day, pushed from the closet and from Today's empty list. */}
         <Stack.Screen name="laundry" />
         {/* The rating, pushed from Today and Build with the outfit's garment ids. */}
