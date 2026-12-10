@@ -1,7 +1,7 @@
-// The Closet tab's Saved segment: saved outfits newest first, each with Rate, "I'll wear it" and Delete.
-// Deleting removes only the saved outfit; the diary and wear counts never change (docs/database.md).
+// The Closet tab's Saved segment: saved outfits newest first, filtered by occasion, each with Rename, Rate,
+// "I'll wear it" and Delete. Deleting removes only the saved outfit; the diary never changes (docs/database.md).
 import { router, useIsFocused } from 'expo-router';
-import { RotateCw } from 'lucide-react-native';
+import { PencilLine, RotateCw } from 'lucide-react-native';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -10,16 +10,19 @@ import { buildLink } from '../outfits/buildParams';
 import type { RequestError } from '../lib/requestResult';
 import { localDate } from '../lib/localDate';
 import { OutfitStack } from '../outfits/OutfitStack';
+import { filterSaved, SAVED_LIMIT, savedOccasions } from '../outfits/savedList';
 import { deleteSavedOutfit, type SavedOutfit } from '../outfits/savedOutfits';
 import { useSavedOutfits } from '../outfits/useSavedOutfits';
 import { useWearLog, type WearLog } from '../outfits/useWearLog';
 import { wearableToday } from '../outfits/wornToday';
 import { isCompleteOutfit } from '../../supabase/functions/_shared/outfitRules.ts';
+import { ChipGroup } from '../ui/ChipGroup';
 import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
-import { slotOf } from './catalog';
+import { type Occasion, slotOf } from './catalog';
 import { useCloset } from './ClosetProvider';
 import { formatSavedDate } from './dayLabels';
 import type { Garment } from './garmentRepository';
+import { SavedNameSheet } from './SavedNameSheet';
 
 const MINI_HEIGHT = 28;
 const MINI_SLOP = (layout.minHitTarget - MINI_HEIGHT) / 2;
@@ -60,6 +63,7 @@ function SavedCard({
   busy,
   error,
   onDelete,
+  onRename,
 }: {
   outfit: SavedOutfit;
   byId: ReadonlyMap<string, Garment>;
@@ -68,6 +72,7 @@ function SavedCard({
   busy: boolean;
   error: RequestError | null;
   onDelete: (outfit: SavedOutfit) => void;
+  onRename: (outfit: SavedOutfit) => void;
 }): React.JSX.Element {
   const { t, locale } = useI18n();
   const pieces = useMemo(() => outfit.garmentIds.flatMap((id) => byId.get(id) ?? []), [outfit.garmentIds, byId]);
@@ -84,13 +89,33 @@ function SavedCard({
   const logged = wearLog.isLogged(garmentIds);
   const wearError = wearLog.errorFor(garmentIds);
   const message = error === null ? (wearError === null ? null : t(`outfit.error.${wearError}`)) : t(`saved.deleteError.${error}`);
+  const savedOn = t('saved.title', { date: formatSavedDate(locale, outfit.savedAt) });
+  const title = outfit.name ?? savedOn;
+  const details = [outfit.name === null ? null : savedOn, outfit.occasion === null ? null : t(`occasion.${outfit.occasion}`)]
+    .filter((part): part is string => part !== null)
+    .join(' · ');
+  const occasionParam = outfit.occasion === null ? {} : { occasion: outfit.occasion };
   return (
     <View style={styles.card} testID={`saved-outfit-${outfit.id}`}>
       <View style={styles.header}>
-        <Text style={styles.title} accessibilityRole="header">
-          {t('saved.title', { date: formatSavedDate(locale, outfit.savedAt) })}
-        </Text>
+        <View style={styles.titleBlock}>
+          <Text style={styles.title} accessibilityRole="header">
+            {title}
+          </Text>
+          {details === '' ? null : <Text style={styles.muted}>{details}</Text>}
+        </View>
         {outfit.score === null ? null : <Text style={styles.muted}>{`${String(outfit.score)}%`}</Text>}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('saved.renameLabel', { name: title })}
+          hitSlop={MINI_SLOP}
+          onPress={() => {
+            onRename(outfit);
+          }}
+          style={styles.rename}
+        >
+          <PencilLine size={15} color={colors.accentText} />
+        </Pressable>
       </View>
       <OutfitStack garments={pieces} thumbUrls={thumbUrls} compact />
       {message === null ? null : (
@@ -103,14 +128,14 @@ function SavedCard({
         <MiniButton
           label={t('outfit.editInBuild')}
           onPress={() => {
-            router.navigate(buildLink({ garmentIds: outfit.garmentIds, occasion: null, savedId: outfit.id }));
+            router.navigate(buildLink({ garmentIds: outfit.garmentIds, occasion: outfit.occasion, savedId: outfit.id }));
           }}
         />
         <MiniButton
           label={t('saved.rate')}
           disabled={presentIds.length < 2}
           onPress={() => {
-            router.push({ pathname: '/rate', params: { ids: presentIds.join(',') } });
+            router.push({ pathname: '/rate', params: { ids: presentIds.join(','), ...occasionParam } });
           }}
         />
         {wearLog.canUndo(garmentIds) ? (
@@ -128,7 +153,7 @@ function SavedCard({
           tone="accent"
           disabled={logged || wearLog.busy || !wearable}
           onPress={() => {
-            void wearLog.log(garmentIds, null, outfit.score);
+            void wearLog.log(garmentIds, outfit.occasion, outfit.score);
           }}
         />
         <MiniButton
@@ -149,7 +174,13 @@ export function SavedSegment(): React.JSX.Element {
   const { t } = useI18n();
   const { garments, thumbUrls } = useCloset();
   const focused = useIsFocused();
-  const { saved, offline, failed, reload, removeLocal } = useSavedOutfits(focused);
+  const { saved, offline, failed, reload, removeLocal, replaceLocal } = useSavedOutfits(focused);
+  const [filter, setFilter] = useState<Occasion | null>(null);
+  const [renaming, setRenaming] = useState<SavedOutfit | null>(null);
+  const occasions = useMemo(() => savedOccasions(saved ?? []), [saved]);
+  // A retag can leave the chosen occasion with no outfit: then the filter lets go.
+  const activeFilter = filter !== null && occasions.includes(filter) ? filter : null;
+  const shown = useMemo(() => filterSaved(saved ?? [], activeFilter), [saved, activeFilter]);
   const byId = useMemo(() => new Map(garments.map((g) => [g.id, g])), [garments]);
   const wearLog = useWearLog(localDate());
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -207,7 +238,19 @@ export function SavedSegment(): React.JSX.Element {
       {offline ? <Text style={styles.offline}>{t('saved.offline')}</Text> : null}
       {saved === null && !failed ? <ActivityIndicator color={colors.accent} style={styles.loading} /> : null}
       {saved !== null && saved.length === 0 ? <Text style={styles.empty}>{t('saved.empty')}</Text> : null}
-      {(saved ?? []).map((outfit) => (
+      {occasions.length === 0 ? null : (
+        <ChipGroup
+          multiple={false}
+          accessibilityLabel={t('saved.filter')}
+          testID="saved-filter"
+          options={occasions.map((value) => ({ value, label: t(`occasion.${value}`) }))}
+          selected={activeFilter === null ? [] : [activeFilter]}
+          onChange={([next]: Occasion[]) => {
+            setFilter(next ?? null);
+          }}
+        />
+      )}
+      {shown.map((outfit) => (
         <SavedCard
           key={outfit.id}
           outfit={outfit}
@@ -218,8 +261,23 @@ export function SavedSegment(): React.JSX.Element {
           busy={deletingId !== null || offline}
           error={deleteError?.id === outfit.id ? deleteError.error : null}
           onDelete={confirmDelete}
+          onRename={setRenaming}
         />
       ))}
+      {count >= SAVED_LIMIT ? <Text style={styles.muted}>{t('saved.cap', { count: SAVED_LIMIT })}</Text> : null}
+      {renaming === null ? null : (
+        <SavedNameSheet
+          key={renaming.id}
+          outfit={renaming}
+          onClose={() => {
+            setRenaming(null);
+          }}
+          onSaved={(outfit) => {
+            replaceLocal(outfit);
+            setRenaming(null);
+          }}
+        />
+      )}
     </View>
   );
 }
@@ -244,11 +302,24 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     columnGap: spacing.sm,
   },
-  title: {
+  titleBlock: {
     flexShrink: 1,
+    flexGrow: 1,
+    gap: 2,
+  },
+  title: {
     fontSize: fontSizes.body,
     fontWeight: '800',
     color: colors.ink,
+  },
+  rename: {
+    width: MINI_HEIGHT,
+    height: MINI_HEIGHT,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.hairline,
   },
   footer: {
     flexDirection: 'row',

@@ -134,6 +134,19 @@ beforeEach(() => {
   kvRemove(storedForYouKey('user-1'));
 });
 
+/** Opens the save sheet from the anchored Save. */
+async function openSaveSheet(): Promise<void> {
+  await fireEvent.press(await screen.findByRole('button', { name: 'Save' }));
+}
+
+/** Opens the save sheet, types `name` when given, and presses `button` in it. */
+async function saveFromSheet(button: 'Save' | 'Save changes' | 'Save as new', name?: string): Promise<void> {
+  await openSaveSheet();
+  const sheet = screen.getByTestId('save-choice');
+  if (name !== undefined) await fireEvent.changeText(within(sheet).getByLabelText('Name (optional)'), name);
+  await fireEvent.press(within(sheet).getByRole('button', { name: button }));
+}
+
 test('rates the outfit on mount and shows the score and label, with no confidence line when the AI is sure', async () => {
   mockedRate.mockReturnValue(ok(result()));
   await render(<RateScreen />);
@@ -456,11 +469,12 @@ test('Save calls saveOutfit with the ids once, then shows Saved ✓', async () =
   );
   await render(<RateScreen />);
 
-  const save = await screen.findByRole('button', { name: 'Save' });
+  await openSaveSheet();
+  const save = within(screen.getByTestId('save-choice')).getByRole('button', { name: 'Save' });
   await fireEvent.press(save);
   await fireEvent.press(save);
   expect(mockedSaveOutfit).toHaveBeenCalledTimes(1);
-  expect(mockedSaveOutfit).toHaveBeenCalledWith([TOP, SKIRT, HEELS], 78);
+  expect(mockedSaveOutfit).toHaveBeenCalledWith([TOP, SKIRT, HEELS], 78, { name: null, occasion: 'office' });
   expect(screen.getByRole('button', { name: "I'll wear it" })).toBeDisabled();
 
   resolveSave({ ok: true });
@@ -473,7 +487,7 @@ test('after Save, the confirmation links to the Closet’s Saved segment', async
   mockedSaveOutfit.mockResolvedValue({ ok: true });
   await render(<RateScreen />);
 
-  await fireEvent.press(await screen.findByRole('button', { name: 'Save' }));
+  await saveFromSheet('Save');
   await fireEvent.press(await screen.findByRole('link', { name: 'See it in Saved' }));
 
   expect(router.dismissTo).toHaveBeenCalledWith({ pathname: '/closet', params: { segment: 'saved' } });
@@ -484,10 +498,10 @@ test('a failed save shows the error in the CTA notice and can be tried again', a
   mockedSaveOutfit.mockResolvedValueOnce({ ok: false, error: 'network' }).mockResolvedValueOnce({ ok: true });
   await render(<RateScreen />);
 
-  await fireEvent.press(await screen.findByRole('button', { name: 'Save' }));
+  await saveFromSheet('Save');
   expect(await screen.findByText("Couldn't connect. Check your internet and try again.")).toBeOnTheScreen();
 
-  await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+  await saveFromSheet('Save');
   expect(await screen.findByRole('button', { name: 'Saved ✓' })).toBeOnTheScreen();
   expect(screen.queryByText("Couldn't connect. Check your internet and try again.")).toBeNull();
 });
@@ -720,10 +734,10 @@ test('after a swap, Save sends the swapped ids', async () => {
 
   await fireEvent.press(await screen.findByRole('button', { name: 'Try the swap' }));
   await screen.findByText('81%');
-  await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+  await saveFromSheet('Save');
 
   expect(await screen.findByRole('button', { name: 'Saved ✓' })).toBeOnTheScreen();
-  expect(mockedSaveOutfit).toHaveBeenCalledWith([TOP, SKIRT, BOOTS], 81);
+  expect(mockedSaveOutfit).toHaveBeenCalledWith([TOP, SKIRT, BOOTS], 81, { name: null, occasion: 'office' });
 });
 
 test('after a swap, "I\'ll wear it" sends the swapped ids, the new score and a new wear id', async () => {
@@ -931,12 +945,13 @@ describe('an outfit adjusted from a saved one', () => {
     mockedUpdateSaved.mockResolvedValue({ ok: true });
     await render(<RateScreen />);
 
-    await fireEvent.press(await screen.findByRole('button', { name: 'Save' }));
+    await openSaveSheet();
     const sheet = screen.getByTestId('save-choice');
     expect(within(sheet).getByRole('header', { name: 'Save this outfit' })).toBeOnTheScreen();
+    expect(within(sheet).getByText('Leave it empty to keep its current name.')).toBeOnTheScreen();
     await fireEvent.press(within(sheet).getByRole('button', { name: 'Save changes' }));
 
-    expect(mockedUpdateSaved).toHaveBeenCalledWith(SAVED, [TOP, SKIRT, HEELS], 78);
+    expect(mockedUpdateSaved).toHaveBeenCalledWith(SAVED, [TOP, SKIRT, HEELS], 78, { name: null, occasion: 'office' });
     expect(mockedSaveOutfit).not.toHaveBeenCalled();
     expect(await screen.findByRole('button', { name: 'Saved ✓' })).toBeDisabled();
   });
@@ -945,10 +960,9 @@ describe('an outfit adjusted from a saved one', () => {
     mockedSaveOutfit.mockResolvedValue({ ok: true });
     await render(<RateScreen />);
 
-    await fireEvent.press(await screen.findByRole('button', { name: 'Save' }));
-    await fireEvent.press(within(screen.getByTestId('save-choice')).getByRole('button', { name: 'Save as new' }));
+    await saveFromSheet('Save as new', 'Brunch');
 
-    expect(mockedSaveOutfit).toHaveBeenCalledWith([TOP, SKIRT, HEELS], 78);
+    expect(mockedSaveOutfit).toHaveBeenCalledWith([TOP, SKIRT, HEELS], 78, { name: 'Brunch', occasion: 'office' });
     expect(mockedUpdateSaved).not.toHaveBeenCalled();
     expect(await screen.findByRole('button', { name: 'Saved ✓' })).toBeOnTheScreen();
   });
@@ -957,23 +971,23 @@ describe('an outfit adjusted from a saved one', () => {
     mockedUpdateSaved.mockResolvedValue({ ok: false, error: 'invalid' });
     await render(<RateScreen />);
 
-    await fireEvent.press(await screen.findByRole('button', { name: 'Save' }));
-    await fireEvent.press(within(screen.getByTestId('save-choice')).getByRole('button', { name: 'Save changes' }));
+    await saveFromSheet('Save changes');
 
     expect(await screen.findByText("Couldn't update the saved outfit. Save it as new instead.")).toBeOnTheScreen();
     expect(mockedSaveOutfit).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
-  test('a malformed saved id is ignored: Save saves a new outfit at once', async () => {
+  test('a malformed saved id is ignored: the sheet offers a plain Save', async () => {
     mockParams.saved = 'outfit-1';
     mockedSaveOutfit.mockResolvedValue({ ok: true });
     await render(<RateScreen />);
 
-    await fireEvent.press(await screen.findByRole('button', { name: 'Save' }));
+    await openSaveSheet();
+    expect(within(screen.getByTestId('save-choice')).queryByRole('button', { name: 'Save changes' })).toBeNull();
+    await fireEvent.press(within(screen.getByTestId('save-choice')).getByRole('button', { name: 'Save' }));
 
-    expect(screen.queryByTestId('save-choice')).toBeNull();
-    expect(mockedSaveOutfit).toHaveBeenCalledWith([TOP, SKIRT, HEELS], 78);
+    expect(mockedSaveOutfit).toHaveBeenCalledWith([TOP, SKIRT, HEELS], 78, { name: null, occasion: 'office' });
   });
 });
 
@@ -997,4 +1011,32 @@ test('under the result, how many ratings are left once few are', async () => {
 
   await screen.findByText('78%');
   expect(await screen.findByText('2 of 50 left today')).toBeOnTheScreen();
+});
+
+describe('naming a saved outfit', () => {
+  test('a typed name is saved trimmed with the occasion, and the field stops at 40 characters', async () => {
+    mockedRate.mockReturnValue(ok(result()));
+    mockedSaveOutfit.mockResolvedValue({ ok: true });
+    await render(<RateScreen />);
+
+    await openSaveSheet();
+    const field = within(screen.getByTestId('save-choice')).getByLabelText('Name (optional)');
+    expect(field.props.maxLength).toBe(40);
+    await fireEvent.changeText(field, '  Friday dinner  ');
+    await fireEvent.press(within(screen.getByTestId('save-choice')).getByRole('button', { name: 'Save' }));
+
+    expect(mockedSaveOutfit).toHaveBeenCalledWith([TOP, SKIRT, HEELS], 78, { name: 'Friday dinner', occasion: 'office' });
+    expect(await screen.findByRole('button', { name: 'Saved ✓' })).toBeOnTheScreen();
+  });
+
+  test('Cancel closes the sheet and saves nothing', async () => {
+    mockedRate.mockReturnValue(ok(result()));
+    await render(<RateScreen />);
+
+    await openSaveSheet();
+    await fireEvent.press(within(screen.getByTestId('save-choice')).getByRole('button', { name: 'Cancel' }));
+
+    expect(mockedSaveOutfit).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
 });

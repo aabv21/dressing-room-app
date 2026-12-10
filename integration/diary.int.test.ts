@@ -25,6 +25,7 @@ loadIntegrationEnv();
 
 type Client = SupabaseClient<Database>;
 
+const NO_DETAILS = { name: null, occasion: null };
 const PASSWORD = 'Password123!';
 const DAY_MS = 24 * 60 * 60 * 1000;
 // A fixed path next to this file, never user input.
@@ -183,17 +184,24 @@ test('the garment history counts every wear since the month start and lists ten 
 });
 
 test('saving changes to a saved outfit keeps its id and place, and B cannot', async () => {
-  expect(await saveOutfit([tee, jeans], 70, userA.client)).toEqual({ ok: true });
+  expect(await saveOutfit([tee, jeans], 70, NO_DETAILS, userA.client)).toEqual({ ok: true });
   const [saved] = await listSavedOutfits(userA.client);
   if (saved === undefined) throw new Error('no saved outfit');
 
-  expect(await updateSavedOutfit(saved.id, [jeans, shoes], 66, userA.client)).toEqual({ ok: true });
+  expect(await updateSavedOutfit(saved.id, [jeans, shoes], 66, NO_DETAILS, userA.client)).toEqual({ ok: true });
 
   const [changed, ...rest] = await listSavedOutfits(userA.client);
   expect(rest).toEqual([]);
-  expect(changed).toEqual({ id: saved.id, savedAt: saved.savedAt, score: 66, garmentIds: expect.arrayContaining([jeans, shoes]) as unknown });
+  expect(changed).toEqual({
+    id: saved.id,
+    savedAt: saved.savedAt,
+    score: 66,
+    garmentIds: expect.arrayContaining([jeans, shoes]) as unknown,
+    name: null,
+    occasion: null,
+  });
   expect(changed?.garmentIds).toHaveLength(2);
-  expect(await updateSavedOutfit(saved.id, [otherTee, otherJeans], null, userB.client)).toEqual({ ok: false, error: 'invalid' });
+  expect(await updateSavedOutfit(saved.id, [otherTee, otherJeans], null, NO_DETAILS, userB.client)).toEqual({ ok: false, error: 'invalid' });
   expect((await listSavedOutfits(userA.client))[0]?.garmentIds).toEqual(expect.arrayContaining([jeans, shoes]));
 });
 

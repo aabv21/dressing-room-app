@@ -163,14 +163,14 @@ isOneToOne: false
                   ]
                 },"outfits": {
                   Row: {
-                    "created_at": string,"id": string,"saved_at": string | null,"score": number | null,"user_id": string
+                    "created_at": string,"id": string,"name": string | null,"occasion": Database["public"]['Enums']["occasion"] | null,"saved_at": string | null,"score": number | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"saved_at"?: string | null,"score"?: number | null,"user_id"?: string
+                    "created_at"?: string,"id"?: string,"name"?: string | null,"occasion"?: Database["public"]['Enums']["occasion"] | null,"saved_at"?: string | null,"score"?: number | null,"user_id"?: string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"saved_at"?: string | null,"score"?: number | null,"user_id"?: string
+                    "created_at"?: string,"id"?: string,"name"?: string | null,"occasion"?: Database["public"]['Enums']["occasion"] | null,"saved_at"?: string | null,"score"?: number | null,"user_id"?: string
                   }
                   Relationships: [
                     
@@ -415,13 +415,13 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: undefined
                            },
 "save_outfit":
-{ Args: { "p_garment_ids": (string)[],"p_score"?: number }; Returns: string
+{ Args: { "p_garment_ids": (string)[],"p_name"?: string,"p_occasion"?: Database["public"]['Enums']["occasion"],"p_score"?: number }; Returns: string
                            },
 "start_push_claim":
 { Args: { "p_code_hash": string,"p_nonce_hash": string,"p_token": string,"p_user_id": string }; Returns: boolean
                            },
 "update_saved_outfit":
-{ Args: { "p_garment_ids": (string)[],"p_outfit_id": string,"p_score"?: number }; Returns: string
+{ Args: { "p_garment_ids": (string)[],"p_name"?: string,"p_occasion"?: Database["public"]['Enums']["occasion"],"p_outfit_id": string,"p_score"?: number }; Returns: string
                            },
 "user_day":
 { Args: { "p_at": string,"p_user_id": string }; Returns: string

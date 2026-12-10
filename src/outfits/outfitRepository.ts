@@ -38,21 +38,35 @@ export function logWear(input: LogWearInput, client: Client = supabase): Promise
   );
 }
 
+/** A saved outfit's optional name (trimmed by `outfitName`) and the occasion it's for. */
+export type OutfitDetails = { name: string | null; occasion: Occasion | null };
+
+const detailArgs = (details: OutfitDetails) => ({
+  ...(details.name !== null && { p_name: details.name }),
+  ...(details.occasion !== null && { p_occasion: details.occasion }),
+});
+
 /** `score` is the rating shown, kept with the outfit for the Saved list; null when there's none. */
-export function saveOutfit(garmentIds: readonly string[], score: number | null, client: Client = supabase): Promise<RequestResult> {
+export function saveOutfit(
+  garmentIds: readonly string[],
+  score: number | null,
+  details: OutfitDetails,
+  client: Client = supabase,
+): Promise<RequestResult> {
   return runRequest(() =>
-    client.rpc('save_outfit', { p_garment_ids: [...garmentIds], ...(score !== null && { p_score: score }) }),
+    client.rpc('save_outfit', { p_garment_ids: [...garmentIds], ...(score !== null && { p_score: score }), ...detailArgs(details) }),
   );
 }
 
 /** `update_saved_outfit`'s own refusals (the saved outfit is gone, a piece isn't the caller's) can't succeed on retry. */
 const isUpdateRefusal = (error: { message?: string }): boolean => error.message?.startsWith('update_saved_outfit') === true;
 
-/** Replaces a saved outfit's pieces and score, keeping its id and its place in Saved. */
+/** Replaces a saved outfit's pieces and score, keeping its id and its place in Saved; a null name or occasion keeps the saved one. */
 export function updateSavedOutfit(
   id: string,
   garmentIds: readonly string[],
   score: number | null,
+  details: OutfitDetails,
   client: Client = supabase,
 ): Promise<RequestResult> {
   return runRequest(
@@ -61,6 +75,7 @@ export function updateSavedOutfit(
         p_outfit_id: id,
         p_garment_ids: [...garmentIds],
         ...(score !== null && { p_score: score }),
+        ...detailArgs(details),
       }),
     undefined,
     isUpdateRefusal,

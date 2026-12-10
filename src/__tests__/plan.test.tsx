@@ -51,7 +51,14 @@ const CLOSET: Garment[] = [
   garment({ ...done, id: SKIRT, category: 'skirt', colors: ['camel'] }),
 ];
 
-const SAVED: SavedOutfit = { id: 'o-1', savedAt: '2026-11-20T15:00:00Z', score: 82, garmentIds: [BLOUSE, JEANS, SNEAKERS] };
+const SAVED: SavedOutfit = {
+  id: 'o-1',
+  savedAt: '2026-11-20T15:00:00Z',
+  score: 82,
+  garmentIds: [BLOUSE, JEANS, SNEAKERS],
+  name: null,
+  occasion: null,
+};
 const MONDAY_PLAN: PlannedOutfit = { id: 'p-1', day: '2026-11-23', garmentIds: [BLOUSE, SKIRT, SNEAKERS], occasion: null };
 
 const mockedParams = jest.mocked(useLocalSearchParams);
