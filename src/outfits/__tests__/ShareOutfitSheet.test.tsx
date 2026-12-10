@@ -5,7 +5,8 @@ import * as Sharing from 'expo-sharing';
 import { captureRef } from 'react-native-view-shot';
 
 import { garment } from '../../test/garmentFixture';
-import { IMAGE_WAIT_MS, ShareOutfitSheet } from '../ShareOutfitSheet';
+import { IMAGE_WAIT_MS } from '../ShareImageSheet';
+import { ShareOutfitSheet } from '../ShareOutfitSheet';
 
 jest.mock('expo-sharing', () => ({ isAvailableAsync: jest.fn(() => Promise.resolve(true)), shareAsync: jest.fn() }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/reanimatedMock.ts's module doc

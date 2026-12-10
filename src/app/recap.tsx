@@ -1,8 +1,10 @@
-// The monthly and yearly recap, pushed from Stats (docs/app.md#the-recap).
+// The monthly and yearly recap, pushed from Stats and from Today's card (docs/app.md#the-recap).
 import { useIsFocused } from 'expo-router';
+import { Share2 } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
+import { useAuth } from '../auth/AuthProvider';
 import { useCloset } from '../closet/ClosetProvider';
 import { formatMonthDay } from '../closet/dayLabels';
 import { leaveToCloset } from '../closet/leaveToCloset';
@@ -10,11 +12,16 @@ import { formatMoney } from '../closet/price';
 import { formatWearCount, pluralKey, useI18n } from '../i18n';
 import { localDate } from '../lib/localDate';
 import { pieceLabel } from '../outfits/outfitDisplay';
+import { ShareImageSheet } from '../outfits/ShareImageSheet';
 import { addDays } from '../stats/periods';
 import { QUIET_DAYS, recap, RECAP_MIN_DAYS, recapPeriod, type Recap, type RecapKind } from '../stats/recap';
+import { markRecapSeen } from '../stats/recapCardFlag';
 import { RecapPhoto } from '../stats/RecapPhoto';
+import { RecapShareCard } from '../stats/RecapShareCard';
 import { recapPeriodLabel, recapSentences } from '../stats/recapText';
 import { useWears } from '../stats/useWears';
+import { announceForAccessibility } from '../ui/a11y';
+import { ActionNotice } from '../ui/ActionNotice';
 import { BackChevron } from '../ui/BackChevron';
 import { KpiTile } from '../ui/charts/KpiTile';
 import { ChipGroup } from '../ui/ChipGroup';
@@ -89,6 +96,7 @@ function RecapBody({ data, label, thumbUrls }: { data: Recap; label: string; thu
 
 export default function RecapScreen(): React.JSX.Element {
   const { t, locale } = useI18n();
+  const { userId } = useAuth();
   const { garments, thumbUrls, status, refresh } = useCloset();
   const focused = useIsFocused();
   const today = localDate();
@@ -117,8 +125,21 @@ export default function RecapScreen(): React.JSX.Element {
     () => (wears === null || !closetChecked ? null : recap(garments, wears, period, from)),
     [garments, wears, closetChecked, period, from],
   );
-  // The stored copy ends before a finished period does: its later outfits are missing.
+  const ready = data !== null && !failed && data.days >= RECAP_MIN_DAYS ? data : null;
+  const seenMonth = ready !== null && period.kind === 'lastMonth' ? period.from.slice(0, 7) : null;
+  useEffect(() => {
+    if (userId !== null && seenMonth !== null) markRecapSeen(userId, seenMonth);
+  }, [userId, seenMonth]);
+  // The stored copy ends before a finished period does. The image would show its figures without that note.
   const partial = offlineSince !== null && !period.soFar && offlineSince < period.to;
+  const shareable = partial ? null : ready;
+
+  const [sharing, setSharing] = useState(false);
+  const [shared, setShared] = useState(false);
+  const imageIds = useMemo(
+    () => (shareable?.top ?? []).flatMap(({ garment }) => (thumbUrls.has(garment.id) ? [garment.id] : [])),
+    [shareable, thumbUrls],
+  );
 
   let body: React.ReactNode;
   if (failed) {
@@ -141,7 +162,7 @@ export default function RecapScreen(): React.JSX.Element {
     );
   } else if (data === null) {
     body = <ActivityIndicator color={colors.accent} style={styles.loading} testID="recap-loading" />;
-  } else if (data.days < RECAP_MIN_DAYS) {
+  } else if (ready === null) {
     body = (
       <View style={styles.card}>
         <Text style={styles.sentence}>{t('recap.notEnough', { period: label, count: data.days, min: RECAP_MIN_DAYS })}</Text>
@@ -149,11 +170,31 @@ export default function RecapScreen(): React.JSX.Element {
       </View>
     );
   } else {
-    body = <RecapBody data={data} label={label} thumbUrls={thumbUrls} />;
+    body = <RecapBody data={ready} label={label} thumbUrls={thumbUrls} />;
   }
 
   return (
-    <Screen title={t('recap.title')} chrome="none" headerAccessory={<BackChevron label={t('recap.back')} onPress={leaveToCloset} />}>
+    <Screen
+      title={t('recap.title')}
+      chrome="none"
+      headerAccessory={<BackChevron label={t('recap.back')} onPress={leaveToCloset} />}
+      {...(shareable === null
+        ? {}
+        : {
+            cta: {
+              primary: {
+                label: t('share.action'),
+                tone: 'commit',
+                icon: Share2,
+                onPress: () => {
+                  setShared(false);
+                  setSharing(true);
+                },
+              },
+              ...(shared ? { notice: <ActionNotice tone="queued">{t('recap.shared')}</ActionNotice> } : {}),
+            },
+          })}
+    >
       <ChipGroup
         options={options}
         selected={[kind]}
@@ -162,7 +203,9 @@ export default function RecapScreen(): React.JSX.Element {
         accessibilityLabel={t('stats.period')}
         onChange={([next]) => {
           // Tapping the selected period would clear a single-select ChipGroup: keep it.
-          if (next !== undefined) setKind(next);
+          if (next === undefined) return;
+          setKind(next);
+          setShared(false);
         }}
       />
       {data === null ? null : offlineSince !== null ? (
@@ -171,7 +214,24 @@ export default function RecapScreen(): React.JSX.Element {
         <Text style={styles.muted}>{t('recap.closetStale')}</Text>
       ) : null}
       {body}
-      {partial && data !== null && data.days >= RECAP_MIN_DAYS ? <Text style={styles.muted}>{t('recap.offline.noShare')}</Text> : null}
+      {partial && ready !== null ? <Text style={styles.muted}>{t('recap.offline.noShare')}</Text> : null}
+      {shareable === null ? null : (
+        <ShareImageSheet
+          visible={sharing}
+          title={t('recap.share.title')}
+          imageIds={imageIds}
+          card={(onImageSettled) => (
+            <RecapShareCard period={period} recap={shareable} thumbUrls={thumbUrls} onImageSettled={onImageSettled} />
+          )}
+          onClose={() => {
+            setSharing(false);
+          }}
+          onShared={() => {
+            setShared(true);
+            announceForAccessibility(t('recap.shared'));
+          }}
+        />
+      )}
     </Screen>
   );
 }

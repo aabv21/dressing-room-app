@@ -397,7 +397,7 @@ Outfits, Stats and Diary:
   place of a `too_small` caused by the laundry), the outfit just worn kept on Today with "Logged ✓"
   and its Undo after the wear sent its pieces to the laundry and after the refetch that drops it or
   answers `too_small`, the
-  first-move laundry note, the reminder card after the first wear
+  first-move laundry note, last month's recap offered under the outfit, the reminder card after the first wear
   (never with the reminder on, never again once answered),
   the too-small, weather,
   quota and error states (over quota opens Build, a missing piece the closet), the staged loading
@@ -567,7 +567,14 @@ Outfits, Stats and Diary:
   whose retry puts a lent garment back lent), the Donated card (Restore back to available and in
   suggestions, Delete for good after a confirm, each failure kept with its message and announced),
   the cost per wear card (best value and forgotten piece, one block per currency, hidden with nothing
-  priced, in Spanish) and donated garments left out of Items and Build.
+  priced, in Spanish), the link to the recap (also while the history loads) and donated garments left out of Items and Build.
+- `src/__tests__/recap.test.tsx` — the recap screen: last month by default with the 90 days before it read too, this
+  month and the year "so far", the previous year from January; each figure read as one sentence; a line with
+  nothing to say left out; too few days; nothing counted before the closet refreshes; offline from the
+  stored copy (its note, a year without its lookback, a copy that ends early not shareable, one older than the month
+  showing the load error and Try again); a stale closet's note; the 2.0 text scale; Spanish. Sharing: the
+  wait for the thumbnails, one capture, the announced result, each failure kept in the sheet. Seeing last
+  month answers Today's card.
 - `src/__tests__/closet-diary.test.tsx` — the month calendar (worn days, month navigation, day
   numbers that stay inside their cells at a large text size, where the thumbnail shrinks), a day's
   wears, deleting a wear (today's too; a photo named in the question), and the empty and Spanish
@@ -595,7 +602,13 @@ Outfits, Stats and Diary:
   `storedWears.test.ts` (the stored year round-trips, with and without photos, a malformed value reads as null, `wearsInRange` refuses a range before
   the stored one, and a fetched month merges into the stored range) and `useWears.test.tsx` (a
   range with its queued wears, replaced or merged into the stored record, the stored fallback
-  for each, a new range never showing the previous one's wears, reload and a local delete).
+  for each, a lookback the stored copy may lack, a new range never showing the previous one's wears, reload and a local delete).
+  `recap.test.ts` — the recap's periods across month, leap and year ends, and each figure with the cases that leave
+  it out: the closet share with pieces added, donated or sold partway and local days near midnight; the
+  90-day stretch to the day; one cost per currency; ties. `RecapShareCard.test.tsx` — the image's text, read as one
+  image; no money, brand, size or note; only garment thumbnails; none to three pieces; missing and failed photos;
+  long Spanish labels uncut; text that ignores the phone's size. `RecapReadyCard.test.tsx` — Today's card from the 1st to the 7th, 5 days
+  needed, no read when it can't show, answered per month and per account, offline, Spanish.
 
 Shared UI, the app shell and helpers:
 

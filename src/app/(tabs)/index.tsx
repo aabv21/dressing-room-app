@@ -51,6 +51,7 @@ import { QuotaLine } from '../../quota/QuotaLine';
 import { planFor, usePlans } from '../../planner/planCache';
 import { refreshPlans } from '../../planner/planStore';
 import { ReminderPromptCard } from '../../reminder/ReminderPromptCard';
+import { RecapReadyCard } from '../../stats/RecapReadyCard';
 import { useDictation } from '../../voice/dictation';
 import { ListenButton } from '../../voice/ListenButton';
 import { MicButton } from '../../voice/MicButton';
@@ -762,6 +763,8 @@ export default function TodayScreen(): React.JSX.Element {
       {lucky.offline ? <OfflineNote /> : null}
       {body}
       <LaundryNote />
+      {/* Under the outfit, which it must never push down. */}
+      {userId === null ? null : <RecapReadyCard userId={userId} day={lucky.day} />}
       {userId === null ? null : <ReminderPromptCard userId={userId} />}
       <MoreIdeas />
       {notice === undefined ? null : <View style={{ height: NOTICE_ROOM * noticeRows }} />}

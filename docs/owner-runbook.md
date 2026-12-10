@@ -46,7 +46,7 @@ init`, the OAuth clients and the store records.
 
 ## 2. Hosted project
 
-**Status (2026-12-10): Done through wave 8a (2026-12-10); wave 8b Pending (after merge).**
+**Status (2026-12-10): Done through wave 8a (2026-12-10); waves 8b and 8c Pending (after merge).**
 
 - **Done.** Create the project, then `pnpm exec supabase login`,
   `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
@@ -306,6 +306,11 @@ init`, the OAuth clients and the store records.
     functions: "Check again" and "Write the listing" fail.
   - An older app on the new schema and functions works as before: a sold piece shows there as donated, and
     restoring it clears the flag.
+- **Pending (after merge).** Wave 8c (the monthly and yearly recap): **an EAS Update only**, after 8b's steps above. It has no
+  migration, function, secret or native change, and the privacy policies stay as 8b leaves them.
+  1. The EAS Update from 8c's merge commit ([Shipping a JS-only fix](#shipping-a-js-only-fix)), once 8b's
+     database and functions are live: the same bundle carries 8b's screens. If both are merged by then, one update ships both.
+  2. Check it on the phone ([section 5](#5-live-checks-on-the-phone)).
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -449,6 +454,10 @@ project:
 - **Pending (after wave 8b).** The resale links in "Sell it", opened on a phone: GoTrendier in Colombia and Mexico
   (`gotrendier.com.co`, `gotrendier.mx`) and `vinted.com`. GoTrendier refuses automated requests, and `vinted.com`
   answers them only sometimes, so no script can confirm what a person sees. Set the phone's region to reach each.
+- **Pending (after wave 8c).** The recap: open it from Stats, then share a month and the year to a chat. The image
+  must be sharp, with its photos, and readable in the chat's preview without opening it; try it with the phone in Spanish and
+  with a large text size, which must not change the image. In airplane mode it opens with its offline note. From the 1st to
+  the 7th of a month, Today offers last month's recap under the outfit, and "No, thanks" ends it for that month.
 - **Pending.** The cache cleanup job: `select status, return_message from cron.job_run_details
   where jobid = (select jobid from cron.job where jobname = 'prune-expired-caches') order by
   start_time desc limit 1;` shows `succeeded`.

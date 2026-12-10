@@ -143,7 +143,7 @@ function Guards() {
         <Stack.Screen name="add-shared" />
         {/* Laundry day, pushed from the closet and from Today's empty list. */}
         <Stack.Screen name="laundry" />
-        {/* The monthly and yearly recap, pushed from Stats. */}
+        {/* The monthly and yearly recap, pushed from Stats and Today's card. */}
         <Stack.Screen name="recap" />
         {/* The rating, pushed from Today and Build with the outfit's garment ids. */}
         <Stack.Screen name="rate" />

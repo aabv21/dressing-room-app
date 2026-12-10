@@ -20,7 +20,7 @@ code (components, hooks, utils) stays outside `src/app/`.
   `buy-check` ("Should I buy it?", pushed from For you's header and Today's "More ideas"), `wishlist` (pushed
   from that check), `sell/[id]` ("Sell it", pushed from Stats' unused pieces and the garment detail) and `stylist` ("Ask your stylist",
   pushed from the same two), `laundry` (Laundry day, pushed from the closet's banner and from
-  Today's laundry cause), `change-password` and `change-email` (pushed from Profile's
+  Today's laundry cause), `recap` ([the recap](#the-recap), pushed from Stats and Today's card), `change-password` and `change-email` (pushed from Profile's
   [Sign-in and security](#sign-in-and-security-srcauth)), and `add-link` ("Add from a store link",
   pushed from the closet's "Add from…" and by the share sheet, which hands it the shared text in memory;
   [below](#add-from-a-store-link-srclinkimport)), and `add-shared` (a photo shared from another app,
@@ -507,17 +507,18 @@ and the review screen's extraction note says the time from `resets_at`.
   Today and the rating screen; Diary's Delete and the undo call `unmarkWornToday`. Its `wornPieces`
   (also on `WearLog`) are the pieces of today's worn outfits: `wearableToday` counts them wearable
   though a wear sent them to the laundry, so Planned for today and a saved outfit keep "Logged ✓".
-- `ShareCard.tsx`, `ShareOutfitSheet.tsx` and `shareOutfit.ts`: "Share" on the rating result (the
+- `ShareCard.tsx`, `ShareOutfitSheet.tsx`, `ShareImageSheet.tsx` and `shareOutfit.ts`: "Share" on the rating result (the
   header's share icon) and on Today's card opens a sheet with the card the outfit is shared as: the
   pieces' cut-out thumbnails stacked as a look on a light background, the score when known, and a
-  small "Dressing Room" footer. The card scrolls inside the sheet, and the capture targets the card's
-  own view, not the scroll viewport, so a tall look is captured whole. "Share image" is enabled once
+  small "Dressing Room" footer. `ShareImageSheet` is the sheet for any card shared as an image ([the recap](#the-recap)
+  uses it too). The card scrolls inside it, and the capture targets the view around the card,
+  not the scroll viewport, so a tall look is captured whole. "Share image" is enabled once
   every thumbnail has loaded or failed (or after `IMAGE_WAIT_MS`, 3 s), so a capture never shares an
   empty card; the wait starts over each time the sheet opens. It calls `shareOutfitImage`, which checks
   `Sharing.isAvailableAsync()`, captures the card with `react-native-view-shot`'s `captureRef`
   (`format: 'png'`, `result: 'tmpfile'`) and opens `Sharing.shareAsync(uri, { mimeType: 'image/png',
   UTI: 'public.png' })`, then `releaseCapture(uri)` deletes the temporary PNG; it never throws, so a capture or share-sheet failure (or no sharing on the
-  device) stays in the sheet as an announced message. The card's view has `collapsable={false}` so
+  device) stays in the sheet as an announced message. The captured view has `collapsable={false}` so
   Android keeps it for the capture. `react-native-view-shot` is a native module (added with
   `pnpm expo install`; a new build is needed). Its `react-native` export is the raw `.tsx` source,
   which fails this repo's strict compiler flags, so `tsconfig.json`'s `paths` points the package at
@@ -930,7 +931,8 @@ at most 20, with each wear's photo time; `deleteWear`, its outfit photo first, t
 the counts; and `attachWearPhoto` and `removeWearPhoto`), `storedWears.ts` (the last fetched
 wears in kv `wears.v1.<userId>` with the range they cover, read when a fetch fails) and
 `useWears.ts` (a range's wears for Stats' year and Diary's month, fetched on focus with the queued
-ones added, stored, and served from the stored copy offline).
+ones added, stored, and served from the stored copy offline; `neededFrom` lets a range that looks back
+be served by a copy without the days before it).
 
 Stats' "Cost per wear" card (`costPerWearByCurrency`) groups the active priced garments by
 currency, the groups with the most priced pieces first, and shows each group's best value (the
@@ -938,6 +940,49 @@ lowest cost per wear among worn pieces) and its "forgotten and priced" piece (th
 never worn); a never-worn piece is never the best value, since its cost per wear is its whole
 price. With several currencies each group is headed by its code; amounts are never summed or
 compared across them. Each line opens the garment, and the card is hidden with no priced garment.
+
+### The recap
+
+`src/app/recap.tsx`, opened from Stats, sums up one period: the last complete month (the default), the
+current month "so far", or a year (the current one "so far" in December, the previous one from January
+to November). `recap.ts` computes it on the device from the closet and the wears; there is no AI call and
+no server code. `listWears` pages, so a year of more than 1,000 outfits is read whole. Days are local
+days. A period with fewer than 5 logged days (`RECAP_MIN_DAYS`) says how many it has, and can't be shared.
+
+Each line is left out when it has no honest value:
+
+- **Outfits and days:** the wears in the period and the distinct days they fall on.
+- **What you wore most:** up to three pieces with at least 2 wears in the period, including pieces
+  donated or sold since.
+- **How much of the closet was worn:** the pieces worn, out of those available. A piece was available if it was in the
+  closet on at least one day of the period: added by its last day, and not gone before its first. No
+  donation date is stored, so a donated or sold piece counts as gone on its row's last change
+  (`updated_at`). That's why the screen refreshes the closet before counting: a piece just donated in
+  Stats has the old date until then. A piece worn in the period always counts, even if it was added
+  later and logged for a past day. A deleted piece is in neither number. The percentage shows 0 or 100 only
+  when it's exact.
+- **Rediscovered:** a piece still in the closet, worn in the period after 90 days (`QUIET_DAYS`)
+  without a wear. It must have been in the closet for those 90 days, and at least 5 of them must have an
+  outfit logged: days nobody logged don't show that it went unused. The longest stretch wins.
+- **The month with the most outfits:** only for a year, with outfits in at least two months and no tie.
+- **Best cost per wear:** one line per currency, among the pieces worn in the period that are still in
+  the closet and cost something. It's today's figure, the same as in the garment detail, and stays on the
+  screen.
+
+Offline, the history stored by Stats serves the recap if it covers the period's first day, with a note saying up to
+which day it counts. A stored copy that ends before a finished period can't be shared, because the image
+wouldn't carry that note. A copy that doesn't cover the first day shows the load error instead of "0 days".
+
+"Share" opens `ShareImageSheet` with `RecapShareCard.tsx`: the app's name, the period, and the same
+figures, pieces and sentences (`recapText.ts` writes them for both). It draws garment thumbnails only
+(`RecapPhoto.tsx`, with a placeholder for a missing one), never diary photos, and shows no price, cost per
+wear, brand, size or note. Its text ignores the phone's text size, since other people read it on theirs.
+The system doesn't say whether the image was sent, so the screen only says that it was created.
+
+`RecapReadyCard.tsx` offers last month's recap on Today, under the outfit, from the 1st to the 7th and
+only if that month has enough days. kv `recapCard.<userId>` holds the last month answered: "No, thanks" or
+seeing that recap ends the offer, and the next month asks again. Last month's wears are read only while
+the card could show.
 
 ## Account privacy (`src/account/`)
 

@@ -2,14 +2,18 @@
 // The closet is a small external store whose `refresh` can change it, as the real provider's does.
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import * as Sharing from 'expo-sharing';
 import type { ReactNode } from 'react';
+import { AccessibilityInfo } from 'react-native';
+import { captureRef } from 'react-native-view-shot';
 
 import RecapScreen from '../app/recap';
 import type { Garment } from '../closet/garmentRepository';
 import { I18nProvider } from '../i18n/I18nProvider';
-import { kvRemove, kvSet } from '../lib/kv';
+import { kvGet, kvRemove, kvSet } from '../lib/kv';
 import { enqueueWear, wearQueueKey } from '../outfits/wearQueue';
 import { addDays } from '../stats/periods';
+import { recapCardKey } from '../stats/recapCardFlag';
 import { storedWearsKey, storeWears } from '../stats/storedWears';
 import { listWears, type WearWithItems } from '../stats/wearsRepository';
 import { garment } from '../test/garmentFixture';
@@ -20,6 +24,9 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ userId: 'user-1' }) }));
 jest.mock('../stats/wearsRepository', () => ({ listWears: jest.fn() }));
+jest.mock('expo-sharing', () => ({ isAvailableAsync: jest.fn(), shareAsync: jest.fn() }));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- the share sheet reads Reduce Motion; see src/test/reanimatedMock.ts's module doc
+jest.mock('react-native-reanimated', () => require('../test/reanimatedMock'));
 
 // "Today" is fixed; a given moment still goes through the real conversion.
 const mockClock = { today: '2026-12-10' };
@@ -93,8 +100,11 @@ beforeEach(() => {
   mockCloset.refresh.mockImplementation(() => Promise.resolve());
   setCloset({ garments: CLOSET, thumbUrls: new Map(), status: 'ready' });
   answer(HISTORY);
+  jest.mocked(Sharing.isAvailableAsync).mockResolvedValue(true);
+  jest.mocked(Sharing.shareAsync).mockResolvedValue(undefined);
   kvRemove(storedWearsKey('user-1'));
   kvRemove(wearQueueKey('user-1'));
+  kvRemove(recapCardKey('user-1'));
   kvSet('locale-preference', 'system');
 });
 
@@ -104,6 +114,7 @@ async function open(wrapper?: (node: ReactNode) => React.JSX.Element): Promise<v
     await Promise.resolve();
   });
 }
+const shareButton = () => screen.queryByRole('button', { name: 'Share' });
 const pick = (name: string) => fireEvent.press(screen.getByRole('radio', { name }));
 
 describe('a month', () => {
@@ -197,6 +208,7 @@ describe('too few days', () => {
     expect(screen.getByText('November 2026: 4 of the 5 days with a logged outfit that a recap needs.')).toBeOnTheScreen();
     expect(screen.queryByLabelText(/^You logged/)).toBeNull();
     expect(screen.queryByText('Every outfit you log adds to it.')).toBeNull();
+    expect(shareButton()).toBeNull();
   });
 
   test('a period still running says it can fill up', async () => {
@@ -206,6 +218,87 @@ describe('too few days', () => {
 
     expect(await screen.findByText('December 2026 so far: 0 of the 5 days with a logged outfit that a recap needs.')).toBeOnTheScreen();
     expect(screen.getByText('Every outfit you log adds to it.')).toBeOnTheScreen();
+  });
+});
+
+describe("Today's card", () => {
+  test("seeing last month's recap answers it", async () => {
+    await open();
+
+    expect(kvGet(recapCardKey('user-1'))).toBe('2026-11');
+  });
+
+  test('a month without enough days, or one that did not load, leaves it as it was', async () => {
+    answer([]);
+    const { unmount } = await render(<RecapScreen />);
+    await screen.findByText(/of the 5 days/);
+    await unmount();
+    list.mockRejectedValue(new Error('offline'));
+    await open();
+
+    expect(kvGet(recapCardKey('user-1'))).toBeNull();
+  });
+});
+
+describe('sharing', () => {
+  const thumbUrls = new Map([
+    ['jeans', 'https://signed/jeans'],
+    ['blouse', 'https://signed/blouse'],
+    ['skirt', 'https://signed/skirt'],
+  ]);
+  // expo-image's native wrapper changes the event it gets, so each one is new.
+  const loaded = () => ({ nativeEvent: { source: { url: '', width: 1, height: 1, mediaType: null } } });
+  const send = () => screen.getByRole('button', { name: 'Share image' });
+  async function openSheet(): Promise<void> {
+    await open();
+    await fireEvent.press(screen.getByRole('button', { name: 'Share' }));
+  }
+
+  test('shows the image, waits for its thumbnails and shares it once, announcing that it was created', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    setCloset({ thumbUrls });
+    await openSheet();
+    const image = within(screen.getByTestId('recap-card'));
+    expect(image.getByText('November 2026')).toBeOnTheScreen();
+    expect(image.queryByText(/cost per wear/)).toBeNull();
+    expect(send()).toBeDisabled();
+
+    await fireEvent(image.getByTestId('recap-image-jeans'), 'load', loaded());
+    expect(send()).toBeDisabled();
+    await fireEvent(image.getByTestId('recap-image-blouse'), 'load', loaded());
+    await fireEvent.press(send());
+
+    expect(captureRef).toHaveBeenCalledTimes(1);
+    expect(Sharing.shareAsync).toHaveBeenCalledWith('file:///cache/outfit.png', expect.objectContaining({ dialogTitle: 'Share your recap' }));
+    expect(screen.queryByTestId('recap-card')).toBeNull();
+    expect(screen.getByText('Your recap image was created.')).toBeOnTheScreen();
+    expect(announce).toHaveBeenCalledWith('Your recap image was created.');
+  });
+
+  test.each([
+    ['a failed capture', () => jest.mocked(captureRef).mockRejectedValueOnce(new Error('not laid out')), "Couldn't create the image. Try again."],
+    ['a phone that cannot share', () => jest.mocked(Sharing.isAvailableAsync).mockResolvedValue(false), "Sharing isn't available on this device."],
+  ])('%s stays in the sheet and is announced', async (_case, arrange, message) => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    arrange();
+    await openSheet();
+
+    await fireEvent.press(send());
+
+    expect(await screen.findByText(message)).toBeOnTheScreen();
+    expect(screen.getByTestId('recap-card')).toBeOnTheScreen();
+    expect(announce).toHaveBeenCalledWith(message);
+    expect(screen.queryByText('Your recap image was created.')).toBeNull();
+  });
+
+  test('another period drops the last message', async () => {
+    await openSheet();
+    await fireEvent.press(send());
+    expect(await screen.findByText('Your recap image was created.')).toBeOnTheScreen();
+
+    await pick('2026 so far');
+
+    expect(screen.queryByText('Your recap image was created.')).toBeNull();
   });
 });
 
@@ -252,6 +345,7 @@ describe('offline', () => {
       screen.getByText('Offline: this uses the history saved on this phone up to December 8, so some outfits may be missing.'),
     ).toBeOnTheScreen();
     expect(screen.queryByText(/^Connect to share/)).toBeNull();
+    expect(shareButton()).toBeOnTheScreen();
   });
 
   test('a year Stats has stored works too, though the 90 days before it are not there', async () => {
@@ -269,6 +363,18 @@ describe('offline', () => {
 
     expect(screen.getByLabelText('You logged 6 outfits on 6 days.')).toBeOnTheScreen();
     expect(screen.getByText('Connect to share it with every outfit counted.')).toBeOnTheScreen();
+    expect(shareButton()).toBeNull();
+  });
+
+  test('a month still running can be shared from a copy of the day before: it only claims "so far"', async () => {
+    storeWears('user-1', '2025-12-09', '2026-12-09', [...days('2026-12-01', 6).map((day) => wear(day, 'jeans')), ...HISTORY]);
+    await open();
+
+    await pick('December 2026 so far');
+
+    expect(await screen.findByLabelText('You logged 6 outfits on 6 days.')).toBeOnTheScreen();
+    expect(shareButton()).toBeOnTheScreen();
+    expect(screen.queryByText(/^Connect to share/)).toBeNull();
   });
 
   test('a copy older than the month is not a month without outfits: it offers Try again', async () => {

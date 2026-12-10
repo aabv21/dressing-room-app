@@ -7,7 +7,18 @@ import { StyleSheet, View } from 'react-native';
 import type { Garment } from '../closet/garmentRepository';
 import { colors, radii } from '../ui/theme';
 
-export function RecapPhoto({ garment, uri, size }: { garment: Garment; uri: string | undefined; size: number }): React.JSX.Element {
+export function RecapPhoto({
+  garment,
+  uri,
+  size,
+  onSettled,
+}: {
+  garment: Garment;
+  uri: string | undefined;
+  size: number;
+  /** Called when the thumbnail loads or fails, for the image's capture. */
+  onSettled?: (garmentId: string) => void;
+}): React.JSX.Element {
   const [failedUri, setFailedUri] = useState<string | null>(null);
   return (
     <View style={[styles.frame, { width: size, height: size }]} testID={`recap-photo-${garment.id}`}>
@@ -21,8 +32,12 @@ export function RecapPhoto({ garment, uri, size }: { garment: Garment; uri: stri
           contentFit="contain"
           accessibilityIgnoresInvertColors
           testID={`recap-image-${garment.id}`}
+          onLoad={() => {
+            onSettled?.(garment.id);
+          }}
           onError={() => {
             setFailedUri(uri);
+            onSettled?.(garment.id);
           }}
         />
       )}
