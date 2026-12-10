@@ -72,11 +72,11 @@ describe('isImportLinkResponse: only an answer this version can show', () => {
 
 describe('detailsFromProduct: what the new garment is prefilled with', () => {
   test('the price with its currency, the brand, and the name (with the color) as its note', () => {
-    expect(detailsFromProduct(PRODUCT)).toEqual({ price: 129900, currency: 'COP', brand: 'Acme', notes: 'Camisa Brisa · Navy' });
+    expect(detailsFromProduct(PRODUCT)).toEqual({ price: 129900, currency: 'COP', brand: 'Acme', notes: 'Camisa Brisa · Navy', attributes: null });
   });
 
   test('a name alone is the note; nothing found is no details', () => {
-    expect(detailsFromProduct({ sourceUrl: PRODUCT.sourceUrl, name: 'Gorra' })).toEqual({ price: null, currency: null, brand: null, notes: 'Gorra' });
+    expect(detailsFromProduct({ sourceUrl: PRODUCT.sourceUrl, name: 'Gorra' })).toEqual({ price: null, currency: null, brand: null, notes: 'Gorra', attributes: null });
     expect(detailsFromProduct({ sourceUrl: PRODUCT.sourceUrl, color: 'Navy' })).toBeNull();
     expect(detailsFromProduct({ sourceUrl: PRODUCT.sourceUrl })).toBeNull();
   });

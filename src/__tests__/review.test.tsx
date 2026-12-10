@@ -2,12 +2,12 @@
 // seams mocked; the queue order and the asked fields themselves are covered by closetSelectors.test.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Alert, type AlertButton } from 'react-native';
 
 import ReviewScreen from '../app/review';
 import { usePendingPolling } from '../closet/ClosetProvider';
 import { firstOutfitNoteKey } from '../closet/firstOutfitNote';
-import { confirmReview, type Garment } from '../closet/garmentRepository';
+import { confirmReview, deleteGarment, type Garment } from '../closet/garmentRepository';
 import { kvGet, kvRemove } from '../lib/kv';
 import { garment } from '../test/garmentFixture';
 import { fetchQuotaStatus } from '../quota/quotaClient';
@@ -24,6 +24,7 @@ jest.mock('expo-router', () => ({
 
 const mockCloset: { garments: Garment[] } = { garments: [] };
 const mockReplaceLocal = jest.fn();
+const mockRemoveLocal = jest.fn<undefined, [string]>();
 jest.mock('../closet/ClosetProvider', () => ({
   useCloset: () => ({
     garments: mockCloset.garments,
@@ -31,13 +32,14 @@ jest.mock('../closet/ClosetProvider', () => ({
     status: 'ready',
     refresh: () => Promise.resolve(),
     replaceLocal: mockReplaceLocal,
-    removeLocal: () => undefined,
+    removeLocal: mockRemoveLocal,
   }),
   usePendingPolling: jest.fn(),
 }));
 
 jest.mock('../closet/garmentRepository', () => ({
   confirmReview: jest.fn(),
+  deleteGarment: jest.fn(),
   garmentPhotoPath: (userId: string, id: string, variant: string) => `${userId}/${id}/${variant}.webp`,
   signedPhotoUrls: jest.fn((paths: string[]) => Promise.resolve(new Map(paths.map((path) => [path, `https://signed/${path}`])))),
 }));
@@ -336,7 +338,10 @@ test('a deep-linked caught-up screen with no history lands on the closet', async
 });
 
 describe('confirming the garments the AI was sure of', () => {
-  const sureOne = (id: string, minute: number): Garment => extracted(id, minute, { uncertain_fields: [] });
+  // Different pieces: two alike would be a likely duplicate, which the batch leaves out.
+  const CATEGORIES = ['jeans', 't_shirt', 'dress', 'coat', 'skirt', 'boots'] as const;
+  const sureOne = (id: string, minute: number): Garment =>
+    extracted(id, minute, { uncertain_fields: [], category: CATEGORIES.at(minute % CATEGORIES.length) ?? 'jeans' });
 
   test('confirms them in one tap, in order, then shows the doubted one', async () => {
     mockCloset.garments = [sureOne('s-1', 1), sureOne('s-2', 2), extracted('d-1', 3), sureOne('s-3', 4)];
@@ -495,4 +500,58 @@ test('over quota says when photo readings reset, in local time, once the server 
 
   const time = formatResetTime('2026-12-12T00:00:00+00:00', 'en');
   expect(await screen.findByText(`Today's photo readings are used up; they reset at ${time}. Fill in the basics.`)).toBeOnTheScreen();
+});
+
+describe('a likely duplicate', () => {
+  const owned = (overrides: Partial<Garment> = {}): Garment => extracted('owned', 0, { reviewed_at: '2026-11-08T12:30:00Z', ...overrides });
+  const NOTE = 'Looks like your Jeans · Navy';
+
+  test('is noted on the new upload, and "It\'s a different piece" puts the note away', async () => {
+    mockCloset.garments = [owned(), extracted('g-1', 1)];
+    await renderReview();
+    expect(screen.getByText(NOTE)).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    await fireEvent.press(screen.getByRole('button', { name: "It's a different piece" }));
+    expect(screen.queryByText(NOTE)).toBeNull();
+    expect(deleteGarment).not.toHaveBeenCalled();
+  });
+
+  test('is deleted only after "Delete this one" is confirmed, and only the new upload', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    jest.mocked(deleteGarment).mockResolvedValue({ ok: true });
+    mockCloset.garments = [owned(), extracted('g-1', 1)];
+    await renderReview();
+    await fireEvent.press(screen.getByRole('button', { name: 'Delete this one' }));
+    expect(deleteGarment).not.toHaveBeenCalled();
+    const buttons: AlertButton[] = alert.mock.calls[0]?.[2] ?? [];
+    await act(async () => {
+      buttons.find(({ style }) => style === 'destructive')?.onPress?.();
+      await Promise.resolve();
+    });
+    expect(deleteGarment).toHaveBeenCalledTimes(1);
+    expect(deleteGarment).toHaveBeenCalledWith('user-1', 'g-1');
+    expect(mockRemoveLocal).toHaveBeenCalledWith('g-1');
+    alert.mockRestore();
+  });
+
+  test('of two photos of one piece, only the later card has the note', async () => {
+    mockCloset.garments = [extracted('g-1', 1), extracted('g-2', 2)];
+    await renderReview();
+    expect(screen.queryByText(NOTE)).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Skip' }));
+    expect(screen.getByText(NOTE)).toBeOnTheScreen();
+  });
+
+  test('is never confirmed in the batch, where its note would go unseen', async () => {
+    const sure = { uncertain_fields: [] };
+    mockCloset.garments = [
+      owned(),
+      extracted('g-1', 1, { category: 'dress' }),
+      extracted('g-2', 2, { ...sure, category: 't_shirt' }),
+      extracted('g-3', 3, { ...sure, category: 'coat' }),
+      extracted('g-4', 4, sure),
+    ];
+    await renderReview();
+    expect(screen.getByText('Confirm the 2 the AI was sure of')).toBeOnTheScreen();
+  });
 });

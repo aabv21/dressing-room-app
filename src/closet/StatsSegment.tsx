@@ -30,6 +30,7 @@ import { KpiTile } from '../ui/charts/KpiTile';
 import { ProportionBar } from '../ui/charts/ProportionBar';
 import { ChipGroup } from '../ui/ChipGroup';
 import { useLargeText } from '../ui/layout';
+import { MiniButton } from '../ui/MiniButton';
 import { colors, fontSizes, layout, radii, shadows, spacing } from '../ui/theme';
 import type { GarmentColor } from './catalog';
 import { useCloset } from './ClosetProvider';
@@ -43,8 +44,6 @@ const PERIODS: readonly Period[] = ['week', 'month', 'sixMonths'];
 const WEARS_VALUE_WIDTH = 62;
 const BALANCE_VALUE_WIDTH = 28;
 const THUMB_SIZE = 30;
-const MINI_HEIGHT = 26;
-const MINI_SLOP = (layout.minHitTarget - MINI_HEIGHT) / 2;
 // ChipGroup's chips are 36 pt tall with hitSlop up to the 44 pt minimum.
 const CHIP_SLOP = (layout.minHitTarget - 36) / 2;
 
@@ -143,22 +142,6 @@ function CurrencyBlock({ value, labeled }: { value: CurrencyValue; labeled: bool
         />
       )}
     </View>
-  );
-}
-
-function MiniButton({ label, piece, busy, onPress }: { label: string; piece: string; busy: boolean; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${label}, ${piece}`}
-      accessibilityState={{ disabled: busy }}
-      disabled={busy}
-      hitSlop={{ top: MINI_SLOP, bottom: MINI_SLOP, left: 2, right: 2 }}
-      onPress={onPress}
-      style={[styles.mini, busy ? styles.dimmed : null]}
-    >
-      <Text style={styles.miniText}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -897,20 +880,6 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     rowGap: spacing.sm,
   },
-  mini: {
-    minHeight: MINI_HEIGHT,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.sm + 2,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.surface,
-  },
-  miniText: {
-    fontSize: fontSizes.caption,
-    fontWeight: '700',
-    color: colors.ink,
-  },
   pinned: {
     flexShrink: 1,
     fontSize: fontSizes.caption,
@@ -922,9 +891,6 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.caption,
     fontWeight: '600',
     color: colors.muted,
-  },
-  dimmed: {
-    opacity: 0.4,
   },
   undoRow: {
     alignItems: 'center',

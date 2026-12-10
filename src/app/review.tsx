@@ -3,20 +3,22 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router, useIsFocused } from 'expo-router';
 import { Check } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '../auth/AuthProvider';
 import { GARMENT_FIELDS, type ClothingType, type GarmentField } from '../closet/catalog';
 import { useCloset, usePendingPolling } from '../closet/ClosetProvider';
 import { fieldsToAsk, firstOutfitProgress, isStalePending, reviewQueue, sureGarments } from '../closet/closetSelectors';
+import { duplicateOf } from '../closet/duplicates';
 import { markFirstOutfitNoteDone } from '../closet/firstOutfitNote';
 import { ConfirmedRow, FieldEditor, fieldValuesOf } from '../closet/GarmentFields';
-import { confirmReview, type Garment } from '../closet/garmentRepository';
+import { confirmReview, deleteGarment, type Garment } from '../closet/garmentRepository';
 import { GarmentPhoto } from '../closet/GarmentPhoto';
 import { leaveToCloset } from '../closet/leaveToCloset';
 import { useNow } from '../closet/useNow';
 import { useI18n } from '../i18n';
 import type { RequestError } from '../lib/requestResult';
+import { pieceLabel } from '../outfits/outfitDisplay';
 import { useClothingType } from '../profile/useClothingType';
 import { formatResetTime } from '../quota/quotaRules';
 import { useQuota } from '../quota/quotaStore';
@@ -25,6 +27,7 @@ import { AnchoredCta } from '../ui/AnchoredCta';
 import { BackChevron } from '../ui/BackChevron';
 import { CtaBackdrop } from '../ui/CtaBackdrop';
 import { ScreenTitle, useScreenContentInsets } from '../ui/Screen';
+import { SheetChoice } from '../ui/SheetChoice';
 import { colors, fontSizes, gradients, radii, spacing } from '../ui/theme';
 
 const CLOCK_TICK_MS = 30_000;
@@ -34,6 +37,47 @@ const ERROR_ROOM = 56;
 const BASIC_FIELDS: readonly GarmentField[] = ['category', 'colors', 'seasons', 'formality'];
 const DETAIL_FIELDS: readonly GarmentField[] = GARMENT_FIELDS.filter((field) => !BASIC_FIELDS.includes(field));
 
+/** Never deletes by itself: "Delete this one" asks first, and takes only the new upload. */
+function DuplicateNote({ garment, original, onKeep }: { garment: Garment; original: Garment; onKeep: () => void }): React.JSX.Element {
+  const { t } = useI18n();
+  const { removeLocal } = useCloset();
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<RequestError | null>(null);
+  const remove = async (): Promise<void> => {
+    setDeleting(true);
+    setError(null);
+    const result = await deleteGarment(garment.user_id, garment.id);
+    if (result.ok) {
+      removeLocal(garment.id);
+      return;
+    }
+    setDeleting(false);
+    setError(result.error);
+  };
+  return (
+    <View style={styles.doubt}>
+      <Text style={styles.doubtText}>{t('review.duplicate', { piece: pieceLabel(original, t) })}</Text>
+      <SheetChoice label={t('review.duplicate.keep')} tone="plain" disabled={deleting} onPress={onKeep} />
+      <SheetChoice
+        label={t('review.duplicate.delete')}
+        tone="quiet"
+        disabled={deleting}
+        onPress={() => {
+          Alert.alert(t('garment.delete.title'), t('garment.delete.message'), [
+            { text: t('garment.delete.cancel'), style: 'cancel' },
+            { text: t('garment.delete.confirm'), style: 'destructive', onPress: () => void remove() },
+          ]);
+        }}
+      />
+      {error === null ? null : (
+        <Text style={styles.error} accessibilityRole="alert">
+          {t(`garment.deleteError.${error}`)}
+        </Text>
+      )}
+    </View>
+  );
+}
+
 function ReviewCard(props: {
   garment: Garment;
   now: number;
@@ -42,10 +86,13 @@ function ReviewCard(props: {
   total: number;
   onSkip: () => void;
   onConfirmed: (id: string) => void;
+  /** The piece this one likely repeats, until the user says it's another. */
+  original: Garment | null;
+  onKeep: (id: string) => void;
   /** "Confirm the N the AI was sure of", shown when at least two garments need no answer. */
   batch: { count: number; running: boolean; failed: boolean; onPress: () => void } | null;
 }): React.JSX.Element {
-  const { garment, now, clothingType, index, total, onSkip, onConfirmed, batch } = props;
+  const { garment, now, clothingType, index, total, onSkip, onConfirmed, original, onKeep, batch } = props;
   const { t, locale } = useI18n();
   const extractionReset = useQuota('extraction')?.resetsAt ?? null;
   const insets = useScreenContentInsets('none');
@@ -142,6 +189,15 @@ function ReviewCard(props: {
         )}
         {notice === null ? null : <Text style={styles.notice}>{notice}</Text>}
         <GarmentPhoto garment={garment} />
+        {original === null ? null : (
+          <DuplicateNote
+            garment={garment}
+            original={original}
+            onKeep={() => {
+              onKeep(garment.id);
+            }}
+          />
+        )}
         <View>{BASIC_FIELDS.filter((field) => !asked.has(field)).map(row)}</View>
         {GARMENT_FIELDS.filter((field) => asked.has(field)).map((field) => (
           <View key={field} style={styles.doubt}>
@@ -271,7 +327,19 @@ export default function ReviewScreen(): React.JSX.Element {
 
   // The card on screen stays out of the batch: its draft may hold edits the batch would overwrite.
   const currentId = current?.id;
-  const sure = useMemo(() => sureGarments(queue, now).filter((g) => g.id !== currentId), [queue, now, currentId]);
+  const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
+  const onKeep = useCallback((id: string) => {
+    setKept((previous) => new Set(previous).add(id));
+  }, []);
+  const original = useMemo(
+    () => (current === undefined || kept.has(current.id) ? null : duplicateOf(current, garments)),
+    [current, kept, garments],
+  );
+  // A likely duplicate stays out too: the batch would confirm it before its note was ever seen.
+  const sure = useMemo(
+    () => sureGarments(queue, now).filter((g) => g.id !== currentId && (kept.has(g.id) || duplicateOf(g, garments) === null)),
+    [queue, now, currentId, kept, garments],
+  );
   const [batchRunning, setBatchRunning] = useState(false);
   const [batchFailed, setBatchFailed] = useState(false);
   // A card confirmed by hand after a failed batch clears the batch's error.
@@ -333,6 +401,8 @@ export default function ReviewScreen(): React.JSX.Element {
       total={confirmed.size + queue.length}
       onSkip={onSkip}
       onConfirmed={onCardConfirmed}
+      original={original}
+      onKeep={onKeep}
       batch={
         sure.length >= 2 || batchFailed
           ? { count: sure.length, running: batchRunning, failed: batchFailed, onPress: () => void confirmSure() }

@@ -44,6 +44,8 @@ export function isBuyCheckResponse(value: unknown): value is BuyCheckResponse {
   );
 }
 
+export type BuyCheckOk = Extract<BuyCheckResponse, { kind: 'ok' }>;
+
 export type BuyCheckInput = { image: string; date: string; language: Locale };
 
 /** `image` is `prepareCheckPhoto`'s base64 WebP; `date` the local day the quota counts on. */
@@ -54,4 +56,14 @@ export function checkPurchase(input: BuyCheckInput, client: Client = supabase): 
     isBuyCheckResponse,
     client,
   );
+}
+
+const isOk = (value: unknown): value is BuyCheckOk => isBuyCheckResponse(value) && value.kind === 'ok';
+
+/** A saved item against today's closet, by its id: the server has its attributes and stores the new result. */
+export function recheckWishlistItem(
+  input: { id: string; date: string; language: Locale },
+  client: Client = supabase,
+): Promise<AiOutcome<BuyCheckOk>> {
+  return invoke('buy-check', { wishlistItemId: input.id, date: input.date, language: input.language }, isOk, client);
 }

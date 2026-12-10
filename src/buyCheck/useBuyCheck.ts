@@ -1,14 +1,18 @@
 // "Should I buy it?"'s flow: a photo shot or picked, prepared on the device, then checked; nothing
-// outlives the screen (docs/app.md#should-i-buy-it-srcbuycheck).
+// outlives the screen unless it's saved or added (docs/app.md#should-i-buy-it-srcbuycheck).
+import * as Crypto from 'expo-crypto';
 import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 
-import { deletePhoto, prepareCheckPhoto } from '../closet/upload/preparePhoto';
+import { savedAttributesFrom } from '../../supabase/functions/_shared/savedAttributes.ts';
+import { useAuth } from '../auth/AuthProvider';
+import { deletePhoto, prepareCheckPhoto, prepareWishlistPhoto } from '../closet/upload/preparePhoto';
 import { useUploadQueue } from '../closet/UploadQueueProvider';
 import { useI18n } from '../i18n';
 import { localDate } from '../lib/localDate';
 import type { AiError } from '../outfits/aiClient';
+import { saveWishlistItem, type SaveError, type WishlistExtras } from '../wishlist/wishlistRepository';
 import { checkPurchase, type BuyCheckResponse } from './buyCheckClient';
 
 export type PhotoSource = 'camera' | 'gallery';
@@ -19,6 +23,9 @@ export type BuyCheckState =
   | { step: 'done'; result: BuyCheckResponse; added: boolean }
   /** `photo`: the device couldn't decode the picked photo, so nothing was sent. */
   | { step: 'failed'; error: AiError | 'photo' };
+
+/** `photo`: the device couldn't prepare the photo, so nothing was saved. */
+export type SaveState = { step: 'idle' | 'saving' | 'saved' } | { step: 'failed'; error: SaveError | 'photo' };
 
 type Translate = ReturnType<typeof useI18n>['t'];
 
@@ -50,16 +57,22 @@ export function useBuyCheck(): {
   start: (source: PhotoSource) => Promise<void>;
   retry: () => Promise<void>;
   add: () => void;
+  saving: SaveState;
+  save: (extras: WishlistExtras) => Promise<void>;
   reset: () => void;
 } {
   const { t, locale } = useI18n();
   const { enqueue } = useUploadQueue();
+  const { userId } = useAuth();
   const [state, setState] = useState<BuyCheckState>({ step: 'idle' });
   // The source URI (for "Add to my closet") and its prepared base64 (for a retry without re-picking).
   const photo = useRef<{ uri: string; image: string } | null>(null);
   // A camera shot sits in the app's cache until deleted; a gallery pick is the user's own photo.
   const shot = useRef<string | null>(null);
   const busy = useRef(false);
+  const [saving, setSaving] = useState<SaveState>({ step: 'idle' });
+  // One id per check: a save retried after a lost answer finds its own row instead of adding a second.
+  const itemId = useRef<string | null>(null);
 
   // "Add to my closet" copies the shot into the queue first, so it can go whether added or not.
   const discardShot = useCallback(() => {
@@ -125,11 +138,42 @@ export function useBuyCheck(): {
     if (enqueue([current.uri]) > 0) setState({ ...state, added: true });
   }, [enqueue, state]);
 
+  const save = useCallback(
+    (extras: WishlistExtras) =>
+      run(async () => {
+        const current = photo.current;
+        if (userId === null || current === null || state.step !== 'done' || state.result.kind !== 'ok') return;
+        const { item, verdict, newOutfits, duplicates } = state.result;
+        const attributes = savedAttributesFrom(item);
+        if (attributes === null) {
+          setSaving({ step: 'failed', error: 'unknown' });
+          return;
+        }
+        setSaving({ step: 'saving' });
+        let files: { fullUri: string; thumbUri: string };
+        try {
+          files = await prepareWishlistPhoto(current.uri);
+        } catch {
+          setSaving({ step: 'failed', error: 'photo' });
+          return;
+        }
+        itemId.current ??= Crypto.randomUUID();
+        const input = { attributes, verdict, newOutfits, duplicateIds: duplicates.map(({ id }) => id), ...extras };
+        const outcome = await saveWishlistItem(userId, itemId.current, input, files);
+        deletePhoto(files.fullUri);
+        deletePhoto(files.thumbUri);
+        setSaving(outcome.ok ? { step: 'saved' } : { step: 'failed', error: outcome.error });
+      }),
+    [run, state, userId],
+  );
+
   const reset = useCallback(() => {
     photo.current = null;
+    itemId.current = null;
+    setSaving({ step: 'idle' });
     discardShot();
     setState({ step: 'idle' });
   }, [discardShot]);
 
-  return { state, start, retry, add, reset };
+  return { state, start, retry, add, saving, save, reset };
 }

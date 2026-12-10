@@ -1,8 +1,16 @@
-// The columns a queued photo may carry into its garment's insert: what a store link found
+// The columns a queued photo may carry into its garment's insert: a store link's, or a bought wishlist item's
 // (docs/app.md#the-upload-queue-srcclosetupload). Checked against the columns' own rules.
 import { isRecord } from '../../supabase/functions/_shared/guards.ts';
+import { savedAttributesFrom, type SavedAttributes } from '../../supabase/functions/_shared/savedAttributes.ts';
 
-export type GarmentDetails = { price: number | null; currency: string | null; brand: string | null; notes: string | null };
+export type GarmentDetails = {
+  price: number | null;
+  currency: string | null;
+  brand: string | null;
+  notes: string | null;
+  /** Already read by the check: a garment inserted with them skips the extraction. */
+  attributes: SavedAttributes | null;
+};
 
 /** `numeric(10,2)`'s ceiling. Here, not in `price.ts`, so the upload queue's insert loads no native module. */
 export const MAX_PRICE = 99_999_999.99;
@@ -30,6 +38,7 @@ export function detailsOf(value: unknown): GarmentDetails | null {
     currency: priced ? currency : null,
     brand: text(value.brand, BRAND_MAX),
     notes: text(value.notes, NOTES_MAX),
+    attributes: savedAttributesFrom(value.attributes),
   };
   return Object.values(details).every((field) => field === null) ? null : details;
 }
@@ -45,11 +54,14 @@ export function parseStoredDetails(stored: string | null): GarmentDetails | null
 }
 
 /** Only the columns that hold a value, for the garment's insert. */
-export function insertableDetails(details: GarmentDetails | null): { price?: number; currency?: string; brand?: string; notes?: string } {
+export function insertableDetails(
+  details: GarmentDetails | null,
+): { price?: number; currency?: string; brand?: string; notes?: string } & Partial<SavedAttributes> {
   if (details === null) return {};
   return {
     ...(details.price === null || details.currency === null ? {} : { price: details.price, currency: details.currency }),
     ...(details.brand === null ? {} : { brand: details.brand }),
     ...(details.notes === null ? {} : { notes: details.notes }),
+    ...details.attributes,
   };
 }

@@ -87,6 +87,7 @@ const USER_VOICE: ReadonlySet<string> = new Set([
   'buyCheck.entry',
   'buyCheck.title',
   'buyCheck.add',
+  'wishlist.bought',
   // The stylist's example questions are the user's own, sent as their message.
   'stylist.example.1',
   'stylist.example.2',

@@ -10,9 +10,12 @@ import { readFileSync } from 'node:fs';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+import type { SavedAttributes } from '../supabase/functions/_shared/savedAttributes.ts';
 import { exportData } from '../src/account/accountClient';
 import { signInWithEmail } from '../src/auth/emailAuth';
+import { insertGarment } from '../src/closet/garmentRepository';
 import type { Database } from '../src/lib/database.types';
+import { listWishlist, removeWishlistItem, saveWishlistItemBytes } from '../src/wishlist/wishlistRepository';
 import { anonClient, createUser, deleteUser, loadIntegrationEnv, serviceClient, uniqueEmail } from './helpers';
 import { type MockAnthropic, startMockAnthropic } from './mockAnthropic';
 
@@ -26,7 +29,7 @@ const FUNCTION_TIMEOUT_MS = 60_000;
 const EXTRACTION_WAIT_MS = 5_000;
 const PHOTO = readFileSync(new URL('fixtures/garment.webp', import.meta.url));
 
-const JEANS = {
+const JEANS: SavedAttributes = {
   category: 'jeans',
   colors: ['navy'],
   pattern: 'solid',
@@ -36,7 +39,7 @@ const JEANS = {
   warmth: 2,
   fit: 'regular',
   occasions: ['university'],
-} satisfies Partial<Database['public']['Tables']['wishlist_items']['Insert']>;
+};
 
 let mock: MockAnthropic;
 let owner: { id: string; client: Client };
@@ -79,14 +82,13 @@ afterAll(async () => {
 });
 
 test('the owner saves an item with its photos, and another user reaches neither', async () => {
-  for (const variant of ['full', 'thumb'] as const) {
-    const upload = await owner.client.storage.from('garments').upload(photoPath(variant), PHOTO, { contentType: 'image/webp' });
-    expect(upload.error).toBeNull();
+  const photo = new Uint8Array(PHOTO);
+  const input = { attributes: JEANS, price: 129900, currency: 'COP', brand: 'Acme', note: 'Wait for the sale', verdict: 'buy' as const, duplicateIds: [], newOutfits: 12 };
+  // Twice, as a retry after a lost answer: still one item.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    expect(await saveWishlistItemBytes(owner.id, itemId, input, { full: photo, thumb: photo }, owner.client)).toEqual({ ok: true });
   }
-  const insert = await owner.client
-    .from('wishlist_items')
-    .insert({ id: itemId, user_id: owner.id, ...JEANS, price: 129900, currency: 'COP', brand: 'Acme', note: 'Wait for the sale', verdict: 'buy', new_outfits: 12 });
-  expect(insert.error).toBeNull();
+  expect((await listWishlist(owner.client)).map(({ id }) => id)).toEqual([itemId]);
 
   expect((await other.client.from('wishlist_items').select('id').eq('id', itemId)).data).toEqual([]);
   expect((await other.client.storage.from('garments').download(photoPath('full'))).error).not.toBeNull();
@@ -95,8 +97,7 @@ test('the owner saves an item with its photos, and another user reaches neither'
 test('a garment inserted with its attributes is done at once and never reaches Claude', async () => {
   const callsBefore = mock.calls();
   const id = randomUUID();
-  const insert = await owner.client.from('garments').insert({ id, user_id: owner.id, ...JEANS, price: 129900, currency: 'COP', brand: 'Acme' });
-  expect(insert.error).toBeNull();
+  await insertGarment(id, owner.id, { price: 129900, currency: 'COP', brand: 'Acme', notes: null, attributes: JEANS }, owner.client);
   await new Promise((resolve) => setTimeout(resolve, EXTRACTION_WAIT_MS));
   const { data } = await owner.client.from('garments').select('category, extraction_status, reviewed_at').eq('id', id).single();
   expect(data).toEqual({ category: 'jeans', extraction_status: 'done', reviewed_at: null });
@@ -131,4 +132,11 @@ test('the export holds the item and signs its photos', async () => {
   expect(exported.result.wishlistPhotos).toEqual([
     { itemId, full: expect.stringContaining(photoPath('full')) as unknown, thumb: expect.stringContaining(photoPath('thumb')) as unknown },
   ]);
+}, FUNCTION_TIMEOUT_MS);
+
+test('removing the item takes its photos with it', async () => {
+  expect(await removeWishlistItem(owner.id, itemId, owner.client)).toEqual({ ok: true });
+  expect(await listWishlist(owner.client)).toEqual([]);
+  const { data } = await serviceClient().storage.from('garments').list(`${owner.id}/wishlist/${itemId}`);
+  expect(data).toEqual([]);
 }, FUNCTION_TIMEOUT_MS);

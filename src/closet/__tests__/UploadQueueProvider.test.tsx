@@ -154,7 +154,7 @@ test('enqueue stores the photos, then runs the queue', async () => {
 
 test('enqueue passes the details a store link found with the photo', async () => {
   await renderProvider();
-  const details = { price: 129900, currency: 'COP', brand: 'Acme', notes: 'Linen shirt' };
+  const details = { price: 129900, currency: 'COP', brand: 'Acme', notes: 'Linen shirt', attributes: null };
 
   await act(async () => {
     queue?.enqueue(['file:///cache/link.webp'], details);

@@ -91,7 +91,7 @@ test('a found product shows its photo, name, brand and price; Add to closet queu
 
   await fireEvent.press(screen.getByRole('button', { name: 'Add to closet' }));
 
-  expect(mockEnqueue).toHaveBeenCalledWith([PHOTO], { price: 129900, currency: 'COP', brand: 'Acme', notes: 'Camisa Brisa · Navy' });
+  expect(mockEnqueue).toHaveBeenCalledWith([PHOTO], { price: 129900, currency: 'COP', brand: 'Acme', notes: 'Camisa Brisa · Navy', attributes: null });
   expect(deleteLinkPhoto).toHaveBeenCalledWith(PHOTO);
   expect(router.navigate).toHaveBeenCalledWith('/closet');
 });
@@ -199,7 +199,7 @@ test('Use a screenshot instead picks one photo to crop and queues it with what t
   await fireEvent.press(screen.getByRole('button', { name: 'Use a screenshot instead' }));
 
   await waitFor(() => {
-    expect(mockEnqueue).toHaveBeenCalledWith([PICKED], { price: 20, currency: 'USD', brand: null, notes: 'Gorra' });
+    expect(mockEnqueue).toHaveBeenCalledWith([PICKED], { price: 20, currency: 'USD', brand: null, notes: 'Gorra', attributes: null });
   });
   expect(mockedLibrary).toHaveBeenCalledWith({ mediaTypes: ['images'], allowsEditing: true, quality: 1 });
   expect(router.navigate).toHaveBeenCalledWith('/closet');

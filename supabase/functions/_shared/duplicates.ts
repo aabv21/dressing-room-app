@@ -7,7 +7,7 @@ import type { RuleGarment } from './outfitRules.ts';
 export const MAX_DUPLICATES = 3;
 
 /** The piece judged: only the fields the rule reads. */
-export type DuplicateProbe = Pick<GarmentAttributes, 'category' | 'colors' | 'pattern' | 'formality'>;
+export type DuplicateProbe = Pick<GarmentAttributes, 'category' | 'colors' | 'pattern'> & { formality: number | null };
 
 /** A closet piece it's compared with: the app's rows and the functions' `RuleGarment` both fit. */
 export type DuplicateCandidate = Pick<RuleGarment, 'id' | 'category' | 'colors' | 'pattern' | 'formality' | 'status'>;
