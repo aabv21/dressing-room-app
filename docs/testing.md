@@ -718,7 +718,8 @@ installs lazy globals (`fetch`, `structuredClone`, …) that conflict with a `sc
   can't reach either; nothing calls a real service.
 - `scripts/__tests__/errors.test.ts` — `pnpm errors`: `BACKUP_DB_URL` split from its password (a
   missing or malformed one refused without echoing it); both queries run through
-  `pnpm exec supabase db query --agent no -o json` with the password only in `PGPASSWORD`; the reports
+  `pnpm exec supabase db query --read-only` with the password only in `PGPASSWORD`, and TLS required
+  outside this machine; the reports
   newest first (time, version, update, platform, route, short user id, message, the first 5 stack
   lines) and the drop counts for the last 24 hours with each reason explained; control characters and
   bidi overrides replaced; either query failing exits 1 with the URL and password redacted.

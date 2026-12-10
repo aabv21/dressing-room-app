@@ -758,8 +758,8 @@ select vault.create_secret('<random secret, e.g. openssl rand -hex 32>', 'extrac
 ```
 
 and the function's own secrets with
-`supabase secrets set --project-ref <ref> EXTRACT_WEBHOOK_SECRET=<same random secret> ANTHROPIC_API_KEY=<key>`,
-run from an empty directory: from the repo, the CLI also pushes `config.toml`'s local-only
+`supabase secrets set EXTRACT_WEBHOOK_SECRET=<same random secret> ANTHROPIC_API_KEY=<key> --remote=<ref>`,
+run from an empty directory: from the repo, the CLI may also push `config.toml`'s local-only
 `[edge_runtime.secrets]` ([`owner-runbook.md`](owner-runbook.md#setting-a-hosted-secret)). `ANTHROPIC_BASE_URL` stays unset there, so the function uses
 `https://api.anthropic.com`.
 
@@ -1252,7 +1252,7 @@ is not installed by default in the local Postgres image; rather than ship it as 
 would install its ~1000 functions into every environment, including the hosted database), each test
 file enables it for itself as its first statement after `begin;`
 (`create extension if not exists pgtap with schema extensions;`) and the closing `rollback;` removes
-it again. `supabase test db` (CLI 2.122.0) also manages this on its own, so the per-file statement
+it again. `supabase test db` also manages this on its own, so the per-file statement
 is a belt-and-suspenders guard, not the only thing making pgtap available.
 
 Tests impersonate a user without needing a real JWT, by setting the two GUCs PostgREST reads:

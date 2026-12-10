@@ -71,7 +71,7 @@ The local secrets are literal, local-only values in `supabase/config.toml`'s
 `EXPO_PUSH_URL`; `APPLE_PRIVATE_KEY` comes from the environment; `EXPO_ACCESS_TOKEN` stays unset). They apply when the stack starts, so restart it after changing them.
 `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` are injected by the runtime.
 
-Those values must never reach the hosted project: `supabase secrets set` run from this repo pushes
+Those values must never reach the hosted project: `supabase secrets set` run from this repo can push
 them too. Hosted secrets are set from an empty directory
 ([`owner-runbook.md`](owner-runbook.md#setting-a-hosted-secret)).
 

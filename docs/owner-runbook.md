@@ -24,20 +24,39 @@ step's status and date when it changes.
 ## Setting a hosted secret
 
 Never run `supabase secrets set` or `unset` for the hosted project from this repo. With
-`supabase/config.toml` in the working directory, the CLI (seen with 2.122.1) also pushes every
+`supabase/config.toml` in the working directory, CLI 2.122.1 also pushed every
 `[edge_runtime.secrets]` value: the local fake keys, the made-up `APPLE_*` ids and the
 `host.docker.internal` mock URLs, which would send hosted Claude, Jev, Open-Meteo and Apple calls
-nowhere. Run it from an empty directory with the repo's binary, reading values with `read -s` so they
+nowhere. The version 3 docs don't say whether that changed, so the rule stays. Run it from an empty directory with the repo's binary, reading values with `read -s` so they
 stay out of the shell history:
 
 ```bash
 cd "$(mktemp -d)" && ~/…/dressing-room-app/node_modules/.bin/supabase secrets set \
-  --project-ref lkmolwiywnnmzmsarjmb NAME=value
+  NAME=value --remote=lkmolwiywnnmzmsarjmb
 ```
 
 Afterwards `secrets list` must show no `*_BASE_URL` or `OPEN_METEO_*` secret, and the `APPLE_*`
 ids only once they're the real ones. With the base URLs unset, the functions call the real hosts
 ([`api.md`](api.md#outside-providers-and-their-local-mocks)).
+
+## Changing the hosted project
+
+`db push` applies every pending migration and can't apply one file, so run it only from a checkout that holds
+exactly what's going out: a separate worktree at the merge commit, linked once with
+`pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`. With CLI 3:
+
+```bash
+pnpm exec supabase db push --remote --dry-run      # read the list first; it asks nothing
+pnpm exec supabase db push --remote                # asks; type y (Enter alone means no)
+pnpm exec supabase functions deploy NAME --remote  # asks too
+```
+
+- **`--remote` is what reaches the hosted project.** Without it, `db push`, `db query`, `migration list` and
+  the other database commands act on the local stack. Sections 2 and later were written for CLI 2, where
+  `db push` alone meant the linked project: add `--remote` to them.
+- **A script or an agent can't answer the question,** so the command stops and changes nothing. `--yes`
+  answers it; use it only once the dry run has been read.
+- Reads need no answer: `migration list --remote`, and `db query --read-only "select …" --remote`.
 
 ## 1. App name and bundle id
 
@@ -598,7 +617,7 @@ since each run tightens the folder to `0700`.
 
 Each run writes `~/dressing-room-backups/<UTC time>/`, for example `2026-11-09T03-30-00Z/`:
 
-- `schema.sql`: `pnpm exec supabase db dump --db-url <BACKUP_DB_URL without its password>`, with the
+- `schema.sql`: `pnpm exec supabase db dump --remote=<BACKUP_DB_URL without its password>`, with the
   password in `PGPASSWORD`: the schema of `public` at backup time.
 - `data.sql`: the same with `--data-only --use-copy`: the rows of `public`, `auth` (users,
   identities, sessions) and `storage.objects`. It leaves out `storage.buckets` (the bucket row comes

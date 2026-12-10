@@ -7,6 +7,7 @@ import { join } from 'node:path';
 
 import {
   backupConfigFrom,
+  dbEnv,
   type BackupConfig,
   backupDirName,
   DOWNLOAD_CONCURRENCY,
@@ -373,8 +374,8 @@ test('a complete run writes the dumps, every object and the manifest, renames th
   expect(calls).toEqual([
     {
       command: 'pnpm',
-      args: ['exec', 'supabase', 'db', 'dump', '--db-url', DB_URL_NO_PASSWORD, '-f', join(`${dir}.partial`, 'schema.sql')],
-      env: { PGPASSWORD: DB_PASSWORD },
+      args: ['exec', 'supabase', 'db', 'dump', `--remote=${DB_URL_NO_PASSWORD}`, '-f', join(`${dir}.partial`, 'schema.sql')],
+      env: { PGPASSWORD: DB_PASSWORD, PGSSLMODE: 'require' },
     },
     {
       command: 'pnpm',
@@ -383,8 +384,7 @@ test('a complete run writes the dumps, every object and the manifest, renames th
         'supabase',
         'db',
         'dump',
-        '--db-url',
-        DB_URL_NO_PASSWORD,
+        `--remote=${DB_URL_NO_PASSWORD}`,
         '--data-only',
         '--use-copy',
         '-x',
@@ -392,7 +392,7 @@ test('a complete run writes the dumps, every object and the manifest, renames th
         '-f',
         join(`${dir}.partial`, 'data.sql'),
       ],
-      env: { PGPASSWORD: DB_PASSWORD },
+      env: { PGPASSWORD: DB_PASSWORD, PGSSLMODE: 'require' },
     },
   ]);
   // Every Storage call carries the service-role key.
@@ -496,7 +496,7 @@ test('no spawned command line carries the database password, decoded or percent-
     expect(argv).not.toContain(password);
     expect(argv).not.toContain(encodeURIComponent(password));
     expect(argv).not.toContain('p@ss');
-    expect(call.env).toEqual({ PGPASSWORD: password });
+    expect(call.env).toEqual({ PGPASSWORD: password, PGSSLMODE: 'require' });
   }
 });
 
@@ -731,4 +731,20 @@ test('creates a missing backup root (owner-only)', async () => {
   expect(await readdir(nested)).toEqual([NAME]);
   expect((await stat(nested)).mode & 0o777).toBe(0o700);
   expect((await stat(join(nested, NAME))).mode & 0o777).toBe(0o700);
+});
+
+describe('dbEnv', () => {
+  test.each(['postgresql://postgres@db.example.co:5432/postgres', 'postgresql://postgres@192.168.1.20:5432/postgres'])(
+    'refuses an unencrypted connection to %s',
+    (dbUrl) => {
+      expect(dbEnv({ dbUrl, dbPassword: 'example' })).toEqual({ PGPASSWORD: 'example', PGSSLMODE: 'require' });
+    },
+  );
+
+  test.each(['postgresql://postgres@127.0.0.1:54422/postgres', 'postgresql://postgres@localhost:54422/postgres', 'postgresql://postgres@[::1]:54422/postgres'])(
+    'leaves the local stack, which has no TLS, alone: %s',
+    (dbUrl) => {
+      expect(dbEnv({ dbUrl, dbPassword: '' })).toEqual({});
+    },
+  );
 });

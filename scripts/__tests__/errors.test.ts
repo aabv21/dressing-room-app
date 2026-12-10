@@ -132,8 +132,8 @@ describe('runErrors', () => {
     expect(code).toBe(0);
     const query = (sql: string): Call => ({
       command: 'pnpm',
-      args: ['exec', 'supabase', 'db', 'query', '--agent', 'no', '--db-url', DB_URL_NO_PASSWORD, '-o', 'json', sql],
-      env: { PGPASSWORD: DB_PASSWORD },
+      args: ['exec', 'supabase', 'db', 'query', '--agent', 'no', '--read-only', '-o', 'json', sql, `--remote=${DB_URL_NO_PASSWORD}`],
+      env: { PGPASSWORD: DB_PASSWORD, PGSSLMODE: 'require' },
     });
     expect(calls).toEqual([query(ERRORS_QUERY), query(DROPS_QUERY)]);
     expect(JSON.stringify(calls.map((call) => call.args))).not.toContain(DB_PASSWORD);
