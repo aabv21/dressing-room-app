@@ -130,8 +130,14 @@ One outfit is a set of garments, logged either through a wear (`public.log_wear(
 own (`public.save_outfit()`). `public.outfits (id uuid primary key default gen_random_uuid(),
 user_id uuid not null default auth.uid() references auth.users on delete cascade, saved_at
 timestamptz, created_at timestamptz not null default now(), score smallint check (score between 0
-and 100))` — `saved_at` is null unless the outfit was explicitly saved, and `score` is the rating
-shown when it was saved (null for a worn outfit, or one an older build saved). `public.outfit_items (outfit_id uuid references public.outfits on delete
+and 100), name text check (name = btrim(name, E' \t\r\n') and char_length(name) between 1 and 40),
+occasion public.occasion)` —
+`saved_at` is null unless the outfit was explicitly saved, and `score` is the rating shown when it was
+saved (null for a worn outfit, or one an older build saved). `name` and `occasion`
+(`20261212130000_saved_outfit_names.sql`) are a saved outfit's optional name (the app trims it and
+sends null for a blank one; the check refuses `''`, a name of spaces and one padded with spaces, tabs
+or line breaks) and the occasion picked in Build or on Rate when it was
+saved; both null otherwise. `public.outfit_items (outfit_id uuid references public.outfits on delete
 cascade, garment_id uuid references public.garments on delete cascade, primary key (outfit_id,
 garment_id))` is the join table between an outfit and its garments; it has no `user_id` of its own,
 so its policies check the referenced outfit/garment instead. `public.wears (id uuid primary key
@@ -157,12 +163,15 @@ to it (`20261121120000_suggestion_feedback.sql`).
 
 **Clients never insert or update these tables directly in the documented path** —
 `public.log_wear()`, `public.save_outfit()` and `public.update_saved_outfit()` (below) are the RPCs
-the app calls; the one direct write is a wear's `photo_updated_at`. Clients may `select` all three
+the app calls; the direct writes are a wear's `photo_updated_at` and a saved outfit's `name` and
+`occasion` (the Saved list's Rename). Clients may `select` all three
 (own rows only), `delete` their own `wears` rows (Plan 5's diary undo) and `delete` their own saved
 outfits that no wear points at (the Saved list's Delete; its `outfit_items` go with it through the
 FK cascade). `outfit_items` has no delete policy (`delete` is revoked outright on it — see "RLS and
-storage rules" below), and `outfits` and `outfit_items` have no update policy (`update` is revoked
-outright on both). Because both RPCs are `security invoker`, the privilege to insert is
+storage rules" below) and no update (revoked outright); on `outfits` only `name` and `occasion` are
+granted back for update, under `outfits_update_saved_own` (own rows with `saved_at is not null`, in
+`using` and `with check`), so a worn outfit, someone else's, its score or its `saved_at` can't be
+changed. Because both RPCs are `security invoker`, the privilege to insert is
 still there — gated by each table's own insert policy — so a direct client insert of the caller's
 own row is technically possible; it's just never the app's path, and it carries its own self-only
 integrity gaps (see "RLS and storage rules" below). See [Logging a wear](#logging-a-wear) and
@@ -301,13 +310,12 @@ export" below for how the row is written and used.
 
 ### `public.usage_counters`
 
-Backs the extraction quota (100 per user per UTC day — `EXTRACTION_DAILY_LIMIT` in
-`supabase/functions/extract-attributes/handler.ts`), the rating quota (50 per user per day), the
+Backs the extraction quota (100 per user per UTC day), the rating quota (50 per user per day), the
 feeling-lucky quota (10 per user per day), the For-you quota (1 per user per day, counting cache
-misses only), the trip quota (5 per user per day), the buy-check quota (5 per user per day,
-`BUY_CHECK_DAILY_LIMIT` in `supabase/functions/buy-check/handler.ts`) and the stylist quota (20 messages per
-user per day, `STYLIST_DAILY_LIMIT` in `supabase/functions/stylist/handler.ts`). Those six count the user's local day (see the 4-argument `consume_quota` below), so
-they reset at the user's midnight wherever they live.
+misses only), the trip quota (5 per user per day), the buy-check quota (5 per user per day) and the
+stylist quota (20 messages per user per day). The limits live in `public.quota_limits` (below), not
+in the functions. All but extraction count the user's local day (see `quota_day` below), so they
+reset at the user's midnight wherever they live.
 `(user_id uuid references auth.users on delete cascade, day date, kind quota_kind, count integer
 not null default 0 check (count >= 0))`, primary key `(user_id, day, kind)`. `quota_kind` has seven
 values: `extraction` (Plan 3), `rating`/`lucky` (Plan 4, added by `alter type … add value` in
@@ -318,9 +326,42 @@ isn't referenced anywhere else in that migration, so it commits in the same tran
 of it; Postgres only forbids using a brand new enum value in the same transaction that added it, not
 adding it). RLS is enabled with **no policies at all** and `revoke all` from
 both `anon` and `authenticated` — the table has no API surface of its own; every read and write goes
-through `public.consume_quota()`.
+through `public.consume_quota()` and `public.quota_status()`.
 
-`public.consume_quota()` (both signatures in [`api.md`](api.md#rpcs)) is `security definer` with
+`public.quota_limits (kind quota_kind primary key, daily_limit integer not null check (daily_limit >=
+1))` (`20261212120000_quota_status.sql`) holds each kind's daily limit, seeded with the values above
+(the functions' former constants). A table rather than constants in SQL: the owner can raise a limit
+for a demo day from the SQL editor with no deploy, as with `app_config`
+([`owner-runbook.md`](owner-runbook.md#changing-an-ai-quota)). RLS with no policies and `revoke all`
+from `anon` and `authenticated`; only the two definer functions read it. pgTAP pins one row per
+`quota_kind` value, so a new kind without a limit fails CI.
+
+`public.quota_day(p_day date) returns date` (stable, no client execute) is the day a counter counts on:
+`p_day` when it is within one day of the UTC date (every time zone is), else, or for null, the UTC day.
+NOTE: changing the device date can spread one user's calls over up to 3 day counters in 24 h,
+acceptable at these limits; upgrade path: count on `profiles.timezone`'s day.
+
+`public.consume_quota(p_user_id uuid, p_kind quota_kind, p_day date default null)` is what every
+function calls: `security definer`, `search_path = ''`, executable only by `service_role`. It reads the
+kind's `daily_limit` (no row: `false`), then upserts the counter for `(p_user_id, quota_day(p_day),
+p_kind)` the same way as below and returns whether it moved. Rating, the lucky list, For you,
+`trip-plan`, `buy-check` and `stylist` pass the app's local day; `extract-attributes` passes null (its
+trigger has no client day), so extraction counts on the UTC day.
+
+`public.quota_status(p_local_day date) returns table (kind quota_kind, used integer, daily_limit
+integer, resets_at timestamptz)` is the app's read: `security definer` (the counters and the limits
+have no client grant), `search_path = ''`, executable by `authenticated` only, and only ever the
+caller's (`auth.uid()`) counters. One row per kind with a stored limit; `used` is 0 without a counter
+and is the raw count (the app clamps what's left at 0 when the owner lowers a limit under it). It reads
+the same counter `consume_quota` spends: `quota_day(p_local_day)`, or the UTC day for extraction.
+`resets_at` is null when that counter is the caller's local day (it resets at their midnight), and the
+next UTC midnight for extraction or when `p_local_day` was over a day from UTC.
+
+The older `consume_quota` overloads below take the limit as an argument. NOTE: they stay for
+functions deployed before `20261212120000_quota_status.sql`; drop them in the next migration once
+every function is redeployed.
+
+`public.consume_quota()`'s limit-taking signatures ([`api.md`](api.md#rpcs)) are `security definer` with
 `set search_path = ''`, `execute` revoked from `public`, `anon` and
 `authenticated`, and granted only to `service_role` — only the Edge Functions call it (extraction,
 rating, lucky list, For you, trips, buy checks and the stylist), never a client. It returns `false` immediately if `p_limit < 1`; otherwise it upserts the row for
@@ -331,13 +372,9 @@ reads that absence as `false` via `coalesce`). Each call therefore does at most 
 either the counter moves up by one and the function returns `true`, or nothing changes and it
 returns `false`.
 
-The 4-argument `consume_quota` (`20261120120000_quota_local_day.sql`) is the same function with the
-day given: rating, the lucky list, For you, `trip-plan`, `buy-check` and `stylist` pass the app's local
-calendar day from the request. It counts on `p_day` when it is within one day of the UTC date (every
-time zone is) and on the UTC day otherwise, so a phone with a wrong date can't open new counters at
-will. NOTE: changing the device date can spread one user's calls over up to 3 day counters in 24 h,
-acceptable at these limits; upgrade path: a time zone stored on the profile. The 3-argument version
-stays for extraction, which runs from a trigger with no client day.
+The 4-argument limit-taking `consume_quota` (`20261120120000_quota_local_day.sql`) is the same with
+the day given, using the same ±1-day rule `quota_day` now holds; the 3-argument one counts on the UTC
+day.
 
 ### `public.client_errors`, `public.client_error_drops`
 
@@ -368,7 +405,14 @@ always-true key allows exactly one row. `min_app_version` is the oldest app vers
 supports, seeded `1.0.0` (every build before 1.2.0 reports it), so no installed app is blocked until
 the owner raises it ([`owner-runbook.md`](owner-runbook.md#raising-the-minimum-version)). RLS with no
 policies and `revoke all` from `anon` and `authenticated`; clients read it only through
-`min_app_version()`.
+`min_app_version()` and `email_change_enabled()`.
+
+`email_change_enabled boolean not null default false` (`20261212140000_email_change_flag.sql`) decides
+whether the app offers "Change email"; it stays false until the hosted Auth refuses a change confirmed
+by the new address's code alone ([`owner-runbook.md`](owner-runbook.md#2-hosted-project),
+[`red-team.md`](red-team.md#parked)). `public.email_change_enabled() returns boolean` reads it like
+`min_app_version()`: `stable`, `security definer`, `search_path = ''`, executable by `anon` and
+`authenticated`, false without a row. pgTAP: `email_change_flag.test.sql`.
 
 ## RLS and storage rules
 
@@ -451,8 +495,11 @@ RLS is enabled on all three, all comparing against `(select auth.uid())`:
 
 - `outfits` — `outfits_select_own` (select), `outfits_insert_own` (insert, `with check`) and
   `outfits_delete_saved_own` (delete): own, `saved_at is not null`, and `not exists` a `wears` row
-  for it, which keeps the cascade trap above out of reach. No update policy, and `update` is revoked
-  at the table-privilege level (see below); `delete` was revoked too until
+  for it, which keeps the cascade trap above out of reach. `outfits_update_saved_own` (update): own
+  and `saved_at is not null` in both `using` and `with check`; `update` is revoked at the
+  table-privilege level (see below) and granted back on `name` and `occasion` only
+  (`20261212130000_saved_outfit_names.sql`), so the Saved list's Rename can change those two and a
+  score, `saved_at` or worn outfit still can't be; `delete` was revoked too until
   `20261121120000_suggestion_feedback.sql` granted it back for this policy.
 - `outfit_items` — `outfit_items_select_own` (select) via `exists (select 1 from public.outfits o
   where o.id = outfit_id and o.user_id = (select auth.uid()))`; `outfit_items_insert_own` (insert,
@@ -484,7 +531,8 @@ public.outfit_items from authenticated` and `revoke update on public.wears from 
 so a client `update` anywhere, or a `delete` on `outfit_items`, raises `42501` (a real privilege
 error) rather than silently touching zero rows. `20261121120000_suggestion_feedback.sql` grants
 `delete` on `outfits` back for `outfits_delete_saved_own`, so deleting a worn outfit (or someone
-else's) now matches zero rows instead of raising. There is no column-grant
+else's) now matches zero rows instead of raising, and `20261212130000_saved_outfit_names.sql` grants
+`update (name, occasion)` back on `outfits` for `outfits_update_saved_own`. There is no column-grant
 narrowing here the way `garments` has: `insert` stays at the row-policy level because
 `public.log_wear()`/`public.save_outfit()` are `security invoker` and rely on the caller's own
 insert privilege and policies (see below) — the policies above are the only gate on insert, and
@@ -554,9 +602,10 @@ two, `min_app_version()` reads the third. pgTAP: `client_errors.test.sql`, `app_
 ### `public.usage_counters`
 
 RLS is enabled with **zero policies**, and `revoke all on public.usage_counters from anon,
-authenticated` — this table has no RLS-mediated access path at all; it is only ever touched inside
-`public.consume_quota()`, which runs as its definer (effectively `postgres`) and therefore bypasses
-RLS entirely. A direct `select`/`insert`/`update`/`delete` from `authenticated` or `anon` is
+authenticated` (and on `public.quota_limits`) — these tables have no RLS-mediated access path at all;
+they are only ever touched inside `public.consume_quota()` and `public.quota_status()`, which run as
+their definer (effectively `postgres`) and therefore bypass RLS entirely; `quota_status` filters on
+`auth.uid()` itself. A direct `select`/`insert`/`update`/`delete` from `authenticated` or `anon` is
 rejected by the table grant revoke before RLS is even consulted.
 
 ### `storage.buckets` / `storage.objects` (`garments` bucket)
@@ -792,14 +841,20 @@ overwrite someone else's wear."
 `public.save_outfit()` is the sibling RPC for saving a combination
 without logging a wear: same garment-array validation and ownership check as steps 2–3 above (not
 idempotent — it has no caller-supplied id to check against), but it inserts only `outfits` (with
-`saved_at = now()` and the optional `p_score`, the rating the app showed) and `outfit_items`, no `wears` row, and returns the outfit id instead. Calling
+`saved_at = now()`, the optional `p_score` (the rating the app showed), `p_name` and `p_occasion`) and
+`outfit_items`, no `wears` row, and returns the outfit id instead. Its signature is
+`(p_garment_ids uuid[], p_score smallint default null, p_name text default null, p_occasion occasion
+default null)`; `20261212130000_saved_outfit_names.sql` dropped the 2-argument one so PostgREST never
+sees two candidates, and older builds' calls resolve through the defaults. Calling
 it never creates a `wears` row and never fires `wears_maintain_counts`, so it never changes any
 garment's `wear_count`/`last_worn_at`.
 
-`public.update_saved_outfit(p_outfit_id uuid, p_garment_ids uuid[], p_score smallint default null)
-returns uuid` is "Save changes" on a saved outfit adjusted in Build. It validates the garments like
-`save_outfit` (`22023`, `42501`), then deletes the saved outfit and re-inserts it with the same `id`,
-`saved_at` and `created_at` (so it keeps its place in Saved), the new items and `p_score`. The delete
+`public.update_saved_outfit(p_outfit_id uuid, p_garment_ids uuid[], p_score smallint default null,
+p_name text default null, p_occasion occasion default null) returns uuid` is "Save changes" on a saved
+outfit adjusted in Build. It validates the garments like `save_outfit` (`22023`, `42501`), then
+deletes the saved outfit and re-inserts it with the same `id`, `saved_at` and `created_at` (so it
+keeps its place in Saved), the new items and `p_score`, and `p_name`/`p_occasion` or, when null, the
+ones it had (a client clears them by renaming), so an older caller never wipes them. The delete
 runs under `outfits_delete_saved_own`, so an id that isn't one of the caller's saved, never-worn
 outfits (deleted elsewhere, worn, someone else's) reaches no row and the function raises `P0002`
 with nothing written. `security invoker`, `search_path = ''`, execute for `authenticated` only: no

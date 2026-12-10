@@ -23,7 +23,6 @@ export type { Verdict };
 
 export type BuyCheckResponse = { kind: 'not_garment' } | ({ kind: 'ok'; item: GarmentAttributes } & Comparison);
 
-export const BUY_CHECK_DAILY_LIMIT = 5;
 /** Decoded bytes; the app sends a 784 px photo of a few hundred KB, so this only stops abuse. */
 export const MAX_IMAGE_BYTES = 1_500_000;
 /** The request body: the image's base64 (4/3 of `MAX_IMAGE_BYTES`) plus room for the other fields. */
@@ -112,7 +111,7 @@ export async function handleBuyCheck(request: Request, deps: BuyCheckDeps): Prom
   try {
     // Read first, so a database failure answers 500 without spending the quota.
     const [garments, profile] = await Promise.all([loadGarments(env, fetchFn, auth), loadProfile(env, fetchFn, auth)]);
-    if (!(await consumeQuota(env, fetchFn, userId, 'buy_check', BUY_CHECK_DAILY_LIMIT, input.date))) {
+    if (!(await consumeQuota(env, fetchFn, userId, 'buy_check', input.date))) {
       return reply('over_quota', 429, { error: 'over_quota' });
     }
 

@@ -14,6 +14,7 @@ import { StoreSheet } from '../../outfits/StoreSheet';
 import { storeLinksFor, type StoreLink } from '../../outfits/storeLinks';
 import type { ForYouCard } from '../../outfits/types';
 import { useForYou } from '../../outfits/useForYou';
+import { QuotaLine } from '../../quota/QuotaLine';
 import type { CtaAction } from '../../ui/AnchoredCta';
 import { Screen } from '../../ui/Screen';
 import { useWaitStage } from '../../ui/useWaitStage';
@@ -215,6 +216,7 @@ export default function ForYouScreen(): React.JSX.Element {
   return (
     <Screen title={t('screen.forYou')} headerAccessory={<HeaderEntries />} {...(primary === undefined ? {} : { cta: { primary } })}>
       <Text style={styles.intro}>{t('forYou.intro')}</Text>
+      {forYou.error === 'over_quota' || forYou.failed === 'over_quota' ? null : <QuotaLine kind="for_you" />}
       {forYou.failed === null ? null : <Note error={forYou.failed} />}
       {body}
     </Screen>

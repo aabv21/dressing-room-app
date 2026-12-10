@@ -1,6 +1,6 @@
 // "Ask your stylist": the chat, dictation into the input, Listen and "Speak replies", an outfit reply
 // with Rate it and I'll wear it, New chat, and the error states. The call and the closet are mocked.
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import * as Speech from 'expo-speech';
 
@@ -11,7 +11,12 @@ import { askStylist, type StylistResponse } from '../stylist/stylistClient';
 import { announceForAccessibility } from '../ui/a11y';
 import { emitRecognition, hear, recognition } from '../test/dictation';
 import { garment } from '../test/garmentFixture';
+import { fetchQuotaStatus } from '../quota/quotaClient';
+import { forgetQuota } from '../quota/quotaStore';
+import { quotaStatus } from '../test/quotaFixture';
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
 jest.mock('expo-router', () => ({ router: { back: jest.fn(), push: jest.fn() }, useIsFocused: () => true }));
 const mockLocales = { tags: ['en-US'] };
 jest.mock('expo-localization', () => ({
@@ -56,6 +61,8 @@ const reply = (text: string, outfit?: string[]): AiOutcome<StylistResponse> => (
 });
 
 beforeEach(() => {
+  forgetQuota();
+  jest.mocked(fetchQuotaStatus).mockReset().mockReturnValue(new Promise(() => undefined));
   jest.clearAllMocks();
   mockLocales.tags = ['en-US'];
   mockLogged.ids = new Set();
@@ -274,7 +281,7 @@ test('over the quota it says so and stops sending', async () => {
   await render(<StylistScreen />);
   await send('What should I wear today?');
 
-  expect(await screen.findByText("You've used today's 20 messages. Come back tomorrow.")).toBeOnTheScreen();
+  expect(await screen.findByText("You've used today's messages. They reset at midnight.")).toBeOnTheScreen();
   await type('Another one');
   expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
@@ -311,4 +318,43 @@ test('Back leaves the screen', async () => {
   await render(<StylistScreen />);
   await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
   expect(router.back).toHaveBeenCalled();
+});
+
+test('above the input, how many messages are left once few are, but not next to the over-quota message', async () => {
+  jest.mocked(fetchQuotaStatus).mockResolvedValue(quotaStatus({ stylist: { used: 18, limit: 20, resetsAt: null } }));
+  await render(<StylistScreen />);
+  expect(await screen.findByText('2 of 20 left today')).toBeOnTheScreen();
+
+  mockedAsk.mockResolvedValue({ ok: false, error: 'over_quota' });
+  jest.mocked(fetchQuotaStatus).mockResolvedValue(quotaStatus({ stylist: { used: 20, limit: 20, resetsAt: null } }));
+  await send('What goes with my jeans?');
+  expect(await screen.findByText("You've used today's messages. They reset at midnight.")).toBeOnTheScreen();
+  expect(screen.queryByText('None left today. Resets at midnight.')).toBeNull();
+});
+
+describe('example questions', () => {
+  test('an empty chat offers four, and a tap sends it as your message', async () => {
+    await render(<StylistScreen />);
+
+    const examples = screen.getByTestId('stylist-examples');
+    expect(within(examples).getAllByRole('button').map((chip) => chip.props.accessibilityLabel as string)).toEqual([
+      'What goes with my black jeans?',
+      'Plan an outfit for a wedding on Saturday',
+      'What am I not wearing enough?',
+      'What should I wear to work tomorrow?',
+    ]);
+    await fireEvent.press(within(examples).getByRole('button', { name: 'What am I not wearing enough?' }));
+
+    expect(mockedAsk).toHaveBeenCalledWith(
+      expect.objectContaining({ messages: [{ role: 'user', text: 'What am I not wearing enough?' }] }),
+    );
+    expect(await screen.findByText('Try your navy jeans with the white tee.')).toBeOnTheScreen();
+    expect(screen.queryByTestId('stylist-examples')).toBeNull();
+  });
+
+  test('they are in Spanish for a Spanish phone', async () => {
+    mockLocales.tags = ['es-CO'];
+    await render(<StylistScreen />);
+    expect(within(screen.getByTestId('stylist-examples')).getByRole('button', { name: '¿Qué combina con mis jeans negros?' })).toBeOnTheScreen();
+  });
 });

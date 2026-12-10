@@ -11,6 +11,7 @@ import { readStoredSession, startAuthAutoRefresh, supabase } from '../lib/supaba
 import { getProfile, saveProfile } from '../profile/profileRepository';
 import type { Profile, ProfilePatch } from '../profile/profileRepository';
 import { flushPendingUnregister, forgetPushTokenLater } from '../push/pushRegistration';
+import { forgetQuota } from '../quota/quotaStore';
 import { turnOffReminder } from '../reminder/dailyReminder';
 import {
   cacheOnboarding,
@@ -194,6 +195,7 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
         timeZoneSyncedForRef.current = null;
         profileLoadedForRef.current = null;
         clearCachedOnboarding();
+        forgetQuota();
         setUserId(null);
         setEmail(null);
         setOnboardingComplete(false);
@@ -218,6 +220,7 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
         // A session proves the account still exists, so its kv writes are allowed again.
         allowUserKeys(nextUserId);
         forgetOtherAccounts(nextUserId);
+        forgetQuota();
         void flushPendingUnregister();
         try {
           forgetInterruptedDeletions(nextUserId);

@@ -1,6 +1,6 @@
 // A sheet over the bottom of the screen (React Native's `Modal`): a title, the caller's content, and
 // a tap outside, the back button or the caller's own button to close it.
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -32,7 +32,8 @@ export function BottomSheet({
       statusBarTranslucent
       {...(testID === undefined ? {} : { testID: `${testID}-modal` })}
     >
-      <View style={styles.fill}>
+      {/* A sheet with a text field (a saved outfit's name) rises above the iOS keyboard; Android resizes the window. */}
+      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {/* The scrim closes on a tap; screen readers use the sheet's own Cancel or Close button. */}
         <Pressable style={styles.scrim} onPress={onClose} accessible={false} importantForAccessibility="no" />
         <View
@@ -46,7 +47,7 @@ export function BottomSheet({
           {subtitle === undefined ? null : <Text style={styles.subtitle}>{subtitle}</Text>}
           {children}
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

@@ -6,7 +6,9 @@ import type { ComponentProps } from 'react';
 import { useMemo } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useAuth } from '../auth/AuthProvider';
 import type { BuyCheckResponse } from '../buyCheck/buyCheckClient';
+import { useBuyCheckIntro } from '../buyCheck/buyCheckIntro';
 import { useBuyCheck } from '../buyCheck/useBuyCheck';
 import { useCloset } from '../closet/ClosetProvider';
 import type { Garment } from '../closet/garmentRepository';
@@ -14,6 +16,7 @@ import { pluralKey, useI18n } from '../i18n';
 import type { AiError } from '../outfits/aiClient';
 import { pieceLabel } from '../outfits/outfitDisplay';
 import { OutfitStack } from '../outfits/OutfitStack';
+import { QuotaLine } from '../quota/QuotaLine';
 import { ActionNotice } from '../ui/ActionNotice';
 import type { AnchoredCta, CtaAction } from '../ui/AnchoredCta';
 import { BackChevron } from '../ui/BackChevron';
@@ -83,6 +86,8 @@ function ResultCard({ result, added }: { result: Ok; added: boolean }): React.JS
 export default function BuyCheckScreen(): React.JSX.Element {
   const { t } = useI18n();
   const { state, start, retry, add, reset } = useBuyCheck();
+  const { userId } = useAuth();
+  const firstOpen = useBuyCheckIntro(userId);
 
   const again: CtaAction = { label: t('buyCheck.again'), tone: 'ghost', icon: RotateCcw, onPress: reset };
   let body: React.ReactNode;
@@ -91,11 +96,13 @@ export default function BuyCheckScreen(): React.JSX.Element {
     case 'idle':
       body = (
         <>
+          {firstOpen ? <Text style={styles.firstOpen}>{t('buyCheck.firstOpen')}</Text> : null}
           <Text style={styles.intro}>{t('buyCheck.intro')}</Text>
           <View style={styles.row}>
             <Lock size={13} color={colors.muted} />
             <Text style={styles.muted}>{t('buyCheck.privacy')}</Text>
           </View>
+          <QuotaLine kind="buy_check" />
         </>
       );
       cta = {
@@ -120,7 +127,12 @@ export default function BuyCheckScreen(): React.JSX.Element {
         );
         cta = { primary: { ...again, tone: 'commit' } };
       } else {
-        body = <ResultCard result={state.result} added={state.added} />;
+        body = (
+          <>
+            <ResultCard result={state.result} added={state.added} />
+            <QuotaLine kind="buy_check" />
+          </>
+        );
         cta = state.added
           ? { primary: { ...again, tone: 'commit' } }
           : { primary: { label: t('buyCheck.add'), tone: 'commit', icon: Plus, onPress: add }, secondary: again };
@@ -160,6 +172,16 @@ export default function BuyCheckScreen(): React.JSX.Element {
 }
 
 const styles = StyleSheet.create({
+  firstOpen: {
+    overflow: 'hidden',
+    padding: spacing.sm + 4,
+    borderRadius: radii.cell,
+    backgroundColor: colors.tint,
+    color: colors.accentText,
+    fontSize: fontSizes.bodySmall,
+    fontWeight: '600',
+    lineHeight: 18,
+  },
   intro: {
     color: colors.inkSoft,
     fontSize: fontSizes.body,

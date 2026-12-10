@@ -37,7 +37,7 @@ Docs for agents: `https://docs.expo.dev/llms.txt`
 
 ## Where things live
 
-- `src/app/`: Expo Router routes only. `src/ui/`, `src/i18n/`, `src/closet/`, `src/auth/`, `src/profile/`, `src/lib/`, `src/outfits/`, `src/planner/`, `src/trips/`, `src/buyCheck/`, `src/stylist/`, `src/reminder/`, `src/push/`, `src/voice/`, `src/stats/`, `src/account/`, `src/perf/`: the app's modules ([`docs/app.md`](docs/app.md)).
+- `src/app/`: Expo Router routes only. `src/ui/`, `src/i18n/`, `src/closet/`, `src/auth/`, `src/profile/`, `src/lib/`, `src/outfits/`, `src/planner/`, `src/trips/`, `src/buyCheck/`, `src/stylist/`, `src/reminder/`, `src/push/`, `src/voice/`, `src/stats/`, `src/account/`, `src/quota/`, `src/perf/`: the app's modules ([`docs/app.md`](docs/app.md)).
 - `src/test/`: shared Jest helpers, never imported by app code.
 - `supabase/functions/`: thirteen Edge Functions, each a runtime-neutral `handler.ts` plus a Deno-only `index.ts`; `_shared/` holds what they share, including `env.ts` (the startup env read), `http.ts` (replies, the caller, deadlines, the webhook secret compare), `push.ts` (Expo push sends) and `guards.ts` ([`docs/api.md`](docs/api.md), [`docs/ai.md`](docs/ai.md)).
 - `supabase/migrations/`, `supabase/tests/`, `supabase/seed.sql`, `supabase/config.toml`: schema, pgTAP, local seed and local config ([`docs/database.md`](docs/database.md), [`docs/local-stack.md`](docs/local-stack.md)).

@@ -527,13 +527,13 @@ select is(
 -- Grants ----------------------------------------------------------------------------------------------------
 
 select ok(
-  has_function_privilege('authenticated', 'public.update_saved_outfit(uuid, uuid[], smallint)', 'execute')
-    and not has_function_privilege('anon', 'public.update_saved_outfit(uuid, uuid[], smallint)', 'execute'),
+  has_function_privilege('authenticated', 'public.update_saved_outfit(uuid, uuid[], smallint, text, public.occasion)', 'execute')
+    and not has_function_privilege('anon', 'public.update_saved_outfit(uuid, uuid[], smallint, text, public.occasion)', 'execute'),
   'only a signed-in user may call update_saved_outfit'
 );
 
 select is(
-  (select prosecdef from pg_proc where oid = 'public.update_saved_outfit(uuid, uuid[], smallint)'::regprocedure),
+  (select prosecdef from pg_proc where oid = 'public.update_saved_outfit(uuid, uuid[], smallint, text, public.occasion)'::regprocedure),
   false,
   'update_saved_outfit runs as the caller, so the outfits policies gate it'
 );

@@ -16,6 +16,12 @@ jest.mock('../../auth/authService', () => ({
   signOutLocally: jest.fn(() => Promise.resolve()),
   storedSessionUserId: jest.fn(() => null),
 }));
+const mockNoteQuotaUse = jest.fn<undefined, [string, boolean]>();
+jest.mock('../../quota/quotaStore', () => ({
+  noteQuotaUse: (kind: string, overQuota: boolean) => {
+    mockNoteQuotaUse(kind, overQuota);
+  },
+}));
 jest.mock('../garmentRepository', () => ({
   garmentPhotoPath: (userId: string, garmentId: string, variant: string) => `${userId}/${garmentId}/${variant}.webp`,
   listGarments: jest.fn(),
@@ -182,6 +188,21 @@ test('polling refreshes every 5 s while a garment is pending, and stops once non
     await jest.advanceTimersByTimeAsync(20_000);
   });
   expect(mockedList).toHaveBeenCalledTimes(2);
+});
+
+test('an extraction that settles marks the photo-readings quota used, so Profile reads it again', async () => {
+  jest.useFakeTimers({ now: Date.parse('2026-11-08T12:00:30.000Z') });
+  const pending = garment({ id: 'p', extraction_status: 'pending', created_at: '2026-11-08T12:00:00.000Z' });
+  mockedList.mockResolvedValueOnce([pending]).mockResolvedValue([{ ...pending, extraction_status: 'done' }]);
+
+  await renderProvider(true);
+  expect(mockNoteQuotaUse).not.toHaveBeenCalled();
+
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(5_000);
+  });
+  expect(mockNoteQuotaUse).toHaveBeenCalledWith('extraction', false);
+  expect(mockNoteQuotaUse).toHaveBeenCalledTimes(1);
 });
 
 test('polling never starts when the only pending garment is stale', async () => {

@@ -26,6 +26,7 @@ import { localDate } from '../lib/localDate';
 import { rateOutfit, type AiError } from '../outfits/aiClient';
 import { buildLink } from '../outfits/buildParams';
 import { saveOutfit, updateSavedOutfit } from '../outfits/outfitRepository';
+import { outfitName, SAVED_NAME_MAX } from '../outfits/savedList';
 import { OutfitStack } from '../outfits/OutfitStack';
 import { missingPieceIdea, pieceLabel } from '../outfits/outfitDisplay';
 import { readStoredForYou } from '../outfits/storedForYou';
@@ -33,15 +34,18 @@ import { ScoreRing, ScoreRingPlaceholder } from '../outfits/ScoreRing';
 import { ShareOutfitSheet } from '../outfits/ShareOutfitSheet';
 import type { RatingReason, RatingResult } from '../outfits/types';
 import { useWearLog } from '../outfits/useWearLog';
+import { QuotaLine } from '../quota/QuotaLine';
 import { announceForAccessibility } from '../ui/a11y';
 import { ActionNotice, UndoNotice } from '../ui/ActionNotice';
 import { AnchoredCta, type CtaAction } from '../ui/AnchoredCta';
 import { BackChevron } from '../ui/BackChevron';
 import { BottomSheet } from '../ui/BottomSheet';
+import { SheetChoice } from '../ui/SheetChoice';
 import { CtaBackdrop } from '../ui/CtaBackdrop';
 import { LinkText } from '../ui/LinkText';
 import { tapHaptic } from '../ui/feedback';
 import { ScreenTitle, useScreenContentInsets } from '../ui/Screen';
+import { TextField } from '../ui/TextField';
 import { useWaitStage } from '../ui/useWaitStage';
 import { colors, fontSizes, gradients, layout, radii, spacing } from '../ui/theme';
 import { ListenButton } from '../voice/ListenButton';
@@ -337,7 +341,9 @@ function RateOutfit({
   const [savePending, setSavePending] = useState(false);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<{ error: RequestError; over: boolean } | null>(null);
+  // The save sheet: a name (optional) and, from a saved outfit, "Save changes" or "Save as new".
   const [choosing, setChoosing] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
   const pending = savePending || wearBusy;
 
   /** `over`: "Save changes" to the saved outfit it came from, else a new saved outfit. */
@@ -348,17 +354,22 @@ function RateOutfit({
     setSavePending(true);
     setSaveError(null);
     clearError();
-    const outcome = over && savedId !== null ? await updateSavedOutfit(savedId, ids, score) : await saveOutfit(ids, score);
+    // From a saved outfit, an empty name keeps its current one.
+    const details = { name: outfitName(nameDraft), occasion };
+    const outcome =
+      over && savedId !== null ? await updateSavedOutfit(savedId, ids, score, details) : await saveOutfit(ids, score, details);
     saving.current = false;
     if (!mounted.current) return;
     setSavePending(false);
     if (outcome.ok) {
       setSaved(true);
+      // Kept after a failure, so a retry doesn't lose what was typed.
+      setNameDraft('');
     } else {
       setSaveError({ error: outcome.error, over });
       announceForAccessibility(saveErrorText({ error: outcome.error, over }, t));
     }
-  }, [ids, savedId, t, wearBusy, clearError]);
+  }, [ids, savedId, t, wearBusy, clearError, nameDraft, occasion]);
 
   const wear = useCallback(
     (score: number) => {
@@ -483,19 +494,22 @@ function RateOutfit({
   } else {
     const { result } = rating;
     body = (
-      <ResultBody
-        result={result}
-        pieces={pieces}
-        byId={byId}
-        thumbUrls={thumbUrls}
-        // A logged wear is of this outfit; swapping after it would rate one that wasn't worn.
-        swapDisabled={pending || logged}
-        onSwap={trySwap}
-        onEdit={() => {
-          // Back down to the tabs under this screen, on Build (as "Build your own" does).
-          router.dismissTo(buildLink({ garmentIds: ids, occasion, savedId }));
-        }}
-      />
+      <>
+        <ResultBody
+          result={result}
+          pieces={pieces}
+          byId={byId}
+          thumbUrls={thumbUrls}
+          // A logged wear is of this outfit; swapping after it would rate one that wasn't worn.
+          swapDisabled={pending || logged}
+          onSwap={trySwap}
+          onEdit={() => {
+            // Back down to the tabs under this screen, on Build (as "Build your own" does).
+            router.dismissTo(buildLink({ garmentIds: ids, occasion, savedId }));
+          }}
+        />
+        <QuotaLine kind="rating" style={styles.quota} />
+      </>
     );
     cta = (
       <AnchoredCta
@@ -506,8 +520,7 @@ function RateOutfit({
           tone: 'ghost',
           disabled: saved || pending,
           onPress: () => {
-            if (savedId === null) void save(result.score, false);
-            else setChoosing(true);
+            setChoosing(true);
           },
         }}
         primary={{
@@ -554,7 +567,7 @@ function RateOutfit({
         </View>
         {body}
       </ScrollView>
-      {rating.kind === 'result' && savedId !== null ? (
+      {rating.kind === 'result' ? (
         <BottomSheet
           visible={choosing}
           title={t('rate.save.title')}
@@ -563,21 +576,43 @@ function RateOutfit({
             setChoosing(false);
           }}
         >
-          <AnchoredChoice
-            label={t('rate.save.changes')}
-            tone="commit"
-            onPress={() => {
-              void save(rating.result.score, true);
-            }}
+          <TextField
+            label={t('rate.save.name')}
+            placeholder={t('rate.save.namePlaceholder')}
+            value={nameDraft}
+            onChangeText={setNameDraft}
+            maxLength={SAVED_NAME_MAX}
+            autoCapitalize="sentences"
+            returnKeyType="done"
+            hint={savedId === null ? undefined : t('rate.save.keepName')}
           />
-          <AnchoredChoice
-            label={t('rate.save.new')}
-            tone="plain"
-            onPress={() => {
-              void save(rating.result.score, false);
-            }}
-          />
-          <AnchoredChoice
+          {savedId === null ? (
+            <SheetChoice
+              label={t('rate.save.save')}
+              tone="commit"
+              onPress={() => {
+                void save(rating.result.score, false);
+              }}
+            />
+          ) : (
+            <>
+              <SheetChoice
+                label={t('rate.save.changes')}
+                tone="commit"
+                onPress={() => {
+                  void save(rating.result.score, true);
+                }}
+              />
+              <SheetChoice
+                label={t('rate.save.new')}
+                tone="plain"
+                onPress={() => {
+                  void save(rating.result.score, false);
+                }}
+              />
+            </>
+          )}
+          <SheetChoice
             label={t('rate.save.cancel')}
             tone="quiet"
             onPress={() => {
@@ -610,27 +645,6 @@ function RateOutfit({
 /** Why a save failed: a "Save changes" refused because the saved outfit is gone says to save it as new. */
 function saveErrorText(failure: { error: RequestError; over: boolean }, t: Translate): string {
   return failure.over && failure.error === 'invalid' ? t('rate.save.changes.error') : t(`outfit.error.${failure.error}`);
-}
-
-/** A full-width choice in the save sheet, 48 pt tall like the anchored buttons. */
-function AnchoredChoice({
-  label,
-  tone,
-  onPress,
-}: {
-  label: string;
-  tone: 'commit' | 'plain' | 'quiet';
-  onPress: () => void;
-}): React.JSX.Element {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={[styles.choice, tone === 'commit' ? styles.choiceCommit : tone === 'plain' ? styles.choicePlain : null]}
-    >
-      <Text style={[styles.choiceLabel, tone === 'commit' ? styles.choiceLabelCommit : null]}>{label}</Text>
-    </Pressable>
-  );
 }
 
 export default function RateScreen(): React.JSX.Element {
@@ -771,28 +785,6 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.bodySmall,
     fontWeight: '700',
   },
-  choice: {
-    minHeight: layout.ctaHeight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.pill,
-  },
-  choiceCommit: {
-    backgroundColor: colors.commit,
-  },
-  choicePlain: {
-    borderWidth: 1,
-    borderColor: colors.hairline,
-  },
-  choiceLabel: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  choiceLabelCommit: {
-    color: colors.onFill,
-  },
   forYouLink: {
     alignSelf: 'center',
     minHeight: layout.minHitTarget,
@@ -820,6 +812,9 @@ const styles = StyleSheet.create({
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 6 },
     elevation: 2,
+  },
+  quota: {
+    textAlign: 'center',
   },
   errorMessage: {
     color: colors.ink,

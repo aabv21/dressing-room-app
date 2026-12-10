@@ -20,8 +20,6 @@ export type ExtractOutcome = 'done' | 'failed' | 'over_quota' | 'skipped';
 /** `none`: nobody to tell yet (the batch isn't done, nobody opted in, or within the hour). */
 type PushOutcome = 'sent' | 'none' | 'failed';
 
-export const EXTRACTION_DAILY_LIMIT = 100;
-
 /** `updatedAt` is the row's `updated_at` as PostgREST wrote it, matched exactly by the write-back. */
 type Garment = { id: string; userId: string; extractionStatus: string; reviewed: boolean; updatedAt: string };
 type WriteBack = { outcome: Exclude<ExtractOutcome, 'skipped'>; patch: Record<string, unknown> };
@@ -91,7 +89,7 @@ async function loadPhotoBase64(deps: ExtractDeps, garment: Garment): Promise<str
 async function extract(deps: ExtractDeps, garment: Garment): Promise<WriteBack> {
   try {
     // No day: the database counts extraction on the UTC day.
-    if (!(await consumeQuota(deps.env, deps.fetch, garment.userId, 'extraction', EXTRACTION_DAILY_LIMIT))) {
+    if (!(await consumeQuota(deps.env, deps.fetch, garment.userId, 'extraction', null))) {
       return { outcome: 'over_quota', patch: { extraction_status: 'over_quota' } };
     }
     const clothingType = await loadClothingType(deps, garment.userId);

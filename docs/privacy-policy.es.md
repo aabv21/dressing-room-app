@@ -2,7 +2,7 @@
 
 [English](privacy-policy.md)
 
-Última actualización: 10 de diciembre de 2026
+Última actualización: 11 de diciembre de 2026
 
 Dressing Room es una app de clóset digital: fotografías tu ropa y la app te sugiere outfits,
 califica los outfits que armas y lleva la cuenta de lo que usas. Esta página explica qué datos
@@ -55,7 +55,8 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   pagaste por ella y en qué moneda (para mostrar su costo por uso), su marca, su talla y tus propias
   notas (se usan solo en la app, para mostrarlas y buscarlas; nunca se envían a los servicios de IA).
 - **Lo que usas.** Los outfits que guardas o registras como usados, con el día, la ocasión y el
-  puntaje.
+  puntaje, y el nombre que le das a un outfit guardado (solo se usa en la app; nunca se envía a los
+  servicios de IA).
 - **Tus planes y viajes.** El outfit que planeaste para un día, hasta catorce días antes (sus
   prendas y la ocasión); un plan se borra solo 30 días después de su día. También los viajes que guardas desde "Armar la maleta": la ciudad de destino, las
   fechas, la ocasión y los outfits y la lista para empacar que se mostraron. Un viaje que no

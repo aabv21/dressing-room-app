@@ -145,6 +145,8 @@ function Guards() {
         {/* "Should I buy it?" and "Ask your stylist", pushed from For you. */}
         <Stack.Screen name="buy-check" />
         <Stack.Screen name="stylist" />
+        <Stack.Screen name="change-password" />
+        <Stack.Screen name="change-email" />
         {/* Today's city: a sheet over the tabs, so closing it lands back on Today. */}
         <Stack.Screen name="city" options={{ presentation: 'modal' }} />
       </Stack.Protected>

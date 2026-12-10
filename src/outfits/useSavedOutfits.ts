@@ -15,6 +15,8 @@ export type SavedOutfits = {
   reload: () => void;
   /** Drops a deleted outfit from the list and the stored copy. */
   removeLocal: (id: string) => void;
+  /** Shows a renamed outfit in the list and the stored copy. */
+  replaceLocal: (outfit: SavedOutfit) => void;
 };
 
 /** Fetches whenever `enabled` turns true (the segment's focus) and after `reload`. */
@@ -65,5 +67,17 @@ export function useSavedOutfits(enabled: boolean): SavedOutfits {
     [userId],
   );
 
-  return { saved, offline, failed, reload, removeLocal };
+  const replaceLocal = useCallback(
+    (outfit: SavedOutfit) => {
+      setSaved((shown) => {
+        if (shown === null) return shown;
+        const next = shown.map((entry) => (entry.id === outfit.id ? outfit : entry));
+        if (userId !== null) storeSaved(userId, next);
+        return next;
+      });
+    },
+    [userId],
+  );
+
+  return { saved, offline, failed, reload, removeLocal, replaceLocal };
 }

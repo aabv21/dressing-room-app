@@ -46,7 +46,7 @@ init`, the OAuth clients and the store records.
 
 ## 2. Hosted project
 
-**Status (2026-12-12): Done through wave 7a (2026-12-12); wave 7b Pending (after merge).**
+**Status (2026-12-10): Done through wave 7b (2026-12-10); wave 7c Pending (after merge).**
 
 - **Done.** Create the project, then `pnpm exec supabase login`,
   `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
@@ -74,9 +74,9 @@ init`, the OAuth clients and the store records.
   push-claim extract-attributes export-data`; and `select public.request_weekly_summary();` in the SQL
   editor answered 200. All 13 functions are deployed. Pushes reach phones only after the
   [Firebase step](#4-eas-project-and-builds) (Android) and APNs (iOS), both still pending.
-- **Done (2026-12-12).** Wave 6a (crash reports, over-the-air updates, the minimum version): APK
-  `5f5e7663` (1.2.0) from `d4951d8` and the policy republished on 2026-12-11; its two migrations
-  pushed with wave 7a's on 2026-12-12. Step 2 stays optional:
+- **Done (2026-12-10).** Wave 6a (crash reports, over-the-air updates, the minimum version): APK
+  `5f5e7663` (1.2.0) from `d4951d8` and the policy republished on 2026-12-09; its two migrations
+  pushed with wave 7a's on 2026-12-10. Step 2 stays optional:
   1. `pnpm exec supabase db push` for `20261209120000_client_errors.sql` (`client_errors`,
      `client_error_drops`, `report_client_error()` and `prune_expired_caches()` with their 30-day
      lines) and `20261209130000_app_config.sql` (`app_config` seeded `1.0.0` and
@@ -94,7 +94,7 @@ init`, the OAuth clients and the store records.
     migration lands, the minimum-version check fails and so never blocks, and everything else works.
   - An old app on the new schema works: nothing it calls changed. Old builds never report crashes or
     check the minimum version.
-- **Done (2026-12-11).** Wave 6b (first use and dead ends): `lucky-list` and `trip-plan` deployed
+- **Done (2026-12-09).** Wave 6b (first use and dead ends): `lucky-list` and `trip-plan` deployed
   from `111696e`, and EAS Update `b4c4e5e1` on the `preview` channel (runtime `11180815…`, the 1.2.0
   APK's fingerprint). No migration and no new secret.
   1. `pnpm exec supabase functions deploy lucky-list trip-plan`: their shared `userContext.ts` now
@@ -123,7 +123,7 @@ init`, the OAuth clients and the store records.
      EAS Update.
   4. Republish the privacy policies ([section 8](#8-privacy-policy-and-store-forms)).
 
-- **Done (2026-12-12).** Wave 7a (search, sort and bulk actions in the closet; the laundry): EAS
+- **Done (2026-12-10).** Wave 7a (search, sort and bulk actions in the closet; the laundry): EAS
   Update `8adbd091` from `491b416`, then `db push` from that commit once the phones had it: steps 1 and 2 above; no function deploy and no new secret. The app goes first, the
   migration second: an old app on the new schema swaps Today away after a wear and moves pieces to the
   laundry silently.
@@ -147,9 +147,9 @@ init`, the OAuth clients and the store records.
   - An old app on the new schema works, but it doesn't know the move: after "I'll wear it" the worn
     outfit's pieces may go to the laundry, so Today shows the next outfit, and there is no note or
     Laundry day (the garment detail still sets a garment available, which resets its count).
-- **Pending (after merge).** Wave 7b (a past day and an outfit photo in the Diary, "Edit
-  in Build" with "Save changes", and the garment detail's history, brand, size and notes): steps 3 and
-  4 above. Here the server goes first: the new app reads `wears.photo_updated_at`, calls `update_saved_outfit` and
+- **Done (2026-12-10).** Wave 7b (a past day and an outfit photo in the Diary, "Edit in Build" with
+  "Save changes", and the garment detail's history, brand, size and notes): from `54508a1`, the
+  pre-check (0), `db push`, `export-data`, EAS Update `17172156`, and the policy republished. Here the server goes first: the new app reads `wears.photo_updated_at`, calls `update_saved_outfit` and
   refuses an export without `wearPhotos`.
   1. The pre-check, in the SQL editor: the migration adds a check that no wear is dated in the future,
      and fails if a stored one is. This must answer 0:
@@ -179,6 +179,68 @@ init`, the OAuth clients and the store records.
   - The new app with the old `export-data`: the export fails until step 2.
   - A wave 7a app on the new schema and function works as before. It stores no time zone, so a wash's
     day is read at UTC−12 until that phone updates ([`database.md`](database.md#laundry)).
+- **Pending (after merge).** Wave 7c (how many AI uses are left, saved-outfit names and
+  the occasion filter, changing the password or email in the app, "More ideas" and the stylist's
+  example questions): merged and shipped only once 7b is fully out (its `db push`, `export-data` and
+  EAS Update). The server goes first again, and the functions before the app: the new functions call
+  a `consume_quota` only 7c's first migration creates, and the new app calls `quota_status`,
+  `email_change_enabled` and sends `p_name`/`p_occasion` to `save_outfit`.
+  1. `pnpm exec supabase db push` from a checkout of 7c's merge commit, for
+     `20261212120000_quota_status.sql` (`quota_limits` seeded with today's limits, `quota_day()`, the
+     stored-limit `consume_quota`, `quota_status()`; the old `consume_quota` overloads stay, so the
+     deployed functions keep working), `20261212130000_saved_outfit_names.sql` (`outfits.name` and
+     `occasion`, their update grant and `outfits_update_saved_own`, and the new `save_outfit` and
+     `update_saved_outfit`; older apps' calls still resolve) and `20261212140000_email_change_flag.sql`
+     (`app_config.email_change_enabled`, false, and `email_change_enabled()`).
+  2. Pre-flight, in the SQL editor; this must answer `true` before any function deploy:
+
+     ```sql
+     select to_regprocedure('public.consume_quota(uuid, public.quota_kind, date)') is not null;
+     ```
+
+     Then `pnpm exec supabase functions deploy rate-outfit lucky-list for-you trip-plan buy-check
+     stylist extract-attributes`: each now sends no limit. No new secret. Then the old overloads are
+     unused; a later migration drops them.
+  3. The hosted Auth settings, in the dashboard (Authentication → Sign In / Providers → Email, and
+     Emails → Templates):
+     - **Secure password change** on (recommended): a session over 24 hours old then gets the
+       6-digit reauthentication step before a new password. A change signs the account's other
+       phones out at their next refresh either way.
+     - Email OTP length still 6 (the code screens take 6 digits).
+     - Templates: paste **Change Email Address** (subject `Your Dressing Room code to change your
+       email`, body `supabase/templates/email_change.html`) and **Reauthentication** (subject `Your
+       Dressing Room confirmation code`, body `supabase/templates/reauthentication.html`). Without
+       them, the email change mail holds a link instead of a code: clicking it still confirms the
+       change, and Profile shows it on the next visit, but the app's code field can't use it.
+     - **Blocking gate for "Change email".** `app_config.email_change_enabled` stays `false`, and the
+       app shows no "Change email" row, until all three hold:
+       1. **Confirm email** is ON. That needs a sign-up confirmation step the app doesn't have yet,
+          so it waits for the parked sign-up hardening ([section 3](#3-secrets-keys-and-spend-caps)).
+       2. **Secure email change** is ON.
+       3. A test on the hosted project refuses the new address's code alone: change a test
+          account's email, enter only the code sent to the new address, and see "One confirmed…"
+          rather than the change finishing; then the current address's code finishes it.
+
+       Only then, in the SQL editor:
+
+       ```sql
+       update app_config set email_change_enabled = true;
+       ```
+
+       While Auth auto-confirms, the new address's code alone finishes a change, so anyone holding
+       an unlocked phone could take the account ([`red-team.md`](red-team.md#parked)).
+  4. The app side is JavaScript only (no new native module or `app.json` change): ship it with an EAS
+     Update ([Shipping a JS-only fix](#shipping-a-js-only-fix)) on the wave 6a APK.
+  5. Republish both privacy policies ([section 8](#8-privacy-policy-and-store-forms)): a saved
+     outfit's name. The quota status and the account changes store nothing new.
+
+  Incompatible combinations:
+  - The new functions on the old schema (step 2 before step 1): extraction marks every upload
+    `failed`, and the other six answer 500. Hence the pre-flight check.
+  - The new app on the old schema: Saved, the planner's saved picker and the garment detail's saved
+    outfits fail to load (the list asks for `name` and `occasion`); Profile's "Daily AI uses" says it
+    couldn't load and no entry point shows a count; Save fails. Hence the server first.
+  - An older app on the new schema and functions works as before; its saved outfits have no name.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -251,8 +313,8 @@ init`, the OAuth clients and the store records.
 
 ## 4. EAS project and builds
 
-**Status (2026-12-09): Done through the 2026-11-22 APK; Pending: the wave 6a APK, and Android push
-(Firebase, parked by the owner); Blocked: iOS push (Apple).**
+**Status (2026-12-10): Done through the 1.2.0 APK (`5f5e7663`); Pending: Android push (Firebase,
+parked by the owner); Blocked: iOS push (Apple).**
 
 - **Done.** `eas init` wrote `app.json`'s `extra.eas.projectId` and `owner`. NOTE: it also writes
   the plugins' resolved config into `app.json`; keep only those two keys, since prebuild generates
@@ -274,7 +336,7 @@ init`, the OAuth clients and the store records.
   family's install path.
 - **Done (2026-11-22).** The final APK for waves 5a-2 to 5b-4: EAS build `1ec7f024`, from `develop`
   at `09f5716`.
-- **Done (2026-12-11).** The first APK with `expo-updates`: EAS build `5f5e7663` (1.2.0). Until the
+- **Done (2026-12-09).** The first APK with `expo-updates`: EAS build `5f5e7663` (1.2.0). Until the
   family installs it, no EAS update reaches their phones.
 - **Pending (owner).** Push notifications on Android need FCM V1 credentials. Until they're in place,
   turning a notice on in Profile says "Notifications aren't available on this phone yet" and
@@ -598,11 +660,11 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
   <https://aabv21.github.io/dressing-room-privacy/es>. This repo stays the source of truth; after a
   policy change merges, copy both files there (`index.md`, `es.md`, with the language links
   pointing at `es` and `./`).
-- **Done (2026-12-11).** Republished both files to `aabv21/dressing-room-privacy`: crash reports
+- **Done (2026-12-09).** Republished both files to `aabv21/dressing-room-privacy`: crash reports
   (what they hold, Supabase only, 30 days, not exported) and EAS Update as a processor, dated
   December 9, 2026.
-- **Pending (after merge, wave 7b).** Republish both files again once 7b ships: the time zone, diary
-  outfit photos and garments' brand, size and notes.
+- **Done (2026-12-10).** Republished both files for wave 7b (dated December 10, 2026): the time zone,
+  diary outfit photos and garments' brand, size and notes.
 - **Pending.** Store privacy forms: App Store Connect's privacy policy URL and App Privacy answers,
   and Play Console's Data safety form and policy URL (declare crash logs: collected, not shared,
   not for tracking).
@@ -663,6 +725,18 @@ after that runs it. Only a fatal error early in an update's first launch (before
 or within about 10 seconds of it) makes `expo-updates` fall back to the previous update by itself; a
 screen that throws while rendering is caught by the app's error screen, which isn't fatal, so it
 needs the forward fix.
+
+## Changing an AI quota
+
+The daily limits live in `public.quota_limits`, one row per kind, and both the functions and the app's
+"3 of 10 left today" read them, so a change takes effect at once with no deploy. In the SQL editor:
+
+```sql
+update quota_limits set daily_limit = 30 where kind = 'stylist';
+```
+
+A limit under 1 is refused. Lowering one under a user's count for the day shows them 0 left and
+refuses their next use; `docs/ai.md`'s cost bounds assume the seeded values.
 
 ## Raising the minimum version
 

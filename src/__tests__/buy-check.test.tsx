@@ -10,8 +10,17 @@ import { checkPurchase, type BuyCheckResponse } from '../buyCheck/buyCheckClient
 import type { Garment } from '../closet/garmentRepository';
 import { deletePhoto, prepareCheckPhoto } from '../closet/upload/preparePhoto';
 import { garment } from '../test/garmentFixture';
+import { kvRemove } from '../lib/kv';
+import { resetAuth, setAuth } from '../test/authMock';
+import { fetchQuotaStatus } from '../quota/quotaClient';
+import { forgetQuota } from '../quota/quotaStore';
+import { quotaStatus } from '../test/quotaFixture';
 
-jest.mock('expo-router', () => ({ router: { back: jest.fn(), push: jest.fn() } }));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../auth/AuthProvider', () => require('../test/authMock'));
+jest.mock('expo-router', () => ({ router: { back: jest.fn(), push: jest.fn() }, useIsFocused: () => true }));
 const mockLocales = { tags: ['en-US'] };
 jest.mock('expo-localization', () => ({
   getLocales: () => mockLocales.tags.map((languageTag) => ({ languageTag, languageCode: languageTag.slice(0, 2) })),
@@ -70,6 +79,11 @@ const mockedDelete = jest.mocked(deletePhoto);
 const picked = (uri: string): ImagePicker.ImagePickerResult => ({ canceled: false, assets: [{ uri, width: 3000, height: 4000 }] });
 
 beforeEach(() => {
+  resetAuth();
+  kvRemove('buyCheckIntro.user-1');
+  kvRemove('buyCheckIntro.user-2');
+  forgetQuota();
+  jest.mocked(fetchQuotaStatus).mockReset().mockReturnValue(new Promise(() => undefined));
   jest.clearAllMocks();
   mockLocales.tags = ['en-US'];
   mockCloset.garments = [
@@ -254,7 +268,7 @@ test('over the quota there is no retry', async () => {
   await render(<BuyCheckScreen />);
   await fromGallery();
 
-  expect(await screen.findByText("You've used today's 5 checks. Try again tomorrow.")).toBeOnTheScreen();
+  expect(await screen.findByText("You've used today's checks. They reset at midnight.")).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
 });
 
@@ -295,4 +309,25 @@ test('in Spanish', async () => {
   expect(await screen.findByText('Ya tienes algo muy parecido')).toBeOnTheScreen();
   expect(screen.getByText('2 outfits nuevos con tu clóset')).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Agregar a mi clóset' })).toBeOnTheScreen();
+});
+
+test('how many checks are left once few are', async () => {
+  jest.mocked(fetchQuotaStatus).mockResolvedValue(quotaStatus({ buy_check: { used: 4, limit: 5, resetsAt: null } }));
+  await render(<BuyCheckScreen />);
+  expect(await screen.findByText('1 of 5 left today')).toBeOnTheScreen();
+});
+
+test('the first open explains what the check tells you, once per account', async () => {
+  const line = 'It tells you whether a piece adds new outfits or repeats one you already have.';
+  const first = await render(<BuyCheckScreen />);
+  expect(screen.getByText(line)).toBeOnTheScreen();
+  await first.unmount();
+
+  const second = await render(<BuyCheckScreen />);
+  expect(screen.queryByText(line)).toBeNull();
+  await second.unmount();
+
+  setAuth({ userId: 'user-2' });
+  await render(<BuyCheckScreen />);
+  expect(screen.getByText(line)).toBeOnTheScreen();
 });

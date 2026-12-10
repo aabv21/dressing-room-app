@@ -2,6 +2,8 @@
 // the auth service and `useAuth()` mocked at their seams. Lives outside src/app/ because every file
 // there becomes a route.
 // The closet providers wrap the signed-in navigator; this suite doesn't test the closet.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../auth/accountSecurity', () => require('../test/accountSecurityMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('../closet/ClosetProvider', () => require('../test/closetProvidersMock'));
 // Profile's notices and sign-out would load the Supabase client.
@@ -58,6 +60,9 @@ jest.mock('expo-apple-authentication', () => ({
   AppleAuthenticationButtonStyle: { BLACK: 2 },
 }));
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
+
 jest.mock('expo-location', () => ({
   Accuracy: { Low: 2 },
   PermissionStatus: { GRANTED: 'granted', DENIED: 'denied', UNDETERMINED: 'undetermined' },
@@ -80,6 +85,10 @@ import { addDismissed, readDismissed } from '../outfits/storedDismissed';
 import type { Profile } from '../profile/profileRepository';
 import { currentAuth, resetAuth, setAuth } from '../test/authMock';
 import { LAUNDRY_DEFAULTS } from '../test/profileFixture';
+import { fetchQuotaStatus } from '../quota/quotaClient';
+import { forgetQuota } from '../quota/quotaStore';
+import { quotaStatus } from '../test/quotaFixture';
+import { fetchEmailChangeEnabled } from '../auth/accountSecurity';
 
 const mockedSaveProfile = jest.mocked(saveProfile);
 
@@ -129,6 +138,8 @@ function saveButton() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  forgetQuota();
+  jest.mocked(fetchQuotaStatus).mockReturnValue(new Promise(() => undefined));
   jest.mocked(countDismissed).mockResolvedValue(0);
   kvRemove(LOCALE_PREFERENCE_KEY);
   kvRemove(LANGUAGE_PENDING_KEY);
@@ -517,4 +528,23 @@ describe('Restore hidden suggestions', () => {
     expect(screen.getByText('2 hidden combinations')).toBeOnTheScreen();
     alert.mockRestore();
   });
+});
+
+test('lists the daily AI uses under About', async () => {
+  jest.mocked(fetchQuotaStatus).mockResolvedValue(quotaStatus({ lucky: { used: 3, limit: 10, resetsAt: null } }));
+  await openProfile();
+
+  expect(await screen.findByLabelText('Outfit suggestions, 7 of 10 left')).toBeOnTheScreen();
+  const headers = screen.getAllByRole('header').map((header) => header.props.accessibilityLabel as string);
+  expect(headers.indexOf('Daily AI uses')).toBeGreaterThan(headers.indexOf('About'));
+});
+
+test('"Sign-in and security" follows the account, with the changes for an email account', async () => {
+  jest.mocked(fetchEmailChangeEnabled).mockResolvedValueOnce(true);
+  await openProfile();
+
+  expect(await screen.findByRole('button', { name: 'Change password' })).toBeOnTheScreen();
+  expect(await screen.findByRole('button', { name: 'Change email' })).toBeOnTheScreen();
+  const headers = screen.getAllByRole('header').map((header) => header.props.accessibilityLabel as string);
+  expect(headers.indexOf('Sign-in and security')).toBe(headers.indexOf('Account') + 1);
 });

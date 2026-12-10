@@ -10,7 +10,13 @@ import { firstOutfitNoteKey } from '../closet/firstOutfitNote';
 import { confirmReview, type Garment } from '../closet/garmentRepository';
 import { kvGet, kvRemove } from '../lib/kv';
 import { garment } from '../test/garmentFixture';
+import { fetchQuotaStatus } from '../quota/quotaClient';
+import { formatResetTime } from '../quota/quotaRules';
+import { forgetQuota } from '../quota/quotaStore';
+import { quotaStatus } from '../test/quotaFixture';
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), replace: jest.fn(), dismissTo: jest.fn(), canGoBack: jest.fn(() => true) },
   useIsFocused: jest.fn(() => true),
@@ -71,6 +77,8 @@ function three(): Garment[] {
 }
 
 beforeEach(() => {
+  forgetQuota();
+  jest.mocked(fetchQuotaStatus).mockReset().mockReturnValue(new Promise(() => undefined));
   jest.clearAllMocks();
   mockCloset.garments = [];
 });
@@ -478,4 +486,13 @@ test('with nothing left, the back button still leaves to the closet, even from a
 
   await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
   expect(router.replace).toHaveBeenCalledWith('/closet');
+});
+
+test('over quota says when photo readings reset, in local time, once the server says', async () => {
+  jest.mocked(fetchQuotaStatus).mockResolvedValue(quotaStatus({ extraction: { used: 100, limit: 100, resetsAt: '2026-12-12T00:00:00+00:00' } }));
+  mockCloset.garments = [garment({ id: 'g-1', extraction_status: 'over_quota' })];
+  await renderReview();
+
+  const time = formatResetTime('2026-12-12T00:00:00+00:00', 'en');
+  expect(await screen.findByText(`Today's photo readings are used up; they reset at ${time}. Fill in the basics.`)).toBeOnTheScreen();
 });

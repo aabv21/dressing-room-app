@@ -17,9 +17,10 @@ code (components, hooks, utils) stays outside `src/app/`.
   `/rate?ids=<comma-separated garment ids>[&occasion=<occasion>][&saved=<saved outfit id>]`), `city` (Today's city, a modal
   sheet), `plan` (the planner, pushed from Today as `/plan`, and from Build as
   `/plan?day=<YYYY-MM-DD>&ids=<garment ids>`), `trip` ("Pack for a trip", pushed from Today),
-  `buy-check` ("Should I buy it?", pushed from For you's header) and `stylist` ("Ask your stylist",
-  pushed from For you's header) and `laundry` (Laundry day, pushed from the closet's banner and from
-  Today's laundry cause).
+  `buy-check` ("Should I buy it?", pushed from For you's header and Today's "More ideas") and `stylist` ("Ask your stylist",
+  pushed from the same two), `laundry` (Laundry day, pushed from the closet's banner and from
+  Today's laundry cause), and `change-password` and `change-email` (pushed from Profile's
+  [Sign-in and security](#sign-in-and-security-srcauth)).
 - The root `_layout.tsx` also exports the `ErrorBoundary` expo-router wraps it in ([Crash
   reports](#crash-reports-srcliberrorreportts)), mounts the update banner and checks the minimum version
   at launch ([Updates](#updates-and-the-minimum-version)).
@@ -32,7 +33,7 @@ code (components, hooks, utils) stays outside `src/app/`.
 
 Components not tied to one route: `Screen` (the scrolling screen with its anchored CTA and keyboard
 handling; `ScreenTitle` shows the title upper-cased but gives screen readers the words as written), `AnchoredCta`, `ChipGroup`, `GlassTabBar`, `OptionCard`, `TextField`, `layout.ts`
-(`useBottomChrome`, `useLargeText`), `BottomSheet` (React Native's `Modal` sliding up, or fading in with Reduce Motion on, with a title over a `scrim`, at most 90% of the screen tall; a tap outside or the back button closes it; For you's stores and the share sheet use it), `ActionNotice` and `UndoNotice` (an action's error, queued note or Undo button above the
+(`useBottomChrome`, `useLargeText`), `BottomSheet` (React Native's `Modal` sliding up, or fading in with Reduce Motion on, with a title over a `scrim`, at most 90% of the screen tall; a tap outside or the back button closes it; on iOS it rises above the keyboard for a sheet with a field; For you's stores, the share sheet, Rate's save sheet and Saved's Rename use it), `SheetChoice` (a sheet's full-width 48 pt choice), `LinkText` (a 44 pt text link, or with `role="button"` a text action), `ActionNotice` and `UndoNotice` (an action's error, queued note or Undo button above the
 anchored buttons), `a11y.ts` (iOS screen-reader announcements; Android hears the live regions) and
 `theme.ts`: the color tokens (components hard-code no color, so a dark palette can follow), the
 `fontSizes` type scale (11 pt at the smallest, 15 pt body) and the shadows. `ErrorScreen` (the
@@ -78,10 +79,18 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   (`DiarySegment.tsx`: a Monday-first month calendar with each worn day's thumbnail; a tapped day's
   wears with their pieces, occasion and score, an outfit photo each and Delete; "Add a past day") and
   Saved (`SavedSegment.tsx`: the saved
-  outfits newest first with the saved date and score; Rate opens `/rate?ids=…`, "I'll wear it" goes
+  outfits newest first, each titled with its name, else "Saved {date}" (a named one shows the date and
+  its occasion under the name), and its score; occasion chips filter the list, offering only the
+  occasions saved outfits have (none while none has one; a retag that empties the chosen one lets it
+  go); a pencil button ("Rename {name}") opens `SavedNameSheet.tsx`, the name (40 characters, trimmed,
+  blank clears it) and the occasion, saved with `renameSavedOutfit` and shown at once in the list and
+  its stored copy; Edit in Build, Rate (`/rate?ids=…&occasion=…`) and "I'll wear it" carry the saved
+  occasion, and "I'll wear it" goes
   through `useWearLog` with its Undo, logging only the pieces still there and available, and
   disabled with "Some pieces aren't available" when those no longer make a complete outfit; Delete
-  asks first; offline, the stored list with a note).
+  asks first; offline, the stored list with a note; when the read returns its 200 (`SAVED_LIMIT`),
+  "Showing your newest 200 saved outfits.": paging would make the occasion filter and the stored copy
+  partial).
   `/closet?segment=saved` opens Saved (the rating's "See it in Saved"), and `/closet?segment=diary&day=<YYYY-MM-DD>`
   opens the Diary on that day's month (a past day just logged, a garment's history); each clears its param.
   Today's ways out of an empty list open Items the same way: `/closet?slot=<slot>` on that slot's
@@ -245,6 +254,35 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   read as literal `process.env.EXPO_PUBLIC_*` members and `GoogleSignin.configure` runs lazily on
   first use; without them Google sign-in answers `auth.error.unknown`.
 
+### Sign-in and security (`src/auth/`)
+
+Profile's "Sign-in and security" (`src/profile/SecuritySection.tsx`, under Account) reads
+`accountSecurity.ts`'s `loadSecurityState` on each visit (`getUser`, else the stored session's user
+offline): an account with an `email` identity gets "Change password", and "Change email" only while
+the server's flag says so (`fetchEmailChangeEnabled`, `email_change_enabled()`; a failed read counts as
+off, and while it's off nothing about email changes shows, not even "coming soon"; see
+[`architecture.md`](architecture.md#design-decisions-and-their-trade-offs)); a Google- or Apple-only
+one gets "You sign in with Google. Your password and email are managed there." (Apple, or both,
+alike). A change waiting for its code shows "Waiting for you to confirm {email}." and the email row
+becomes "Confirm your new email".
+
+- `src/app/change-password.tsx`: the new password twice (`validation.ts`'s `newPasswordProblem`: 8
+  characters, `MIN_PASSWORD_LENGTH`, shared with sign-up and the reset, then the match), then
+  `changePassword`. When Auth answers `reauthentication_needed` (hosted "Secure password change" on
+  and a session over 24 h old), `sendReauthCode` emails a 6-digit code and the screen asks for it
+  ("Send a new code" too), sending it as the nonce; a weak or unchanged password refused after that
+  step goes back to the passwords with the reason. "Your password is changed. Other phones signed in
+  to this account will be signed out." with Done (Auth revokes their refresh tokens).
+- `src/app/change-email.tsx`: reached while the flag is off (a link), it says "Changing your email
+  isn't available." with Done and changes nothing. Otherwise it opens on the code when a change is
+  already waiting, else the current email, "A code goes to your new address, and to your current one
+  if your account requires both.", and the new address (empty, malformed or the same one stop before a
+  request). `changeEmail`, then the code: `confirmEmailChange` tries it against the new address, then
+  the current one; done once Auth answers with the new email ("Your email is now {email}."), else
+  "One confirmed. Now enter the code sent to the other address." "Send the codes again" and "Use a
+  different email" stay under the field. An address in use, too many requests and a wrong code use the
+  sign-in messages. `AuthProvider` picks up the new email from the session the last code returns.
+
 ## The profile (`src/profile/`)
 
 `profileRepository.ts` (`getProfile`; `saveProfile`, an update of only the changed columns, never an
@@ -263,11 +301,46 @@ only the changed `wash_after_<slot>` columns; each stepper row is one adjustable
 reader; the defaults come from the profile row), the daily
 reminder's section
 ([below](#the-daily-reminder-srcreminder)), and lists household mode as "Coming soon", a row with no action.
-`AboutSection.tsx` closes the tab: the version (`installedVersion()`), the channel with "built-in"
+Account is followed by [Sign-in and security](#sign-in-and-security-srcauth), Privacy and the hidden
+suggestions. `AboutSection.tsx` comes next: the version (`installedVersion()`), the channel with "built-in"
 on the build's own bundle or the first 8 characters of the update id once an update is running, the privacy policy in the app's language
 (`https://aabv21.github.io/dressing-room-privacy/` or `…/es`) and `mailto:hello.aabv21@gmail.com`;
 each row is a 44 pt link whose text wraps at large sizes. Welcome links the same policy under the
-sign-in options.
+sign-in options. "Daily AI uses" ([Quota](#quota-srcquota)) closes the tab.
+
+## Quota (`src/quota/`)
+
+How many AI uses are left today, from `quota_status` ([`api.md`](api.md#rpcs)); the limits live on
+the server ([`database.md`](database.md#publicusage_counters)).
+
+- `quotaClient.ts`: `fetchQuotaStatus(day)`, the caller's count, limit and reset instant per kind (a
+  kind this version doesn't know is skipped).
+- `quotaStore.ts`: one in-memory entry for the phone's local day, fetched in the background by any
+  mounted reader and reused for 60 s (`QUOTA_TTL_MS`); a screen never waits on it. `noteQuotaUse`
+  (from `aiClient.ts`'s `invoke`) marks it stale after each AI answer and, on a 429, shows that kind
+  spent at once; it refetches when something is mounted, and once more if a use lands during a
+  fetch. `ClosetProvider` notes an extraction that settled the same way (the upload queue spends
+  photo readings without `invoke`). Each reader checks whether a read is due on mount, on every focus
+  (the tabs stay mounted) and back in the foreground: a new local day, a use since, or an answer over
+  a minute old reads again. `forgetQuota` (from `AuthProvider` on sign-out or another account) drops
+  it and ignores a late answer. `useQuota(kind)` and `useQuotaStatus()` read it.
+- `quotaRules.ts`: the kinds in Profile's order, `quotaLeft` (never under 0, for a limit the owner
+  lowered under the day's count), `showQuotaLine` and `formatResetTime` (the phone's time zone).
+- `QuotaLine.tsx`: an entry point's "3 of 10 left today", only for a kind with more than 3 a day
+  (`LOW_QUOTA`) and 3 or fewer left; "None left today. Resets at midnight." at 0 (or "Resets at {time}"
+  when the server counted on the UTC day because the phone's date was over a day off); its label names the
+  kind ("Stylist messages: …"). Under Today's occasion chips, under the rating, under For you's intro,
+  above the stylist's input, on the buy check's start and result, and in the trip form; a screen
+  hides it while it shows its own over-quota message. Extraction has none: the upload queue spends
+  it, not a tap.
+- `QuotaSection.tsx`: Profile's "Daily AI uses": suggestions, ratings, stylist messages, purchase
+  checks, trip plans, For you ideas and photo readings with "{left} of {limit} left" ("Queda 1 de 5"
+  in Spanish), then "They reset at midnight." (or "They reset at {time}." when the server counted on
+  the UTC day) and the photo readings' own reset time (the next UTC midnight); "Checking
+  today's uses…" while loading, "Couldn't load today's uses." with Try again on failure.
+
+Every over-quota message ends "They reset at midnight." with no count (the limit lives on the server),
+and the review screen's extraction note says the time from `resets_at`.
 
 ## Supabase client and storage (`src/lib/`)
 
@@ -293,14 +366,22 @@ sign-in options.
 ## Outfits (`src/outfits/`)
 
 - `aiClient.ts`: `rateOutfit`, `fetchLuckyList` and `fetchForYou` with their `AiError` mapping
-  ([`api.md`](api.md#how-the-app-maps-errors)).
+  ([`api.md`](api.md#how-the-app-maps-errors)). Its `invoke` (every AI function call) tells the quota
+  cache about each answer ([Quota](#quota-srcquota)); a call that never reached the server tells it
+  nothing.
 - `outfitRepository.ts`: `logWear` (the idempotent `log_wear` RPC with a client wear id reused on
-  retry), `saveOutfit` (with the score the rating showed) and `updateSavedOutfit` (`update_saved_outfit`,
-  "Save changes").
-- `savedOutfits.ts`, `storedSaved.ts` and `useSavedOutfits.ts`: the Saved list: `listSavedOutfits`
-  (at most 200, newest first) and `deleteSavedOutfit` (only a saved outfit no wear points at), the
-  last good list in kv `outfits.saved.v1.<userId>`, and the hook that fetches it on focus and falls
-  back to the stored copy.
+  retry), `saveOutfit` (with the score the rating showed, the name and the occasion) and `updateSavedOutfit` (`update_saved_outfit`,
+  "Save changes"; a null name or occasion keeps the saved one). Rate's Save always opens its sheet:
+  "Name (optional)" (40 characters) and Save, or, for an outfit adjusted from a saved one, "Save
+  changes" / "Save as new" with "Leave it empty to keep its current name."; the rating's occasion is
+  saved with it. A typed name stays after a failed save and clears after a saved one.
+- `savedOutfits.ts`, `savedList.ts`, `storedSaved.ts` and `useSavedOutfits.ts`: the Saved list: `listSavedOutfits`
+  (at most 200, newest first, with `name` and `occasion`), `renameSavedOutfit` (only `name` and
+  `occasion`, only a saved outfit) and `deleteSavedOutfit` (only a saved outfit no wear points at);
+  `savedList.ts`'s request-free rules (`SAVED_LIMIT`, `SAVED_NAME_MAX`, `outfitName`, `savedOccasions`,
+  `filterSaved`); the last good list in kv `outfits.saved.v1.<userId>` (a copy stored before names
+  reads them as null); and the hook that fetches it on focus, falls back to the stored copy, and
+  `removeLocal`/`replaceLocal` after a delete or a rename.
 - `outfitDisplay.ts`: the pieces' display order, `pieceLabel` ("Blusa · Negro") and Today's weather
   line.
 - `buildSelection.ts`: Build's selection: one garment per slot, a one-piece and top/bottom exclude
@@ -436,8 +517,11 @@ on it logs one. Server side: `planned_outfits` and `plan_outfit`
   still in the closet and available (`wearablePieces`), "Some pieces aren't available" when they no
   longer make a complete outfit, and its own 48 pt "I'll wear it" through Today's `useWearLog` (the
   plan's occasion, no score), with its error, queued note and Undo inside the card, so Today's
-  anchored button stays the lucky outfit's. Today refreshes the plans on focus and shows "Plan
-  ahead" and "Pack for a trip" links under the lucky card.
+  anchored button stays the lucky outfit's. Today refreshes the plans on focus and, under the lucky
+  card, shows "More ideas": a caption heading and four wrapped pill links, "Ask your stylist",
+  "Should I buy it?", "Plan ahead" and "Pack for a trip". Below the card, so the day's outfit stays
+  first and keeps its place (the row replaced the two plan links in the same spot); each pill is a
+  44 pt button and wraps whole at large text.
 - `src/app/plan.tsx`: the day strip, the chosen day's plan (with Remove) or "Nothing planned for
   …", then "Choose an outfit": "Build one" (`/build?planFor=`), and Saved (the Saved list) or
   Suggestions (`storedLuckyOutfits`: every outfit stored for today across occasions, with its
@@ -492,6 +576,9 @@ not the answer.
   alerted); "Check another" forgets both. A camera shot lives in the app's cache, so it's deleted
   on "Check another", on leaving the screen and after a failed decode (the queue has its own copy
   once added); a gallery pick is never deleted.
+- `buyCheckIntro.ts`: `useBuyCheckIntro`, the one-time "It tells you whether a piece adds new outfits
+  or repeats one you already have." above the intro on an account's first open (kv
+  `buyCheckIntro.<userId>`, marked seen on that open, shown for that whole visit).
 - `src/app/buy-check.tsx`: the intro and the privacy line ("The app doesn't store the photo, and
   neither does its server; Anthropic handles it under its own retention rules."), then the result card: the verdict as a sentence ("This would open
   12 new outfits", "You already have something very similar", "Think it over before buying"), what
@@ -516,7 +603,8 @@ only: leaving the screen or "New chat" forgets it, and the server keeps nothing 
   answer for the old conversation. Over the quota stays over after "New chat".
 - `src/app/stylist.tsx`: the intro, the privacy line ("Your messages and a summary of your closet go
   to Anthropic to answer them. The app and its server don't store them; Anthropic applies its own
-  retention rules."), a "Speak replies" switch, the chat, and an input bar with the field (500
+  retention rules."), a "Speak replies" switch, the chat (empty, "Try asking" with four example
+  questions as buttons, localized, which send that question as the user's message), and an input bar with the field (500
   characters), a mic ("Dictate a message", whose transcript fills or extends the field; a problem
   such as nothing heard shows above it) and Send.
   Each reply has a Listen button; with "Speak replies" on, a reply that arrives then reads itself

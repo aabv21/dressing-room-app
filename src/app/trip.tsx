@@ -27,6 +27,7 @@ import type { CtaAction } from '../ui/AnchoredCta';
 import { BackChevron } from '../ui/BackChevron';
 import { ChipGroup } from '../ui/ChipGroup';
 import { androidRipple, tapHaptic } from '../ui/feedback';
+import { QuotaLine } from '../quota/QuotaLine';
 import { Screen } from '../ui/Screen';
 import { TextField } from '../ui/TextField';
 import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
@@ -246,6 +247,7 @@ export default function TripScreen(): React.JSX.Element {
             <Text style={styles.muted}>{t('trip.loading')}</Text>
           </View>
         ) : null}
+        {error === 'over_quota' ? null : <QuotaLine kind="trip" />}
         {error === null ? null : (
           <Text style={styles.error} accessibilityRole="alert">
             {t(`trip.error.${error}`)}

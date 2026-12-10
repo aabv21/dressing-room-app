@@ -25,7 +25,6 @@ export type StylistDeps = { env: StylistEnv; fetch: typeof fetch; now?: () => nu
 
 export type StylistResponse = { kind: 'ok'; reply: string; outfit?: { garment_ids: string[] } };
 
-export const STYLIST_DAILY_LIMIT = 20;
 /** From the request's arrival; the app waits 45 s (`FUNCTION_TIMEOUT_MS`), so this leaves room for the reads and the reply. */
 export const STYLIST_DEADLINE_MS = 25_000;
 /** No model call starts with less than this left: it couldn't finish anyway. */
@@ -59,7 +58,7 @@ export async function handleStylist(request: Request, deps: StylistDeps): Promis
   try {
     // Only the caller's rows, read with their token: no prompt can reach anyone else's.
     [garments, profile] = await Promise.all([loadGarments(env, fetchFn, auth), loadProfile(env, fetchFn, auth)]);
-    if (!(await consumeQuota(env, fetchFn, userId, 'stylist', STYLIST_DAILY_LIMIT, input.date))) {
+    if (!(await consumeQuota(env, fetchFn, userId, 'stylist', input.date))) {
       return reply('over_quota', 429, { error: 'over_quota' });
     }
   } catch {

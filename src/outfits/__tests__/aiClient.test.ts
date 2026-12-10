@@ -1,10 +1,12 @@
 jest.mock('../../lib/supabase', () => ({
   supabase: { functions: { invoke: jest.fn() } },
 }));
+jest.mock('../../quota/quotaStore', () => ({ noteQuotaUse: jest.fn() }));
 
 import { FunctionsFetchError, FunctionsHttpError } from '@supabase/supabase-js';
 
-import { fetchForYou, fetchLuckyList, rateOutfit } from '../aiClient';
+import { noteQuotaUse } from '../../quota/quotaStore';
+import { fetchForYou, fetchLuckyList, invoke, rateOutfit } from '../aiClient';
 import type { ForYouResponse, LuckyResponse } from '../types';
 import type { RatingResult } from '../types';
 
@@ -199,5 +201,41 @@ describe('an answer the app does not know (a newer function)', () => {
     expect(
       await fetchForYou({ language: 'en', date: '2026-12-15' }, fakeClient(() => Promise.resolve({ data: forYou, error: null }))),
     ).toEqual({ ok: true, result: forYou });
+  });
+});
+
+describe('the quota after a call', () => {
+  const mockedNote = jest.mocked(noteQuotaUse);
+  const isAnything = (value: unknown): value is unknown => value !== undefined;
+  const invokeClient = (answer: () => Promise<InvokeResult>) => fakeClient(answer) as Parameters<typeof invoke>[3];
+
+  beforeEach(() => {
+    mockedNote.mockClear();
+  });
+
+  test('an answer marks its kind used', async () => {
+    await rateOutfit(RATE_INPUT, fakeClient(() => Promise.resolve({ data: null, error: httpError(503) })));
+    expect(mockedNote).toHaveBeenCalledWith('rating', false);
+  });
+
+  test('a 429 marks its kind spent', async () => {
+    await invoke('stylist', {}, isAnything, invokeClient(() => Promise.resolve({ data: null, error: httpError(429) })));
+    expect(mockedNote).toHaveBeenCalledWith('stylist', true);
+  });
+
+  test.each([
+    ['lucky-list', 'lucky'],
+    ['for-you', 'for_you'],
+    ['trip-plan', 'trip'],
+    ['buy-check', 'buy_check'],
+  ] as const)('%s counts as %s', async (name, kind) => {
+    await invoke(name, {}, isAnything, invokeClient(() => Promise.resolve({ data: { ok: 1 }, error: null })));
+    expect(mockedNote).toHaveBeenCalledWith(kind, false);
+  });
+
+  test('a call that never reached the server notes nothing', async () => {
+    await rateOutfit(RATE_INPUT, fakeClient(() => Promise.resolve({ data: null, error: new FunctionsFetchError(new Error('offline')) })));
+    await rateOutfit(RATE_INPUT, fakeClient(() => Promise.reject(new TypeError('Network request failed'))));
+    expect(mockedNote).not.toHaveBeenCalled();
   });
 });

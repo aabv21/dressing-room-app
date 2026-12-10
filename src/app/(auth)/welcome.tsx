@@ -4,7 +4,7 @@ import type { TextInputInstance } from 'react-native';
 import { KeyboardAvoidingView, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 
 import { signInWithApple, signInWithGoogle, signUpWithEmail } from '../../auth/authService';
-import { isValidEmail } from '../../auth/validation';
+import { isValidEmail, MIN_PASSWORD_LENGTH } from '../../auth/validation';
 import { useI18n } from '../../i18n';
 import { privacyPolicyUrl } from '../../lib/links';
 import { announceForAccessibility } from '../../ui/a11y';
@@ -15,7 +15,6 @@ import { SocialButton } from '../../ui/SocialButton';
 import { colors, fontSizes, spacing } from '../../ui/theme';
 import { TextField } from '../../ui/TextField';
 
-const MIN_PASSWORD_LENGTH = 8;
 
 export default function WelcomeScreen() {
   const { t, locale } = useI18n();

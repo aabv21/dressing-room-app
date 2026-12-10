@@ -334,7 +334,7 @@
       "title": "Client writes",
       "items": [
         "Outfits and wears through log_wear, save_outfit, update_saved_outfit",
-        "RLS limits a direct insert, a wear's photo or delete, to own rows"
+        "RLS limits a direct insert, a wear's photo or delete, a saved name, to own rows"
       ]
     },
     {
@@ -342,8 +342,8 @@
       "title": "Server-only tables",
       "items": [
         "No policies, every client grant revoked",
-        "consume_quota is the only way into usage_counters",
-        "Crash reports and app_config only through report_client_error and min_app_version"
+        "consume_quota and quota_status are the only ways into the quota tables",
+        "Crash reports and app_config only through report_client_error, min_app_version, email_change_enabled"
       ]
     }
   ]

@@ -44,7 +44,13 @@ function directory is only found at start: until `pnpm db:stop && pnpm db:start`
 - Mailpit catches local email (sign-up confirmations, which are off, and reset codes) instead of
   sending it ([`testing.md`](testing.md#reading-reset-codes-from-mailpit)).
 - Password reset uses a 6-digit code (`{{ .Token }}` in `supabase/templates/recovery.html`), not a
-  link.
+  link, and so do an email change (`email_change.html`, one code to each address with
+  `double_confirm_changes`) and a password change's reauthentication (`reauthentication.html`).
+  `config.toml` points Auth at all three; a template change needs `pnpm db:stop && pnpm db:start`.
+  The local Auth auto-confirms (`enable_confirmations = false`), and then either email-change code
+  alone finishes the change, so `app_config.email_change_enabled` stays false here too and Profile
+  shows no "Change email"; to try the screen, `update app_config set email_change_enabled = true;` in
+  Studio (`pnpm db:reset` turns it off again).
 - Passwords need at least 8 characters on the server too (`minimum_password_length`); the hosted
   project mirrors it.
 - GoTrue answers `over_email_send_rate_limit` both inside an address's resend window and at the

@@ -1,6 +1,10 @@
 // The Profile tab's Privacy section through the REAL route tree: data export (the function, the
 // file in the cache directory, the share sheet) and account deletion (the two confirms, the upload
 // queue, the function, the device cleanup and the local sign-out), with every seam mocked.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../auth/accountSecurity', () => require('../test/accountSecurityMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('../closet/ClosetProvider', () => require('../test/closetProvidersMock'));
 // Profile's notices and sign-out would load the Supabase client.

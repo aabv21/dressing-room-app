@@ -14,6 +14,7 @@ function fakeClient(outcome: { data?: unknown; error?: unknown; status?: number 
 }
 
 const WEAR_ID = '11111111-1111-1111-1111-111111111111';
+const NO_DETAILS = { name: null, occasion: null };
 
 describe('logWear', () => {
   test('calls log_wear with the garment ids, date, occasion and score', async () => {
@@ -91,21 +92,33 @@ describe('saveOutfit', () => {
   test('calls save_outfit with the garment ids and the score shown', async () => {
     const { client, rpc } = fakeClient();
 
-    expect(await saveOutfit(['g-1', 'g-2', 'g-3'], 82, client)).toEqual({ ok: true });
+    expect(await saveOutfit(['g-1', 'g-2', 'g-3'], 82, NO_DETAILS, client)).toEqual({ ok: true });
     expect(rpc).toHaveBeenCalledWith('save_outfit', { p_garment_ids: ['g-1', 'g-2', 'g-3'], p_score: 82 });
   });
 
   test('omits the score when there is none', async () => {
     const { client, rpc } = fakeClient();
 
-    await saveOutfit(['g-1', 'g-2'], null, client);
+    await saveOutfit(['g-1', 'g-2'], null, NO_DETAILS, client);
     expect(rpc).toHaveBeenCalledWith('save_outfit', { p_garment_ids: ['g-1', 'g-2'] });
+  });
+
+  test('sends the name and the occasion when given', async () => {
+    const { client, rpc } = fakeClient();
+
+    await saveOutfit(['g-1', 'g-2'], 70, { name: 'Friday dinner', occasion: 'going_out' }, client);
+    expect(rpc).toHaveBeenCalledWith('save_outfit', {
+      p_garment_ids: ['g-1', 'g-2'],
+      p_score: 70,
+      p_name: 'Friday dinner',
+      p_occasion: 'going_out',
+    });
   });
 
   test('a network error maps to the network RequestResult', async () => {
     const { client } = fakeClient({ data: null, error: { code: '', message: 'offline' }, status: 0 });
 
-    expect(await saveOutfit(['g-1'], null, client)).toEqual({ ok: false, error: 'network' });
+    expect(await saveOutfit(['g-1'], null, NO_DETAILS, client)).toEqual({ ok: false, error: 'network' });
   });
 });
 
@@ -115,15 +128,28 @@ describe('updateSavedOutfit', () => {
   test('calls update_saved_outfit with the saved id, the new pieces and the score shown', async () => {
     const { client, rpc } = fakeClient({ data: SAVED_ID });
 
-    expect(await updateSavedOutfit(SAVED_ID, ['g-1', 'g-3'], 74, client)).toEqual({ ok: true });
+    expect(await updateSavedOutfit(SAVED_ID, ['g-1', 'g-3'], 74, NO_DETAILS, client)).toEqual({ ok: true });
     expect(rpc).toHaveBeenCalledWith('update_saved_outfit', { p_outfit_id: SAVED_ID, p_garment_ids: ['g-1', 'g-3'], p_score: 74 });
   });
 
   test('omits the score when there is none', async () => {
     const { client, rpc } = fakeClient({ data: SAVED_ID });
 
-    await updateSavedOutfit(SAVED_ID, ['g-1', 'g-2'], null, client);
+    await updateSavedOutfit(SAVED_ID, ['g-1', 'g-2'], null, NO_DETAILS, client);
     expect(rpc).toHaveBeenCalledWith('update_saved_outfit', { p_outfit_id: SAVED_ID, p_garment_ids: ['g-1', 'g-2'] });
+  });
+
+  test('sends a new name and occasion; without them the saved ones stay', async () => {
+    const { client, rpc } = fakeClient({ data: SAVED_ID });
+
+    await updateSavedOutfit(SAVED_ID, ['g-1', 'g-2'], 60, { name: 'Brunch', occasion: 'home' }, client);
+    expect(rpc).toHaveBeenCalledWith('update_saved_outfit', {
+      p_outfit_id: SAVED_ID,
+      p_garment_ids: ['g-1', 'g-2'],
+      p_score: 60,
+      p_name: 'Brunch',
+      p_occasion: 'home',
+    });
   });
 
   test.each([
@@ -132,12 +158,12 @@ describe('updateSavedOutfit', () => {
   ])("its own refusal (%s) is invalid: the saved outfit is gone or a piece isn't usable", async (code, message) => {
     const { client } = fakeClient({ data: null, error: { code, message }, status: 400 });
 
-    expect(await updateSavedOutfit(SAVED_ID, ['g-1', 'g-2'], 70, client)).toEqual({ ok: false, error: 'invalid' });
+    expect(await updateSavedOutfit(SAVED_ID, ['g-1', 'g-2'], 70, NO_DETAILS, client)).toEqual({ ok: false, error: 'invalid' });
   });
 
   test('a network error maps to the network RequestResult', async () => {
     const { client } = fakeClient({ data: null, error: { code: '', message: 'offline' }, status: 0 });
 
-    expect(await updateSavedOutfit(SAVED_ID, ['g-1', 'g-2'], null, client)).toEqual({ ok: false, error: 'network' });
+    expect(await updateSavedOutfit(SAVED_ID, ['g-1', 'g-2'], null, NO_DETAILS, client)).toEqual({ ok: false, error: 'network' });
   });
 });

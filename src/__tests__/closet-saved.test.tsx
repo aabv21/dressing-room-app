@@ -9,7 +9,7 @@ import ClosetScreen from '../app/(tabs)/closet';
 import type { Garment } from '../closet/garmentRepository';
 import { kvRemove } from '../lib/kv';
 import { logWear } from '../outfits/outfitRepository';
-import { deleteSavedOutfit, listSavedOutfits, type SavedOutfit } from '../outfits/savedOutfits';
+import { deleteSavedOutfit, listSavedOutfits, renameSavedOutfit, type SavedOutfit } from '../outfits/savedOutfits';
 import { readStoredSaved, storedSavedKey, storeSaved } from '../outfits/storedSaved';
 import { wearQueueKey } from '../outfits/wearQueue';
 import { garment } from '../test/garmentFixture';
@@ -33,7 +33,7 @@ jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: jest.fn() }));
 jest.mock('expo-crypto', () => ({ randomUUID: jest.fn() }));
 jest.mock('../lib/localDate', () => ({ localDate: () => '2026-11-21' }));
 jest.mock('../stats/wearsRepository', () => ({ listWears: jest.fn(() => new Promise(() => undefined)), deleteWear: jest.fn() }));
-jest.mock('../outfits/savedOutfits', () => ({ listSavedOutfits: jest.fn(), deleteSavedOutfit: jest.fn() }));
+jest.mock('../outfits/savedOutfits', () => ({ listSavedOutfits: jest.fn(), deleteSavedOutfit: jest.fn(), renameSavedOutfit: jest.fn() }));
 jest.mock('../outfits/outfitRepository', () => ({ logWear: jest.fn() }));
 jest.mock('../closet/garmentRepository', () => ({ updateGarment: jest.fn() }));
 jest.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ userId: 'user-1' }) }));
@@ -77,11 +77,19 @@ const CLOSET: Garment[] = [
   garment({ ...done, id: BAG, category: 'bag', colors: ['brown'], status: 'laundry' }),
 ];
 
-const NEWEST: SavedOutfit = { id: 'o-2', savedAt: '2026-11-20T15:00:00Z', score: 82, garmentIds: [JEANS, BLOUSE, SNEAKERS] };
-const OLDER: SavedOutfit = { id: 'o-1', savedAt: '2026-10-03T15:00:00Z', score: null, garmentIds: [DRESS, SNEAKERS] };
+const NEWEST: SavedOutfit = {
+  id: 'o-2',
+  savedAt: '2026-11-20T15:00:00Z',
+  score: 82,
+  garmentIds: [JEANS, BLOUSE, SNEAKERS],
+  name: null,
+  occasion: null,
+};
+const OLDER: SavedOutfit = { id: 'o-1', savedAt: '2026-10-03T15:00:00Z', score: null, garmentIds: [DRESS, SNEAKERS], name: null, occasion: null };
 
 const mockedList = jest.mocked(listSavedOutfits);
 const mockedDelete = jest.mocked(deleteSavedOutfit);
+const mockedRename = jest.mocked(renameSavedOutfit);
 const mockedLogWear = jest.mocked(logWear);
 
 beforeEach(() => {
@@ -89,6 +97,7 @@ beforeEach(() => {
   mockCloset.garments = CLOSET;
   mockedList.mockResolvedValue([NEWEST, OLDER]);
   mockedDelete.mockResolvedValue({ ok: true });
+  mockedRename.mockResolvedValue({ ok: true });
   mockedLogWear.mockResolvedValue({ ok: true });
   jest.mocked(randomUUID).mockReturnValue('wear-1');
   kvRemove(storedSavedKey('user-1'));
@@ -258,4 +267,101 @@ test('opening the Closet with segment=saved shows the Saved segment', async () =
   expect(screen.getByRole('tab', { name: 'Saved' })).toBeSelected();
   expect(router.setParams).toHaveBeenCalledWith({ segment: undefined });
   useLocalSearchParams.mockReturnValue({});
+});
+
+describe('names and occasions', () => {
+  const NAMED: SavedOutfit = { ...NEWEST, name: 'Friday dinner', occasion: 'going_out' };
+  const OFFICE: SavedOutfit = { ...OLDER, id: 'o-3', savedAt: '2026-11-01T15:00:00Z', occasion: 'office' };
+
+  test('a named outfit shows its name, when it was saved and its occasion', async () => {
+    mockedList.mockResolvedValue([NAMED, OLDER]);
+    await openSaved();
+
+    expect(within(card('o-2')).getByRole('header', { name: 'Friday dinner' })).toBeOnTheScreen();
+    expect(within(card('o-2')).getByText('Saved November 20 · Going out')).toBeOnTheScreen();
+    expect(within(card('o-1')).getByRole('header', { name: 'Saved October 3' })).toBeOnTheScreen();
+  });
+
+  test('Rename edits the name and the occasion, trimmed, and the card shows them', async () => {
+    mockedList.mockResolvedValue([NAMED, OLDER]);
+    await openSaved();
+
+    await fireEvent.press(within(card('o-2')).getByRole('button', { name: 'Rename Friday dinner' }));
+    const sheet = screen.getByTestId('saved-edit');
+    const field = within(sheet).getByLabelText('Name (optional)');
+    expect(field.props.value).toBe('Friday dinner');
+    expect(field.props.maxLength).toBe(40);
+    expect(within(sheet).getByRole('radio', { name: 'Going out' })).toBeChecked();
+    await fireEvent.changeText(field, '  Brunch  ');
+    await fireEvent.press(within(sheet).getByRole('radio', { name: 'Home' }));
+    await fireEvent.press(within(sheet).getByRole('button', { name: 'Save' }));
+
+    expect(mockedRename).toHaveBeenCalledWith('o-2', { name: 'Brunch', occasion: 'home' });
+    expect(await within(card('o-2')).findByRole('header', { name: 'Brunch' })).toBeOnTheScreen();
+    expect(screen.queryByTestId('saved-edit')).toBeNull();
+    expect(readStoredSaved('user-1')?.[0]).toEqual(expect.objectContaining({ name: 'Brunch', occasion: 'home' }));
+  });
+
+  test('a cleared name goes back to the saved date', async () => {
+    mockedList.mockResolvedValue([NAMED, OLDER]);
+    await openSaved();
+
+    await fireEvent.press(within(card('o-2')).getByRole('button', { name: 'Rename Friday dinner' }));
+    await fireEvent.changeText(within(screen.getByTestId('saved-edit')).getByLabelText('Name (optional)'), '   ');
+    await fireEvent.press(within(screen.getByTestId('saved-edit')).getByRole('button', { name: 'Save' }));
+
+    expect(mockedRename).toHaveBeenCalledWith('o-2', { name: null, occasion: 'going_out' });
+    expect(await within(card('o-2')).findByRole('header', { name: 'Saved November 20' })).toBeOnTheScreen();
+  });
+
+  test('a failed rename says why and keeps the sheet open', async () => {
+    mockedRename.mockResolvedValue({ ok: false, error: 'network' });
+    await openSaved();
+
+    await fireEvent.press(within(card('o-2')).getByRole('button', { name: 'Rename Saved November 20' }));
+    await fireEvent.press(within(screen.getByTestId('saved-edit')).getByRole('button', { name: 'Save' }));
+
+    expect(await within(screen.getByTestId('saved-edit')).findByText("Couldn't save. Check your internet and try again.")).toBeOnTheScreen();
+    expect(within(card('o-2')).getByRole('header', { name: 'Saved November 20' })).toBeOnTheScreen();
+  });
+
+  test('the occasion chips list the occasions there are, and filter by one', async () => {
+    mockedList.mockResolvedValue([NAMED, OLDER, OFFICE]);
+    await openSaved();
+
+    const filter = screen.getByTestId('saved-filter');
+    expect(filter.props.accessibilityLabel).toBe('Filter by occasion');
+    expect(within(filter).getAllByRole('radio').map((chip) => chip.props.accessibilityLabel as string)).toEqual(['Office', 'Going out']);
+    await fireEvent.press(within(filter).getByRole('radio', { name: 'Office' }));
+    expect(screen.getAllByTestId(/^saved-outfit-/).map((c) => c.props.testID as string)).toEqual(['saved-outfit-o-3']);
+
+    await fireEvent.press(within(filter).getByRole('radio', { name: 'Office' }));
+    expect(screen.getAllByTestId(/^saved-outfit-/)).toHaveLength(3);
+  });
+
+  test('no chips while no saved outfit has an occasion', async () => {
+    await openSaved();
+    expect(screen.queryByTestId('saved-filter')).toBeNull();
+  });
+
+  test('a full read says only the newest are shown', async () => {
+    mockedList.mockResolvedValue(Array.from({ length: 200 }, (_, index) => ({ ...OLDER, id: index === 0 ? 'o-2' : `o-x${String(index)}` })));
+    await openSaved();
+    expect(screen.getByText('Showing your newest 200 saved outfits.')).toBeOnTheScreen();
+  });
+
+  test('Edit in Build, Rate and "I\'ll wear it" carry the saved occasion', async () => {
+    mockedList.mockResolvedValue([NAMED, OLDER]);
+    await openSaved();
+
+    await fireEvent.press(within(card('o-2')).getByRole('button', { name: 'Edit in Build' }));
+    expect(router.navigate).toHaveBeenCalledWith({
+      pathname: '/build',
+      params: { ids: NAMED.garmentIds.join(','), occasion: 'going_out', saved: 'o-2', link: expect.any(String) as unknown },
+    });
+    await fireEvent.press(within(card('o-2')).getByRole('button', { name: 'Rate' }));
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/rate', params: { ids: NAMED.garmentIds.join(','), occasion: 'going_out' } });
+    await fireEvent.press(within(card('o-2')).getByRole('button', { name: "I'll wear it" }));
+    expect(mockedLogWear).toHaveBeenCalledWith(expect.objectContaining({ occasion: 'going_out' }));
+  });
 });

@@ -808,7 +808,7 @@ describe('the history: last worn, times worn, diary days and outfits', () => {
   test('shows when it was last worn, this month and all time, its diary days and the outfits it is in', async () => {
     mockCloset.garments = [jeans(worn)];
     mockedSummary.mockResolvedValue({ days: ['2026-12-07', '2026-12-03'], thisMonth: 14 });
-    mockedSaved.mockResolvedValue([{ id: 'o-1', savedAt: '2026-12-03T15:00:00Z', score: null, garmentIds: ['g-1', 'g-2'] }]);
+    mockedSaved.mockResolvedValue([{ id: 'o-1', savedAt: '2026-12-03T15:00:00Z', score: null, garmentIds: ['g-1', 'g-2'], name: null, occasion: null }]);
     kvSet(plansKey('user-1'), JSON.stringify([{ id: 'p-1', day: '2026-12-11', garmentIds: ['g-1', 'g-3'], occasion: null }]));
     await renderDetail();
 
@@ -832,7 +832,7 @@ describe('the history: last worn, times worn, diary days and outfits', () => {
   test('a diary day opens the Diary on it; a planned day the planner; a saved outfit the Saved list', async () => {
     mockCloset.garments = [jeans(worn)];
     mockedSummary.mockResolvedValue({ days: ['2026-12-07'], thisMonth: 1 });
-    mockedSaved.mockResolvedValue([{ id: 'o-1', savedAt: '2026-12-03T15:00:00Z', score: null, garmentIds: ['g-1', 'g-2'] }]);
+    mockedSaved.mockResolvedValue([{ id: 'o-1', savedAt: '2026-12-03T15:00:00Z', score: null, garmentIds: ['g-1', 'g-2'], name: null, occasion: null }]);
     kvSet(plansKey('user-1'), JSON.stringify([{ id: 'p-1', day: '2026-12-11', garmentIds: ['g-1', 'g-3'], occasion: null }]));
     await renderDetail();
 

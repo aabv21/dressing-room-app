@@ -4,7 +4,7 @@ import { garmentOutfits, lastWornParts, OUTFITS_SHOWN } from '../garmentOutfits'
 
 const G = 'g-1';
 const plan = (day: string, garmentIds: string[] = [G, 'g-2']): PlannedOutfit => ({ id: `p-${day}`, day, garmentIds, occasion: null });
-const saved = (id: string, savedAt: string, garmentIds: string[] = [G, 'g-3']): SavedOutfit => ({ id, savedAt, score: null, garmentIds });
+const saved = (id: string, savedAt: string, garmentIds: string[] = [G, 'g-3']): SavedOutfit => ({ id, savedAt, score: null, garmentIds, name: null, occasion: null });
 
 describe('lastWornParts', () => {
   test.each([

@@ -87,6 +87,11 @@ const USER_VOICE: ReadonlySet<string> = new Set([
   'buyCheck.entry',
   'buyCheck.title',
   'buyCheck.add',
+  // The stylist's example questions are the user's own, sent as their message.
+  'stylist.example.1',
+  'stylist.example.2',
+  'stylist.example.3',
+  'stylist.example.4',
 ]);
 
 test('the app speaks in the second person, never as I or we', () => {

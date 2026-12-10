@@ -2,7 +2,7 @@
 // supabase/functions/trip-plan/__tests__/handler.test.ts
 import type { GarmentCategory } from '../../_shared/catalog.ts';
 import type { SupabaseEnv, WeatherEnv } from '../../_shared/env.ts';
-import { handleTripPlan, TRIP_DAILY_LIMIT, TRIP_TTL_MS, type TripResponse } from '../handler.ts';
+import { handleTripPlan, TRIP_TTL_MS, type TripResponse } from '../handler.ts';
 
 const { jest } = import.meta;
 
@@ -264,8 +264,7 @@ describe('planning', () => {
   test('spends the trip quota on the local day before any Open-Meteo call', async () => {
     const { calls } = await plan(world());
     const quota = calls.find((call) => call.route === 'quota');
-    expect(JSON.parse(quota?.body ?? '{}')).toEqual({ p_user_id: USER_ID, p_kind: 'trip', p_limit: TRIP_DAILY_LIMIT, p_day: TODAY });
-    expect(TRIP_DAILY_LIMIT).toBe(5);
+    expect(JSON.parse(quota?.body ?? '{}')).toEqual({ p_user_id: USER_ID, p_kind: 'trip', p_day: TODAY });
     const order = calls.map((call) => call.route);
     expect(order.indexOf('quota')).toBeLessThan(order.indexOf('geocode'));
   });

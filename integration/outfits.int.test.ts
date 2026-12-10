@@ -381,8 +381,8 @@ test('log_wear from supabase-js bumps wear_count, and the garments select shows 
 test('saved outfits: listed newest first with their score, deleted by their owner only, never a worn one', async () => {
   const first = [closet.whiteTee, closet.navyJeans, closet.whiteSneakers];
   const second = [closet.grayShirt, closet.blackPants, closet.blackLoafers];
-  expect(await saveOutfit(first, null, userA.client)).toEqual({ ok: true });
-  expect(await saveOutfit(second, 84, userA.client)).toEqual({ ok: true });
+  expect(await saveOutfit(first, null, { name: null, occasion: null }, userA.client)).toEqual({ ok: true });
+  expect(await saveOutfit(second, 84, { name: null, occasion: null }, userA.client)).toEqual({ ok: true });
 
   const saved = await listSavedOutfits(userA.client);
   expect(saved.map((outfit) => [[...outfit.garmentIds].sort(), outfit.score])).toEqual([

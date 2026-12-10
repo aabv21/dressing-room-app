@@ -64,7 +64,6 @@ type CachedLucky = OkResponse & { degraded: boolean; weatherFailed: boolean };
 
 type Outcome = 'cached' | 'too_small' | 'ranked' | 'degraded' | 'empty' | 'over_quota' | 'invalid' | 'error';
 
-const LUCKY_DAILY_LIMIT = 10;
 const MAX_RANKED = 30;
 /** Ranked outfits sharing one base (the same pieces but the extra). */
 const MAX_PER_BASE = 2;
@@ -313,7 +312,7 @@ export async function handleLucky(request: Request, deps: LuckyDeps): Promise<Re
       }
     }
 
-    if (!(await consumeQuota(env, fetchFn, userId, 'lucky', LUCKY_DAILY_LIMIT, input.date))) {
+    if (!(await consumeQuota(env, fetchFn, userId, 'lucky', input.date))) {
       return reply('over_quota', 429, { error: 'over_quota' });
     }
 

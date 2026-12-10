@@ -37,7 +37,6 @@ type OkResponse = Extract<TripResponse, { kind: 'ok' }>;
 /** The answer plus the internal `degraded` marker (the forecast failed), stripped before answering. */
 type CachedTrip = OkResponse & { degraded: boolean };
 
-export const TRIP_DAILY_LIMIT = 5;
 /** A trip's answer is reused this long; `prune_expired_caches()` drops `trip_cache` rows after 7 hours. */
 export const TRIP_TTL_MS = 6 * 60 * 60 * 1000;
 const MAX_TRIP_DAYS = 10;
@@ -154,7 +153,7 @@ export async function handleTripPlan(request: Request, deps: TripDeps): Promise<
     const hit = row !== null && cacheFresh(row, now, TRIP_TTL_MS) ? fromCache(row.result, closet) : null;
     if (hit !== null) return reply('cached', 200, hit);
 
-    if (!(await consumeQuota(env, fetchFn, userId, 'trip', TRIP_DAILY_LIMIT, input.date))) {
+    if (!(await consumeQuota(env, fetchFn, userId, 'trip', input.date))) {
       return reply('over_quota', 429, { error: 'over_quota' });
     }
 
