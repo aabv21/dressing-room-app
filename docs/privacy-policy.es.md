@@ -2,7 +2,7 @@
 
 [English](privacy-policy.md)
 
-Última actualización: 12 de diciembre de 2026
+Última actualización: 10 de diciembre de 2026
 
 Dressing Room es una app de clóset digital: fotografías tu ropa y la app te sugiere outfits,
 califica los outfits que armas y lleva la cuenta de lo que usas. Esta página explica qué datos
