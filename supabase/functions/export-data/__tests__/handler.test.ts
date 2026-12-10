@@ -53,13 +53,16 @@ const PUSH: Row[] = [
 const PUSH_PREFERENCES: Row[] = [
   { user_id: USER_ID, platform: 'android', review_ready: true, weekly: false, last_review_push_at: null, updated_at: '2026-11-09T09:00:00Z' },
 ];
-const WEARS: Row[] = [{ id: idOf(201), user_id: USER_ID, outfit_id: idOf(101), worn_on: '2026-11-01', occasion: 'office', score: 82 }];
+const WEARS: Row[] = [
+  { id: idOf(201), user_id: USER_ID, outfit_id: idOf(101), worn_on: '2026-11-01', occasion: 'office', score: 82, photo_updated_at: null },
+  { id: idOf(202), user_id: USER_ID, outfit_id: idOf(101), worn_on: '2026-11-02', occasion: null, score: null, photo_updated_at: '2026-11-02T20:00:00Z' },
+];
 
 const FOREIGN = {
   profile: { user_id: OTHER_ID, clothing_type: 'masculine' },
   garment: { id: idOf(9), user_id: OTHER_ID, category: 'shirt', colors: ['blue'], status: 'available' },
   outfit: { id: idOf(109), user_id: OTHER_ID, saved_at: null, created_at: '2026-11-01T08:00:00Z', items: [{ garment_id: idOf(9) }] },
-  wear: { id: idOf(209), user_id: OTHER_ID, outfit_id: idOf(109), worn_on: '2026-11-01', occasion: null, score: null },
+  wear: { id: idOf(209), user_id: OTHER_ID, outfit_id: idOf(109), worn_on: '2026-11-01', occasion: null, score: null, photo_updated_at: '2026-11-01T20:00:00Z' },
   planned: { id: idOf(309), user_id: OTHER_ID, planned_on: '2026-11-12', garment_ids: [idOf(9), idOf(10)], occasion: null },
   trip: { id: idOf(409), user_id: OTHER_ID, city: 'Porto', start_on: '2026-12-01', end_on: '2026-12-02', occasion: null, result: {} },
   push: { user_id: OTHER_ID, token: 'ExponentPushToken[other]', platform: 'ios', review_ready: true, weekly: true },
@@ -105,7 +108,10 @@ function world(overrides: Partial<Omit<World, 'tables'>> & { tables?: Partial<Ta
       `${USER_ID}/${idOf(1)}/full.webp`,
       `${USER_ID}/${idOf(1)}/thumb.webp`,
       `${USER_ID}/${idOf(2)}/full.webp`,
+      `${USER_ID}/wears/${idOf(202)}/full.webp`,
+      `${USER_ID}/wears/${idOf(202)}/thumb.webp`,
       `${OTHER_ID}/${idOf(9)}/full.webp`,
+      `${OTHER_ID}/wears/${idOf(209)}/full.webp`,
     ]),
     ...rest,
   };
@@ -187,6 +193,7 @@ type Export = {
   savedTrips: Row[];
   pushPreferences: Row[];
   photos: { garmentId: string; full: string | null; thumb: string | null }[];
+  wearPhotos: { wearId: string; full: string | null; thumb: string | null }[];
 };
 
 describe('export-data', () => {
@@ -207,6 +214,7 @@ describe('export-data', () => {
       'profile',
       'pushPreferences',
       'savedTrips',
+      'wearPhotos',
       'wears',
     ]);
     expect(body.exportedAt).toBe('2026-11-09T12:00:00.000Z');
@@ -222,6 +230,25 @@ describe('export-data', () => {
       { garmentId: idOf(1), full: signed(`${USER_ID}/${idOf(1)}/full.webp`), thumb: signed(`${USER_ID}/${idOf(1)}/thumb.webp`) },
       { garmentId: idOf(2), full: signed(`${USER_ID}/${idOf(2)}/full.webp`), thumb: null },
     ]);
+    expect(body.wearPhotos).toEqual([
+      {
+        wearId: idOf(202),
+        full: signed(`${USER_ID}/wears/${idOf(202)}/full.webp`),
+        thumb: signed(`${USER_ID}/wears/${idOf(202)}/thumb.webp`),
+      },
+    ]);
+  });
+
+  test('signs an outfit photo only for a wear that has one, under wears/<wear id>/', async () => {
+    const { fetch: fetchFn, calls } = fakeFetch(world());
+
+    await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW });
+
+    const signedPaths = calls
+      .filter(({ url }) => url.pathname.startsWith('/storage/'))
+      .flatMap(({ body: sent }) => (JSON.parse(sent) as { paths: string[] }).paths);
+    expect(signedPaths).toEqual(expect.arrayContaining([`${USER_ID}/wears/${idOf(202)}/full.webp`, `${USER_ID}/wears/${idOf(202)}/thumb.webp`]));
+    expect(signedPaths.some((path) => path.includes(idOf(201)))).toBe(false);
   });
 
   test('exports the notification preferences without the push token', async () => {
@@ -295,6 +322,7 @@ describe('export-data', () => {
       .filter(({ url }) => url.pathname.startsWith('/storage/'))
       .flatMap(({ body: sent }) => (JSON.parse(sent) as { paths: string[] }).paths);
     expect(signedPaths.some((path) => path.includes(idOf(9)))).toBe(false);
+    expect(signedPaths.some((path) => path.includes(idOf(209)))).toBe(false);
   });
 
   test('pages through more than 1000 rows', async () => {
@@ -345,6 +373,7 @@ describe('export-data', () => {
       savedTrips: [],
       pushPreferences: [],
       photos: [],
+      wearPhotos: [],
     });
     expect(calls.some(({ url }) => url.pathname.startsWith('/storage/'))).toBe(false);
   });

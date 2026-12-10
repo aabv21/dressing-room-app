@@ -41,6 +41,13 @@ export function photoPath(userId: string, garmentId: string, kind: PhotoKind): s
   return `${userId}/${garmentId}/${kind}.webp`;
 }
 
+/** `{uid}/wears/{wearId}/{kind}.webp`, a diary outfit photo; throws when either id isn't a uuid. */
+export function wearPhotoPath(userId: string, wearId: string, kind: PhotoKind): string {
+  assertUuid(userId, 'user id');
+  assertUuid(wearId, 'wear id');
+  return `${userId}/wears/${wearId}/${kind}.webp`;
+}
+
 /** True when a non-2xx Storage answer means the object doesn't exist. */
 async function isNotFound(response: Response): Promise<boolean> {
   if (response.status === 404) return true;

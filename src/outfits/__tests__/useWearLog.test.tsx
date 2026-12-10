@@ -200,7 +200,7 @@ describe('undo', () => {
     });
 
     expect(status).toBe('undone');
-    expect(remove).toHaveBeenCalledWith('wear-1');
+    expect(remove).toHaveBeenCalledWith('user-1', 'wear-1');
     expect(result.current.isLogged(OUTFIT)).toBe(false);
     expect(isWornToday(USER, DAY, OUTFIT)).toBe(false);
     expect(result.current.canUndo(OUTFIT)).toBe(false);
@@ -303,7 +303,7 @@ describe('undo', () => {
     await act(async () => {
       expect(await result.current.undo(OUTFIT)).toBe('failed');
     });
-    expect(remove).toHaveBeenCalledWith('wear-1');
+    expect(remove).toHaveBeenCalledWith('user-1', 'wear-1');
     expect(result.current.canUndo(OUTFIT)).toBe(true);
     expect(result.current.isLogged(OUTFIT)).toBe(true);
 

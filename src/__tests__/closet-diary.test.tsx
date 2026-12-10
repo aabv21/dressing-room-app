@@ -363,7 +363,7 @@ describe('deleting a wear', () => {
     await act(() => {
       confirm?.onPress?.();
     });
-    expect(mockedDeleteWear).toHaveBeenCalledWith('w-28');
+    expect(mockedDeleteWear).toHaveBeenCalledWith('user-1', 'w-28');
     // Still logged until the delete succeeds.
     expect(isWornToday('user-1', '2026-10-28', OFFICE_OUTFIT)).toBe(true);
 
@@ -450,7 +450,7 @@ describe('deleting a wear', () => {
         ?.onPress?.();
       await Promise.resolve();
     });
-    expect(mockedDeleteWear).toHaveBeenCalledWith('w-21-early');
+    expect(mockedDeleteWear).toHaveBeenCalledWith('user-1', 'w-21-early');
     expect(isWornToday('user-1', '2026-10-28', [JEANS, TEE, SNEAKERS])).toBe(true);
     alert.mockRestore();
   });

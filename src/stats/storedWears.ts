@@ -23,6 +23,7 @@ function isWear(value: unknown): value is WearWithItems {
     DAY.test(value.wornOn) &&
     (value.occasion === null || OCCASIONS.some((occasion) => occasion === value.occasion)) &&
     (value.score === null || typeof value.score === 'number') &&
+    (value.photoAt === undefined || value.photoAt === null || typeof value.photoAt === 'string') &&
     Array.isArray(value.garmentIds) &&
     value.garmentIds.every((id) => typeof id === 'string')
   );

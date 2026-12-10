@@ -6,7 +6,7 @@
 import type { SupabaseEnv } from '../_shared/env.ts';
 import { isRecord, UUID } from '../_shared/guards.ts';
 import { callerOf, reply } from '../_shared/http.ts';
-import { PHOTO_KINDS, photoPath, signedUrls } from '../_shared/photoStore.ts';
+import { PHOTO_KINDS, photoPath, signedUrls, wearPhotoPath } from '../_shared/photoStore.ts';
 import { restRows, userHeaders } from '../_shared/userContext.ts';
 
 export type ExportDataDeps = { env: SupabaseEnv; fetch: typeof fetch; now?: () => number };
@@ -14,6 +14,8 @@ export type ExportDataDeps = { env: SupabaseEnv; fetch: typeof fetch; now?: () =
 type Row = Record<string, unknown>;
 
 export type ExportPhoto = { garmentId: string; full: string | null; thumb: string | null };
+
+export type ExportWearPhoto = { wearId: string; full: string | null; thumb: string | null };
 
 export type DataExport = {
   exportedAt: string;
@@ -31,6 +33,8 @@ export type DataExport = {
   /** Each phone's notification choices, without its push token. */
   pushPreferences: Row[];
   photos: ExportPhoto[];
+  /** Each diary outfit photo, by its wear. */
+  wearPhotos: ExportWearPhoto[];
 };
 
 export const SIGNED_URL_TTL_S = 7 * 24 * 60 * 60;
@@ -63,24 +67,35 @@ async function readAll(
   }
 }
 
+const uuidsOf = (rows: readonly Row[]): string[] =>
+  rows.flatMap((row) => (typeof row.id === 'string' && UUID.test(row.id) ? [row.id] : []));
+
+/** One batch of signatures for the garments' photos and the outfit photos of the wears that have one. */
 async function photosOf(
   env: SupabaseEnv,
   fetchFn: typeof fetch,
   userId: string,
   garments: readonly Row[],
-): Promise<ExportPhoto[]> {
-  const ids = garments.flatMap((garment) => (typeof garment.id === 'string' && UUID.test(garment.id) ? [garment.id] : []));
-  const urls = await signedUrls(
-    env,
-    fetchFn,
-    ids.flatMap((id) => PHOTO_KINDS.map((kind) => photoPath(userId, id, kind))),
-    SIGNED_URL_TTL_S,
-  );
-  return ids.flatMap((garmentId) => {
+  wears: readonly Row[],
+): Promise<{ photos: ExportPhoto[]; wearPhotos: ExportWearPhoto[] }> {
+  const garmentIds = uuidsOf(garments);
+  const wearIds = uuidsOf(wears.filter((wear) => typeof wear.photo_updated_at === 'string'));
+  const paths = [
+    ...garmentIds.flatMap((id) => PHOTO_KINDS.map((kind) => photoPath(userId, id, kind))),
+    ...wearIds.flatMap((id) => PHOTO_KINDS.map((kind) => wearPhotoPath(userId, id, kind))),
+  ];
+  const urls = await signedUrls(env, fetchFn, paths, SIGNED_URL_TTL_S);
+  const photos = garmentIds.flatMap((garmentId) => {
     const full = urls.get(photoPath(userId, garmentId, 'full')) ?? null;
     const thumb = urls.get(photoPath(userId, garmentId, 'thumb')) ?? null;
     return full === null && thumb === null ? [] : [{ garmentId, full, thumb }];
   });
+  const wearPhotos = wearIds.flatMap((wearId) => {
+    const full = urls.get(wearPhotoPath(userId, wearId, 'full')) ?? null;
+    const thumb = urls.get(wearPhotoPath(userId, wearId, 'thumb')) ?? null;
+    return full === null && thumb === null ? [] : [{ wearId, full, thumb }];
+  });
+  return { photos, wearPhotos };
 }
 
 export async function handleExportData(request: Request, deps: ExportDataDeps): Promise<Response> {
@@ -102,6 +117,7 @@ export async function handleExportData(request: Request, deps: ExportDataDeps): 
       readAll(env, fetchFn, auth, userId, 'saved_trips', '*', 'created_at,id'),
       readAll(env, fetchFn, auth, userId, 'push_tokens', PUSH_PREFERENCE_COLUMNS, 'updated_at,platform'),
     ]);
+    const { photos, wearPhotos } = await photosOf(env, fetchFn, userId, garments, wears);
     const body: DataExport = {
       exportedAt: new Date(now()).toISOString(),
       profile: profiles[0] ?? null,
@@ -112,7 +128,8 @@ export async function handleExportData(request: Request, deps: ExportDataDeps): 
       plannedOutfits,
       savedTrips,
       pushPreferences,
-      photos: await photosOf(env, fetchFn, userId, garments),
+      photos,
+      wearPhotos,
     };
     return reply('exported', 200, body);
   } catch {

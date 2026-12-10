@@ -202,6 +202,7 @@ describe('exportData', () => {
     savedTrips: [],
     pushPreferences: [],
     photos: [],
+      wearPhotos: [],
   };
 
   test("returns the function's document", async () => {

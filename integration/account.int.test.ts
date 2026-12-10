@@ -3,9 +3,9 @@
 // The account functions end to end on the full local stack, called by signed-in users through the
 // real gateway (JWT check) with supabase-js `functions.invoke`: `apple-token` exchanges a code with
 // the Apple mock (`mockServices.ts` on the host) and stores the refresh token server-side;
-// `export-data` returns the caller's rows and signed photo URLs; `delete-account` removes the
-// caller's photos, revokes the Apple token with the mock and deletes the auth user, whose rows
-// cascade away. A second user is untouched throughout.
+// `export-data` returns the caller's rows and signed garment and outfit photo URLs; `delete-account`
+// removes the caller's photos (an outfit photo two folders down too), revokes the Apple token with
+// the mock and deletes the auth user, whose rows cascade away. A second user is untouched throughout.
 //
 // Needs the Edge Runtime: `pnpm db:start` (or `db:start:ci`, which keeps it) and `pnpm env:local`.
 // Those start scripts generate the local Apple test key the functions sign with; this suite reads
@@ -23,6 +23,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { signInWithEmail } from '../src/auth/emailAuth';
 import { garmentPhotoPath, uploadGarmentPhotoBytes } from '../src/closet/garmentRepository';
 import type { Database } from '../src/lib/database.types';
+import { attachWearPhotoBytes, wearPhotoPath } from '../src/stats/wearsRepository';
 import { LOCAL_APPLE_KEY_PATH } from '../scripts/db-start.ts';
 import { anonClient, createUser, deleteUser, loadIntegrationEnv, serviceClient, uniqueEmail } from './helpers';
 import { mockAppleRefreshToken, mockAppleSubject, type MockServices, startMockServices } from './mockServices';
@@ -31,7 +32,7 @@ loadIntegrationEnv();
 
 type Client = SupabaseClient<Database>;
 type GarmentUpdate = Database['public']['Tables']['garments']['Update'];
-type SignedInUser = { id: string; client: Client; garmentIds: string[] };
+type SignedInUser = { id: string; client: Client; garmentIds: string[]; wearId: string };
 
 const PASSWORD = 'Password123!';
 const FUNCTION_TIMEOUT_MS = 60_000;
@@ -136,17 +137,30 @@ async function userWithCloset(label: string): Promise<SignedInUser> {
   expect(await signInWithEmail(email, PASSWORD, client)).toEqual({ ok: true });
   const user = { id, client };
   const garmentIds = [
-    await addGarment(user, { category: 't_shirt', colors: ['white'], formality: 2, warmth: 1, fit: 'regular', price: 19.99, currency: 'USD' }),
+    await addGarment(user, {
+      category: 't_shirt',
+      colors: ['white'],
+      formality: 2,
+      warmth: 1,
+      fit: 'regular',
+      price: 19.99,
+      currency: 'USD',
+      brand: 'Zara',
+      size: 'M',
+      notes: 'A gift',
+    }),
     await addGarment(user, { category: 'jeans', colors: ['navy'], formality: 2, warmth: 2, fit: 'regular' }),
   ];
+  const wearId = randomUUID();
   const wear = await client.rpc('log_wear', {
-    p_wear_id: randomUUID(),
+    p_wear_id: wearId,
     p_garment_ids: garmentIds,
     p_worn_on: new Date().toISOString().slice(0, 10),
     p_occasion: 'office',
     p_score: 80,
   });
   expect(wear.error).toBeNull();
+  expect((await attachWearPhotoBytes(id, wearId, { full: PHOTO, thumb: PHOTO }, client)).ok).toBe(true);
   const dismissed = await client.from('dismissed_outfits').insert({ outfit_key: [...garmentIds].sort().join(',') });
   expect(dismissed.error).toBeNull();
   const planned = await client.rpc('plan_outfit', { p_planned_on: new Date().toISOString().slice(0, 10), p_garment_ids: garmentIds });
@@ -155,25 +169,27 @@ async function userWithCloset(label: string): Promise<SignedInUser> {
     .from('saved_trips')
     .insert({ city: 'Lisbon', start_on: '2026-12-01', end_on: '2026-12-03', result: { kind: 'ok', days: [], packing: [] } });
   expect(trip.error).toBeNull();
-  return { ...user, garmentIds };
+  return { ...user, garmentIds, wearId };
 }
 
-/** Every object path under `userId/` (one level of garment folders), read with the service role. */
-async function objectsOf(userId: string): Promise<string[]> {
-  const storage = serviceClient().storage.from('garments');
-  const { data: folders, error } = await storage.list(userId, { limit: 1000 });
+/** Every object path under `prefix` (a folder has a null id), read with the service role. */
+async function objectsOf(prefix: string): Promise<string[]> {
+  const { data: entries, error } = await serviceClient().storage.from('garments').list(prefix, { limit: 1000 });
   expect(error).toBeNull();
   const paths: string[] = [];
-  for (const folder of folders ?? []) {
-    const { data: files, error: filesError } = await storage.list(`${userId}/${folder.name}`, { limit: 1000 });
-    expect(filesError).toBeNull();
-    paths.push(...(files ?? []).map((file) => `${userId}/${folder.name}/${file.name}`));
+  for (const entry of entries ?? []) {
+    const path = `${prefix}/${entry.name}`;
+    paths.push(...(entry.id === null ? await objectsOf(path) : [path]));
   }
   return paths.sort();
 }
 
 const photoPathsOf = (user: SignedInUser): string[] =>
-  user.garmentIds.flatMap((id) => [garmentPhotoPath(user.id, id, 'full'), garmentPhotoPath(user.id, id, 'thumb')]).sort();
+  [
+    ...user.garmentIds.flatMap((id) => [garmentPhotoPath(user.id, id, 'full'), garmentPhotoPath(user.id, id, 'thumb')]),
+    wearPhotoPath(user.id, user.wearId, 'full'),
+    wearPhotoPath(user.id, user.wearId, 'thumb'),
+  ].sort();
 
 type UserTable =
   | 'profiles'
@@ -268,20 +284,21 @@ test('apple-token stores nothing for a code whose Apple user isn’t the caller�
   expect(revokes.map((form) => form.get('token'))).toEqual([mockAppleRefreshToken(code)]);
 }, FUNCTION_TIMEOUT_MS);
 
-test('export-data holds the caller’s profile, garments (with their prices), outfits with items, wears, dismissed outfits, plans, saved trips and photo URLs, and nothing of B', async () => {
+test('export-data holds the caller’s profile, garments (with their prices and own words), outfits with items, wears, dismissed outfits, plans, saved trips and photo URLs, and nothing of B', async () => {
   const { status, body } = await invoke(userA.client, 'export-data', {});
 
   expect(status).toBe(200);
   const data = body as {
     exportedAt: string;
     profile: { user_id: string } | null;
-    garments: { id: string; user_id: string; price: number | null; currency: string | null }[];
+    garments: { id: string; user_id: string; price: number | null; currency: string | null; brand: string | null; size: string | null; notes: string | null }[];
     outfits: { id: string; user_id: string; items: { garment_id: string }[] }[];
-    wears: { outfit_id: string; user_id: string; occasion: string | null; score: number | null }[];
+    wears: { id: string; outfit_id: string; user_id: string; occasion: string | null; score: number | null; photo_updated_at: string | null }[];
     dismissedOutfits: { user_id: string; outfit_key: string }[];
     plannedOutfits: { user_id: string; garment_ids: string[] }[];
     savedTrips: { user_id: string; city: string }[];
     photos: { garmentId: string; full: string | null; thumb: string | null }[];
+    wearPhotos: { wearId: string; full: string | null; thumb: string | null }[];
   };
   expect(Number.isNaN(Date.parse(data.exportedAt))).toBe(false);
   expect(data.profile?.user_id).toBe(userA.id);
@@ -292,10 +309,17 @@ test('export-data holds the caller’s profile, garments (with their prices), ou
       { price: null, currency: null },
     ]),
   );
+  expect(data.garments.map(({ brand, size, notes }) => ({ brand, size, notes }))).toEqual(
+    expect.arrayContaining([
+      { brand: 'Zara', size: 'M', notes: 'A gift' },
+      { brand: null, size: null, notes: null },
+    ]),
+  );
   expect(data.outfits).toHaveLength(1);
   expect(data.outfits[0]?.items.map((item) => item.garment_id).sort()).toEqual([...userA.garmentIds].sort());
   expect(data.wears).toHaveLength(1);
-  expect(data.wears[0]).toMatchObject({ outfit_id: data.outfits[0]?.id, user_id: userA.id, occasion: 'office', score: 80 });
+  expect(data.wears[0]).toMatchObject({ id: userA.wearId, outfit_id: data.outfits[0]?.id, user_id: userA.id, occasion: 'office', score: 80 });
+  expect(data.wears[0]?.photo_updated_at).toEqual(expect.any(String));
   expect(data.dismissedOutfits).toEqual([
     expect.objectContaining({ user_id: userA.id, outfit_key: [...userA.garmentIds].sort().join(',') }),
   ]);
@@ -312,6 +336,12 @@ test('export-data holds the caller’s profile, garments (with their prices), ou
       expect((await response.arrayBuffer()).byteLength).toBe(PHOTO.byteLength);
     }
   }
+  expect(data.wearPhotos.map((photo) => photo.wearId)).toEqual([userA.wearId]);
+  for (const url of [data.wearPhotos[0]?.full, data.wearPhotos[0]?.thumb]) {
+    expect(url).toContain(`/storage/v1/object/sign/garments/${userA.id}/wears/${userA.wearId}/`);
+    const response = await fetch((url ?? '').replace(EDGE_SUPABASE_URL, process.env.EXPO_PUBLIC_SUPABASE_URL ?? ''));
+    expect(response.status).toBe(200);
+  }
 
   const text = JSON.stringify(body);
   expect(text).not.toContain(userB.id);
@@ -319,7 +349,7 @@ test('export-data holds the caller’s profile, garments (with their prices), ou
 }, FUNCTION_TIMEOUT_MS);
 
 // Uses A's Apple token row from the first test.
-test('delete-account removes A’s photos, revokes the Apple token, deletes the user and every row cascades', async () => {
+test('delete-account removes A’s garment and outfit photos, revokes the Apple token, deletes the user and every row cascades', async () => {
   expect(await objectsOf(userA.id)).toEqual(photoPathsOf(userA));
   const refreshToken = (await serviceClient().from('apple_tokens').select('refresh_token').eq('user_id', userA.id).single()).data
     ?.refresh_token;

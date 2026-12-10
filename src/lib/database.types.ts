@@ -109,14 +109,14 @@ export type Database = {
                   ]
                 },"garments": {
                   Row: {
-                    "category": Database["public"]['Enums']["garment_category"] | null,"colors": (Database["public"]['Enums']["garment_color"])[],"count_from": string,"created_at": string,"currency": string | null,"extraction_status": Database["public"]['Enums']["extraction_status"],"fit": Database["public"]['Enums']["garment_fit"] | null,"formality": number | null,"id": string,"last_worn_at": string | null,"laundry_wear_id": string | null,"material": Database["public"]['Enums']["garment_material"] | null,"occasions": (Database["public"]['Enums']["occasion"])[],"pattern": Database["public"]['Enums']["garment_pattern"] | null,"photo_version": number,"pinned_on": string | null,"price": number | null,"reviewed_at": string | null,"seasons": (Database["public"]['Enums']["season"])[],"status": Database["public"]['Enums']["garment_status"],"suggest": boolean,"uncertain_fields": (Database["public"]['Enums']["garment_field"])[],"updated_at": string,"user_id": string,"warmth": number | null,"washed_at": string | null,"wear_count": number,"wears_since_wash": number
+                    "brand": string | null,"category": Database["public"]['Enums']["garment_category"] | null,"colors": (Database["public"]['Enums']["garment_color"])[],"count_from": string,"created_at": string,"currency": string | null,"extraction_status": Database["public"]['Enums']["extraction_status"],"fit": Database["public"]['Enums']["garment_fit"] | null,"formality": number | null,"id": string,"last_worn_at": string | null,"laundry_wear_id": string | null,"material": Database["public"]['Enums']["garment_material"] | null,"notes": string | null,"occasions": (Database["public"]['Enums']["occasion"])[],"pattern": Database["public"]['Enums']["garment_pattern"] | null,"photo_version": number,"pinned_on": string | null,"price": number | null,"reviewed_at": string | null,"seasons": (Database["public"]['Enums']["season"])[],"size": string | null,"status": Database["public"]['Enums']["garment_status"],"suggest": boolean,"uncertain_fields": (Database["public"]['Enums']["garment_field"])[],"updated_at": string,"user_id": string,"warmth": number | null,"washed_at": string | null,"wear_count": number,"wears_since_wash": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "category"?: Database["public"]['Enums']["garment_category"] | null,"colors"?: (Database["public"]['Enums']["garment_color"])[],"count_from"?: string,"created_at"?: string,"currency"?: string | null,"extraction_status"?: Database["public"]['Enums']["extraction_status"],"fit"?: Database["public"]['Enums']["garment_fit"] | null,"formality"?: number | null,"id": string,"last_worn_at"?: string | null,"laundry_wear_id"?: string | null,"material"?: Database["public"]['Enums']["garment_material"] | null,"occasions"?: (Database["public"]['Enums']["occasion"])[],"pattern"?: Database["public"]['Enums']["garment_pattern"] | null,"photo_version"?: number,"pinned_on"?: string | null,"price"?: number | null,"reviewed_at"?: string | null,"seasons"?: (Database["public"]['Enums']["season"])[],"status"?: Database["public"]['Enums']["garment_status"],"suggest"?: boolean,"uncertain_fields"?: (Database["public"]['Enums']["garment_field"])[],"updated_at"?: string,"user_id"?: string,"warmth"?: number | null,"washed_at"?: string | null,"wear_count"?: number,"wears_since_wash"?: number
+                    "brand"?: string | null,"category"?: Database["public"]['Enums']["garment_category"] | null,"colors"?: (Database["public"]['Enums']["garment_color"])[],"count_from"?: string,"created_at"?: string,"currency"?: string | null,"extraction_status"?: Database["public"]['Enums']["extraction_status"],"fit"?: Database["public"]['Enums']["garment_fit"] | null,"formality"?: number | null,"id": string,"last_worn_at"?: string | null,"laundry_wear_id"?: string | null,"material"?: Database["public"]['Enums']["garment_material"] | null,"notes"?: string | null,"occasions"?: (Database["public"]['Enums']["occasion"])[],"pattern"?: Database["public"]['Enums']["garment_pattern"] | null,"photo_version"?: number,"pinned_on"?: string | null,"price"?: number | null,"reviewed_at"?: string | null,"seasons"?: (Database["public"]['Enums']["season"])[],"size"?: string | null,"status"?: Database["public"]['Enums']["garment_status"],"suggest"?: boolean,"uncertain_fields"?: (Database["public"]['Enums']["garment_field"])[],"updated_at"?: string,"user_id"?: string,"warmth"?: number | null,"washed_at"?: string | null,"wear_count"?: number,"wears_since_wash"?: number
                   }
                   Update: {
-                    "category"?: Database["public"]['Enums']["garment_category"] | null,"colors"?: (Database["public"]['Enums']["garment_color"])[],"count_from"?: string,"created_at"?: string,"currency"?: string | null,"extraction_status"?: Database["public"]['Enums']["extraction_status"],"fit"?: Database["public"]['Enums']["garment_fit"] | null,"formality"?: number | null,"id"?: string,"last_worn_at"?: string | null,"laundry_wear_id"?: string | null,"material"?: Database["public"]['Enums']["garment_material"] | null,"occasions"?: (Database["public"]['Enums']["occasion"])[],"pattern"?: Database["public"]['Enums']["garment_pattern"] | null,"photo_version"?: number,"pinned_on"?: string | null,"price"?: number | null,"reviewed_at"?: string | null,"seasons"?: (Database["public"]['Enums']["season"])[],"status"?: Database["public"]['Enums']["garment_status"],"suggest"?: boolean,"uncertain_fields"?: (Database["public"]['Enums']["garment_field"])[],"updated_at"?: string,"user_id"?: string,"warmth"?: number | null,"washed_at"?: string | null,"wear_count"?: number,"wears_since_wash"?: number
+                    "brand"?: string | null,"category"?: Database["public"]['Enums']["garment_category"] | null,"colors"?: (Database["public"]['Enums']["garment_color"])[],"count_from"?: string,"created_at"?: string,"currency"?: string | null,"extraction_status"?: Database["public"]['Enums']["extraction_status"],"fit"?: Database["public"]['Enums']["garment_fit"] | null,"formality"?: number | null,"id"?: string,"last_worn_at"?: string | null,"laundry_wear_id"?: string | null,"material"?: Database["public"]['Enums']["garment_material"] | null,"notes"?: string | null,"occasions"?: (Database["public"]['Enums']["occasion"])[],"pattern"?: Database["public"]['Enums']["garment_pattern"] | null,"photo_version"?: number,"pinned_on"?: string | null,"price"?: number | null,"reviewed_at"?: string | null,"seasons"?: (Database["public"]['Enums']["season"])[],"size"?: string | null,"status"?: Database["public"]['Enums']["garment_status"],"suggest"?: boolean,"uncertain_fields"?: (Database["public"]['Enums']["garment_field"])[],"updated_at"?: string,"user_id"?: string,"warmth"?: number | null,"washed_at"?: string | null,"wear_count"?: number,"wears_since_wash"?: number
                   }
                   Relationships: [
                     
@@ -303,14 +303,14 @@ isOneToOne: false
                   ]
                 },"wears": {
                   Row: {
-                    "created_at": string,"id": string,"occasion": Database["public"]['Enums']["occasion"] | null,"outfit_id": string,"score": number | null,"user_id": string,"worn_on": string
+                    "created_at": string,"id": string,"occasion": Database["public"]['Enums']["occasion"] | null,"outfit_id": string,"photo_updated_at": string | null,"score": number | null,"user_id": string,"worn_on": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"occasion"?: Database["public"]['Enums']["occasion"] | null,"outfit_id": string,"score"?: number | null,"user_id"?: string,"worn_on": string
+                    "created_at"?: string,"id"?: string,"occasion"?: Database["public"]['Enums']["occasion"] | null,"outfit_id": string,"photo_updated_at"?: string | null,"score"?: number | null,"user_id"?: string,"worn_on": string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"occasion"?: Database["public"]['Enums']["occasion"] | null,"outfit_id"?: string,"score"?: number | null,"user_id"?: string,"worn_on"?: string
+                    "created_at"?: string,"id"?: string,"occasion"?: Database["public"]['Enums']["occasion"] | null,"outfit_id"?: string,"photo_updated_at"?: string | null,"score"?: number | null,"user_id"?: string,"worn_on"?: string
                   }
                   Relationships: [
                     {
@@ -360,6 +360,9 @@ isOneToOne: false
 "keep_alive":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
+"laundry_day":
+{ Args: { "p_at": string }; Returns: string
+                           },
 "log_wear":
 { Args: { "p_garment_ids": (string)[],"p_occasion"?: Database["public"]['Enums']["occasion"],"p_score"?: number,"p_wear_id": string,"p_worn_on": string }; Returns: string
                            },
@@ -392,6 +395,9 @@ isOneToOne: false
                            },
 "start_push_claim":
 { Args: { "p_code_hash": string,"p_nonce_hash": string,"p_token": string,"p_user_id": string }; Returns: boolean
+                           },
+"update_saved_outfit":
+{ Args: { "p_garment_ids": (string)[],"p_outfit_id": string,"p_score"?: number }; Returns: string
                            },
 "wears_before_wash":
 { Args: { "p_category": Database["public"]['Enums']["garment_category"],"p_user_id": string }; Returns: number

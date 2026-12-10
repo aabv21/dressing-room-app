@@ -221,6 +221,19 @@ describe('delete-account', () => {
     expect(state.users.has(OTHER_ID)).toBe(true);
   });
 
+  test('removes the diary outfit photos too, two folders down under {uid}/wears/', async () => {
+    const wearId = '7c6b5a49-3827-4615-8a4b-3c2d1e0f9a8b';
+    const outfit = [`${USER_ID}/wears/${wearId}/full.webp`, `${USER_ID}/wears/${wearId}/thumb.webp`];
+    const state = world({ objects: new Set([...photoPaths(USER_ID, 2), ...outfit, ...photoPaths(OTHER_ID, 2)]) });
+    const { fetch: fetchFn, steps } = fakeFetch(state);
+
+    const response = await handleDeleteAccount(request(), { env: ENV, apple, fetch: fetchFn, now: () => NOW });
+
+    expect(response.status).toBe(200);
+    expect(removed(steps).sort()).toEqual([...photoPaths(USER_ID, 2), ...outfit].sort());
+    expect([...state.objects].sort()).toEqual(photoPaths(OTHER_ID, 2).sort());
+  });
+
   test('lists every page and removes in chunks of 1000 when there are more than 1000 objects', async () => {
     // 1001 garment folders → two pages of the user folder and the empty one that ends it, and 2002
     // objects → three remove calls.

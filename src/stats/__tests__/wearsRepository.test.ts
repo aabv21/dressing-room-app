@@ -2,16 +2,37 @@ jest.mock('../../lib/supabase', () => ({
   supabase: { auth: {} },
 }));
 
-import { deleteWear, listWears, WEARS_MAX_PAGES, WEARS_PAGE_SIZE } from '../wearsRepository';
+jest.mock('expo-file-system', () => ({
+  File: jest.fn(function File(this: { uri: string; bytes: () => Promise<Uint8Array> }, uri: string) {
+    this.uri = uri;
+    this.bytes = () => Promise.resolve(new Uint8Array(uri.includes('thumb') ? [7] : [1, 2, 3]));
+  }),
+}));
+
+import {
+  attachWearPhoto,
+  deleteWear,
+  listWears,
+  removeWearPhoto,
+  wearPhotoPath,
+  WEARS_MAX_PAGES,
+  WEARS_PAGE_SIZE,
+} from '../wearsRepository';
 
 type Client = NonNullable<Parameters<typeof listWears>[2]>;
 
-function fakeClient(rows: { data: unknown; error: unknown; status?: number } = { data: [], error: null, status: 200 }) {
-  const settled = () => Promise.resolve({ status: 200, ...rows });
+function fakeClient(
+  rows: { data: unknown; error: unknown; status?: number } = { data: [], error: null, status: 200 },
+  storage: { remove?: { data: unknown; error: unknown }; upload?: { data: unknown; error: unknown } } = {},
+) {
+  const settled = () => {
+    calls.push('db.settled');
+    return Promise.resolve({ status: 200, ...rows });
+  };
   const builder: Record<string, jest.Mock> = Object.assign(
     { then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => settled().then(resolve, reject) },
     Object.fromEntries(
-      ['select', 'gte', 'lte', 'order', 'range', 'eq', 'delete'].map((method) => [
+      ['select', 'gte', 'lte', 'order', 'range', 'eq', 'delete', 'update'].map((method) => [
         method,
         jest.fn(() => {
           calls.push(`db.${method}`);
@@ -21,7 +42,16 @@ function fakeClient(rows: { data: unknown; error: unknown; status?: number } = {
     ),
   );
   const from = jest.fn(() => builder);
-  return { client: { from } as unknown as Client, from, builder };
+  const remove = jest.fn(() => {
+    calls.push('storage.remove');
+    return Promise.resolve(storage.remove ?? { data: [], error: null });
+  });
+  const upload = jest.fn((path: string) => {
+    calls.push(`storage.upload ${path}`);
+    return Promise.resolve(storage.upload ?? { data: { path }, error: null });
+  });
+  const storageFrom = jest.fn(() => ({ remove, upload }));
+  return { client: { from, storage: { from: storageFrom } } as unknown as Client, from, builder, remove, upload, storageFrom };
 }
 
 const calls: string[] = [];
@@ -39,6 +69,7 @@ describe('listWears', () => {
           worn_on: '2026-11-09',
           occasion: 'office',
           score: 82,
+          photo_updated_at: '2026-11-09T20:00:00+00:00',
           outfits: { outfit_items: [{ garment_id: 'g-1' }, { garment_id: 'g-2' }] },
         },
         {
@@ -46,6 +77,7 @@ describe('listWears', () => {
           worn_on: '2026-11-01',
           occasion: null,
           score: null,
+          photo_updated_at: null,
           outfits: { outfit_items: [{ garment_id: 'g-3' }] },
         },
       ],
@@ -56,7 +88,7 @@ describe('listWears', () => {
 
     expect(from).toHaveBeenCalledWith('wears');
     expect(builder['select']).toHaveBeenCalledWith(
-      'id, worn_on, occasion, score, outfit_id, outfits(outfit_items(garment_id))',
+      'id, worn_on, occasion, score, photo_updated_at, outfit_id, outfits(outfit_items(garment_id))',
     );
     expect(builder['gte']).toHaveBeenCalledWith('worn_on', '2026-11-01');
     expect(builder['lte']).toHaveBeenCalledWith('worn_on', '2026-11-09');
@@ -66,20 +98,27 @@ describe('listWears', () => {
     expect(builder['order']).toHaveBeenNthCalledWith(3, 'id', { ascending: false });
     expect(builder['range']).toHaveBeenCalledWith(0, WEARS_PAGE_SIZE - 1);
     expect(result).toEqual([
-      { id: 'w-2', wornOn: '2026-11-09', occasion: 'office', score: 82, garmentIds: ['g-1', 'g-2'] },
-      { id: 'w-1', wornOn: '2026-11-01', occasion: null, score: null, garmentIds: ['g-3'] },
+      {
+        id: 'w-2',
+        wornOn: '2026-11-09',
+        occasion: 'office',
+        score: 82,
+        photoAt: '2026-11-09T20:00:00+00:00',
+        garmentIds: ['g-1', 'g-2'],
+      },
+      { id: 'w-1', wornOn: '2026-11-01', occasion: null, score: null, photoAt: null, garmentIds: ['g-3'] },
     ]);
   });
 
   test('a wear whose outfit join is missing gets an empty garment list', async () => {
     const { client } = fakeClient({
-      data: [{ id: 'w-1', worn_on: '2026-11-01', occasion: null, score: null, outfits: null }],
+      data: [{ id: 'w-1', worn_on: '2026-11-01', occasion: null, score: null, photo_updated_at: null, outfits: null }],
       error: null,
     });
 
     const result = await listWears('2026-11-01', '2026-11-01', client);
 
-    expect(result).toEqual([{ id: 'w-1', wornOn: '2026-11-01', occasion: null, score: null, garmentIds: [] }]);
+    expect(result).toEqual([{ id: 'w-1', wornOn: '2026-11-01', occasion: null, score: null, photoAt: null, garmentIds: [] }]);
   });
 
   test('throws on error', async () => {
@@ -194,26 +233,101 @@ describe('listWears paging', () => {
   });
 });
 
-describe('deleteWear', () => {
-  test('deletes the wear row by id', async () => {
-    const { client, builder } = fakeClient({ data: [{ id: 'w-1' }], error: null });
+const PHOTOS = ['user-1/wears/w-1/full.webp', 'user-1/wears/w-1/thumb.webp'];
 
-    expect(await deleteWear('w-1', client)).toEqual({ ok: true });
+test('a wear photo lives in the user folder, under wears/<wear id>/', () => {
+  expect(wearPhotoPath('user-1', 'w-1', 'full')).toBe('user-1/wears/w-1/full.webp');
+  expect(wearPhotoPath('user-1', 'w-1', 'thumb')).toBe('user-1/wears/w-1/thumb.webp');
+});
+
+describe('deleteWear', () => {
+  test('removes the photo pair from the bucket first, then the wear row by id', async () => {
+    const { client, builder, remove, storageFrom } = fakeClient({ data: [{ id: 'w-1' }], error: null });
+
+    expect(await deleteWear('user-1', 'w-1', client)).toEqual({ ok: true });
+    expect(storageFrom).toHaveBeenCalledWith('garments');
+    expect(remove).toHaveBeenCalledWith(PHOTOS);
     expect(builder['delete']).toHaveBeenCalled();
     expect(builder['eq']).toHaveBeenCalledWith('id', 'w-1');
+    expect(calls.indexOf('storage.remove')).toBeLessThan(calls.indexOf('db.delete'));
+  });
+
+  test('a photo remove that never got an answer stops before the row (network)', async () => {
+    const { client, builder } = fakeClient({ data: [{ id: 'w-1' }], error: null }, { remove: { data: null, error: { message: 'offline' } } });
+
+    expect(await deleteWear('user-1', 'w-1', client)).toEqual({ ok: false, error: 'network' });
+    expect(builder['delete']).not.toHaveBeenCalled();
   });
 
   test('a delete that reaches no row is an error', async () => {
     const { client } = fakeClient({ data: [], error: null });
 
-    expect(await deleteWear('w-1', client)).toEqual({ ok: false, error: 'unknown' });
+    expect(await deleteWear('user-1', 'w-1', client)).toEqual({ ok: false, error: 'unknown' });
   });
 
   test('a rejected value maps to invalid, a fetch failure to network', async () => {
     const invalid = fakeClient({ data: null, error: { code: '23514', message: 'check' }, status: 400 });
-    expect(await deleteWear('w-1', invalid.client)).toEqual({ ok: false, error: 'invalid' });
+    expect(await deleteWear('user-1', 'w-1', invalid.client)).toEqual({ ok: false, error: 'invalid' });
 
     const offline = fakeClient({ data: null, error: { code: '', message: 'offline' }, status: 0 });
-    expect(await deleteWear('w-1', offline.client)).toEqual({ ok: false, error: 'network' });
+    expect(await deleteWear('user-1', 'w-1', offline.client)).toEqual({ ok: false, error: 'network' });
+  });
+});
+
+describe('attachWearPhoto', () => {
+  const files = { fullUri: 'file:///uploads/full.webp', thumbUri: 'file:///uploads/thumb.webp' };
+
+  test('uploads both sizes (replacing any), then stamps the wear and answers the stored time', async () => {
+    const { client, builder, upload } = fakeClient({ data: [{ photo_updated_at: '2026-11-09T20:00:00+00:00' }], error: null });
+
+    expect(await attachWearPhoto('user-1', 'w-1', files, client)).toEqual({ ok: true, photoAt: '2026-11-09T20:00:00+00:00' });
+    expect(upload).toHaveBeenNthCalledWith(1, 'user-1/wears/w-1/full.webp', expect.any(ArrayBuffer), {
+      contentType: 'image/webp',
+      upsert: true,
+    });
+    expect(upload).toHaveBeenNthCalledWith(2, 'user-1/wears/w-1/thumb.webp', expect.any(ArrayBuffer), {
+      contentType: 'image/webp',
+      upsert: true,
+    });
+    expect(new Uint8Array((upload.mock.calls[1] as unknown[])[1] as ArrayBuffer)).toEqual(new Uint8Array([7]));
+    // The server's clock, so the cache key never runs backwards on a phone with a wrong time.
+    expect(builder['update']).toHaveBeenCalledWith({ photo_updated_at: 'now' });
+    expect(builder['eq']).toHaveBeenCalledWith('id', 'w-1');
+    expect(builder['select']).toHaveBeenCalledWith('photo_updated_at');
+    expect(calls.indexOf('db.update')).toBeGreaterThan(calls.indexOf('storage.upload user-1/wears/w-1/thumb.webp'));
+  });
+
+  test('an upload with no answer is a network failure and the wear is left alone', async () => {
+    const { client, builder } = fakeClient(
+      { data: [{ photo_updated_at: 'x' }], error: null },
+      { upload: { data: null, error: { message: 'offline' } } },
+    );
+
+    expect(await attachWearPhoto('user-1', 'w-1', files, client)).toEqual({ ok: false, error: 'network' });
+    expect(builder['update']).not.toHaveBeenCalled();
+  });
+
+  test('a wear the update doesn\'t reach (deleted meanwhile) is an error', async () => {
+    const { client } = fakeClient({ data: [], error: null });
+
+    expect(await attachWearPhoto('user-1', 'w-1', files, client)).toEqual({ ok: false, error: 'unknown' });
+  });
+});
+
+describe('removeWearPhoto', () => {
+  test('removes the pair first, then clears the wear\'s photo', async () => {
+    const { client, builder, remove } = fakeClient({ data: [{ id: 'w-1' }], error: null });
+
+    expect(await removeWearPhoto('user-1', 'w-1', client)).toEqual({ ok: true });
+    expect(remove).toHaveBeenCalledWith(PHOTOS);
+    expect(builder['update']).toHaveBeenCalledWith({ photo_updated_at: null });
+    expect(calls.indexOf('storage.remove')).toBeLessThan(calls.indexOf('db.update'));
+  });
+
+  test('offline, the column keeps pointing at the photo still stored', async () => {
+    const { client, builder } = fakeClient({ data: [{ id: 'w-1' }], error: null }, { remove: { data: null, error: { message: 'offline' } } });
+
+    expect(await removeWearPhoto('user-1', 'w-1', client)).toEqual({ ok: false, error: 'network' });
+    expect(builder['update']).not.toHaveBeenCalled();
   });
 });

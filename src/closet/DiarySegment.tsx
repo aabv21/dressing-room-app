@@ -279,13 +279,12 @@ export function DiarySegment(): React.JSX.Element {
   const deleting = useRef(false);
   const remove = useCallback(
     async (wear: WearWithItems) => {
-      if (deleting.current) return;
+      if (deleting.current || userId === null) return;
       deleting.current = true;
       setDeletingId(wear.id);
       setDeleteError(null);
       // A wear still waiting in the offline queue never reached the server: it just leaves the queue.
-      const queued = userId !== null && dequeueWear(userId, wear.id);
-      const result = queued ? { ok: true as const } : await deleteWear(wear.id);
+      const result = dequeueWear(userId, wear.id) ? { ok: true as const } : await deleteWear(userId, wear.id);
       deleting.current = false;
       setDeletingId(null);
       if (!result.ok) {
@@ -294,7 +293,7 @@ export function DiarySegment(): React.JSX.Element {
       }
       // Today's record holds the outfit, not the wear: keep it while another of today's wears is
       // the same outfit. Today is read at press time, so a diary left open past midnight is right.
-      if (userId !== null && wear.wornOn === localDate()) {
+      if (wear.wornOn === localDate()) {
         const identity = outfitIdentity(wear.garmentIds);
         const stillWorn = (wears ?? []).some(
           (w) => w.id !== wear.id && w.wornOn === wear.wornOn && outfitIdentity(w.garmentIds) === identity,
