@@ -1,13 +1,14 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
-import { Alert } from 'react-native';
+import { AccessibilityInfo, Alert } from 'react-native';
 
 import ClosetScreen from '../../app/(tabs)/closet';
 import { kvGet, kvRemove } from '../../lib/kv';
 import { garment } from '../../test/garmentFixture';
+import { closetSortKey } from '../closetSort';
 import { firstOutfitNoteKey } from '../firstOutfitNote';
-import type { Garment } from '../garmentRepository';
+import { deleteGarments, updateGarments, type Garment } from '../garmentRepository';
 import { usePendingPolling } from '../ClosetProvider';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
@@ -50,7 +51,13 @@ jest.mock('../../outfits/outfitRepository', () => require('../../test/outfitClie
 jest.mock('../../auth/AuthProvider', () => ({ useAuth: () => ({ userId: 'user-1' }) }));
 const mockNetwork: { current: { isConnected?: boolean; isInternetReachable?: boolean } } = { current: {} };
 jest.mock('expo-network', () => ({ useNetworkState: () => mockNetwork.current }));
-jest.mock('../garmentRepository', () => ({ updateGarment: jest.fn() }));
+// The device's text size (iOS Dynamic Type, Android font scale).
+const mockWindow = { width: 390, height: 844, scale: 3, fontScale: 1 };
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => mockWindow,
+}));
+jest.mock('../garmentRepository', () => ({ updateGarment: jest.fn(), updateGarments: jest.fn(), deleteGarments: jest.fn() }));
 
 type ClosetState = {
   garments: Garment[];
@@ -70,12 +77,16 @@ const mockQueueActions = {
   discardFailed: jest.fn(),
 };
 
+const mockPatchLocal = jest.fn();
+const mockRemoveManyLocal = jest.fn();
 jest.mock('../ClosetProvider', () => ({
   useCloset: () => ({
     ...mockCloset.current,
     refresh: () => Promise.resolve(),
     replaceLocal: () => undefined,
     removeLocal: () => undefined,
+    patchLocal: mockPatchLocal,
+    removeManyLocal: mockRemoveManyLocal,
   }),
   usePendingPolling: jest.fn(),
 }));
@@ -123,8 +134,13 @@ beforeEach(() => {
   mockQueue.current = { pending: 0, failed: 0 };
   mockNetwork.current = {};
   kvRemove(firstOutfitNoteKey('user-1'));
+  kvRemove(closetSortKey('user-1'));
+  kvRemove('laundryNote.user-1');
   mockParams.current = {};
+  mockWindow.fontScale = 1;
 });
+
+const cellIds = (): string[] => screen.getAllByTestId(/^grid-cell-/).map((cell) => String(cell.props.testID).slice('grid-cell-'.length));
 
 afterEach(() => {
   setFixturesUrl(originalUrl);
@@ -462,6 +478,29 @@ describe('real mode', () => {
     expect(router.push).toHaveBeenCalledWith('/review');
   });
 
+  test('with garments in the laundry, "Laundry day" says how many and opens it', async () => {
+    setCloset(closetOf(SEVEN).map((g) => (g.id === 'g-0' || g.id === 'g-3' ? { ...g, status: 'laundry' as const } : g)));
+    await render(<ClosetScreen />);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Laundry day · 2 in the laundry' }));
+
+    expect(router.push).toHaveBeenCalledWith('/laundry');
+  });
+
+  test('the first automatic laundry move explains itself in the closet too', async () => {
+    setCloset(closetOf(SEVEN).map((g) => (g.id === 'g-0' ? { ...g, status: 'laundry' as const, laundry_wear_id: 'w-1' } : g)));
+    await render(<ClosetScreen />);
+
+    expect(screen.getByText(/^Worn enough to wash: T-shirt went to the laundry/)).toBeOnTheScreen();
+  });
+
+  test('no "Laundry day" when nothing is in the laundry', async () => {
+    setCloset(closetOf(SEVEN));
+    await render(<ClosetScreen />);
+
+    expect(screen.queryByText(/Laundry day/)).not.toBeOnTheScreen();
+  });
+
   test('no review banner when nothing awaits review', async () => {
     setCloset(closetOf(SEVEN));
     await render(<ClosetScreen />);
@@ -536,6 +575,274 @@ describe('real mode', () => {
     await render(<ClosetScreen />);
 
     expect(usePendingPolling).toHaveBeenLastCalledWith(true);
+  });
+
+  describe('search and sort', () => {
+    test('typing in the search filters the grid, and the chips count what it leaves', async () => {
+      setCloset(closetOf(SEVEN));
+      await render(<ClosetScreen />);
+
+      await fireEvent.changeText(screen.getByLabelText('Search your closet'), 'blouse');
+
+      expect(cellIds()).toEqual(['g-1']);
+      expect(screen.getByRole('radio', { name: 'All 1' })).toBeChecked();
+      expect(screen.queryByRole('radio', { name: /Bottoms/ })).not.toBeOnTheScreen();
+    });
+
+    test('a search with no match says so, and its clear button brings everything back', async () => {
+      setCloset(closetOf(SEVEN));
+      await render(<ClosetScreen />);
+
+      await fireEvent.changeText(screen.getByLabelText('Search your closet'), 'tuxedo');
+      expect(screen.getByText('Nothing in your closet matches "tuxedo".')).toBeOnTheScreen();
+      expect(screen.queryByTestId(/^grid-cell-/)).not.toBeOnTheScreen();
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Clear the search' }));
+      expect(cellIds()).toHaveLength(7);
+    });
+
+    test('the sort sheet reorders the grid, and the choice is kept for the next visit', async () => {
+      setCloset(closetOf(SEVEN).map((g, index) => ({ ...g, wear_count: index === 4 ? 9 : index })));
+      const view = await render(<ClosetScreen />);
+      expect(cellIds()).toEqual(['g-0', 'g-1', 'g-2', 'g-3', 'g-4', 'g-5', 'g-6']);
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Sort: Newest' }));
+      await fireEvent.press(screen.getByRole('radio', { name: 'Most worn' }));
+
+      expect(cellIds()).toEqual(['g-4', 'g-6', 'g-5', 'g-3', 'g-2', 'g-1', 'g-0']);
+      expect(screen.getByRole('button', { name: 'Sort: Most worn' })).toBeOnTheScreen();
+      expect(kvGet(closetSortKey('user-1'))).toBe('mostWorn');
+
+      await view.unmount();
+      await render(<ClosetScreen />);
+      expect(cellIds()[0]).toBe('g-4');
+    });
+  });
+
+  describe('selecting and acting on many', () => {
+    const mockedUpdate = jest.mocked(updateGarments);
+    const mockedDelete = jest.mocked(deleteGarments);
+
+    async function select(...names: string[]): Promise<void> {
+      const [first, ...rest] = names;
+      if (first === undefined) return;
+      await fireEvent(screen.getByRole('button', { name: first }), 'longPress');
+      for (const name of rest) await fireEvent.press(screen.getByRole('button', { name }));
+    }
+
+    async function chooseAction(label: string): Promise<void> {
+      await fireEvent.press(screen.getByRole('button', { name: 'Actions' }));
+      await fireEvent.press(screen.getByRole('button', { name: label }));
+    }
+
+    test('a long press starts selecting with that garment, and a tap then toggles instead of opening it', async () => {
+      setCloset(closetOf(SEVEN));
+      await render(<ClosetScreen />);
+
+      await select('Jeans, never worn');
+      expect(screen.getByText('1 selected')).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'Jeans, never worn' })).toBeSelected();
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Skirt, never worn' }));
+      expect(screen.getByText('2 selected')).toBeOnTheScreen();
+      await fireEvent.press(screen.getByRole('button', { name: 'Jeans, never worn' }));
+      expect(screen.getByText('1 selected')).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'Jeans, never worn' })).not.toBeSelected();
+      expect(router.push).not.toHaveBeenCalled();
+    });
+
+    test('"Select" starts selecting without a long press, and Cancel leaves it', async () => {
+      setCloset(closetOf(SEVEN));
+      await render(<ClosetScreen />);
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Select' }));
+      expect(screen.getByText('0 selected')).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'Actions' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Jeans, never worn' })).not.toBeSelected();
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByText(/selected$/)).not.toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'Take photos' })).toBeOnTheScreen();
+    });
+
+    test('Cancel stays reachable when the closet empties while selecting', async () => {
+      setCloset(closetOf(SEVEN));
+      const view = await render(<ClosetScreen />);
+      await fireEvent.press(screen.getByRole('button', { name: 'Select' }));
+
+      setCloset([]);
+      await view.rerender(<ClosetScreen />);
+      await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(screen.getByRole('button', { name: 'Take photos' })).toBeOnTheScreen();
+    });
+
+    test('the tools and selection rows wrap at the default text size', async () => {
+      setCloset(closetOf(SEVEN));
+      await render(<ClosetScreen />);
+      expect(screen.getByTestId('closet-tools')).toHaveStyle({ flexDirection: 'row', flexWrap: 'wrap' });
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Select' }));
+      expect(screen.getByTestId('closet-selection-bar')).toHaveStyle({ flexDirection: 'row', flexWrap: 'wrap' });
+    });
+
+    test('at a large text size the tools and selection rows stack, and Cancel stays reachable', async () => {
+      mockWindow.fontScale = 3.1;
+      setCloset(closetOf(SEVEN));
+      await render(<ClosetScreen />);
+      expect(screen.getByTestId('closet-tools')).toHaveStyle({ flexDirection: 'column' });
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Select' }));
+      expect(screen.getByTestId('closet-selection-bar')).toHaveStyle({ flexDirection: 'column' });
+      await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByRole('button', { name: 'Select' })).toBeOnTheScreen();
+    });
+
+    test('"Select all" picks only the garments the filters leave', async () => {
+      setCloset(closetOf(SEVEN));
+      await render(<ClosetScreen />);
+
+      await fireEvent.press(screen.getByRole('radio', { name: 'Tops 3' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Select' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Select all' }));
+
+      expect(screen.getByText('3 selected')).toBeOnTheScreen();
+      mockedUpdate.mockResolvedValue({ done: ['g-0', 'g-1', 'g-2'], failed: [], error: null });
+      await chooseAction('Mark as in the laundry');
+      expect(mockedUpdate).toHaveBeenCalledWith(['g-0', 'g-1', 'g-2'], { status: 'laundry' });
+    });
+
+    test('marking them in the laundry is one request, patched locally, then selecting ends', async () => {
+      const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+      setCloset(closetOf(SEVEN));
+      mockedUpdate.mockResolvedValue({ done: ['g-3', 'g-4'], failed: [], error: null });
+      await render(<ClosetScreen />);
+
+      await select('Jeans, never worn', 'Skirt, never worn');
+      await chooseAction('Mark as in the laundry');
+
+      await waitFor(() => {
+        expect(screen.queryByText(/selected$/)).not.toBeOnTheScreen();
+      });
+      expect(mockedUpdate).toHaveBeenCalledTimes(1);
+      expect(mockedUpdate).toHaveBeenCalledWith(['g-3', 'g-4'], { status: 'laundry' });
+      expect(mockPatchLocal).toHaveBeenCalledWith(['g-3', 'g-4'], { status: 'laundry' });
+      expect(announce).toHaveBeenCalledWith('2 garments updated.');
+    });
+
+    test.each([
+      ['Mark as available', { status: 'available' }],
+      ['Mark as lent out', { status: 'lent' }],
+      ['Take out of suggestions', { suggest: false }],
+      ['Use in suggestions', { suggest: true }],
+    ])('"%s" sends %j', async (label, patch) => {
+      setCloset(closetOf(SEVEN));
+      mockedUpdate.mockResolvedValue({ done: ['g-3'], failed: [], error: null });
+      await render(<ClosetScreen />);
+
+      await select('Jeans, never worn');
+      await chooseAction(label);
+
+      await waitFor(() => {
+        expect(mockedUpdate).toHaveBeenCalledWith(['g-3'], patch);
+      });
+    });
+
+    test('a partial failure says how many failed and keeps those selected', async () => {
+      setCloset(closetOf(SEVEN));
+      mockedUpdate.mockResolvedValue({ done: ['g-3'], failed: ['g-4'], error: 'unknown' });
+      await render(<ClosetScreen />);
+
+      await select('Jeans, never worn', 'Skirt, never worn');
+      await chooseAction('Mark as lent out');
+
+      expect(await screen.findByText("1 of 2 couldn't be saved. Try again.")).toBeOnTheScreen();
+      expect(screen.getByText('1 selected')).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: 'Skirt, never worn' })).toBeSelected();
+      expect(mockPatchLocal).toHaveBeenCalledWith(['g-3'], { status: 'lent' });
+    });
+
+    test('offline, the network message shows and the selection stays', async () => {
+      setCloset(closetOf(SEVEN));
+      mockedUpdate.mockResolvedValue({ done: [], failed: ['g-3', 'g-4'], error: 'network' });
+      await render(<ClosetScreen />);
+
+      await select('Jeans, never worn', 'Skirt, never worn');
+      await chooseAction('Mark as in the laundry');
+
+      expect(await screen.findByText("Couldn't save. Check your internet and try again.")).toBeOnTheScreen();
+      expect(screen.getByText('2 selected')).toBeOnTheScreen();
+      expect(mockPatchLocal).not.toHaveBeenCalled();
+    });
+
+    test("Donate asks first, and Undo puts back each garment's own status", async () => {
+      setCloset(closetOf(SEVEN).map((g) => (g.id === 'g-3' ? { ...g, status: 'lent' as const } : g)));
+      mockedUpdate.mockImplementation((ids) => Promise.resolve({ done: [...ids], failed: [], error: null }));
+      await render(<ClosetScreen />);
+
+      await select('Jeans, Lent out, never worn', 'Skirt, never worn');
+      await chooseAction('Donate');
+      // The sheet asks in place: an alert raised while a modal closes can be lost on iOS.
+      expect(screen.getByText('Donate 2 garments?')).toBeOnTheScreen();
+      expect(mockedUpdate).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByRole('button', { name: 'Donate' }));
+
+      await waitFor(() => {
+        expect(mockedUpdate).toHaveBeenCalledWith(['g-3', 'g-4'], { status: 'donated' });
+      });
+      await fireEvent.press(await screen.findByRole('button', { name: 'Undo' }));
+
+      await waitFor(() => {
+        expect(mockedUpdate).toHaveBeenCalledWith(['g-3'], { status: 'lent' });
+      });
+      expect(mockedUpdate).toHaveBeenCalledWith(['g-4'], { status: 'available' });
+      expect(mockPatchLocal).toHaveBeenCalledWith(['g-3'], { status: 'lent' });
+    });
+
+    test('Cancel on the question changes nothing', async () => {
+      setCloset(closetOf(SEVEN));
+      await render(<ClosetScreen />);
+
+      await select('Jeans, never worn');
+      await chooseAction('Delete');
+      await fireEvent.press(within(screen.getByTestId('closet-bulk-sheet')).getByRole('button', { name: 'Cancel' }));
+
+      expect(mockedDelete).not.toHaveBeenCalled();
+      expect(screen.getByText('1 selected')).toBeOnTheScreen();
+    });
+
+    test('Delete asks first, then deletes through the shared path, photos included', async () => {
+      const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+      setCloset(closetOf(SEVEN));
+      mockedDelete.mockResolvedValue({ done: ['g-3', 'g-4'], failed: [], error: null });
+      await render(<ClosetScreen />);
+
+      await select('Jeans, never worn', 'Skirt, never worn');
+      await chooseAction('Delete');
+      expect(screen.getByText('Delete 2 garments?')).toBeOnTheScreen();
+      expect(screen.getByText("Their photos are deleted too. This can't be undone.")).toBeOnTheScreen();
+      // The sheet's title changed in place, which a screen reader wouldn't otherwise say.
+      expect(announce).toHaveBeenCalledWith('Delete 2 garments?');
+      await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
+
+      await waitFor(() => {
+        expect(mockedDelete).toHaveBeenCalledWith('user-1', ['g-3', 'g-4']);
+      });
+      expect(mockRemoveManyLocal).toHaveBeenCalledWith(['g-3', 'g-4']);
+    });
+
+    test('a delete that partly fails says how many', async () => {
+      setCloset(closetOf(SEVEN));
+      mockedDelete.mockResolvedValue({ done: ['g-3'], failed: ['g-4'], error: 'network' });
+      await render(<ClosetScreen />);
+
+      await select('Jeans, never worn', 'Skirt, never worn');
+      await chooseAction('Delete');
+      await fireEvent.press(screen.getByRole('button', { name: 'Delete' }));
+
+      expect(await screen.findByText("1 of 2 couldn't be deleted. Try again.")).toBeOnTheScreen();
+      expect(mockRemoveManyLocal).toHaveBeenCalledWith(['g-3']);
+    });
   });
 
   test('offline shows a note above the saved closet', async () => {

@@ -1,13 +1,17 @@
 import { useNetworkState } from 'expo-network';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
-import { Camera, ChevronRight, EyeOff, ImageIcon, X } from 'lucide-react-native';
+import { Camera, ChevronRight, EyeOff, ImageIcon, ListChecks, WashingMachine, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '../../auth/AuthProvider';
+import { BulkActionsSheet } from '../../closet/BulkActionsSheet';
+import { bulkOutcomeText } from '../../closet/bulkOutcome';
 import { ClosetGrid, type LeadingTile } from '../../closet/ClosetGrid';
 import { useCloset, usePendingPolling } from '../../closet/ClosetProvider';
 import { useFirstOutfitNote } from '../../closet/firstOutfitNote';
+import { laundryGarments } from '../../closet/laundry';
+import { LaundryNote } from '../../closet/LaundryNote';
 import {
   categoryCounts,
   type ColorFilter,
@@ -20,6 +24,9 @@ import {
   slotCounts,
 } from '../../closet/closetSelectors';
 import { GARMENT_CATEGORIES, PALETTE_HEX, SLOTS, type GarmentCategory, type Slot } from '../../closet/catalog';
+import { matchesSearch } from '../../closet/closetSearch';
+import { sortGarments, useClosetSort } from '../../closet/closetSort';
+import { ClosetSearchField, SortControl } from '../../closet/ClosetToolbar';
 import { DiarySegment } from '../../closet/DiarySegment';
 import { SavedSegment } from '../../closet/SavedSegment';
 import { SegmentTabs } from '../../closet/SegmentTabs';
@@ -27,14 +34,18 @@ import { StatsSegment } from '../../closet/StatsSegment';
 import { GoalCard } from '../../closet/GoalCard';
 import { perfFixtureItems } from '../../closet/perfFixtureItems';
 import { useUploadQueue } from '../../closet/UploadQueueProvider';
+import { useBulkActions, type BulkAction } from '../../closet/useBulkActions';
 import { useGalleryImport } from '../../closet/useGalleryImport';
 import { useNow } from '../../closet/useNow';
 import { pluralKey, useI18n } from '../../i18n';
 import { PERF_HUD_HEIGHT, PerfHud } from '../../perf/PerfHud';
 import { useFrameStats } from '../../perf/useFrameStats';
 import { OTHER_HEX } from '../../stats/statsModel';
+import { announceForAccessibility } from '../../ui/a11y';
+import { ActionNotice, UndoNotice } from '../../ui/ActionNotice';
 import type { AnchoredCta } from '../../ui/AnchoredCta';
 import { ChipGroup } from '../../ui/ChipGroup';
+import { useLargeText } from '../../ui/layout';
 import { Screen, ScreenTitle, useScreenContentInsets } from '../../ui/Screen';
 import { colors, fontSizes, layout, radii, spacing } from '../../ui/theme';
 
@@ -131,6 +142,26 @@ function ReviewBanner({ count }: { count: number }): React.JSX.Element {
   );
 }
 
+/** Opens Laundry day while anything is in the laundry. */
+function LaundryBanner({ count }: { count: number }): React.JSX.Element {
+  const { t } = useI18n();
+  const label = t(pluralKey('closet.laundryDay', count), { count });
+  return (
+    <Pressable
+      style={styles.banner}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={() => {
+        router.push('/laundry');
+      }}
+    >
+      <WashingMachine size={18} color={colors.accentText} />
+      <Text style={[styles.bannerText, styles.bannerFill]}>{label}</Text>
+      <ChevronRight size={18} color={colors.accentText} />
+    </Pressable>
+  );
+}
+
 type Segment = 'items' | 'stats' | 'diary' | 'saved';
 
 const SEGMENTS: readonly Segment[] = ['items', 'stats', 'diary', 'saved'];
@@ -179,6 +210,35 @@ function ExcludedFilterChip({ onClear }: { onClear: () => void }): React.JSX.Ele
   );
 }
 
+/** While selecting: how many are chosen, "Select all" (the cells shown) and Cancel. */
+function SelectionBar({
+  count,
+  onSelectAll,
+  onCancel,
+}: {
+  count: number;
+  onSelectAll: () => void;
+  onCancel: () => void;
+}): React.JSX.Element {
+  const { t } = useI18n();
+  const largeText = useLargeText();
+  return (
+    <View style={[styles.tools, largeText ? styles.stacked : null]} testID="closet-selection-bar">
+      <Text style={styles.selectionCount} accessibilityLiveRegion="polite">
+        {t(pluralKey('closet.select.count', count), { count })}
+      </Text>
+      <View style={styles.selectionButtons}>
+        <Pressable accessibilityRole="button" onPress={onSelectAll} style={styles.toolButton}>
+          <Text style={styles.toolButtonText}>{t('closet.select.all')}</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={onCancel} style={styles.toolButton}>
+          <Text style={styles.toolButtonText}>{t('closet.cancel')}</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 function ItemsSegment({
   tabs,
   filter,
@@ -207,6 +267,7 @@ function ItemsSegment({
   const reviewCount = useMemo(() => reviewQueue(garments, now).length, [garments, now]);
 
   const activeCount = useMemo(() => garments.filter(isActive).length, [garments]);
+  const laundryCount = useMemo(() => laundryGarments(garments).length, [garments]);
   const firstOutfit = useMemo(() => firstOutfitProgress(garments), [garments]);
   const { userId } = useAuth();
   // Only a read that answered: an offline closet with no saved copy shows [] but isn't empty.
@@ -216,9 +277,17 @@ function ItemsSegment({
     dismissNote();
     router.push('/');
   }, [dismissNote]);
-  const shown = useMemo(() => (excludedOnly ? garments.filter((g) => !isSuggestable(g)) : garments), [garments, excludedOnly]);
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useClosetSort(userId);
+  // Above the large-text scale the tool rows stack, so a label grows without pushing a button off.
+  const largeText = useLargeText();
+  // The search and sort apply before the chips, which count what every filter leaves.
+  const shown = useMemo(() => {
+    const kept = garments.filter((g) => (!excludedOnly || !isSuggestable(g)) && matchesSearch(g, query, t));
+    return sortGarments(kept, sort);
+  }, [garments, excludedOnly, query, t, sort]);
   const colorSet = useMemo(() => (colorFilter === null ? undefined : new Set(colorFilter.colors)), [colorFilter]);
-  // The chips count what the color and excluded filters leave, so "All" matches the grid.
+  // The chips count what the color, excluded and search filters leave, so "All" matches the grid.
   const visible = useMemo(
     () => (colorSet === undefined ? shown : shown.filter((g) => hasAnyColor(g, colorSet))),
     [shown, colorSet],
@@ -295,6 +364,81 @@ function ItemsSegment({
     return undefined;
   }, [pending, failed, offline, t, showFailedOptions]);
 
+  // Selecting: null when off. Only cells still shown count, so a search can't act on hidden ones.
+  const [selection, setSelection] = useState<ReadonlySet<string> | null>(null);
+  const selecting = selection !== null;
+  const chosen = useMemo(
+    () => (selection === null ? [] : items.flatMap((item) => (selection.has(item.id) ? [item.id] : []))),
+    [selection, items],
+  );
+  const toggle = useCallback((id: string) => {
+    setSelection((current) => {
+      const next = new Set(current ?? []);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+  const onPressItem = useCallback(
+    (id: string) => {
+      if (selecting) toggle(id);
+      else router.push(`/garment/${id}`);
+    },
+    [selecting, toggle],
+  );
+  const onLongPressItem = useCallback(
+    (id: string) => {
+      if (selecting) toggle(id);
+      else setSelection(new Set([id]));
+    },
+    [selecting, toggle],
+  );
+  const [bulkNotice, setBulkNotice] = useState<string | null>(null);
+  const startSelecting = useCallback(() => {
+    setBulkNotice(null);
+    setSelection(new Set());
+  }, []);
+  const stopSelecting = useCallback(() => {
+    setBulkNotice(null);
+    setSelection(null);
+  }, []);
+  const selectAll = useCallback(() => {
+    setSelection(new Set(items.map((item) => item.id)));
+  }, [items]);
+
+  const bulk = useBulkActions();
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const act = useCallback(
+    async (action: BulkAction) => {
+      setActionsOpen(false);
+      setBulkNotice(null);
+      const result = await bulk.run(action, chosen);
+      const outcome = bulkOutcomeText(action, result, t);
+      announceForAccessibility(outcome.text);
+      if (outcome.ok) {
+        setSelection(null);
+      } else {
+        // The failed ones stay selected, ready for another try.
+        setBulkNotice(outcome.text);
+        setSelection(new Set(result.failed));
+      }
+    },
+    [bulk, chosen, t],
+  );
+  const { undoDonate } = bulk;
+  const undo = useCallback(async () => {
+    const result = await undoDonate();
+    if (result === null) return;
+    if (result.failed.length === 0) {
+      setBulkNotice(null);
+      announceForAccessibility(t('closet.bulk.undone'));
+    } else {
+      const { text } = bulkOutcomeText('available', result, t);
+      setBulkNotice(text);
+      announceForAccessibility(text);
+    }
+  }, [undoDonate, t]);
+
   const header = (
     <View style={styles.header}>
       <ScreenTitle title={t('screen.closet')} />
@@ -309,6 +453,28 @@ function ItemsSegment({
         <GoalCard progress={firstOutfit} />
       )}
       {reviewCount > 0 ? <ReviewBanner count={reviewCount} /> : null}
+      {laundryCount > 0 && !selecting ? (
+        <>
+          <LaundryNote />
+          <LaundryBanner count={laundryCount} />
+        </>
+      ) : null}
+      {activeCount > 0 || selecting ? (
+        <>
+          <ClosetSearchField value={query} onChange={setQuery} />
+          {selection === null ? (
+            <View style={[styles.tools, largeText ? styles.stacked : null]} testID="closet-tools">
+              <SortControl value={sort} onChange={setSort} />
+              <Pressable accessibilityRole="button" onPress={startSelecting} style={styles.toolButton}>
+                <ListChecks size={14} color={colors.accentText} />
+                <Text style={styles.toolButtonText}>{t('closet.select')}</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <SelectionBar count={chosen.length} onSelectAll={selectAll} onCancel={stopSelecting} />
+          )}
+        </>
+      ) : null}
       {colorFilter === null ? null : <ColorFilterChip filter={colorFilter} onClear={onClearColor} />}
       {excludedOnly ? <ExcludedFilterChip onClear={onClearExcluded} /> : null}
       {activeCount > 0 ? (
@@ -347,43 +513,81 @@ function ItemsSegment({
     </View>
   );
 
-  const onPressItem = useCallback((id: string) => {
-    router.push(`/garment/${id}`);
-  }, []);
-
   const { pickFromGallery } = useGalleryImport();
 
+  let notice: React.ReactNode = undefined;
+  if (bulkNotice !== null) {
+    notice = <ActionNotice tone="error">{bulkNotice}</ActionNotice>;
+  } else if (bulk.donated !== null && !selecting) {
+    notice = (
+      <UndoNotice
+        label={t('outfit.undo')}
+        hint={t('closet.bulk.undoHint')}
+        onPress={() => {
+          void undo();
+        }}
+      />
+    );
+  }
   const cta = useMemo<React.ComponentProps<typeof AnchoredCta>>(
-    () => ({
-      secondary: {
-        label: t('closet.gallery'),
-        tone: 'ghost',
-        icon: ImageIcon,
-        onPress: () => {
-          void pickFromGallery();
-        },
-      },
-      primary: {
-        label: t('closet.burstMode'),
-        tone: 'commit',
-        icon: Camera,
-        onPress: () => {
-          router.push('/camera');
-        },
-      },
-    }),
-    [t, pickFromGallery],
+    () =>
+      selecting
+        ? {
+            primary: {
+              label: t('closet.select.actions'),
+              tone: 'commit',
+              icon: ListChecks,
+              disabled: chosen.length === 0 || bulk.busy,
+              onPress: () => {
+                setBulkNotice(null);
+                setActionsOpen(true);
+              },
+            },
+          }
+        : {
+            secondary: {
+              label: t('closet.gallery'),
+              tone: 'ghost',
+              icon: ImageIcon,
+              onPress: () => {
+                void pickFromGallery();
+              },
+            },
+            primary: {
+              label: t('closet.burstMode'),
+              tone: 'commit',
+              icon: Camera,
+              onPress: () => {
+                router.push('/camera');
+              },
+            },
+          },
+    [t, pickFromGallery, selecting, chosen.length, bulk.busy],
   );
 
   return (
-    <Screen scroll={false} cta={cta}>
+    <Screen scroll={false} cta={notice === undefined ? cta : { ...cta, notice }}>
       <ClosetGrid
         items={items}
         header={header}
         contentInset={insets}
         onPressItem={onPressItem}
+        onLongPressItem={onLongPressItem}
+        {...(selection === null ? {} : { selectedIds: selection })}
         {...(leadingTile === undefined ? {} : { leadingTile })}
+        {...(query.trim() === '' ? {} : { emptyText: t('closet.search.empty', { query: query.trim() }) })}
       />
+      {actionsOpen ? (
+        <BulkActionsSheet
+          count={chosen.length}
+          onChoose={(action) => {
+            void act(action);
+          }}
+          onClose={() => {
+            setActionsOpen(false);
+          }}
+        />
+      ) : null}
     </Screen>
   );
 }
@@ -482,6 +686,41 @@ const styles = StyleSheet.create({
   segmentBody: {
     gap: spacing.sm + 2,
   },
+  tools: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  stacked: {
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+  },
+  toolButton: {
+    minHeight: layout.minHitTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    borderRadius: radii.pill,
+  },
+  toolButtonText: {
+    color: colors.accentText,
+    fontSize: fontSizes.bodySmall,
+    fontWeight: '700',
+  },
+  selectionCount: {
+    flexShrink: 1,
+    color: colors.ink,
+    fontSize: fontSizes.body,
+    fontWeight: '700',
+  },
+  selectionButtons: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+  },
   colorChip: {
     alignSelf: 'flex-start',
     minHeight: 36,
@@ -536,6 +775,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.tintBorder,
     backgroundColor: colors.tint,
+  },
+  bannerFill: {
+    flex: 1,
   },
   bannerText: {
     flexShrink: 1,

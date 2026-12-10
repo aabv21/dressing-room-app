@@ -397,7 +397,9 @@ The day's "feeling lucky" outfits for the Today screen (request, response and st
    the same key, spending one of the day's 10 misses; a list short to begin with (a small closet)
    stays a hit. A piece turned back on reappears at the next recompute (the next day, occasion or
    closet edit). So an "I'll wear it" tap
-   doesn't reshuffle the day's list, but a new "Suggest tomorrow" pin for today does recompute it — a pin
+   doesn't reshuffle the day's list, unless the wear sends a piece to the laundry
+   ([`database.md`](database.md#laundry)): that status change misses the cache like a manual one, so
+   Today's refetch spends one of the day's misses (Today keeps showing the worn outfit). A new "Suggest tomorrow" pin for today does recompute it — a pin
    for tomorrow (what "Suggest tomorrow" actually sets, per "Unused for 6 months" above) leaves today's
    fingerprint, and so today's cached list, untouched. A hit keeps the list as ranked but
    recomputes each outfit's `freshThisWeek` from the current wear dates, and answers with this

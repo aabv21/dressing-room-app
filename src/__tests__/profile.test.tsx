@@ -79,6 +79,7 @@ import { countDismissed, restoreDismissed } from '../outfits/suggestionFeedback'
 import { addDismissed, readDismissed } from '../outfits/storedDismissed';
 import type { Profile } from '../profile/profileRepository';
 import { currentAuth, resetAuth, setAuth } from '../test/authMock';
+import { LAUNDRY_DEFAULTS } from '../test/profileFixture';
 
 const mockedSaveProfile = jest.mocked(saveProfile);
 
@@ -106,6 +107,7 @@ function profileRow(overrides: Partial<Profile> = {}): Profile {
     city_lon: -74.0721,
     language: null,
     onboarding_completed_at: '2026-11-01T00:00:00Z',
+    ...LAUNDRY_DEFAULTS,
     created_at: '2026-11-01T00:00:00Z',
     updated_at: '2026-11-01T00:00:00Z',
     ...overrides,
@@ -149,6 +151,18 @@ test('shows every section prefilled and the account email, with no Save until so
   expect(screen.getByRole('checkbox', { name: 'Casual' })).toBeChecked();
   expect(screen.getByLabelText('Your city, for the weather').props.value).toBe('Bogotá');
   expect(screen.getByText('ana@example.com')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: SAVE_NAME })).toBeNull();
+});
+
+test('the Laundry section saves the automatic move outside the Save button', async () => {
+  await openProfile();
+
+  expect(screen.getByRole('header', { name: 'Laundry' })).toBeTruthy();
+  await fireEvent(screen.getByRole('switch', { name: 'Move worn clothes to the laundry automatically' }), 'valueChange', false);
+
+  await waitFor(() => {
+    expect(mockedSaveProfile).toHaveBeenCalledWith(USER_ID, { laundry_auto: false });
+  });
   expect(screen.queryByRole('button', { name: SAVE_NAME })).toBeNull();
 });
 

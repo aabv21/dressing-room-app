@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { File } from 'expo-file-system';
 
 import type { Database, Tables, TablesUpdate } from '../lib/database.types';
-import { runRequest, type RequestOutcome, type RequestResult } from '../lib/requestResult';
+import { runRequest, type RequestError, type RequestOutcome, type RequestResult } from '../lib/requestResult';
 import { supabase } from '../lib/supabase';
 import { PermanentUploadError } from './upload/permanentUploadError';
 
@@ -180,4 +180,76 @@ export function deleteGarment(userId: string, id: string, client: Client = supab
     }
     return client.from('garments').delete().eq('id', id);
   });
+}
+
+/** Ids per bulk update: 100 uuids keep the request line under the gateway's 8 KB. */
+export const BULK_CHUNK = 100;
+const DELETE_CONCURRENCY = 3;
+
+/** A bulk write's outcome: what it reached, what it didn't, and the first failure's kind. */
+export type BulkResult = { done: string[]; failed: string[]; error: RequestError | null };
+
+/**
+ * One RLS-covered `update … where id in (…)` per chunk: atomic per chunk, no new RPC
+ * (docs/api.md#tables-the-app-reads-and-writes). An id the update didn't reach (deleted, or another
+ * account's) is failed; offline, the rest isn't sent.
+ */
+export async function updateGarments(
+  ids: readonly string[],
+  patch: GarmentPatch,
+  client: Client = supabase,
+): Promise<BulkResult> {
+  const result: BulkResult = { done: [], failed: [], error: null };
+  for (let start = 0; start < ids.length; start += BULK_CHUNK) {
+    const chunk = ids.slice(start, start + BULK_CHUNK);
+    if (result.error === 'network') {
+      result.failed.push(...chunk);
+      continue;
+    }
+    let reached = new Set<string>();
+    const outcome = await runRequest(async () => {
+      const response = await client.from('garments').update(patch).in('id', chunk).select('id');
+      reached = new Set(response.data?.map((row) => row.id) ?? []);
+      return response;
+    });
+    if (!outcome.ok) {
+      result.failed.push(...chunk);
+      result.error ??= outcome.error;
+      continue;
+    }
+    for (const id of chunk) {
+      if (reached.has(id)) {
+        result.done.push(id);
+      } else {
+        result.failed.push(id);
+        result.error ??= 'unknown';
+      }
+    }
+  }
+  return result;
+}
+
+/** `deleteGarment` for each garment (photos first), a few at a time; results keep the ids' order. */
+export async function deleteGarments(userId: string, ids: readonly string[], client: Client = supabase): Promise<BulkResult> {
+  const outcomes = new Map<string, RequestResult>();
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < ids.length) {
+      const id = ids.at(next);
+      next += 1;
+      if (id !== undefined) outcomes.set(id, await deleteGarment(userId, id, client));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(DELETE_CONCURRENCY, ids.length) }, worker));
+  const result: BulkResult = { done: [], failed: [], error: null };
+  for (const id of ids) {
+    const outcome = outcomes.get(id);
+    if (outcome?.ok === true) {
+      result.done.push(id);
+    } else {
+      result.failed.push(id);
+      result.error ??= outcome?.ok === false ? outcome.error : 'unknown';
+    }
+  }
+  return result;
 }

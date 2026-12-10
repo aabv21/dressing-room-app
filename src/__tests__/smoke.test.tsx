@@ -10,6 +10,8 @@ jest.mock('../outfits/suggestionFeedback', () => require('../test/outfitClientsM
 jest.mock('../planner/plannedOutfits', () => require('../test/plannerClientsMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
 jest.mock('../stats/wearsRepository', () => require('../test/statsClientsMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/garmentRepositoryMock.ts
+jest.mock('../closet/garmentRepository', () => require('../test/garmentRepositoryMock'));
 jest.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ userId: 'user-1' }) }));
 jest.mock('../profile/profileRepository', () => ({ getProfile: jest.fn() }));
 // Rendered outside a navigator, so there's no focus state to read.

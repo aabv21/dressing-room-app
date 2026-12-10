@@ -16,6 +16,7 @@ export function FlashList({
   data,
   renderItem,
   ListHeaderComponent,
+  ListEmptyComponent,
   onScrollBeginDrag,
   onScrollEndDrag,
   onMomentumScrollBegin,
@@ -24,6 +25,7 @@ export function FlashList({
   data: readonly unknown[];
   renderItem: (info: { item: unknown; index: number }) => React.ReactElement | null;
   ListHeaderComponent?: React.ReactElement | null;
+  ListEmptyComponent?: React.ReactElement | null;
   onScrollBeginDrag?: () => void;
   onScrollEndDrag?: () => void;
   onMomentumScrollBegin?: () => void;
@@ -38,6 +40,7 @@ export function FlashList({
       onMomentumScrollEnd={onMomentumScrollEnd}
     >
       {ListHeaderComponent ?? null}
+      {data.length === 0 ? (ListEmptyComponent ?? null) : null}
       {data.map((item, index) => (
         <View key={index}>{renderItem({ item, index })}</View>
       ))}

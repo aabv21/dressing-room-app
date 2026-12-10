@@ -369,8 +369,8 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   tab's focus once its 7-day entry has expired (or the closet changed), so nothing runs, and costs,
   for an account that never opens the tab.
 - **Only "I'll wear it" queues offline.** It is the morning's one write, and `log_wear` is already
-  idempotent by its client wear id, so a resend can't double-log. Garment edits, statuses, Donate,
-  pins, saved outfits and a Diary delete need the connection and show their error: queuing them
+  idempotent by its client wear id, so a resend can't double-log. Garment edits, statuses (one or a
+  selection), Donate, pins, saved outfits and a Diary delete need the connection and show their error: queuing them
   would mean ordering and merging edits that can conflict, for a case the owner accepted on
   2026-11-11.
 - **"Missing something?" names a piece from the stored For you answer.** Mockup 01 screen 3 names
@@ -398,6 +398,17 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   to be updated instead of failing on every screen. Neither ever blocks launch: native checks at every
   launch in the background (`ON_LOAD` with no wait), so even an app stuck on its error screen gets the
   fix, and a failed check lets the app open.
+- **The laundry move in the wear trigger, over the app.** `log_wear`'s insert fires
+  `maintain_wear_counts()`, which counts the wear toward each garment's wash and moves one that
+  reaches its slot's threshold, in the same transaction: a wear queued offline and sent later, a
+  retried wear and any app version all behave the same, and the count stays server-only. Deleting
+  that wear takes the move back ([`database.md`](database.md#laundry)). A wear that moves a piece
+  changes Today's closet fingerprint, so `lucky-list` ranks once more that day; Today keeps showing the
+  outfit just worn.
+- **Bulk closet writes as a plain update, over an RPC.** One PostgREST `update … in (ids)` per 100
+  ids is atomic per chunk and one round trip, and RLS and the column grants already cover it, so no
+  function surface is added; ids it didn't reach come back as failed. Deletes stay one garment at a
+  time through the shared path, photos first.
 - **The phone's own voices and recognizer for Listen and dictation.** `expo-speech` and the
   community `expo-speech-recognition` cost nothing per use and keep the server out of it; iOS
   recognizes on the device when it can, and Android uses its default recognizer (usually Google's),

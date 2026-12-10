@@ -68,6 +68,7 @@ import { completeOnboarding, getProfile, saveProfile } from '../profile/profileR
 import type { Profile } from '../profile/profileRepository';
 import { translate } from '../i18n';
 import { kvRemove, kvSet } from '../lib/kv';
+import { LAUNDRY_DEFAULTS } from '../test/profileFixture';
 
 const mockedUseAuth = jest.mocked(useAuth);
 const mockedGetProfile = jest.mocked(getProfile);
@@ -97,6 +98,7 @@ function profileRow(overrides: Partial<Profile> = {}): Profile {
     city_lon: null,
     language: null,
     onboarding_completed_at: null,
+    ...LAUNDRY_DEFAULTS,
     created_at: '2026-11-05T00:00:00Z',
     updated_at: '2026-11-05T00:00:00Z',
     ...overrides,

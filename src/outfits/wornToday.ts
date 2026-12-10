@@ -71,10 +71,20 @@ export function unmarkWornToday(userId: string, garmentIds: readonly string[]): 
   for (const listener of listeners) listener();
 }
 
+/**
+ * Whether a piece can be worn now: available, or in an outfit worn today, which may have sent it to
+ * the laundry (docs/app.md#outfits-srcoutfits).
+ */
+export function wearableToday(garment: { id: string; status: string }, wornPieces: ReadonlySet<string>): boolean {
+  return garment.status === 'available' || wornPieces.has(garment.id);
+}
+
 /** Re-read whenever any screen marks an outfit, so one mounted under another (Today under the rating) updates. */
 export function useWornToday(day: string): {
   isWorn: (garmentIds: readonly string[]) => boolean;
   markWorn: (garmentIds: readonly string[]) => void;
+  /** The pieces of today's worn outfits. */
+  wornPieces: ReadonlySet<string>;
 } {
   const { userId } = useAuth();
   // The raw string is the snapshot, so nothing re-renders until the record really changes.
@@ -83,11 +93,12 @@ export function useWornToday(day: string): {
   const worn = useMemo(() => parse(raw, day), [raw, day]);
 
   const isWorn = useCallback((garmentIds: readonly string[]) => worn.has(outfitIdentity(garmentIds)), [worn]);
+  const wornPieces = useMemo(() => new Set([...worn].flatMap((identity) => identity.split(','))), [worn]);
   const markWorn = useCallback(
     (garmentIds: readonly string[]) => {
       if (userId !== null) markWornToday(userId, day, garmentIds);
     },
     [userId, day],
   );
-  return { isWorn, markWorn };
+  return { isWorn, markWorn, wornPieces };
 }

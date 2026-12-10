@@ -17,6 +17,7 @@ import type { LuckyOutfit, LuckyResponse, WeatherSummary } from './types';
 import { useStoredQuery } from './useStoredQuery';
 import { addDismissed, removeDismissed, useDismissed } from './storedDismissed';
 import { outfitIdentity } from './outfitIdentity';
+import { useWornToday } from './wornToday';
 
 export type LuckyState = 'loading' | 'ready' | 'too_small' | 'error';
 
@@ -115,6 +116,7 @@ function closetFingerprint(garments: readonly Garment[]): string {
 }
 
 const outfitKey = (outfit: LuckyOutfit): string => outfit.garmentIds.join(',');
+const NO_OUTFITS: readonly LuckyOutfit[] = [];
 
 /**
  * Fetches once the closet has loaded, and again on occasion or day change, refocus (e.g. after the city
@@ -171,18 +173,36 @@ export function useLuckyList(occasion: Occasion | null): LuckyList {
   // While another occasion's list loads, the last known weather stays up (it doesn't depend on it).
   const lastResponse = response ?? lastData;
 
+  // An outfit worn from this list stays on it for the query, though the wear sent its pieces to the
+  // laundry and the server's next list (available pieces only) leaves it out (docs/app.md#outfits-srcoutfits).
+  const { isWorn } = useWornToday(day);
+  const listed = response?.kind === 'ok' ? response.outfits : NO_OUTFITS;
+  const [worn, setWorn] = useState<{ query: string; outfits: readonly LuckyOutfit[] }>({ query, outfits: NO_OUTFITS });
+  const keptWorn = worn.query === query ? worn.outfits : NO_OUTFITS;
+  const newlyWorn = listed.filter((outfit) => isWorn(outfit.garmentIds) && !keptWorn.some((kept) => outfitKey(kept) === outfitKey(outfit)));
+  if (newlyWorn.length > 0) {
+    // Storing derived state during render (React's documented pattern): a wear just landed.
+    setWorn({ query, outfits: [...keptWorn, ...newlyWorn] });
+  }
+
+  // A `too_small` answer still keeps today's worn outfits: the wear may be what emptied a slot.
   const outfits = useMemo(() => {
-    if (response?.kind !== 'ok') return [];
+    if (response === null) return [];
     const byId = new Map(garments.map((g) => [g.id, g]));
-    return response.outfits.filter(
+    const kept = new Set(keptWorn.map(outfitKey));
+    // First, so a list that left the worn outfit out still opens on it.
+    const dropped = keptWorn.filter((outfit) => !listed.some((entry) => outfitKey(entry) === outfitKey(outfit)));
+    return [...dropped, ...listed].filter(
       (outfit) =>
         !dismissed.has(outfitIdentity(outfit.garmentIds)) &&
-        outfit.garmentIds.every((id) => {
-          const piece = byId.get(id);
-          return piece?.status === 'available' && isSuggestable(piece);
-        }),
+        (kept.has(outfitKey(outfit)) || isWorn(outfit.garmentIds)
+          ? outfit.garmentIds.every((id) => byId.has(id))
+          : outfit.garmentIds.every((id) => {
+              const piece = byId.get(id);
+              return piece?.status === 'available' && isSuggestable(piece);
+            })),
     );
-  }, [response, garments, dismissed]);
+  }, [response, listed, keptWorn, garments, dismissed, isWorn]);
 
   // The shown outfit, by its ids, so a refetch that still lists it keeps it on screen.
   const [shown, setShown] = useState<{ query: string; key: string } | null>(null);
@@ -226,7 +246,7 @@ export function useLuckyList(occasion: Occasion | null): LuckyList {
   );
 
   let state: LuckyState;
-  if (response !== null) state = response.kind === 'too_small' ? 'too_small' : 'ready';
+  if (response !== null) state = response.kind === 'too_small' && outfits.length === 0 ? 'too_small' : 'ready';
   else state = status === 'loading' ? 'loading' : 'error';
 
   return {

@@ -143,6 +143,7 @@ import { signOut, signOutLocally, storedSessionUserId } from '../auth/authServic
 import { allowUserKeys, kvGet, kvKeys, kvRemove, kvSet } from '../lib/kv';
 import type { Profile } from '../profile/profileRepository';
 import { resetAuth, setAuth } from '../test/authMock';
+import { LAUNDRY_DEFAULTS } from '../test/profileFixture';
 
 const mockedDeleteAccount = jest.mocked(deleteAccount);
 const mockedExportData = jest.mocked(exportData);
@@ -192,6 +193,7 @@ function profileRow(): Profile {
     city_lon: null,
     language: null,
     onboarding_completed_at: '2026-11-01T00:00:00Z',
+    ...LAUNDRY_DEFAULTS,
     created_at: '2026-11-01T00:00:00Z',
     updated_at: '2026-11-01T00:00:00Z',
   };

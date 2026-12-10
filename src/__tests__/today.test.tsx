@@ -84,6 +84,8 @@ jest.mock('react-native-reanimated', () => require('../test/reanimatedMock'));
 jest.mock('expo-sharing', () => ({ isAvailableAsync: jest.fn(() => Promise.resolve(true)), shareAsync: jest.fn() }));
 jest.mock('../stats/wearsRepository', () => ({ deleteWear: jest.fn(() => Promise.resolve({ ok: true })) }));
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/garmentRepositoryMock.ts
+jest.mock('../closet/garmentRepository', () => require('../test/garmentRepositoryMock'));
 jest.mock('../profile/profileRepository', () => ({ getProfile: jest.fn() }));
 jest.mock('../planner/plannedOutfits', () => ({ listPlans: jest.fn(), planOutfit: jest.fn(), removePlan: jest.fn() }));
 
@@ -140,6 +142,7 @@ beforeEach(() => {
   kvRemove(plansKey('user-1'));
   kvRemove(reminderPromptKey('user-1'));
   kvRemove(reminderKey('user-1'));
+  kvRemove('laundryNote.user-1');
   mockedListPlans.mockReset();
   mockedListPlans.mockResolvedValue([]);
   appStateListeners = [];
@@ -507,6 +510,76 @@ describe("I'll wear it", () => {
     expect(screen.getByRole('button', { name: "I'll wear it" })).toBeEnabled();
   });
 
+  test('the outfit just worn stays on Today when the wear sends its pieces to the laundry, after the refetch too', async () => {
+    jest.useFakeTimers();
+    mockedFetch.mockReturnValue(ok(list()));
+    mockedLogWear.mockResolvedValue({ ok: true });
+    const view = await render(<TodayScreen />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: "I'll wear it" }));
+    expect(await screen.findByRole('button', { name: 'Logged ✓' })).toBeDisabled();
+
+    // The closet refresh after the wear: the server moved the jeans and the blouse to the laundry.
+    mockCloset.garments = CLOSET.map((g) =>
+      g.id === JEANS || g.id === TOP ? { ...g, status: 'laundry', laundry_wear_id: 'wear-1' } : g,
+    );
+    await view.rerender(<TodayScreen />);
+    expect(screen.getByText('Jeans · Blue')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Logged ✓' })).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeOnTheScreen();
+
+    // The server's next list leaves the worn outfit out: its pieces aren't available any more.
+    mockedFetch.mockReturnValue(ok(list([SECOND])));
+    await advance(CLOSET_REFETCH_DELAY_MS);
+    expect(mockedFetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Jeans · Blue')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Logged ✓' })).toBeOnTheScreen();
+  });
+
+  test('in a minimal closet, the worn outfit stays with its Undo when the refetch answers too_small', async () => {
+    jest.useFakeTimers();
+    const minimal = CLOSET.filter((g) => g.id === TOP || g.id === JEANS || g.id === SNEAKERS);
+    const only: LuckyOutfit = { garmentIds: [SNEAKERS, JEANS, TOP], score: 75, freshThisWeek: false };
+    mockCloset.garments = minimal;
+    mockedFetch.mockReturnValue(ok(list([only])));
+    mockedLogWear.mockResolvedValue({ ok: true });
+    const view = await render(<TodayScreen />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: "I'll wear it" }));
+    expect(await screen.findByRole('button', { name: 'Logged ✓' })).toBeDisabled();
+
+    // The wear moved the only top to the laundry, so the server now has no available top.
+    mockCloset.garments = minimal.map((g) => (g.id === TOP ? { ...g, status: 'laundry', laundry_wear_id: 'wear-1' } : g));
+    mockedFetch.mockReturnValue(ok({ kind: 'too_small', missing: ['top'], weather: SUNNY }));
+    await view.rerender(<TodayScreen />);
+    await advance(CLOSET_REFETCH_DELAY_MS);
+
+    expect(mockedFetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Blouse · White')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Logged ✓' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeOnTheScreen();
+    expect(screen.queryByText(/Add 1 more to get outfits/)).not.toBeOnTheScreen();
+  });
+
+  test('a planned outfit worn today keeps its pieces and Logged ✓ after they go to the laundry', async () => {
+    const plan: PlannedOutfit = { id: 'p-1', day: '2026-11-08', garmentIds: [TOP, SKIRT, SNEAKERS], occasion: null };
+    mockedListPlans.mockResolvedValue([plan]);
+    mockedFetch.mockReturnValue(ok(list()));
+    mockedLogWear.mockResolvedValue({ ok: true });
+    const view = await render(<TodayScreen />);
+    const card = await screen.findByTestId('planned-today');
+    await fireEvent.press(within(card).getByRole('button', { name: "I'll wear it" }));
+    expect(await within(card).findByRole('button', { name: 'Logged ✓' })).toBeDisabled();
+
+    mockCloset.garments = CLOSET.map((g) => (g.id === TOP ? { ...g, status: 'laundry', laundry_wear_id: 'wear-1' } : g));
+    await view.rerender(<TodayScreen />);
+
+    const after = screen.getByTestId('planned-today');
+    expect(within(after).getByText('Blouse · White')).toBeOnTheScreen();
+    expect(within(after).getByRole('button', { name: 'Logged ✓' })).toBeDisabled();
+    expect(within(after).queryByText("Some pieces aren't available")).toBeNull();
+  });
+
   test('offline, I\'ll wear it shows Logged and the queued note', async () => {
     mockedFetch.mockReturnValue(ok(list()));
     mockedLogWear.mockResolvedValueOnce({ ok: false, error: 'network' });
@@ -792,6 +865,27 @@ describe('other states', () => {
     expect(mockedPush).toHaveBeenCalledWith('/closet');
   });
 
+  test('too_small because the shoes are in the laundry offers a laundry day instead', async () => {
+    mockCloset.garments = CLOSET.map((g) => (g.id === SNEAKERS ? { ...g, status: 'laundry' } : g));
+    mockedFetch.mockReturnValue(ok({ kind: 'too_small', missing: ['shoes'], weather: SUNNY }));
+    await render(<TodayScreen />);
+
+    expect(await screen.findByText("What you'd wear today is in the laundry.")).toBeOnTheScreen();
+    expect(screen.queryByText('Add 1 more to get outfits: shoes')).not.toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: 'Laundry day' }));
+    expect(mockedPush).toHaveBeenCalledWith('/laundry');
+  });
+
+  test('the first automatic laundry move explains itself under the outfit', async () => {
+    mockCloset.garments = [...CLOSET, garment({ id: 'old-tee', category: 't_shirt', colors: ['gray'], status: 'laundry', laundry_wear_id: 'w-0' })];
+    mockedFetch.mockReturnValue(ok(list()));
+    await render(<TodayScreen />);
+
+    expect(
+      await screen.findByText('Worn enough to wash: T-shirt · Gray went to the laundry. You can change this in Profile.'),
+    ).toBeOnTheScreen();
+  });
+
   test('without weather the header asks for a city and opens the city modal', async () => {
     mockedFetch.mockReturnValue(ok(list(undefined, null)));
     await render(<TodayScreen />);
@@ -920,11 +1014,18 @@ describe('other states', () => {
         '/camera',
       ],
       [
-        'the bottoms in the laundry',
-        withCloset((g) => (g.id === JEANS || g.id === SKIRT ? { ...g, status: 'laundry' } : g)),
+        'the bottoms lent',
+        withCloset((g) => (g.id === JEANS || g.id === SKIRT ? { ...g, status: 'lent' } : g)),
         'Your bottoms are all in the laundry or lent.',
         'See your bottoms',
         { pathname: '/closet', params: { slot: 'bottom' } },
+      ],
+      [
+        'the bottoms in the laundry',
+        withCloset((g) => (g.id === JEANS || g.id === SKIRT ? { ...g, status: 'laundry' } : g)),
+        "What you'd wear today is in the laundry.",
+        'Laundry day',
+        '/laundry',
       ],
       [
         'the only top out of suggestions',

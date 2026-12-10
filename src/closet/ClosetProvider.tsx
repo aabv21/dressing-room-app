@@ -21,6 +21,9 @@ interface ClosetContextValue {
   /** Applies a garment the caller just saved (or created) without waiting for a refresh. */
   replaceLocal: (g: Garment) => void;
   removeLocal: (id: string) => void;
+  /** A bulk action's local copy: the same patch on every listed garment, in one commit. */
+  patchLocal: (ids: readonly string[], patch: Partial<Garment>) => void;
+  removeManyLocal: (ids: readonly string[]) => void;
 }
 
 /**
@@ -217,11 +220,30 @@ export function ClosetProvider({ children }: { children: ReactNode }): React.JSX
     [commit],
   );
 
+  const removeManyLocal = useCallback(
+    (ids: readonly string[]) => {
+      const gone = new Set(ids);
+      const current = latest.current;
+      const nextThumbs = Object.fromEntries(Object.entries(current.thumbs).filter(([key]) => !gone.has(key)));
+      commit({ garments: current.garments.filter((entry) => !gone.has(entry.id)), thumbs: nextThumbs });
+    },
+    [commit],
+  );
   const removeLocal = useCallback(
     (id: string) => {
+      removeManyLocal([id]);
+    },
+    [removeManyLocal],
+  );
+
+  const patchLocal = useCallback(
+    (ids: readonly string[], patch: Partial<Garment>) => {
+      const changed = new Set(ids);
       const current = latest.current;
-      const nextThumbs = Object.fromEntries(Object.entries(current.thumbs).filter(([key]) => key !== id));
-      commit({ garments: current.garments.filter((entry) => entry.id !== id), thumbs: nextThumbs });
+      commit({
+        garments: current.garments.map((entry) => (changed.has(entry.id) ? { ...entry, ...patch } : entry)),
+        thumbs: current.thumbs,
+      });
     },
     [commit],
   );
@@ -232,8 +254,8 @@ export function ClosetProvider({ children }: { children: ReactNode }): React.JSX
   );
 
   const value = useMemo<ClosetContextValue>(
-    () => ({ garments, thumbUrls, status, refresh, replaceLocal, removeLocal }),
-    [garments, thumbUrls, status, refresh, replaceLocal, removeLocal],
+    () => ({ garments, thumbUrls, status, refresh, replaceLocal, removeLocal, patchLocal, removeManyLocal }),
+    [garments, thumbUrls, status, refresh, replaceLocal, removeLocal, patchLocal, removeManyLocal],
   );
 
   return <ClosetContext.Provider value={value}>{children}</ClosetContext.Provider>;

@@ -12,6 +12,7 @@ import { OutfitStack } from '../outfits/OutfitStack';
 import { deleteSavedOutfit, type SavedOutfit } from '../outfits/savedOutfits';
 import { useSavedOutfits } from '../outfits/useSavedOutfits';
 import { useWearLog, type WearLog } from '../outfits/useWearLog';
+import { wearableToday } from '../outfits/wornToday';
 import { isCompleteOutfit } from '../../supabase/functions/_shared/outfitRules.ts';
 import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { slotOf } from './catalog';
@@ -78,11 +79,13 @@ function SavedCard({
   const pieces = useMemo(() => outfit.garmentIds.flatMap((id) => byId.get(id) ?? []), [outfit.garmentIds, byId]);
   // A deleted piece leaves the outfit (its item cascades) or isn't in the closet yet: rate what's there.
   const presentIds = useMemo(() => pieces.map((g) => g.id), [pieces]);
-  // Only pieces that are there and available are worn; the rest of the outfit must still be complete.
-  const garmentIds = useMemo(() => pieces.filter((g) => g.status === 'available').map((g) => g.id), [pieces]);
+  // Only pieces that are there and wearable today are worn; the rest of the outfit must still be complete.
+  const { wornPieces } = wearLog;
+  const wearablePieces = useMemo(() => pieces.filter((g) => wearableToday(g, wornPieces)), [pieces, wornPieces]);
+  const garmentIds = useMemo(() => wearablePieces.map((g) => g.id), [wearablePieces]);
   const wearable = useMemo(
-    () => isCompleteOutfit(pieces.flatMap((g) => (g.status === 'available' && g.category !== null ? [slotOf(g.category)] : []))),
-    [pieces],
+    () => isCompleteOutfit(wearablePieces.flatMap((g) => (g.category === null ? [] : [slotOf(g.category)]))),
+    [wearablePieces],
   );
   const logged = wearLog.isLogged(garmentIds);
   const wearError = wearLog.errorFor(garmentIds);

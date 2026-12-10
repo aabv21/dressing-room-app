@@ -1,4 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { useEffect } from 'react';
+import { Text } from 'react-native';
 
 import { ClosetGrid } from '../ClosetGrid';
 
@@ -161,4 +163,36 @@ test('pressing a cell is a selection tick and still reports the item', async () 
   await fireEvent.press(screen.getByLabelText('Heels, 6 wears'));
   expect(Haptics.selectionAsync).toHaveBeenCalledTimes(1);
   expect(onPressItem).toHaveBeenCalledWith('a');
+});
+
+test('a long press on a cell reports it', async () => {
+  const onLongPressItem = jest.fn();
+  await render(
+    <ClosetGrid
+      items={[{ id: 'a', thumbUri: '', wearCount: 0, label: 'Blouse' }]}
+      onPressItem={jest.fn()}
+      onLongPressItem={onLongPressItem}
+    />,
+  );
+
+  await fireEvent(screen.getByLabelText('Blouse, never worn'), 'longPress');
+
+  expect(onLongPressItem).toHaveBeenCalledWith('a');
+});
+
+test('the header stays mounted when a filter leaves no cell, so a search field keeps its focus', async () => {
+  let mounts = 0;
+  function Header(): React.JSX.Element {
+    useEffect(() => {
+      mounts += 1;
+    }, []);
+    return <Text>Header</Text>;
+  }
+  const header = <Header />;
+  const view = await render(<ClosetGrid items={[{ id: 'a', thumbUri: '', wearCount: 0, label: 'Blouse' }]} header={header} />);
+
+  await view.rerender(<ClosetGrid items={[]} header={header} emptyText="Nothing matches." />);
+
+  expect(screen.getByText('Nothing matches.')).toBeOnTheScreen();
+  expect(mounts).toBe(1);
 });

@@ -46,7 +46,7 @@ init`, the OAuth clients and the store records.
 
 ## 2. Hosted project
 
-**Status (2026-12-09): Done through wave 5b-4 (2026-11-22); waves 6a and 6b Pending (after merge).**
+**Status (2026-12-11): Done through wave 6b, except wave 6a's `db push`; wave 7a Pending (after merge).**
 
 - **Done.** Create the project, then `pnpm exec supabase login`,
   `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
@@ -74,8 +74,9 @@ init`, the OAuth clients and the store records.
   push-claim extract-attributes export-data`; and `select public.request_weekly_summary();` in the SQL
   editor answered 200. All 13 functions are deployed. Pushes reach phones only after the
   [Firebase step](#4-eas-project-and-builds) (Android) and APNs (iOS), both still pending.
-- **Pending (after merge).** Wave 6a (crash reports, over-the-air updates, the minimum version), in
-  this order:
+- **Partly done (2026-12-11).** Wave 6a (crash reports, over-the-air updates, the minimum version).
+  Steps 3 and 4 are done: APK `5f5e7663` (1.2.0) from `d4951d8`, and the policy republished. Steps 1
+  and 2 are pending:
   1. `pnpm exec supabase db push` for `20261209120000_client_errors.sql` (`client_errors`,
      `client_error_drops`, `report_client_error()` and `prune_expired_caches()` with their 30-day
      lines) and `20261209130000_app_config.sql` (`app_config` seeded `1.0.0` and
@@ -93,8 +94,9 @@ init`, the OAuth clients and the store records.
     migration lands, the minimum-version check fails and so never blocks, and everything else works.
   - An old app on the new schema works: nothing it calls changed. Old builds never report crashes or
     check the minimum version.
-- **Pending (after merge, after wave 6a).** Wave 6b (first use and dead ends): no migration and no
-  new secret.
+- **Done (2026-12-11).** Wave 6b (first use and dead ends): `lucky-list` and `trip-plan` deployed
+  from `111696e`, and EAS Update `b4c4e5e1` on the `preview` channel (runtime `11180815…`, the 1.2.0
+  APK's fingerprint). No migration and no new secret.
   1. `pnpm exec supabase functions deploy lucky-list trip-plan`: their shared `userContext.ts` now
      reads every page of the dismissed outfits, and `lucky-list` ranks a list it made without weather
      again once the weather is back (15 minutes or more later). Before, a geocode timeout kept that
@@ -108,6 +110,28 @@ init`, the OAuth clients and the store records.
 
   The app and the functions don't depend on each other's version: an older `lucky-list` only keeps
   a list ranked after a geocode timeout for the day, as before.
+- **Pending (after merge, after wave 6b).** Wave 7a (search, sort and bulk actions in the closet;
+  the laundry): no function deploy and no new secret. The app goes first, the migration second: an
+  old app on the new schema swaps Today away after a wear and moves pieces to the laundry silently.
+  1. Get the 7a app code onto the phones: the wave 6a APK plus an EAS Update carrying 7a
+     ([Shipping a JS-only fix](#shipping-a-js-only-fix)), or any build that includes 7a. The app side
+     is JavaScript only, so no new build is needed once the wave 6a APK is installed. No
+     privacy-policy change: the wash count and dates are closet state derived from wears the app
+     already stores, and nothing new leaves the phone.
+  2. Only then, `pnpm exec supabase db push` for `20261210120000_laundry.sql`: the profile's
+     `laundry_auto` and `wash_after_<slot>` columns (existing rows get the defaults), the garments'
+     `wears_since_wash`, `washed_at`, `laundry_wear_id` and `count_from` (every count starts at 0 and
+     counts from the push), `garment_slot()`, `wears_before_wash()`, the new `maintain_wear_counts()`
+     and the `garments_track_laundry` trigger. From then on a wear moves an available garment to the
+     laundry at its threshold, for every app version.
+
+  Incompatible combinations:
+  - The new app on the old schema (between steps 1 and 2): the closet's rows have no laundry columns,
+    so no note shows; Profile's Laundry shows "Never" and the switch on, and a change there fails
+    with the save error. Search, sort and the bulk actions work.
+  - An old app on the new schema works, but it doesn't know the move: after "I'll wear it" the worn
+    outfit's pieces may go to the laundry, so Today shows the next outfit, and there is no note or
+    Laundry day (the garment detail still sets a garment available, which resets its count).
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -203,8 +227,8 @@ init`, the OAuth clients and the store records.
   family's install path.
 - **Done (2026-11-22).** The final APK for waves 5a-2 to 5b-4: EAS build `1ec7f024`, from `develop`
   at `09f5716`.
-- **Pending (after merge, wave 6a).** The first APK with `expo-updates` (step 3 of wave 6a in
-  [section 2](#2-hosted-project)). Until the family installs it, no EAS update reaches their phones.
+- **Done (2026-12-11).** The first APK with `expo-updates`: EAS build `5f5e7663` (1.2.0). Until the
+  family installs it, no EAS update reaches their phones.
 - **Pending (owner).** Push notifications on Android need FCM V1 credentials. Until they're in place,
   turning a notice on in Profile says "Notifications aren't available on this phone yet" and
   nothing else changes.
@@ -527,8 +551,7 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
   <https://aabv21.github.io/dressing-room-privacy/es>. This repo stays the source of truth; after a
   policy change merges, copy both files there (`index.md`, `es.md`, with the language links
   pointing at `es` and `./`).
-- **Pending (after merge, wave 6a).** Republish both files to `aabv21/dressing-room-privacy` (as
-  above): the policy now covers crash reports (what they hold, Supabase only, 30 days, not exported)
+- **Done (2026-12-11).** Republished both files to `aabv21/dressing-room-privacy`: the policy now covers crash reports (what they hold, Supabase only, 30 days, not exported)
   and EAS Update as a processor, dated December 9, 2026.
 - **Pending.** Store privacy forms: App Store Connect's privacy policy URL and App Privacy answers,
   and Play Console's Data safety form and policy URL (declare crash logs: collected, not shared,

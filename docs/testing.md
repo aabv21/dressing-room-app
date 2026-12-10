@@ -43,10 +43,19 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
 - `src/closet/__tests__/` — `catalog.test.ts` (the enums match `database.types.ts`, slots and the
   per-clothing-type categories, every label translated), `closetSelectors.test.ts` (stale and live
   pending, a reviewed garment never live pending, the review queue, the fields review asks about,
-  slot counts, grid cells, the donated garments in closet order), `ClosetGrid.test.tsx`, `GarmentFields.test.tsx` (each field's chips and
+  slot counts, grid cells, the donated garments in closet order), `ClosetGrid.test.tsx` (a long
+  press reported, the header kept mounted when a filter empties the grid), `closetSearch.test.ts`
+  (case and accents folded, every word needed, slot, status, season and occasion labels, the shown
+  name of an uncategorized garment), `closetSort.test.ts` (each of the six orders with its ties, the
+  input left unsorted, the per-user choice in kv), `laundry.test.ts` (the laundry and the automatic
+  moves, a garment that left it no longer counting), `LaundryNote.test.tsx` (hidden until a wear moved
+  something, "Got it" and "Undo the move" storing the answer, a failed undo keeping the note, one
+  answer per account, its buttons stacking at a large text size), `GarmentFields.test.tsx` (each field's chips and
   what they store, a disabled editor, `changedFields`), `garmentRepository.test.ts` (the queries and
-  storage calls against a fake client, error mapping, delete order), `ClosetProvider.test.tsx`
-  (refresh, the kv offline copy, re-signing, a bumped `photo_version` re-signed at once, a poll that
+  storage calls against a fake client, error mapping, delete order; `updateGarments` in chunks of
+  100, an id it didn't reach failed, offline the rest unsent, a rejected chunk not stopping the next;
+  `deleteGarments` through the shared path, three at a time), `ClosetProvider.test.tsx`
+  (`patchLocal` and `removeManyLocal` in one kv write each; refresh, the kv offline copy, re-signing, a bumped `photo_version` re-signed at once, a poll that
   found nothing new committing nothing, polling, late results after sign-out or a user switch, a
   re-sign that lands after the account's deletion leaving no kv copy, foreground and reconnect),
   `GarmentPhoto.test.tsx` (the full photo signed once, and again for a new `photo_version`),
@@ -59,7 +68,14 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   and a request whose clear failed stays), `ClosetScreen.test.tsx` (the goal card and the one-time
   note to Today that replaces it; a closet complete at its first read opted out for good, and
   nothing recorded while loading or offline with no saved copy; Today's `?slot=` and
-  `?show=excluded` links, cleared once read and clearing a category picked before; slot chips,
+  `?show=excluded` links, cleared once read and clearing a category picked before; the search
+  filtering the grid and the chips, its empty text and clear button; the sort sheet and the kept
+  choice; selecting by a long press or "Select", a tap toggling, "Select all" taking only the cells
+  shown, each bulk action's write and local patch, a partial failure keeping the failed ones selected,
+  offline keeping the selection, Donate and Delete asking in the sheet and Donate's Undo putting back
+  each status, the Delete question announced, the tools row and the selection bar (with its Cancel)
+  stacking at a large text size and wrapping otherwise; "Laundry day" only with garments in the
+  laundry, and the first-move note; slot chips,
   the review banner, the processing and failed tiles, opening a garment, and the gallery through
   `useGalleryImport`: a multi-select picker of up to 30 photos whose picks are enqueued, a cancelled
   picker enqueuing nothing, and a picker that fails to open showing its error),
@@ -283,9 +299,15 @@ Accounts, onboarding and the profile:
 - `src/__tests__/profile.test.tsx` — the Profile tab: prefilled sections, Save shown only for a
   change and sending only the changed fields, "Saved" fading after 2 seconds, its error by the
   button until the next edit, inline validation, the
-  language switch and its saves, household mode as a coming-soon row, "Restore hidden suggestions"
+  language switch and its saves, the Laundry switch saved outside Save, household mode as a coming-soon row, "Restore hidden suggestions"
   (the count, the confirm, the restore clearing the device's copy, and a failure keeping the count),
   another account signing in, and sign-out.
+- `src/__tests__/laundry.test.tsx` — Laundry day: the laundry listed with a "Washed" switch each, a
+  switch putting one garment back (and off again), "All washed" in one write that announces and
+  leaves, a partial failure staying, offline putting the switch back, and an empty laundry.
+- `src/profile/__tests__/LaundrySection.test.tsx` — Profile's Laundry: the switch saved at once and
+  put back on a failure, the sheet's value per slot, "Never" below 1 and 30 at most, Done saving only
+  the changed columns and nothing when unchanged, and each stepper row adjustable by a screen reader.
 - `src/__tests__/city.test.tsx` — Today's city sheet: a typed city, the current location (or a
   denied permission), an unchanged city, a failed save or profile read.
 - `src/profile/__tests__/` — `profileRepository.test.ts` (updates of only the patch, an update that
@@ -299,8 +321,10 @@ Accounts, onboarding and the profile:
 Outfits, Stats and Diary:
 
 - `src/outfits/__tests__/noOutfitCause.test.ts` — each cause of an empty Today and their order, a
-  dress as a base, donated and uncategorized garments never counting, a laundry or lent shoe not
-  usable, and no cause for a closet that can make an outfit.
+  dress as a base, donated and uncategorized garments never counting, a lent shoe not usable, the
+  laundry as the cause when a laundry day would make an outfit (not when the piece is out of
+  suggestions, nor when an outfit would still be missing a piece), and no cause for a closet that can
+  make an outfit.
 - `src/reminder/__tests__/ReminderPromptCard.test.tsx` — Today's reminder offer: hidden until due,
   "Yes" storing the answer before the permission prompt and turning the reminder on at the stored
   time, a denial with Profile's message and "Open settings" until closed, a scheduling failure, "Not
@@ -310,7 +334,11 @@ Outfits, Stats and Diary:
   reused wear id and its Undo, "Not for me" (the combination dismissed or one piece turned off, the
   next outfit shown, a refetch only with fewer than 3 left, a dismissal surviving a restart, the
   5-second Undo, a failure keeping the outfit), a closet row cached without `suggest` still shown,
-  an empty list's cause with its action and "Build your own", the reminder card after the first wear
+  an empty list's cause with its action and "Build your own" (the laundry's "Laundry day", also in
+  place of a `too_small` caused by the laundry), the outfit just worn kept on Today with "Logged ✓"
+  and its Undo after the wear sent its pieces to the laundry and after the refetch that drops it or
+  answers `too_small`, the
+  first-move laundry note, the reminder card after the first wear
   (never with the reminder on, never again once answered),
   the too-small, weather,
   quota and error states (over quota opens Build, a missing piece the closet), the staged loading
@@ -318,7 +346,8 @@ Outfits, Stats and Diary:
   with its score shared as a PNG, a failed share and a device that can't share shown in the sheet).
   "Planned for today": the plan shown first (the stored one at once, then the window refreshed), no
   wear until its own "I'll wear it" (the plan's occasion, its Undo), a piece gone or in the laundry
-  left out and the button disabled without a complete outfit, no card for another day's plan, and
+  left out and the button disabled without a complete outfit, a piece worn today kept with
+  "Logged ✓" after it went to the laundry, no card for another day's plan, and
   "Plan ahead" and "Pack for a trip" opening their screens.
 - `src/__tests__/build.test.tsx` — Build's slot rows, category chips, one-pieces and the optional
   row, a pick moving on to the next empty slot, the disabled button naming what's missing,
@@ -435,7 +464,8 @@ Outfits, Stats and Diary:
   wears, deleting a wear (today's too), and the empty and Spanish months.
 - `src/__tests__/closet-saved.test.tsx` — the Saved segment: saved outfits newest first with the
   date, the score when known and the pieces; Rate, "I'll wear it" with Undo (only the pieces still
-  there and available; disabled with a reason when they no longer make an outfit), Delete after a confirm
+  there and available; disabled with a reason when they no longer make an outfit; "Logged ✓" kept
+  when the wear sends a piece to the laundry), Delete after a confirm
   (and a failed delete keeping the outfit); the stored list offline; the empty state; and
   `?segment=saved` opening it.
 - `src/stats/__tests__/` — `periods.test.ts` (the period ranges and the Monday-first month grid),
@@ -796,6 +826,11 @@ Supabase stack:
   `bumpPhotoVersion` moves 1 → 2, `confirmReview` stamps `reviewed_at`, and `deleteGarment` leaves
   no row and no photos (and succeeds again on a retry). Uploads use `uploadGarmentPhotoBytes`, the
   storage half of `uploadGarmentPhoto`; its expo-file-system read is covered by the unit test.
+- `laundry.int.test.ts` — the laundry through supabase-js: `garment_slot()` agrees with the app
+  catalog for every category (service role), two `logWear`s move a t-shirt to the laundry while the
+  jeans stay, `updateGarments` back to available resets its count and stamps the wash, a bulk update
+  naming another user's garment reports it failed and leaves it alone, and a client can't write the
+  count.
 - `clientErrors.int.test.ts` — `report_client_error` through the API: anon and a signed-in user
   report (nothing answered), the rows carry the caller's id or none, no client reads
   `client_errors` or `client_error_drops`, and a 21st report in an hour adds only a `user_cap` drop.
@@ -915,6 +950,18 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   refused, cross-user isolation on `outfits`, `outfit_items` and `wears`, no client update, no
   delete of a worn outfit, a wear deleted only by its owner, and a garment delete cascading its
   outfit items.
+- `laundry.test.sql` — the laundry: the profile's thresholds and their defaults, `laundry_auto` on by
+  default, `garment_slot()` for every category; a wear counting each garment once (a retried
+  `log_wear` too), an available t-shirt moved at its second wear with the wear recorded, jeans and
+  shoes counting without moving, a lent coat counting but staying lent; deleting the moving wear
+  putting it back one wear less with no wash; laundry → available resetting the count and stamping
+  the wash; a wear from before the wash not lowering the count, one after it lowering it; lent →
+  available and laundry → lent keeping the count; a garment counting from its creation
+  (`count_from`), and a deleted wear from before it leaving the count; taking a move back stamping
+  no wash at threshold 1 when the count can't drop, nor for a moving wear from before the last wash;
+  no client write of the laundry columns; own
+  thresholds only, 1–30; moves off with `laundry_auto` false and back on at the next wear; no client
+  execute of `garment_slot()`, `wears_before_wash()` or `track_laundry()`.
 - `suggestion_feedback.test.sql` — `dismissed_outfits`: own rows only between two users, no
   update, no anon access, the key's shape check and the cascade on user delete; `garments.suggest`
   defaults to true and is client-writable on the caller's own garments only; `save_outfit` stores

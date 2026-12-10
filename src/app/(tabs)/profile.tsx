@@ -25,6 +25,7 @@ import type { RequestError } from '../../lib/requestResult';
 import { clearDismissed } from '../../outfits/storedDismissed';
 import { countDismissed, restoreDismissed } from '../../outfits/suggestionFeedback';
 import { AboutSection } from '../../profile/AboutSection';
+import { LaundrySection } from '../../profile/LaundrySection';
 import { PushSection } from '../../push/PushSection';
 import { ReminderSection } from '../../reminder/ReminderSection';
 
@@ -416,6 +417,8 @@ function ProfileEditor({ userId, initial }: { userId: string; initial: ProfilePa
         />
         <SectionHeading>{t('profile.section.style')}</SectionHeading>
         <StyleSection value={draft} onChange={edit} />
+        <SectionHeading>{t('profile.section.laundry')}</SectionHeading>
+        <LaundrySection userId={userId} />
         <SectionHeading>{t('profile.section.reminder')}</SectionHeading>
         <ReminderSection userId={userId} />
         <SectionHeading>{t('profile.section.push')}</SectionHeading>

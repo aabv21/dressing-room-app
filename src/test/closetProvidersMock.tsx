@@ -26,6 +26,8 @@ export function useCloset() {
     refresh: () => Promise.resolve(),
     replaceLocal: noop,
     removeLocal: noop,
+    patchLocal: noop,
+    removeManyLocal: noop,
   };
 }
 
