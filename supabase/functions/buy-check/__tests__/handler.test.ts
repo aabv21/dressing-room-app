@@ -72,6 +72,19 @@ const NAVY_JEANS = {
 
 type Row = Record<string, unknown>;
 
+/** `wishlist_items`' attribute columns for the same jeans. */
+const SAVED_JEANS: Row = {
+  category: 'jeans',
+  colors: ['navy'],
+  pattern: 'solid',
+  material: 'denim',
+  formality: 2,
+  seasons: ['autumn', 'winter'],
+  warmth: 2,
+  fit: 'regular',
+  occasions: ['university'],
+};
+
 const idOf = (n: number): string => `40000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
 
 const garment = (n: number, category: GarmentCategory, extra: Row = {}): Row => ({
@@ -103,7 +116,7 @@ const CLOSET: Row[] = [
   garment(7, 'loafers', { colors: ['black'] }),
 ];
 
-type RouteName = 'closet' | 'profile' | 'quota' | 'claude' | 'other';
+type RouteName = 'closet' | 'profile' | 'quota' | 'claude' | 'item' | 'snapshot' | 'other';
 type Call = { route: RouteName; method: string; url: URL; body: string | undefined; headers: Headers };
 
 function routeOf(method: string, url: URL): RouteName {
@@ -111,6 +124,8 @@ function routeOf(method: string, url: URL): RouteName {
   if (url.pathname === '/rest/v1/garments' && method === 'GET') return 'closet';
   if (url.pathname === '/rest/v1/profiles' && method === 'GET') return 'profile';
   if (url.pathname === '/rest/v1/rpc/consume_quota' && method === 'POST') return 'quota';
+  if (url.pathname === '/rest/v1/wishlist_items' && method === 'GET') return 'item';
+  if (url.pathname === '/rest/v1/wishlist_items' && method === 'PATCH') return 'snapshot';
   return 'other';
 }
 
@@ -122,11 +137,13 @@ type World = {
   clothingType: string | null;
   quota: boolean;
   claude: () => Response;
+  /** The caller's saved item, as RLS answers it: no row for another user's. */
+  item: Row[];
   fail?: Partial<Record<RouteName, Response>>;
 };
 
 function world(overrides: Partial<World> = {}): World {
-  return { garments: CLOSET, clothingType: 'everything', quota: true, claude: () => json(200, messageWith(NAVY_JEANS)), ...overrides };
+  return { garments: CLOSET, clothingType: 'everything', quota: true, claude: () => json(200, messageWith(NAVY_JEANS)), item: [SAVED_JEANS], ...overrides };
 }
 
 function fakeFetch(w: World) {
@@ -148,6 +165,10 @@ function fakeFetch(w: World) {
         return Promise.resolve(json(200, w.quota));
       case 'claude':
         return Promise.resolve(w.claude());
+      case 'item':
+        return Promise.resolve(json(200, w.item));
+      case 'snapshot':
+        return Promise.resolve(new Response(null, { status: 204 }));
       case 'other':
         return Promise.reject(new Error(`unexpected request ${method} ${url.href}`));
     }
@@ -435,5 +456,72 @@ describe('prompt injection through the photo', () => {
     expect(Object.keys((body as OkBody).item).sort()).toEqual(
       ['category', 'colors', 'fit', 'formality', 'material', 'occasions', 'pattern', 'seasons', 'warmth'],
     );
+  });
+});
+
+describe('checking a saved item again', () => {
+  const ITEM_ID = '6f2e3d4c-5b6a-4798-8b1c-2d3e4f5a6b7c';
+  const AGAIN = { wishlistItemId: ITEM_ID, date: TODAY, language: 'en' };
+
+  test('compares the stored attributes with the closet, without Claude, and answers like a photo check', async () => {
+    const again = await check(world(), checkRequest(AGAIN));
+    const photo = await check(world());
+    expect(again.response.status).toBe(200);
+    expect(again.body).toEqual(photo.body);
+    expect(routes(again.calls)).not.toContain('claude');
+    const read = again.calls.find(({ route }) => route === 'item');
+    expect(read?.url.searchParams.get('id')).toBe(`eq.${ITEM_ID}`);
+    expect(read?.headers.get('authorization')).toBe(AUTH);
+  });
+
+  test('spends one buy_check use, then stores the new result with the caller token', async () => {
+    const owned = garment(8, 'jeans', { colors: ['navy'] });
+    const { calls, body } = await check(world({ garments: [...CLOSET, owned] }), checkRequest(AGAIN));
+    const order = routes(calls);
+    expect(order.indexOf('quota')).toBeLessThan(order.indexOf('snapshot'));
+    expect(JSON.parse(calls.find(({ route }) => route === 'quota')?.body ?? '')).toEqual({ p_user_id: USER_ID, p_kind: 'buy_check', p_day: TODAY });
+    const write = calls.find(({ route }) => route === 'snapshot');
+    expect(write?.url.searchParams.get('id')).toBe(`eq.${ITEM_ID}`);
+    expect(write?.headers.get('authorization')).toBe(AUTH);
+    const result = body as OkBody;
+    expect(result.duplicates).toEqual([{ id: idOf(8) }]);
+    expect(JSON.parse(write?.body ?? '')).toEqual({
+      verdict: result.verdict,
+      duplicate_ids: [idOf(8)],
+      new_outfits: result.newOutfits,
+      checked_at: 'now',
+    });
+  });
+
+  test('an item that is gone or another user’s → 404, spending nothing', async () => {
+    const { response, body, calls } = await check(world({ item: [] }), checkRequest(AGAIN));
+    expect(response.status).toBe(404);
+    expect(body).toEqual({ error: 'not_found' });
+    expect(routes(calls)).not.toContain('quota');
+  });
+
+  test('over the quota → 429, keeping the stored result', async () => {
+    const { response, calls } = await check(world({ quota: false }), checkRequest(AGAIN));
+    expect(response.status).toBe(429);
+    expect(routes(calls)).not.toContain('snapshot');
+  });
+
+  test('a stored category outside the catalog, or a result that can’t be stored → 500', async () => {
+    const unknown = await check(world({ item: [{ ...SAVED_JEANS, category: 'cape' }] }), checkRequest(AGAIN));
+    expect(unknown.response.status).toBe(500);
+    expect(routes(unknown.calls)).not.toContain('quota');
+    const unsaved = await check(world({ fail: { snapshot: json(500, {}) } }), checkRequest(AGAIN));
+    expect(unsaved.response.status).toBe(500);
+  });
+
+  test.each([
+    ['an id that is no uuid', { ...AGAIN, wishlistItemId: 'x&select=*' }],
+    ['both an item and a photo', { ...INPUT, wishlistItemId: ITEM_ID }],
+    ['an impossible date', { ...AGAIN, date: '2026-02-30' }],
+    ['another language', { ...AGAIN, language: 'fr' }],
+  ])('%s → 400 before any read', async (_label, body) => {
+    const { response, calls } = await check(world(), checkRequest(body));
+    expect(response.status).toBe(400);
+    expect(calls).toHaveLength(0);
   });
 });

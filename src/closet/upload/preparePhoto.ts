@@ -96,13 +96,22 @@ async function renderPair(input: string, full: Target, keep: (uri: string) => st
  * 48 MP photo never sits in memory at full size; the thumbnail comes from the full image. The cut-out PNG is temporary.
  * NOTE: an Android loader ignoring the bounds decodes in full; upgrade: cap it in garment-cutout's decoder too.
  */
-export async function preparePhoto(sourceUri: string): Promise<{ fullUri: string; thumbUri: string }> {
+export function preparePhoto(sourceUri: string): Promise<{ fullUri: string; thumbUri: string }> {
+  return cutOutPair(sourceUri, moveIntoUploads);
+}
+
+async function cutOutPair(sourceUri: string, keep: (uri: string) => string): Promise<{ fullUri: string; thumbUri: string }> {
   const cutoutUri = await cutOutGarment(sourceUri);
   try {
-    return await renderPair(cutoutUri ?? sourceUri, FULL, moveIntoUploads);
+    return await renderPair(cutoutUri ?? sourceUri, FULL, keep);
   } finally {
     if (cutoutUri !== null) deleteQuietly(cutoutUri);
   }
+}
+
+/** A checked piece saved to the wishlist: an upload's cut-out pair, kept in the cache for the caller to delete once sent. */
+export function prepareWishlistPhoto(sourceUri: string): Promise<{ fullUri: string; thumbUri: string }> {
+  return cutOutPair(sourceUri, (uri) => uri);
 }
 
 /** A diary outfit photo: the same pipeline without the cut-out (it's a person), kept in the cache for the caller to delete once sent. */

@@ -1,9 +1,9 @@
 // "Should I buy it?": a photo of a piece the user is thinking of buying, compared with their closet
-// (docs/app.md#should-i-buy-it-srcbuycheck). Pushed from For you; nothing is kept.
+// (docs/app.md#should-i-buy-it-srcbuycheck). Pushed from Today and For you; kept only when saved.
 import { router } from 'expo-router';
 import { Camera, Images, Lock, Plus, RotateCcw, RotateCw } from 'lucide-react-native';
 import type { ComponentProps } from 'react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '../auth/AuthProvider';
@@ -20,8 +20,11 @@ import { QuotaLine } from '../quota/QuotaLine';
 import { ActionNotice } from '../ui/ActionNotice';
 import type { AnchoredCta, CtaAction } from '../ui/AnchoredCta';
 import { BackChevron } from '../ui/BackChevron';
+import { LinkText } from '../ui/LinkText';
 import { Screen } from '../ui/Screen';
+import { SheetChoice } from '../ui/SheetChoice';
 import { colors, fontSizes, radii, spacing } from '../ui/theme';
+import { SaveWishlistSheet } from '../wishlist/SaveWishlistSheet';
 
 type Cta = ComponentProps<typeof AnchoredCta>;
 type Ok = Extract<BuyCheckResponse, { kind: 'ok' }>;
@@ -85,11 +88,26 @@ function ResultCard({ result, added }: { result: Ok; added: boolean }): React.JS
 
 export default function BuyCheckScreen(): React.JSX.Element {
   const { t } = useI18n();
-  const { state, start, retry, add, reset } = useBuyCheck();
+  const { state, start, retry, add, saving, save, reset } = useBuyCheck();
+  const [sheetOpen, setSheetOpen] = useState(false);
   const { userId } = useAuth();
   const firstOpen = useBuyCheckIntro(userId);
 
-  const again: CtaAction = { label: t('buyCheck.again'), tone: 'ghost', icon: RotateCcw, onPress: reset };
+  const startOver = (): void => {
+    setSheetOpen(false);
+    reset();
+  };
+  const seeWishlist = (
+    <LinkText
+      style={styles.link}
+      onPress={() => {
+        router.push('/wishlist');
+      }}
+    >
+      {t('buyCheck.seeWishlist')}
+    </LinkText>
+  );
+  const again: CtaAction = { label: t('buyCheck.again'), tone: 'ghost', icon: RotateCcw, onPress: startOver };
   let body: React.ReactNode;
   let cta: Cta | undefined;
   switch (state.step) {
@@ -103,6 +121,7 @@ export default function BuyCheckScreen(): React.JSX.Element {
             <Text style={styles.muted}>{t('buyCheck.privacy')}</Text>
           </View>
           <QuotaLine kind="buy_check" />
+          {seeWishlist}
         </>
       );
       cta = {
@@ -130,6 +149,31 @@ export default function BuyCheckScreen(): React.JSX.Element {
         body = (
           <>
             <ResultCard result={state.result} added={state.added} />
+            {saving.step === 'saved' ? (
+              <>
+                <ActionNotice tone="queued">{t('buyCheck.saved')}</ActionNotice>
+                {seeWishlist}
+              </>
+            ) : (
+              <SheetChoice
+                label={t('buyCheck.save')}
+                tone="plain"
+                onPress={() => {
+                  setSheetOpen(true);
+                }}
+              />
+            )}
+            {sheetOpen && saving.step !== 'saved' ? (
+              <SaveWishlistSheet
+                busy={saving.step === 'saving'}
+                error={saving.step === 'failed' ? saving.error : null}
+                onSave={(extras) => void save(extras)}
+                onClose={() => {
+                  // Until the save answers: closed, a failure would go unseen and "Check another" would inherit its result.
+                  if (saving.step !== 'saving') setSheetOpen(false);
+                }}
+              />
+            ) : null}
             <QuotaLine kind="buy_check" />
           </>
         );
@@ -223,6 +267,11 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.6,
+  },
+  link: {
+    color: colors.accentText,
+    fontSize: fontSizes.body,
+    fontWeight: '700',
   },
   message: {
     color: colors.ink,

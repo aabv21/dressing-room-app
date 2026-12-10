@@ -87,7 +87,7 @@ test('commit inserts a new garment', async () => {
 
 test('commit inserts the garment with the details it was queued with, so a kill before it loses nothing', async () => {
   const { client } = fakeClient({ data: null, error: null });
-  const details = { price: 49.99, currency: 'USD', brand: 'Basics Co', notes: 'Everyday Crew Tee' };
+  const details = { price: 49.99, currency: 'USD', brand: 'Basics Co', notes: 'Everyday Crew Tee', attributes: null };
 
   await createQueueSteps(client).commit(makeItem({ details }));
 

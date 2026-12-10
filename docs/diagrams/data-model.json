@@ -167,8 +167,8 @@
     {
       "id": "plans",
       "type": "database",
-      "label": "plans · trips · push",
-      "sublabel": "planned · trips · push_tokens",
+      "label": "plans · trips · wishlist",
+      "sublabel": "own rows · push_tokens",
       "row": 4,
       "col": 1,
       "size": [

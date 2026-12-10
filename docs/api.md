@@ -88,7 +88,8 @@ trigger with no client day, counts the UTC day. The app reads what's left with `
 | `lucky-list` | 10 (`lucky`) | `lucky_cache`; no age limit, a degraded list 1 hour; one ranked without weather after a failed weather call is ranked again once a request has the weather and it's 15 minutes old |
 | `for-you` | 1 (`for_you`) | `for_you_cache`; 7 days, a degraded answer 1 hour; one entry per user |
 | `trip-plan` | 5 (`trip`) | `trip_cache`; 6 hours, a degraded answer 1 hour |
-| `buy-check` | 5 (`buy_check`) | none |
+| `buy-check` | 5 (`buy_check`), a saved item checked again included | none |
+| `resale-draft` | 10 (`resale_draft`) | none |
 | `stylist` | 20 messages (`stylist`), one per request whatever its tool rounds | none |
 | any weather read | none | `weather_cache`, shared by place and UTC hour |
 
@@ -103,7 +104,8 @@ A daily `pg_cron` job prunes the caches ([Server-started work](#server-started-w
 | `POST /functions/v1/lucky-list` | `aiClient.ts` `fetchLuckyList` | User JWT | `{ date, occasion }` | 200 `LuckyResponse` | 400, 401, 405, 429, 500 |
 | `POST /functions/v1/for-you` | `aiClient.ts` `fetchForYou` | User JWT | `{ language, date? }` | 200 `ForYouResponse` | 400, 401, 405, 429, 500 |
 | `POST /functions/v1/trip-plan` | `aiClient.ts` `planTripRequest` | User JWT | `{ city, start, end, occasion?, language, date }` | 200 `TripResponse` | 400, 401, 404, 405, 429, 500, 503 |
-| `POST /functions/v1/buy-check` | `src/buyCheck/buyCheckClient.ts` `checkPurchase` | User JWT | `{ image, mediaType, date, language }` | 200 `BuyCheckResponse` | 400, 401, 405, 413, 429, 500, 503 |
+| `POST /functions/v1/buy-check` | `src/buyCheck/buyCheckClient.ts` `checkPurchase` | User JWT | `{ image, mediaType, date, language }`, or `{ wishlistItemId, date, language }` (`recheckWishlistItem`) | 200 `BuyCheckResponse` | 400, 401, 404, 405, 413, 429, 500, 503 |
+| `POST /functions/v1/resale-draft` | `src/resale/resaleClient.ts` `draftListing` | User JWT | `{ garmentId, date, language }` | 200 `ResaleDraftResponse` | 400, 401, 404, 405, 422, 429, 500, 503 |
 | `POST /functions/v1/stylist` | `src/stylist/stylistClient.ts` `askStylist` | User JWT | `{ messages, date, language }` | 200 `StylistResponse` | 400, 401, 405, 429, 500, 503 |
 | `POST /functions/v1/import-link` | `src/linkImport/linkImportClient.ts` `importLink` | User JWT | `{ url, date }` | 200 `ImportLinkResponse` | 400, 401, 405, 429, 500 |
 | `POST /functions/v1/apple-token` | `src/auth/socialAuth.ts` (fire-and-forget) | User JWT | `{ code }` | 200 `{ outcome }` | 401, 405 |
@@ -124,7 +126,7 @@ A daily `pg_cron` job prunes the caches ([Server-started work](#server-started-w
 | `POST /rest/v1/rpc/consume_quota` | The functions | Service role | user, kind, day (null for extraction) | `true` / `false` | — |
 | `POST /rest/v1/rpc/register_push_token` | `src/push/pushRegistration.ts` `setPushPreferences` | User JWT | token, platform, both choices, device secret | — | `22023`, `42501` |
 | `POST /rest/v1/rpc/claim_review_push`, `weekly_summary_targets` | `extract-attributes`, `weekly-summary` | Service role | user / `{}` | rows | — |
-| `/rest/v1/profiles`, `garments`, `wears`, `outfits`, `dismissed_outfits`, `planned_outfits`, `saved_trips`, `push_tokens` | The repositories | User JWT + RLS | select, update, insert, delete | rows | `42501`, `23514` |
+| `/rest/v1/profiles`, `garments`, `wears`, `outfits`, `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items`, `push_tokens` | The repositories | User JWT + RLS | select, update, insert, delete | rows | `42501`, `23514` |
 | `/storage/v1/object/garments/…` | Upload queue, `garmentRepository.ts`, functions, backup | User JWT or service role | upload, sign, remove, download | — | Storage error statuses ([Storage](#storage)) |
 | `/auth/v1/*` | `src/auth/emailAuth.ts`, `socialAuth.ts`, `accountSecurity.ts`, `accountClient.ts` | Anon key or session | sign-up, sign-in, recovery, ID tokens, password and email changes | session | Auth error codes |
 
@@ -326,7 +328,12 @@ couldn't delete, with or without a session.
 - Response: `BuyCheckResponse` (`buy-check/handler.ts`): `{ kind: 'not_garment' }` or `{ kind: 'ok',
   item, duplicates: { id }[], newOutfits, verdict: 'buy' | 'think' | 'skip' }`. `item` holds the nine
   sanitized extraction attributes; `duplicates` are the caller's garment ids, closest first, at most
-  3. Nothing is stored: no Storage object, no cache row, no garment.
+  3. A photo check stores nothing: no Storage object, no cache row, no garment.
+- A saved item, checked again: `POST { "wishlistItemId": "<uuid>", "date", "language" }`, never with an
+  `image`. The function reads the item's attributes with the caller's token, compares them with
+  today's closet without calling Claude, spends one `buy_check` use, writes the new `verdict`,
+  `duplicate_ids`, `new_outfits` and `checked_at` to the row with the same token, and answers the `ok`
+  shape above.
 - Reads the caller's garments and profile (for the clothing type) with the user's token (8 s each),
   then the quota, then Claude with the extraction request (30 s). Algorithm and thresholds:
   [`ai.md`](ai.md#should-i-buy-it).
@@ -334,13 +341,38 @@ couldn't delete, with or without a session.
 | Status | Body | Logged | When |
 | --- | --- | --- | --- |
 | 405 / 401 | as in `rate-outfit` | `invalid` | Method, token |
-| 400 | `{ error: 'invalid_input' }` | `invalid` | Malformed body or base64, another media type, bytes that aren't the declared type, no local day, another language |
+| 400 | `{ error: 'invalid_input' }` | `invalid` | Malformed body or base64, another media type, bytes that aren't the declared type, no local day, another language, both an image and a saved item, an item id that isn't a uuid |
+| 404 | `{ error: 'not_found' }` | `not_found` | The saved item is gone or another user's (no quota spent) |
 | 413 | `{ error: 'image_too_large' }` | `too_large` | A body over 2.1 MB (`MAX_BODY_BYTES`, counted while it's read, or a declared `Content-Length` over it), or an image over 1.5 MB decoded |
 | 429 | `{ error: 'over_quota' }` | `over_quota` | 5 checks already today; Claude isn't called |
 | 200 | `{ kind: 'not_garment' }` | `not_garment` | Claude says the photo shows no garment (the quota is spent) |
 | 503 | `{ error: 'analysis_unavailable' }` | `unavailable` / `unreadable` | Claude failed or timed out / refused or answered outside the schema (the quota is spent) |
-| 200 | the comparison | `checked` with the verdict | Compared |
-| 500 | `{ error: 'internal' }` | `error` | Loading garments or the profile, or the quota RPC, failed (no quota spent on a failed read) |
+| 200 | the comparison | `checked` or `checked_again`, with the verdict | Compared |
+| 500 | `{ error: 'internal' }` | `error` | Loading garments, the profile or the saved item, or the quota RPC, failed (no quota spent on a failed read); or the new result couldn't be written (quota spent) |
+
+### `resale-draft`
+
+"Sell it": Claude drafts a second-hand listing for one garment.
+
+- Request: `POST { "garmentId": "<uuid>", "date": "YYYY-MM-DD", "language": "en" | "es" }`. `date` is the
+  app's local day (the quota's day); the draft is written in `language`.
+- Response: `ResaleDraftResponse` (`resale-draft/handler.ts`): `{ kind: 'ok', title, lines }`, a title of
+  at most 60 characters and exactly two lines of at most 90. The size, brand, condition and price aren't
+  in it: the app adds them ([`app.md`](app.md#resale-srcresale)).
+- Reads only the garment's `category, colors, pattern, material, fit, seasons, formality`, with the
+  caller's token (8 s), then the quota, then Claude (15 s). Nothing is stored or cached.
+  Prompt and parser: [`ai.md`](ai.md#resale-drafts).
+
+| Status | Body | Logged | When |
+| --- | --- | --- | --- |
+| 405 / 401 | as in `rate-outfit` | `invalid` | Method, token |
+| 400 | `{ error: 'invalid_input' }` | `invalid` | Malformed body, an id that isn't a uuid, no local day, another language |
+| 404 | `{ error: 'not_found' }` | `not_found` | The garment is gone or another user's (no quota spent) |
+| 422 | `{ error: 'incomplete' }` | `incomplete` | The garment has no category yet (no quota spent) |
+| 429 | `{ error: 'over_quota' }` | `over_quota` | 10 drafts already today; Claude isn't called |
+| 503 | `{ error: 'draft_unavailable' }` | `unavailable` | Claude failed, timed out, refused or drafted nothing usable (the quota is spent) |
+| 200 | the draft | `drafted` | Drafted |
+| 500 | `{ error: 'internal' }` | `error` | The garment read or the quota RPC failed |
 
 ### `stylist`
 
@@ -439,7 +471,8 @@ never waits for it.
   with items: [{ garment_id }]), wears (with `photo_updated_at`), dismissedOutfits, plannedOutfits, savedTrips (each with its
   `result` snapshot), pushPreferences (each phone's `platform`, `review_ready`, `weekly`,
   `last_review_push_at` and `updated_at`, never the token), photos: [{ garmentId, full, thumb }],
-  wearPhotos: [{ wearId, full, thumb }] }` (the diary's outfit photos).
+  wearPhotos: [{ wearId, full, thumb }], wishlistItems (every column), wishlistPhotos: [{ itemId, full,
+  thumb }] }` (`wearPhotos` are the diary's outfit photos).
   The app refuses a document without `dismissedOutfits`, `plannedOutfits`, `savedTrips`, `pushPreferences` or `wearPhotos`
   (`isDataExport`), so the function ships before or with an app that reads it. Rows are read with
   the caller's token in pages of 1000 (`PAGE`); photo URLs are signed for 7 days
@@ -477,11 +510,12 @@ All through PostgREST with the user's JWT; RLS limits every row to the caller's 
 | Table | App calls | Client grants beyond RLS | Module |
 | --- | --- | --- | --- |
 | `profiles` | select own; update changed columns only (never upsert); `completeOnboarding` sends `'now'` | No insert or delete policy; `created_at` kept and `onboarding_completed_at` stamped by triggers | `src/profile/profileRepository.ts` |
-| `garments` | select all own, newest first; upsert `{ id, user_id }` ignoring duplicates (with `price`, `currency`, `brand` and `notes` when a store link found them); update attributes, status, `pinned_on`, `suggest`, `price` with `currency`, `brand`, `size`, `notes`, `photo_version`, `reviewed_at`; the closet's bulk actions and Laundry day update `status` or `suggest` with `id=in.(…)`, at most 100 ids a request (`updateGarments`); delete | Insert only `id`, `user_id`, `price`, `currency`, `brand`, `notes`; update only the attribute columns, `status`, `photo_version`, `reviewed_at`, `pinned_on`, `suggest`, `price`, `currency`, `brand`, `size`, `notes` (the laundry columns are server-only) | `src/closet/garmentRepository.ts`, `src/closet/upload/queueSteps.ts` |
+| `garments` | select all own, newest first; upsert `{ id, user_id }` ignoring duplicates (with `price`, `currency`, `brand` and `notes` when a store link found them, and the attributes too for a bought wishlist item); update attributes, status, `sold`, `pinned_on`, `suggest`, `price` with `currency`, `brand`, `size`, `notes`, `photo_version`, `reviewed_at`; the closet's bulk actions and Laundry day update `status` or `suggest` with `id=in.(…)`, at most 100 ids a request (`updateGarments`); delete | Insert only `id`, `user_id`, `price`, `currency`, `brand`, `notes` and the attribute columns; update only the attribute columns, `status`, `sold`, `photo_version`, `reviewed_at`, `pinned_on`, `suggest`, `price`, `currency`, `brand`, `size`, `notes` (the laundry columns are server-only) | `src/closet/garmentRepository.ts`, `src/closet/upload/queueSteps.ts` |
 | `wears` | select by `worn_on` range with `outfits(outfit_items(garment_id))`, pages of 1000, at most 20; a garment's history ([below](#garment-wear-history)); update `photo_updated_at` (`'now'` once an outfit photo is uploaded, null once removed); delete own, its photo first | Update only `photo_updated_at`; insert only through `log_wear` in practice | `src/stats/wearsRepository.ts`, `src/closet/garmentWears.ts` |
 | `outfits`, `outfit_items` | select saved outfits with `name`, `occasion` and `outfit_items(garment_id)`, newest first, at most 200; update a saved one's `name` and `occasion` (Rename); delete a saved one (its items cascade); otherwise through the RPCs and inside `wears` selects | Update only `name` and `occasion` of a saved outfit; delete only on `outfits`, and only a saved outfit no wear points at | `src/outfits/savedOutfits.ts` |
 | `planned_outfits` | select own by `planned_on` range (today to today + 13); delete one by id; writes through `plan_outfit` | Select, insert, update, delete own; insert and update only for the caller's own distinct garments on a day in the window | `src/planner/plannedOutfits.ts` |
 | `saved_trips` | select own, newest first (at most 50); insert `{ city, start_on, end_on, occasion, result }`; delete one by id | Select, insert, delete own; no update | `src/trips/savedTrips.ts` |
+| `wishlist_items` | count own (head); select own, newest first (at most 200); upsert one ignoring duplicates, after its photos; after a failed or repeated save, select its `price, currency, brand, note` and update them when they differ; delete one by id, after its photos (a new check's result is written by `buy-check`) | Select, insert, delete own; update only `price`, `currency`, `brand`, `note`, `verdict`, `duplicate_ids`, `new_outfits`, `checked_at` | `src/wishlist/wishlistRepository.ts` |
 | `dismissed_outfits` | insert `{ outfit_key }` ignoring duplicates (upsert on `user_id,outfit_key`); delete one by key (Today's Undo) or all own (Profile's restore); count own (head) | Select, insert, delete own; no update | `src/outfits/suggestionFeedback.ts` (which also sets `garments.suggest` false, or true for the Undo) |
 | `push_tokens` | writes through `rpc/register_push_token`; select own; delete own by token (both switches off, sign-out, an old token) | Select every column but `device_secret_hash`, delete own; no insert or update | `src/push/pushRegistration.ts` |
 
@@ -507,7 +541,8 @@ The caches, `usage_counters`, `quota_limits` and `apple_tokens` have no client g
 
 Bucket `garments`: private, 2 MiB per object, `image/webp`, `image/png` or `image/jpeg`. Paths are
 `{user id}/{garment id}/full.webp` (784 px) and `thumb.webp` (256 px), and for a diary outfit photo
-`{user id}/wears/{wear id}/full.webp` (1280 px, no background cut-out) and `thumb.webp` (256 px).
+`{user id}/wears/{wear id}/full.webp` (1280 px, no background cut-out) and `thumb.webp` (256 px). A wishlist item's are
+`{user id}/wishlist/{item id}/full.webp` (784 px, cut out like a garment's) and `thumb.webp`.
 
 | Operation | Caller | Auth | Notes |
 | --- | --- | --- | --- |

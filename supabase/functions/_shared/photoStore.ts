@@ -48,6 +48,13 @@ export function wearPhotoPath(userId: string, wearId: string, kind: PhotoKind): 
   return `${userId}/wears/${wearId}/${kind}.webp`;
 }
 
+/** `{uid}/wishlist/{itemId}/{kind}.webp`, a saved check's photo; throws when either id isn't a uuid. */
+export function wishlistPhotoPath(userId: string, itemId: string, kind: PhotoKind): string {
+  assertUuid(userId, 'user id');
+  assertUuid(itemId, 'wishlist item id');
+  return `${userId}/wishlist/${itemId}/${kind}.webp`;
+}
+
 /** True when a non-2xx Storage answer means the object doesn't exist. */
 async function isNotFound(response: Response): Promise<boolean> {
   if (response.status === 404) return true;

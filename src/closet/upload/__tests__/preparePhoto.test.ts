@@ -1,7 +1,7 @@
 import { SaveFormat } from 'expo-image-manipulator';
 
 import { cutOutGarment } from '../cutout';
-import { prepareCheckPhoto, prepareOutfitPhoto, preparePhoto, resizeFor } from '../preparePhoto';
+import { prepareCheckPhoto, prepareOutfitPhoto, preparePhoto, prepareWishlistPhoto, resizeFor } from '../preparePhoto';
 
 type Size = { width: number; height: number };
 
@@ -311,6 +311,20 @@ describe('prepareCheckPhoto', () => {
 
     await expect(prepareCheckPhoto('file:///cache/ImagePicker/shot.jpg')).rejects.toThrow('decode failed');
     expect(mockDeletedUris).toEqual(['file:///cache/garment-cutout/b.png']);
+  });
+});
+
+describe('prepareWishlistPhoto', () => {
+  test('is an upload’s cut-out pair, left in the cache for the caller to delete once sent', async () => {
+    cutOutMock.mockResolvedValue('file:///cache/garment-cutout/w.png');
+    sourceOfSize({ width: 3000, height: 4000 });
+
+    const result = await prepareWishlistPhoto('file:///cache/ImagePicker/shot.jpg');
+
+    expect(manipulateMock.mock.calls[0]).toEqual(['file:///cache/garment-cutout/w.png', { maxWidth: 784, maxHeight: 784 }]);
+    expect(result).toEqual({ fullUri: 'file:///cache/ImageManipulator/1.webp', thumbUri: 'file:///cache/ImageManipulator/2.webp' });
+    expect(mockMovedUris).toEqual([]);
+    expect(mockDeletedUris).toEqual(['file:///cache/garment-cutout/w.png']);
   });
 });
 

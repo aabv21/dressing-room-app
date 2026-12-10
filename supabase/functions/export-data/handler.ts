@@ -6,7 +6,7 @@
 import type { SupabaseEnv } from '../_shared/env.ts';
 import { isRecord, UUID } from '../_shared/guards.ts';
 import { callerOf, reply } from '../_shared/http.ts';
-import { PHOTO_KINDS, photoPath, signedUrls, wearPhotoPath } from '../_shared/photoStore.ts';
+import { PHOTO_KINDS, photoPath, signedUrls, wearPhotoPath, wishlistPhotoPath } from '../_shared/photoStore.ts';
 import { restRows, userHeaders } from '../_shared/userContext.ts';
 
 export type ExportDataDeps = { env: SupabaseEnv; fetch: typeof fetch; now?: () => number };
@@ -16,6 +16,8 @@ type Row = Record<string, unknown>;
 export type ExportPhoto = { garmentId: string; full: string | null; thumb: string | null };
 
 export type ExportWearPhoto = { wearId: string; full: string | null; thumb: string | null };
+
+export type ExportWishlistPhoto = { itemId: string; full: string | null; thumb: string | null };
 
 export type DataExport = {
   exportedAt: string;
@@ -35,6 +37,9 @@ export type DataExport = {
   photos: ExportPhoto[];
   /** Each diary outfit photo, by its wear. */
   wearPhotos: ExportWearPhoto[];
+  /** Pieces saved from "Should I buy it?", with the check's last result. */
+  wishlistItems: Row[];
+  wishlistPhotos: ExportWishlistPhoto[];
 };
 
 export const SIGNED_URL_TTL_S = 7 * 24 * 60 * 60;
@@ -70,19 +75,22 @@ async function readAll(
 const uuidsOf = (rows: readonly Row[]): string[] =>
   rows.flatMap((row) => (typeof row.id === 'string' && UUID.test(row.id) ? [row.id] : []));
 
-/** One batch of signatures for the garments' photos and the outfit photos of the wears that have one. */
+/** One batch of signatures: the garments' photos, the outfit photos of the wears that have one, the wishlist's. */
 async function photosOf(
   env: SupabaseEnv,
   fetchFn: typeof fetch,
   userId: string,
   garments: readonly Row[],
   wears: readonly Row[],
-): Promise<{ photos: ExportPhoto[]; wearPhotos: ExportWearPhoto[] }> {
+  wishlist: readonly Row[],
+): Promise<{ photos: ExportPhoto[]; wearPhotos: ExportWearPhoto[]; wishlistPhotos: ExportWishlistPhoto[] }> {
   const garmentIds = uuidsOf(garments);
   const wearIds = uuidsOf(wears.filter((wear) => typeof wear.photo_updated_at === 'string'));
+  const itemIds = uuidsOf(wishlist);
   const paths = [
     ...garmentIds.flatMap((id) => PHOTO_KINDS.map((kind) => photoPath(userId, id, kind))),
     ...wearIds.flatMap((id) => PHOTO_KINDS.map((kind) => wearPhotoPath(userId, id, kind))),
+    ...itemIds.flatMap((id) => PHOTO_KINDS.map((kind) => wishlistPhotoPath(userId, id, kind))),
   ];
   const urls = await signedUrls(env, fetchFn, paths, SIGNED_URL_TTL_S);
   const photos = garmentIds.flatMap((garmentId) => {
@@ -95,7 +103,12 @@ async function photosOf(
     const thumb = urls.get(wearPhotoPath(userId, wearId, 'thumb')) ?? null;
     return full === null && thumb === null ? [] : [{ wearId, full, thumb }];
   });
-  return { photos, wearPhotos };
+  const wishlistPhotos = itemIds.flatMap((itemId) => {
+    const full = urls.get(wishlistPhotoPath(userId, itemId, 'full')) ?? null;
+    const thumb = urls.get(wishlistPhotoPath(userId, itemId, 'thumb')) ?? null;
+    return full === null && thumb === null ? [] : [{ itemId, full, thumb }];
+  });
+  return { photos, wearPhotos, wishlistPhotos };
 }
 
 export async function handleExportData(request: Request, deps: ExportDataDeps): Promise<Response> {
@@ -107,7 +120,7 @@ export async function handleExportData(request: Request, deps: ExportDataDeps): 
 
   const { env, fetch: fetchFn } = deps;
   try {
-    const [profiles, garments, outfits, wears, dismissedOutfits, plannedOutfits, savedTrips, pushPreferences] = await Promise.all([
+    const [profiles, garments, outfits, wears, dismissedOutfits, plannedOutfits, savedTrips, pushPreferences, wishlistItems] = await Promise.all([
       readAll(env, fetchFn, auth, userId, 'profiles', '*', 'user_id'),
       readAll(env, fetchFn, auth, userId, 'garments', '*', 'created_at,id'),
       readAll(env, fetchFn, auth, userId, 'outfits', '*,items:outfit_items(garment_id)', 'created_at,id'),
@@ -116,8 +129,9 @@ export async function handleExportData(request: Request, deps: ExportDataDeps): 
       readAll(env, fetchFn, auth, userId, 'planned_outfits', '*', 'planned_on,id'),
       readAll(env, fetchFn, auth, userId, 'saved_trips', '*', 'created_at,id'),
       readAll(env, fetchFn, auth, userId, 'push_tokens', PUSH_PREFERENCE_COLUMNS, 'updated_at,platform'),
+      readAll(env, fetchFn, auth, userId, 'wishlist_items', '*', 'created_at,id'),
     ]);
-    const { photos, wearPhotos } = await photosOf(env, fetchFn, userId, garments, wears);
+    const { photos, wearPhotos, wishlistPhotos } = await photosOf(env, fetchFn, userId, garments, wears, wishlistItems);
     const body: DataExport = {
       exportedAt: new Date(now()).toISOString(),
       profile: profiles[0] ?? null,
@@ -130,6 +144,8 @@ export async function handleExportData(request: Request, deps: ExportDataDeps): 
       pushPreferences,
       photos,
       wearPhotos,
+      wishlistItems,
+      wishlistPhotos,
     };
     return reply('exported', 200, body);
   } catch {

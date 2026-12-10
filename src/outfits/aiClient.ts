@@ -72,7 +72,7 @@ export function isRatingResult(value: unknown): value is RatingResult {
   );
 }
 
-type FunctionName = 'rate-outfit' | 'lucky-list' | 'for-you' | 'trip-plan' | 'buy-check' | 'stylist' | 'import-link';
+type FunctionName = 'rate-outfit' | 'lucky-list' | 'for-you' | 'trip-plan' | 'buy-check' | 'stylist' | 'import-link' | 'resale-draft';
 
 /** The quota each function spends on a cache miss. */
 const FUNCTION_QUOTA: ReadonlyMap<FunctionName, QuotaKind> = new Map([
@@ -83,6 +83,7 @@ const FUNCTION_QUOTA: ReadonlyMap<FunctionName, QuotaKind> = new Map([
   ['buy-check', 'buy_check'],
   ['stylist', 'stylist'],
   ['import-link', 'link_import'],
+  ['resale-draft', 'resale_draft'],
 ]);
 
 /** Any answer may have spent a use; a call that never reached the server didn't. */
@@ -94,7 +95,7 @@ function settled<T>(name: FunctionName, outcome: AiOutcome<T>): AiOutcome<T> {
   return outcome;
 }
 
-/** One function call, its answer checked with `guard`; `trip-plan`, `buy-check`, `stylist` and `import-link` share it. */
+/** One function call, its answer checked with `guard`; `trip-plan`, `buy-check`, `stylist`, `import-link` and `resale-draft` share it. */
 export async function invoke<T>(
   name: FunctionName,
   body: Record<string, unknown>,

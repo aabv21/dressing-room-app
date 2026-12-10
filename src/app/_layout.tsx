@@ -136,6 +136,7 @@ function Guards() {
         <Stack.Screen name="camera" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="review" />
         <Stack.Screen name="garment/[id]" />
+        <Stack.Screen name="sell/[id]" />
         {/* "Add from a store link", pushed from the closet's "Add from…" and by the share sheet, which
             also pushes a shared photo's preview. */}
         <Stack.Screen name="add-link" />
@@ -149,6 +150,7 @@ function Guards() {
         <Stack.Screen name="trip" />
         {/* "Should I buy it?" and "Ask your stylist", pushed from For you. */}
         <Stack.Screen name="buy-check" />
+        <Stack.Screen name="wishlist" />
         <Stack.Screen name="stylist" />
         <Stack.Screen name="change-password" />
         <Stack.Screen name="change-email" />

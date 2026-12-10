@@ -53,6 +53,9 @@ const PUSH: Row[] = [
 const PUSH_PREFERENCES: Row[] = [
   { user_id: USER_ID, platform: 'android', review_ready: true, weekly: false, last_review_push_at: null, updated_at: '2026-11-09T09:00:00Z' },
 ];
+const WISHLIST: Row[] = [
+  { id: idOf(501), user_id: USER_ID, category: 'jeans', note: 'Wait for the sale', verdict: 'think', new_outfits: 4 },
+];
 const WEARS: Row[] = [
   { id: idOf(201), user_id: USER_ID, outfit_id: idOf(101), worn_on: '2026-11-01', occasion: 'office', score: 82, photo_updated_at: null },
   { id: idOf(202), user_id: USER_ID, outfit_id: idOf(101), worn_on: '2026-11-02', occasion: null, score: null, photo_updated_at: '2026-11-02T20:00:00Z' },
@@ -66,6 +69,7 @@ const FOREIGN = {
   planned: { id: idOf(309), user_id: OTHER_ID, planned_on: '2026-11-12', garment_ids: [idOf(9), idOf(10)], occasion: null },
   trip: { id: idOf(409), user_id: OTHER_ID, city: 'Porto', start_on: '2026-12-01', end_on: '2026-12-02', occasion: null, result: {} },
   push: { user_id: OTHER_ID, token: 'ExponentPushToken[other]', platform: 'ios', review_ready: true, weekly: true },
+  wishlist: { id: idOf(509), user_id: OTHER_ID, category: 'shirt', verdict: 'buy', new_outfits: 12 },
   dismissed: { user_id: OTHER_ID, outfit_key: `${idOf(9)},${idOf(10)}`, created_at: '2026-11-02T09:00:00Z' },
 };
 
@@ -78,6 +82,7 @@ type Tables = {
   planned_outfits: Row[];
   saved_trips: Row[];
   push_tokens: Row[];
+  wishlist_items: Row[];
 };
 
 type World = {
@@ -101,6 +106,7 @@ function world(overrides: Partial<Omit<World, 'tables'>> & { tables?: Partial<Ta
       planned_outfits: PLANNED,
       saved_trips: TRIPS,
       push_tokens: PUSH,
+      wishlist_items: WISHLIST,
       ...tables,
     },
     // Garment 3 has no photo yet; garment 2 has only its full-size one.
@@ -110,6 +116,9 @@ function world(overrides: Partial<Omit<World, 'tables'>> & { tables?: Partial<Ta
       `${USER_ID}/${idOf(2)}/full.webp`,
       `${USER_ID}/wears/${idOf(202)}/full.webp`,
       `${USER_ID}/wears/${idOf(202)}/thumb.webp`,
+      `${USER_ID}/wishlist/${idOf(501)}/full.webp`,
+      `${USER_ID}/wishlist/${idOf(501)}/thumb.webp`,
+      `${OTHER_ID}/wishlist/${idOf(509)}/full.webp`,
       `${OTHER_ID}/${idOf(9)}/full.webp`,
       `${OTHER_ID}/wears/${idOf(209)}/full.webp`,
     ]),
@@ -117,7 +126,7 @@ function world(overrides: Partial<Omit<World, 'tables'>> & { tables?: Partial<Ta
   };
 }
 
-const TABLES = ['profiles', 'garments', 'outfits', 'wears', 'dismissed_outfits', 'planned_outfits', 'saved_trips', 'push_tokens'] as const;
+const TABLES = ['profiles', 'garments', 'outfits', 'wears', 'dismissed_outfits', 'planned_outfits', 'saved_trips', 'push_tokens', 'wishlist_items'] as const;
 
 /** PostgREST's projection for a plain column list (`*` and embeds are answered whole). */
 function project(rows: Row[], select: string | null): Row[] {
@@ -194,6 +203,8 @@ type Export = {
   pushPreferences: Row[];
   photos: { garmentId: string; full: string | null; thumb: string | null }[];
   wearPhotos: { wearId: string; full: string | null; thumb: string | null }[];
+  wishlistItems: Row[];
+  wishlistPhotos: { itemId: string; full: string | null; thumb: string | null }[];
 };
 
 describe('export-data', () => {
@@ -216,6 +227,8 @@ describe('export-data', () => {
       'savedTrips',
       'wearPhotos',
       'wears',
+      'wishlistItems',
+      'wishlistPhotos',
     ]);
     expect(body.exportedAt).toBe('2026-11-09T12:00:00.000Z');
     expect(body.profile).toEqual(PROFILE);
@@ -237,6 +250,18 @@ describe('export-data', () => {
         thumb: signed(`${USER_ID}/wears/${idOf(202)}/thumb.webp`),
       },
     ]);
+  });
+
+  test('exports the wishlist with its signed photos, and never another user’s', async () => {
+    const { fetch: fetchFn, calls } = fakeFetch(world({ tables: { wishlist_items: [...WISHLIST, FOREIGN.wishlist] } }));
+
+    const response = await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW });
+
+    const body = (await response.json()) as Export;
+    expect(body.wishlistItems).toEqual(WISHLIST);
+    const path = `${USER_ID}/wishlist/${idOf(501)}`;
+    expect(body.wishlistPhotos).toEqual([{ itemId: idOf(501), full: signed(`${path}/full.webp`), thumb: signed(`${path}/thumb.webp`) }]);
+    expect(calls.map(({ body: sent }) => sent).join()).not.toContain(idOf(509));
   });
 
   test('signs an outfit photo only for a wear that has one, under wears/<wear id>/', async () => {
@@ -355,7 +380,7 @@ describe('export-data', () => {
   test('answers a null profile and empty sections for a brand-new account, signing nothing', async () => {
     const { fetch: fetchFn, calls } = fakeFetch(
       world({
-        tables: { profiles: [], garments: [], outfits: [], wears: [], dismissed_outfits: [], planned_outfits: [], saved_trips: [], push_tokens: [] },
+        tables: { profiles: [], garments: [], outfits: [], wears: [], dismissed_outfits: [], planned_outfits: [], saved_trips: [], push_tokens: [], wishlist_items: [] },
       }),
     );
 
@@ -374,11 +399,13 @@ describe('export-data', () => {
       pushPreferences: [],
       photos: [],
       wearPhotos: [],
+      wishlistItems: [],
+      wishlistPhotos: [],
     });
     expect(calls.some(({ url }) => url.pathname.startsWith('/storage/'))).toBe(false);
   });
 
-  test.each([['garments'], ['wears'], ['dismissed_outfits'], ['planned_outfits'], ['saved_trips'], ['push_tokens']] as const)('answers 500 when the %s read fails', async (table) => {
+  test.each([['garments'], ['wears'], ['dismissed_outfits'], ['planned_outfits'], ['saved_trips'], ['push_tokens'], ['wishlist_items']] as const)('answers 500 when the %s read fails', async (table) => {
     const { fetch: fetchFn } = fakeFetch(world({ failTable: table }));
 
     const response = await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW });

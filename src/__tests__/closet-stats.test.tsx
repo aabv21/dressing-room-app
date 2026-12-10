@@ -279,11 +279,17 @@ describe('stats', () => {
     expect(header).toHaveStyle({ flexWrap: 'wrap' });
   });
 
-  test('an unused row keeps its label and buttons on one line at the default text size', async () => {
+  test('at the default text size the three buttons sit under the label, which keeps the row\'s width', async () => {
     await openStats();
     const row = screen.getByTestId(`unused-row-${OLD_COAT}`);
-    expect(row).toHaveStyle({ flexDirection: 'row' });
+    expect(row).toHaveStyle({ flexDirection: 'column' });
+    expect(within(row).getByText('Coat · Green')).toHaveStyle({ flex: 1 });
     expect(within(row).getByText('Coat · Green')).toHaveProp('numberOfLines', 1);
+    const minis = screen.getByTestId(`unused-minis-${OLD_COAT}`);
+    expect(minis).toHaveStyle({ flexDirection: 'row', flexWrap: 'wrap' });
+    expect(within(minis).getAllByRole('button')).toHaveLength(3);
+    expect(within(minis).queryByText('Coat · Green')).toBeNull();
+    expect(screen.getByTestId(`donated-minis-${DONATED_TEE}`)).toHaveStyle({ flexWrap: 'wrap' });
   });
 
   test('at the largest text sizes an unused row puts its label on its own line, with the buttons wrapping under it', async () => {
@@ -740,5 +746,34 @@ describe('cost per wear', () => {
     } finally {
       kvSet('locale-preference', 'system');
     }
+  });
+});
+
+describe('selling a piece', () => {
+  test('each unused piece offers Sell it beside Donate, opening its listing', async () => {
+    await openStats();
+    const row = within(screen.getByTestId(`unused-row-${OLD_COAT}`));
+    expect(row.getByRole('button', { name: 'Donate, Coat · Green' })).toBeOnTheScreen();
+    await fireEvent.press(row.getByRole('button', { name: 'Sell it, Coat · Green' }));
+    expect(mockedPush).toHaveBeenCalledWith(`/sell/${OLD_COAT}`);
+    expect(mockedUpdate).not.toHaveBeenCalled();
+  });
+
+  test('a sold piece is listed with the donated ones, tagged, and restored like them', async () => {
+    mockSetGarments(CLOSET.map((g) => (g.id === DONATED_TEE ? { ...g, sold: true } : g)));
+    await openStats();
+    expect(within(screen.getByTestId('donated-card')).getByRole('header', { name: 'Donated and sold' })).toBeOnTheScreen();
+    const row = within(screen.getByTestId(`donated-row-${DONATED_TEE}`));
+    expect(row.getByText('Sold')).toBeOnTheScreen();
+    await fireEvent.press(row.getByRole('button', { name: /^Restore/ }));
+    expect(mockedUpdate).toHaveBeenCalledWith(DONATED_TEE, { status: 'available' });
+    await waitFor(() => {
+      expect(screen.queryByTestId('donated-card')).toBeNull();
+    });
+  });
+
+  test('with nothing sold, the card has no tag', async () => {
+    await openStats();
+    expect(within(screen.getByTestId('donated-card')).queryByText('Sold')).toBeNull();
   });
 });

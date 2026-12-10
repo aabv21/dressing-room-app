@@ -17,7 +17,8 @@ code (components, hooks, utils) stays outside `src/app/`.
   `/rate?ids=<comma-separated garment ids>[&occasion=<occasion>][&saved=<saved outfit id>]`), `city` (Today's city, a modal
   sheet), `plan` (the planner, pushed from Today as `/plan`, and from Build as
   `/plan?day=<YYYY-MM-DD>&ids=<garment ids>`), `trip` ("Pack for a trip", pushed from Today),
-  `buy-check` ("Should I buy it?", pushed from For you's header and Today's "More ideas") and `stylist` ("Ask your stylist",
+  `buy-check` ("Should I buy it?", pushed from For you's header and Today's "More ideas"), `wishlist` (pushed
+  from that check), `sell/[id]` ("Sell it", pushed from Stats' unused pieces and the garment detail) and `stylist` ("Ask your stylist",
   pushed from the same two), `laundry` (Laundry day, pushed from the closet's banner and from
   Today's laundry cause), `change-password` and `change-email` (pushed from Profile's
   [Sign-in and security](#sign-in-and-security-srcauth)), and `add-link` ("Add from a store link",
@@ -36,7 +37,7 @@ code (components, hooks, utils) stays outside `src/app/`.
 
 Components not tied to one route: `Screen` (the scrolling screen with its anchored CTA and keyboard
 handling; `ScreenTitle` shows the title upper-cased but gives screen readers the words as written), `AnchoredCta`, `ChipGroup`, `GlassTabBar`, `OptionCard`, `TextField`, `layout.ts`
-(`useBottomChrome`, `useLargeText`), `BottomSheet` (React Native's `Modal` sliding up, or fading in with Reduce Motion on, with a title over a `scrim`, at most 90% of the screen tall; a tap outside or the back button closes it; on iOS it rises above the keyboard for a sheet with a field; For you's stores, the share sheet, Rate's save sheet and Saved's Rename use it), `SheetChoice` (a sheet's full-width 48 pt choice), `LinkText` (a 44 pt text link, or with `role="button"` a text action), `ActionNotice` and `UndoNotice` (an action's error, queued note or Undo button above the
+(`useBottomChrome`, `useLargeText`), `BottomSheet` (React Native's `Modal` sliding up, or fading in with Reduce Motion on, with a title over a `scrim`, at most 90% of the screen tall; a tap outside or the back button closes it; on iOS it rises above the keyboard for a sheet with a field; For you's stores, the share sheet, Rate's save sheet and Saved's Rename use it), `SheetChoice` (a sheet's full-width 48 pt choice), `MiniButton` (a row's small action with a 44 pt target: Stats' pieces and the wishlist), `LinkText` (a 44 pt text link, or with `role="button"` a text action), `ActionNotice` and `UndoNotice` (an action's error, queued note or Undo button above the
 anchored buttons), `a11y.ts` (iOS screen-reader announcements; Android hears the live regions) and
 `theme.ts`: the color tokens (components hard-code no color, so a dark palette can follow), the
 `fontSizes` type scale (11 pt at the smallest, 15 pt body) and the shadows. `ErrorScreen` (the
@@ -176,6 +177,20 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   `suggest` is off) and Delete for good (the garment detail's confirmation, then `deleteGarment`:
   photos first, then the row); each failure is shown in the card and announced. The card lives in Stats, where donating starts, because every other
   closet view leaves donated garments out on purpose (`isActive`).
+- **Sold pieces** (Stats): each unused row also has "Sell it" ([Resale](#resale-srcresale)); a row's buttons sit
+  under its label at every text size and wrap, since three beside it leave the name no width on a 360 pt phone. A sold piece is a
+  donated one with `sold` set (`isSold`): the Donated card tags it "Sold" and reads "Donated and sold" when
+  it holds one; Restore works the same and clears the flag.
+- **`duplicates.ts`** (Review): `duplicateOf(garment, garments)` runs `buy-check`'s rule
+  (`_shared/duplicates.ts`) on a garment whose attributes are read, with `strict`: the material and the fit must
+  match too when both pieces have them, or every second plain black T-shirt would be flagged. It compares with the
+  pieces that aren't donated or sold (lent and laundry ones count) and were added before it, or were confirmed
+  before it was read (its `updated_at`). So of two photos of one shirt exactly one gets the note, whichever is
+  read first. Review then shows "Looks like your Shirt · Navy" with "It's a different piece" (hides the note while
+  Review is open) and "Delete this one" (the usual confirmation, then only the new upload goes). Nothing is
+  blocked or deleted by itself, and a likely duplicate stays out of "Confirm the N the AI was sure of", which
+  would confirm it before its note was seen. While the piece is being deleted nothing on the card can be confirmed
+  or skipped, and its note waits while the card is being confirmed.
 - **`GarmentFields.tsx`**: the per-field chip editors (`FieldEditor`, which can be disabled), the
   read-only `ConfirmedRow` and `changedFields` (the save patch: only the fields that differ), used by
   the review queue (`src/app/review.tsx`) and the garment detail (`src/app/garment/[id].tsx`).
@@ -218,7 +233,8 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   it uploads in order; a photo that can't be copied is reported while the rest still queue;
   `clearQueue` drops one user's rows and copies. Version 2 added `details` (JSON, null for a camera
   or gallery photo): the price, currency, brand and notes a store link found, which the commit
-  inserts with the garment (`garmentDetails.ts` checks them against the columns' rules, so a value
+  inserts with the garment, or a bought wishlist item's price, currency, brand and attributes, which also
+  spare it the extraction (`garmentDetails.ts` checks them against the columns' rules, so a value
   this version can't read loses the details, never the photo). A queue from an older build gains the
   column in place, its waiting photos reading no details.
 - `queuePurge.ts`: the kv requests `queue.purge.<id>` to clear a forgotten account's queue. Unlike
@@ -230,8 +246,8 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
 - `cutout.ts`: the only caller of `modules/garment-cutout` ([its README](../modules/garment-cutout/README.md)).
 - `preparePhoto.ts`: the cut-out, one decode capped at 784 px saved as WebP 0.8, and a 256 px WebP
   0.7 thumbnail built from that image. `prepareCheckPhoto` makes the same 784 px WebP for "Should I
-  buy it?" and answers it as base64, deleting the saved file and the cut-out: that photo is never
-  uploaded.
+  buy it?" and answers it as base64, deleting the saved file and the cut-out. `prepareWishlistPhoto` makes an
+  upload's pair when that check is saved, left in the cache for the caller to delete once sent.
 - `queueSteps.ts`: the real prepare, upload and commit steps (the commit's `insertGarment` carries the
   item's `details`); `permanentUploadError.ts`: a rejected upload that retrying can't fix.
 
@@ -462,6 +478,9 @@ and the review screen's extraction note says the time from `resets_at`.
   available out of suggestions ("See pieces out of suggestions"). "Build your own" is the second button. With
   none of these the closet could make an outfit, so the day's rules or "Not for me" emptied the
   list: the usual message stays, with "Build your own" alone.
+- `storeLinks.ts` also answers "Sell it"'s resale sites for the same region (`sellLinksFor`): CO and MX
+  GoTrendier and Mercado Libre; AR, CL, PE, UY and EC Mercado Libre; BR Mercado Livre; ES, PT, FR, IT, DE
+  and US Vinted; anywhere else none. Fixed public selling pages (GoTrendier's home: it has none), no tags.
 - `storeLinks.ts` and `StoreSheet.tsx`: For you's "Search in stores" opens a sheet of the stores
   for the device's region (expo-localization's `regionCode`). `storeLinksFor(region, query,
   language)` is pure: CO Falabella, Mercado Libre and Google Shopping; MX and AR Mercado Libre and
@@ -572,13 +591,14 @@ on it logs one. Server side: `planned_outfits` and `plan_outfit`
 ## Should I buy it? (`src/buyCheck/`)
 
 A photo of a piece the user is thinking of buying, compared with their closet by `buy-check`
-([`api.md`](api.md#buy-check), [`ai.md`](ai.md#should-i-buy-it)). Nothing is kept: not the photo,
-not the answer.
+([`api.md`](api.md#buy-check), [`ai.md`](ai.md#should-i-buy-it)). Nothing is kept, not the photo and not the
+answer, unless the user saves it to the [wishlist](#wishlist-srcwishlist).
 
 - `buyCheckClient.ts`: `checkPurchase({ image, date, language })` sends the base64 WebP with
   `mediaType: 'image/webp'` through `aiClient.ts`'s shared `invoke`, so 429 is `over_quota` and 503
   `unavailable`; `isBuyCheckResponse` checks the answer (catalog category and colors, at most 3
-  duplicate ids, a whole non-negative count, a known verdict).
+  duplicate ids, a whole non-negative count, a known verdict). `recheckWishlistItem({ id, date, language })`
+  checks a saved item again by its id.
 - `useBuyCheck.ts`: the flow. "Take a photo" asks for the camera, then opens `expo-image-picker`'s
   camera for one shot (not the burst camera, which feeds the upload queue); "From gallery" picks one
   photo. `prepareCheckPhoto` resizes it on the device, then `checkPurchase` sends it with the local
@@ -591,14 +611,58 @@ not the answer.
 - `buyCheckIntro.ts`: `useBuyCheckIntro`, the one-time "It tells you whether a piece adds new outfits
   or repeats one you already have." above the intro on an account's first open (kv
   `buyCheckIntro.<userId>`, marked seen on that open, shown for that whole visit).
-- `src/app/buy-check.tsx`: the intro and the privacy line ("The app doesn't store the photo, and
-  neither does its server; Anthropic handles it under its own retention rules."), then the result card: the verdict as a sentence ("This would open
+- `src/app/buy-check.tsx`: the intro and the privacy line ("The app keeps the photo only
+  if you save it to your wishlist; Anthropic handles it under its own retention rules.") and "See your wishlist", then the result card: the verdict as a sentence ("This would open
   12 new outfits", "You already have something very similar", "Think it over before buying"), what
   the item looks like, the new-outfit count, and "Similar in your closet" with each duplicate's
   thumbnail opening its garment (a duplicate deleted since is left out). A photo that isn't clothing,
   the 5-a-day quota (no retry), offline, the AI unavailable and a photo the device can't decode each
   have their own line.
+- "Save to wishlist" under a result opens `SaveWishlistSheet` and calls `useBuyCheck`'s `save`.
 - For you's header carries the "Should I buy it?" button, in every state of the ideas.
+
+## Wishlist (`src/wishlist/`)
+
+Checked pieces the user saved, on their own screen (`src/app/wishlist.tsx`), opened from "Should I buy it?":
+every item comes from a check and its main action is another one, while the closet's segments hold owned
+pieces and Profile holds settings. Table: [`database.md`](database.md#publicwishlist_items).
+
+- `SaveWishlistSheet.tsx`: an optional price and currency, brand and note (200 characters).
+- `wishlistRepository.ts`: `saveWishlistItem` counts first (a full list of 200 is said before any upload),
+  uploads the two photos, then inserts the row. The id stays the same across retries of one check. When the insert
+  fails or finds the row already there, it looks the row up: with the same price, brand and note it's saved (only
+  the answer was lost); with older ones it's updated, so "Saved" always means what the user typed last; with no row
+  the photos are removed, and a refusal is counted again to tell a list another phone filled from a bad value.
+  `removeWishlistItem` takes the photos first, then the row.
+- `pendingSaves.ts`: kv `wishlistPending.<userId>`, the ids whose save has no known end. An id is recorded before
+  its photos are uploaded and cleared once the row is there or the photos are gone; offline, or with the app killed,
+  it stays. The next wishlist visit or successful save looks each one up (`sweepPendingSaves`) and removes photos
+  with no row; a failed lookup keeps the record. Saves and sweeps run one at a time, so a sweep never takes away
+  photos still being saved.
+- `useWishlist.ts`: the list (newest first, thumbnails signed for an hour) and one action at a time. An error shows on
+  its item's card. What's about a piece with no card left (added to the closet, or removed on another phone) is
+  pinned under the list. **Check again** shows the new result. **I bought it** downloads the full
+  photo (`wishlistPhoto.ts`), hands it to the upload queue with the item's price, brand and attributes
+  (`boughtDetails.ts`; the note stays behind, it's about the decision), then removes the item; with no photo to sign
+  it checks whether the item is still there, and drops it when it isn't. **Remove** asks
+  first.
+- `boughtItems.ts`: kv `wishlistBought.<userId>`, the items already in the queue whose removal failed. They offer
+  only Remove, also after reopening the app, so a piece is never added twice.
+
+## Resale (`src/resale/`)
+
+"Sell it" (`src/app/sell/[id].tsx`): a listing Claude drafts and the user edits and posts.
+
+- `resaleClient.ts`: `draftListing({ garmentId, date, language })`, only on "Write the listing" (each call spends
+  one of the day's 10). `useResaleDraft.ts` keeps the draft on the screen; nothing stores it.
+- `listingText.ts`: the title (with the brand in front when both fit 60 characters), Claude's two lines, the
+  size and brand when the garment has them, and "Condition: [describe it]" for the user to fill in.
+- `resalePrice.ts`: 30 to 50% of the stored price in its own currency, each end rounded to two significant
+  figures. Shown beside the text, not in it; without a price, or with 0, the screen says there's none to suggest.
+- "Share or copy" opens the system share sheet (React Native's `Share`) with the edited text: it holds WhatsApp
+  and Copy, so no clipboard module is needed. Below, the country's resale sites (`sellLinksFor`) open in the
+  browser; where none is known, sharing is all there is.
+- "Mark as sold" asks, then writes `{ status: 'donated', sold: true }` ([`database.md`](database.md#a-sold-garment)).
 
 ## Add from a store link (`src/linkImport/`)
 

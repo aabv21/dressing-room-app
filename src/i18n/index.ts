@@ -102,7 +102,8 @@ export type PluralBase =
   | 'trip.days'
   | 'trip.item'
   | 'buyCheck.verdict.buy'
-  | 'buyCheck.outfits';
+  | 'buyCheck.outfits'
+  | 'wishlist.outfits';
 
 /** `{base}.one` for exactly 1, otherwise `{base}.other` — the same en/es rule as `formatWearCount`. */
 export function pluralKey(base: PluralBase, count: number): MessageKey {

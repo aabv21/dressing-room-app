@@ -1,4 +1,4 @@
-import { storeLinksFor } from '../storeLinks';
+import { sellLinksFor, storeLinksFor } from '../storeLinks';
 
 const Q = 'blazer camel mujer';
 
@@ -83,5 +83,39 @@ describe('the search URLs', () => {
 
   test("Google Shopping's region parameter is encoded too", () => {
     expect(storeLinksFor('x&y=z', 'tee', 'en')[0]?.url).toBe('https://www.google.com/search?tbm=shop&q=tee&hl=en&gl=x%26y%3Dz');
+  });
+});
+
+describe('sellLinksFor: where a piece can be listed', () => {
+  const urls = (region: string | null): string[] => sellLinksFor(region).map(({ url }) => url);
+
+  test.each([
+    ['CO', ['https://www.gotrendier.com.co/', 'https://www.mercadolibre.com.co/vender']],
+    ['MX', ['https://www.gotrendier.mx/', 'https://www.mercadolibre.com.mx/vender']],
+    ['AR', ['https://www.mercadolibre.com.ar/vender']],
+    ['CL', ['https://www.mercadolibre.cl/vender']],
+    ['PE', ['https://www.mercadolibre.com.pe/vender']],
+    ['UY', ['https://www.mercadolibre.com.uy/vender']],
+    ['EC', ['https://www.mercadolibre.com.ec/vender']],
+    ['BR', ['https://www.mercadolivre.com.br/vender']],
+    ['ES', ['https://www.vinted.es/items/new']],
+    ['US', ['https://www.vinted.com/items/new']],
+  ])('%s', (region, expected) => {
+    expect(urls(region)).toEqual(expected);
+    expect(urls(region.toLowerCase())).toEqual(expected);
+  });
+
+  test('an unknown or missing region has none', () => {
+    expect(urls('JP')).toEqual([]);
+    expect(urls(null)).toEqual([]);
+  });
+
+  test('every link is plain https with no query, so no tag rides along', () => {
+    for (const region of ['CO', 'MX', 'AR', 'CL', 'PE', 'UY', 'EC', 'BR', 'ES', 'PT', 'FR', 'IT', 'DE', 'US']) {
+      for (const url of urls(region)) {
+        expect(new URL(url).protocol).toBe('https:');
+        expect(new URL(url).search).toBe('');
+      }
+    }
   });
 });

@@ -1,29 +1,32 @@
 // "Should I buy it?": take a photo or pick one, then the verdict, the duplicates, the new outfits and
 // "Add to my closet". Rendered directly with the picker, the photo preparation and the call mocked.
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
-import { Alert } from 'react-native';
+import { AccessibilityInfo, Alert } from 'react-native';
 
 import BuyCheckScreen from '../app/buy-check';
 import { checkPurchase, type BuyCheckResponse } from '../buyCheck/buyCheckClient';
 import type { Garment } from '../closet/garmentRepository';
-import { deletePhoto, prepareCheckPhoto } from '../closet/upload/preparePhoto';
+import { deletePhoto, prepareCheckPhoto, prepareWishlistPhoto } from '../closet/upload/preparePhoto';
 import { garment } from '../test/garmentFixture';
 import { kvRemove } from '../lib/kv';
 import { resetAuth, setAuth } from '../test/authMock';
 import { fetchQuotaStatus } from '../quota/quotaClient';
 import { forgetQuota } from '../quota/quotaStore';
 import { quotaStatus } from '../test/quotaFixture';
+import { saveToWishlist } from '../wishlist/pendingSaves';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
 jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
 jest.mock('../auth/AuthProvider', () => require('../test/authMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('react-native-reanimated', () => require('../test/reanimatedMock'));
 jest.mock('expo-router', () => ({ router: { back: jest.fn(), push: jest.fn() }, useIsFocused: () => true }));
 const mockLocales = { tags: ['en-US'] };
 jest.mock('expo-localization', () => ({
-  getLocales: () => mockLocales.tags.map((languageTag) => ({ languageTag, languageCode: languageTag.slice(0, 2) })),
+  getLocales: () => mockLocales.tags.map((languageTag) => ({ languageTag, languageCode: languageTag.slice(0, 2), currencyCode: 'USD' })),
 }));
 jest.mock('expo-image-picker', () => ({
   launchCameraAsync: jest.fn(),
@@ -32,7 +35,15 @@ jest.mock('expo-image-picker', () => ({
 }));
 jest.mock('../lib/supabase', () => ({ supabase: {} }));
 jest.mock('../lib/localDate', () => ({ localDate: () => '2026-11-21' }));
-jest.mock('../closet/upload/preparePhoto', () => ({ prepareCheckPhoto: jest.fn(), deletePhoto: jest.fn() }));
+jest.mock('../closet/upload/preparePhoto', () => ({
+  prepareCheckPhoto: jest.fn(),
+  prepareWishlistPhoto: jest.fn(),
+  deletePhoto: jest.fn(),
+}));
+jest.mock('../wishlist/wishlistRepository', () => ({ NOTE_MAX: 200 }));
+jest.mock('../wishlist/pendingSaves', () => ({ saveToWishlist: jest.fn() }));
+jest.mock('expo-crypto', () => ({ randomUUID: jest.fn(() => `item-${String((mockIds.next += 1))}`) }));
+const mockIds = { next: 0 };
 jest.mock('../buyCheck/buyCheckClient', () => ({ ...jest.requireActual<object>('../buyCheck/buyCheckClient'), checkPurchase: jest.fn() }));
 const mockEnqueue = jest.fn<number, [readonly string[]]>();
 jest.mock('../closet/UploadQueueProvider', () => ({ useUploadQueue: () => ({ enqueue: mockEnqueue }) }));
@@ -96,17 +107,20 @@ beforeEach(() => {
   mockedPrepare.mockResolvedValue('UklGRg==');
   mockedCheck.mockResolvedValue({ ok: true, result: result() });
   mockEnqueue.mockReturnValue(1);
+  mockIds.next = 0;
+  jest.mocked(prepareWishlistPhoto).mockResolvedValue({ fullUri: 'file:///cache/full.webp', thumbUri: 'file:///cache/thumb.webp' });
+  jest.mocked(saveToWishlist).mockResolvedValue({ ok: true });
 });
 
 async function fromGallery(): Promise<void> {
   await fireEvent.press(screen.getByRole('button', { name: 'From gallery' }));
 }
 
-test('explains the check and that the photo is not stored, with both ways to add a photo', async () => {
+test('explains the check and that the photo is kept only when saved, with both ways to add a photo', async () => {
   await render(<BuyCheckScreen />);
   expect(screen.getByRole('header', { name: 'Should I buy it?' })).toBeOnTheScreen();
   expect(
-    screen.getByText("The app doesn't store the photo, and neither does its server; Anthropic handles it under its own retention rules."),
+    screen.getByText('The app keeps the photo only if you save it to your wishlist; Anthropic handles it under its own retention rules.'),
   ).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Take a photo' })).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'From gallery' })).toBeOnTheScreen();
@@ -301,7 +315,7 @@ test('in Spanish', async () => {
   await render(<BuyCheckScreen />);
   expect(screen.getByRole('header', { name: '¿Lo compro?' })).toBeOnTheScreen();
   expect(
-    screen.getByText('Ni la app ni su servidor guardan la foto; Anthropic la trata según sus propias reglas de conservación.'),
+    screen.getByText('La app conserva la foto solo si la guardas en tu lista de deseos; Anthropic la trata según sus propias reglas de conservación.'),
   ).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: 'De la galería' }));
 
@@ -330,4 +344,119 @@ test('the first open explains what the check tells you, once per account', async
   setAuth({ userId: 'user-2' });
   await render(<BuyCheckScreen />);
   expect(screen.getByText(line)).toBeOnTheScreen();
+});
+
+describe('saving to the wishlist', () => {
+  const press = async (name: string): Promise<void> => {
+    await fireEvent.press(screen.getByRole('button', { name }));
+  };
+
+  async function openSheet(): Promise<void> {
+    await render(<BuyCheckScreen />);
+    await fromGallery();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Save to wishlist' }));
+  }
+
+  test('the first screen links to the wishlist', async () => {
+    await render(<BuyCheckScreen />);
+    await fireEvent.press(screen.getByRole('link', { name: 'See your wishlist' }));
+    expect(mockedPush).toHaveBeenCalledWith('/wishlist');
+  });
+
+  test('keeps the check with the price, brand and note given, then links to the list', async () => {
+    mockedCheck.mockResolvedValue({ ok: true, result: result({ verdict: 'skip', newOutfits: 2, duplicates: [{ id: OWNED }] }) });
+    await openSheet();
+    await fireEvent.changeText(screen.getByLabelText('Price (optional)'), '49.99');
+    await fireEvent.changeText(screen.getByLabelText('Brand (optional)'), ' Acme ');
+    await fireEvent.changeText(screen.getByLabelText('Note (optional)'), 'Wait for the sale');
+    await press('Save');
+
+    expect(prepareWishlistPhoto).toHaveBeenCalledWith(PICKED);
+    expect(saveToWishlist).toHaveBeenCalledWith(
+      'user-1',
+      'item-1',
+      { attributes: ITEM, verdict: 'skip', newOutfits: 2, duplicateIds: [OWNED], price: 49.99, currency: 'USD', brand: 'Acme', note: 'Wait for the sale' },
+      { fullUri: 'file:///cache/full.webp', thumbUri: 'file:///cache/thumb.webp' },
+    );
+    expect(await screen.findByText('Saved to your wishlist.')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Save to wishlist' })).toBeNull();
+    expect(mockedDelete).toHaveBeenCalledWith('file:///cache/full.webp');
+    expect(mockedDelete).toHaveBeenCalledWith('file:///cache/thumb.webp');
+    await fireEvent.press(screen.getByRole('link', { name: 'See your wishlist' }));
+    expect(mockedPush).toHaveBeenCalledWith('/wishlist');
+  });
+
+  test('the result and a failure are announced', async () => {
+    const announced = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+    jest.mocked(saveToWishlist).mockResolvedValueOnce({ ok: false, error: 'full', settled: true });
+    await openSheet();
+    await press('Save');
+    expect(announced).toHaveBeenLastCalledWith('Your wishlist has 200 pieces. Remove some to save more.');
+    await press('Save');
+    expect(announced).toHaveBeenLastCalledWith('Saved to your wishlist.');
+    announced.mockRestore();
+  });
+
+  test('the note’s hint, in Spanish', async () => {
+    mockLocales.tags = ['es-CO'];
+    await render(<BuyCheckScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'De la galería' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Guardar en deseos' }));
+    expect(screen.getByText('Dónde la viste o qué estás esperando, como una oferta')).toBeOnTheScreen();
+  });
+
+  test('every field is optional, and a price that is no number blocks Save', async () => {
+    await openSheet();
+    await fireEvent.changeText(screen.getByLabelText('Price (optional)'), 'cheap');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await fireEvent.changeText(screen.getByLabelText('Price (optional)'), '');
+    await press('Save');
+    expect(saveToWishlist).toHaveBeenCalledWith('user-1', 'item-1', expect.objectContaining({ price: null, currency: null, brand: null, note: null }), expect.anything());
+  });
+
+  test('a full list says so, and a retry saves under the same id', async () => {
+    jest.mocked(saveToWishlist).mockResolvedValueOnce({ ok: false, error: 'full', settled: true });
+    await openSheet();
+    await press('Save');
+    expect(await screen.findByText('Your wishlist has 200 pieces. Remove some to save more.')).toBeOnTheScreen();
+    await press('Save');
+    expect(jest.mocked(saveToWishlist).mock.calls.map(([, id]) => id)).toEqual(['item-1', 'item-1']);
+    expect(await screen.findByText('Saved to your wishlist.')).toBeOnTheScreen();
+  });
+
+  test('the sheet stays until the save answers, so its result never lands on another check', async () => {
+    let finish: (value: { ok: false; error: 'network'; settled: false }) => void = () => undefined;
+    jest.mocked(saveToWishlist).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await openSheet();
+    await press('Save');
+    await press('Cancel');
+    expect(screen.getByTestId('wishlist-save')).toBeOnTheScreen();
+    await act(async () => {
+      finish({ ok: false, error: 'network', settled: false });
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Couldn't save the change. Check your internet and try again.")).toBeOnTheScreen();
+    await press('Cancel');
+    expect(screen.queryByTestId('wishlist-save')).toBeNull();
+  });
+
+  test('a photo that can’t be prepared saves nothing', async () => {
+    jest.mocked(prepareWishlistPhoto).mockRejectedValue(new Error('decode failed'));
+    await openSheet();
+    await press('Save');
+    expect(await screen.findByText("Couldn't prepare the photo. Try again.")).toBeOnTheScreen();
+    expect(saveToWishlist).not.toHaveBeenCalled();
+  });
+
+  test('something that is no garment can’t be saved', async () => {
+    mockedCheck.mockResolvedValue({ ok: true, result: { kind: 'not_garment' } });
+    await render(<BuyCheckScreen />);
+    await fromGallery();
+    expect(await screen.findByText(/doesn't look like clothing/)).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Save to wishlist' })).toBeNull();
+  });
 });

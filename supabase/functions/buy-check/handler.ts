@@ -1,5 +1,5 @@
 // "Should I buy it?": Claude reads a photographed item, code compares it with the closet
-// (docs/ai.md#should-i-buy-it). The photo is never stored or cached; logs carry only outcome words.
+// (docs/ai.md#should-i-buy-it), or a saved item is compared again. The photo is never stored here; logs: outcome words.
 
 import { compareWithCloset, type Comparison, type Verdict } from '../_shared/buyCheck.ts';
 import type { ClaudeEnv, SupabaseEnv } from '../_shared/env.ts';
@@ -11,9 +11,20 @@ import {
   type GarmentAttributes,
   parseExtraction,
 } from '../_shared/extraction.ts';
-import { isRecord } from '../_shared/guards.ts';
-import { callerOf, reply } from '../_shared/http.ts';
-import { consumeQuota, isIsoDate, loadGarments, loadProfile, runClaude } from '../_shared/userContext.ts';
+import { isRecord, UUID } from '../_shared/guards.ts';
+import { callerOf, fetchWithDeadline, reply } from '../_shared/http.ts';
+import { ATTRIBUTE_COLUMNS, type SavedAttributes, savedAttributesFrom } from '../_shared/savedAttributes.ts';
+import {
+  consumeQuota,
+  isIsoDate,
+  loadGarments,
+  loadProfile,
+  POSTGREST_TIMEOUT_MS,
+  restRows,
+  runClaude,
+  UpstreamError,
+  userHeaders,
+} from '../_shared/userContext.ts';
 
 export type BuyCheckEnv = SupabaseEnv & ClaudeEnv;
 
@@ -30,7 +41,9 @@ export const MAX_BODY_BYTES = 2_100_000;
 const LANGUAGES = ['en', 'es'] as const;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
-type Input = { image: string; mediaType: ExtractionMediaType; date: string };
+type PhotoInput = { image: string; mediaType: ExtractionMediaType; date: string };
+type SavedInput = { wishlistItemId: string; date: string };
+type Input = PhotoInput | SavedInput;
 
 /** The decoded size of well-formed base64, or null when it isn't. */
 function decodedSize(image: string): number | null {
@@ -86,7 +99,11 @@ async function readInput(request: Request): Promise<Input | 'too_large' | null> 
   const body = await readCappedJson(request);
   if (body === 'too_large') return 'too_large';
   if (!isRecord(body)) return null;
-  const { image, mediaType, date, language } = body;
+  const { image, mediaType, date, language, wishlistItemId } = body;
+  if (wishlistItemId !== undefined) {
+    const valid = image === undefined && typeof wishlistItemId === 'string' && UUID.test(wishlistItemId) && isIsoDate(date);
+    return valid && LANGUAGES.some((candidate) => candidate === language) ? { wishlistItemId: wishlistItemId.toLowerCase(), date } : null;
+  }
   const knownType = EXTRACTION_MEDIA_TYPES.find((candidate) => candidate === mediaType);
   if (typeof image !== 'string' || knownType === undefined || !isIsoDate(date)) return null;
   if (!LANGUAGES.some((candidate) => candidate === language)) return null;
@@ -96,6 +113,50 @@ async function readInput(request: Request): Promise<Input | 'too_large' | null> 
   if (size === null || size < 12 || !signatureMatches(image, knownType)) return null;
   if (size > MAX_IMAGE_BYTES) return 'too_large';
   return { image, mediaType: knownType, date };
+}
+
+const itemUrl = (env: SupabaseEnv, id: string): string => `${env.supabaseUrl}/rest/v1/wishlist_items?id=eq.${id}`;
+
+/** Read with the caller's token, so another user's item is missing (null); throws when the row can't be read. */
+async function loadSavedItem(deps: BuyCheckDeps, auth: string, id: string): Promise<SavedAttributes | null> {
+  const [row] = await restRows(deps.fetch, `${itemUrl(deps.env, id)}&select=${ATTRIBUTE_COLUMNS}`, userHeaders(deps.env, auth));
+  if (row === undefined) return null;
+  const item = savedAttributesFrom(row);
+  if (item === null) throw new UpstreamError('wishlist_items: unexpected row');
+  return item;
+}
+
+async function storeResult(deps: BuyCheckDeps, auth: string, id: string, result: Comparison): Promise<void> {
+  const response = await fetchWithDeadline(
+    deps.fetch,
+    itemUrl(deps.env, id),
+    {
+      method: 'PATCH',
+      headers: { ...userHeaders(deps.env, auth), 'content-type': 'application/json', prefer: 'return=minimal' },
+      body: JSON.stringify({
+        verdict: result.verdict,
+        duplicate_ids: result.duplicates.map((duplicate) => duplicate.id),
+        new_outfits: result.newOutfits,
+        // The database's clock, like `reviewed_at`.
+        checked_at: 'now',
+      }),
+    },
+    POSTGREST_TIMEOUT_MS,
+  );
+  if (!response.ok) throw new UpstreamError(`wishlist_items: HTTP ${String(response.status)}`);
+}
+
+/** The stored attributes against today's closet: no photo and no Claude call, but one `buy_check` use like any check. */
+async function checkAgain(deps: BuyCheckDeps, caller: { auth: string; userId: string }, input: SavedInput): Promise<Response> {
+  const { env, fetch: fetchFn } = deps;
+  const [item, garments] = await Promise.all([loadSavedItem(deps, caller.auth, input.wishlistItemId), loadGarments(env, fetchFn, caller.auth)]);
+  if (item === null) return reply('not_found', 404, { error: 'not_found' });
+  if (!(await consumeQuota(env, fetchFn, caller.userId, 'buy_check', input.date))) {
+    return reply('over_quota', 429, { error: 'over_quota' });
+  }
+  const comparison = compareWithCloset(item, garments);
+  await storeResult(deps, caller.auth, input.wishlistItemId, comparison);
+  return reply('checked_again', 200, { kind: 'ok', item, ...comparison } satisfies BuyCheckResponse, { verdict: comparison.verdict });
 }
 
 export async function handleBuyCheck(request: Request, deps: BuyCheckDeps): Promise<Response> {
@@ -109,6 +170,7 @@ export async function handleBuyCheck(request: Request, deps: BuyCheckDeps): Prom
 
   const { env, fetch: fetchFn } = deps;
   try {
+    if ('wishlistItemId' in input) return await checkAgain(deps, caller, input);
     // Read first, so a database failure answers 500 without spending the quota.
     const [garments, profile] = await Promise.all([loadGarments(env, fetchFn, auth), loadProfile(env, fetchFn, auth)]);
     if (!(await consumeQuota(env, fetchFn, userId, 'buy_check', input.date))) {
@@ -129,7 +191,7 @@ export async function handleBuyCheck(request: Request, deps: BuyCheckDeps): Prom
     const result: BuyCheckResponse = { kind: 'ok', item: parsed.attributes, ...comparison };
     return reply('checked', 200, result, { verdict: comparison.verdict });
   } catch {
-    // The closet, profile or quota read failed; Claude wasn't called after a failed quota.
+    // A database read or write failed; Claude wasn't called after a failed quota.
     return reply('error', 500, { error: 'internal' });
   }
 }

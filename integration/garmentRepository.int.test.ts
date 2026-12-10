@@ -151,7 +151,7 @@ test('deleteGarment leaves no row and both photos are gone', async () => {
 
 test('a garment from a store link is inserted with its price, currency, brand and notes, and a retried commit keeps one row', async () => {
   const linkedId = randomUUID();
-  const details = { price: 129900, currency: 'COP', brand: 'Acme', notes: 'Linen shirt · Navy' };
+  const details = { price: 129900, currency: 'COP', brand: 'Acme', notes: 'Linen shirt · Navy', attributes: null };
   await insertGarment(linkedId, userId, details, client);
   await insertGarment(linkedId, userId, details, client);
 

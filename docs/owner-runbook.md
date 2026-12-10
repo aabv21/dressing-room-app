@@ -46,7 +46,7 @@ init`, the OAuth clients and the store records.
 
 ## 2. Hosted project
 
-**Status (2026-12-10): Done through wave 7c (2026-12-10); wave 8a Pending (after merge).**
+**Status (2026-12-10): Done through wave 8a (2026-12-10); wave 8b Pending (after merge).**
 
 - **Done.** Create the project, then `pnpm exec supabase login`,
   `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
@@ -241,8 +241,9 @@ init`, the OAuth clients and the store records.
     outfits fail to load (the list asks for `name` and `occasion`); Profile's "Daily AI uses" says it
     couldn't load and no entry point shows a count; Save fails. Hence the server first.
   - An older app on the new schema and functions works as before; its saved outfits have no name.
-- **Pending (after merge).** Wave 8a (add a garment from a store link, a cropped screenshot or
-  Android's share sheet). The database goes first, then the function, then the app; and
+- **Done (2026-12-10).** Wave 8a (add a garment from a store link, a cropped screenshot or Android's
+  share sheet): from `a2b3960`, `db push`, the pre-flight (20), `import-link`, the 1.3.0 APK (EAS build
+  `c67fbe93`) and the policy republished. The database goes first, then the function, then the app; and
   this one needs **a new APK**, not an EAS Update: the share sheet's intent filters and the
   `modules/share-intent` module are native, so the fingerprint changes.
   1. `pnpm exec supabase db push` from a checkout of 8a's merge commit; the dry run must list
@@ -277,6 +278,34 @@ init`, the OAuth clients and the store records.
   - The 8a APK changes the native fingerprint, so once 8a merges, every later `eas update` reaches only
     phones with the 8a APK; a phone still on an older APK keeps its last update until the new APK is
     installed.
+- **Pending (after merge).** Wave 8b (the wishlist, "Sell it" and the duplicate note in Review): shipped
+  once the family has the 8a APK. The database goes first,
+  then the functions, then the app. It adds no native code and doesn't touch `app.json`, so it ships as **an EAS
+  Update on the 8a APK**. No native change (a native module or dependency, or a native `app.json` setting) may merge
+  between the 8a APK's build and 8b's update: the fingerprint would change and the update would reach no phone.
+  1. `pnpm exec supabase db push` from a checkout of 8b's merge commit; the dry run must list
+     `20261214120000_resale_draft_quota_kind.sql` and `20261214120100_wishlist_resale.sql` (`wishlist_items`,
+     the `resale_draft` limit, `garments.sold`, and garments inserted with their attributes).
+  2. Pre-flight, in the SQL editor; this must answer `10` and `wishlist_items`:
+
+     ```sql
+     select daily_limit, to_regclass('public.wishlist_items') from quota_limits where kind = 'resale_draft';
+     ```
+
+     Then `pnpm exec supabase functions deploy buy-check resale-draft export-data`. They need no new secret.
+     `stylist` only moved a helper into `_shared/plainText.ts`; it can wait for its next deploy.
+  3. The EAS Update ([Shipping a JS-only fix](#shipping-a-js-only-fix)). Check on the phone: save a check, "Check
+     again", "I bought it" (the garment reaches Review already filled in), then "Sell it" on a piece, with each
+     resale site opening.
+  4. Republish both privacy policies ([section 8](#8-privacy-policy-and-store-forms)).
+
+  Incompatible combinations:
+  - The new functions on the old schema: `export-data` answers 500 for everyone and `resale-draft` always; a
+    photo check still works. Hence the pre-flight check.
+  - The new app on the old schema: the wishlist doesn't load or save, and "Mark as sold" fails. On the old
+    functions: "Check again" and "Write the listing" fail.
+  - An older app on the new schema and functions works as before: a sold piece shows there as donated, and
+    restoring it clears the flag.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -349,8 +378,8 @@ init`, the OAuth clients and the store records.
 
 ## 4. EAS project and builds
 
-**Status (2026-12-10): Done through the 1.2.0 APK (`5f5e7663`); Pending: the wave 8a APK (1.3.0), and
-Android push (Firebase, parked by the owner); Blocked: iOS push (Apple).**
+**Status (2026-12-10): Done through the 1.3.0 APK (`c67fbe93`); Pending: Android push (Firebase,
+parked by the owner); Blocked: iOS push (Apple).**
 
 - **Done.** `eas init` wrote `app.json`'s `extra.eas.projectId` and `owner`. NOTE: it also writes
   the plugins' resolved config into `app.json`; keep only those two keys, since prebuild generates
@@ -374,7 +403,7 @@ Android push (Firebase, parked by the owner); Blocked: iOS push (Apple).**
   at `09f5716`.
 - **Done (2026-12-09).** The first APK with `expo-updates`: EAS build `5f5e7663` (1.2.0). Until the
   family installs it, no EAS update reaches their phones.
-- **Pending (after merge, wave 8a).** A new APK for the share sheet: `app.json`'s `SEND` intent filters
+- **Done (2026-12-10).** The 1.3.0 APK for the share sheet, EAS build `c67fbe93` from `a2b3960`: `app.json`'s `SEND` intent filters
   and the local `modules/share-intent` module are native, so no EAS Update can deliver them (step 3
   of wave 8a in [section 2](#2-hosted-project)).
 - **Pending (owner).** Push notifications on Android need FCM V1 credentials. Until they're in place,
@@ -417,6 +446,9 @@ project:
   waits for "Add to closet"). Then a share made with the app closed, Home, `adb shell am kill
   com.aabv21.dressingroom`, and reopen from Recents and from the launcher: neither may show that share
   again or spend a store-link use.
+- **Pending (after wave 8b).** The resale links in "Sell it", opened on a phone: GoTrendier in Colombia and Mexico
+  (`gotrendier.com.co`, `gotrendier.mx`) and `vinted.com`. GoTrendier refuses automated requests, and `vinted.com`
+  answers them only sometimes, so no script can confirm what a person sees. Set the phone's region to reach each.
 - **Pending.** The cache cleanup job: `select status, return_message from cron.job_run_details
   where jobid = (select jobid from cron.job where jobname = 'prune-expired-caches') order by
   start_time desc limit 1;` shows `succeeded`.
@@ -712,11 +744,14 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
   diary outfit photos and garments' brand, size and notes.
 - **Done (2026-12-10).** Republished both files for wave 7c: the name of a saved outfit. The
   published copies carry that day's date.
-- **Pending (after merge, wave 8a).** Republish both files again once 8a ships: "Store links and what
+- **Done (2026-12-10).** Republished both files for wave 8a: "Store links and what
   you share to the app" (the server fetches the page and its photo, keeps neither the page nor the
   link, stores the photo like any garment photo; a shared link or image only starts adding a
   garment), the store-link usage count, and the store as the recipient of that request, dated
-  the day it ships.
+  the day it shipped (December 10, 2026).
+- **Pending (after merge, wave 8b).** Republish both files once 8b ships: the wishlist (what's kept, until when),
+  resale listings (which attributes go to Anthropic, and that the photo, brand, size, notes and price don't) and the
+  resale sites, dated the day it ships.
 - **Pending.** Store privacy forms: App Store Connect's privacy policy URL and App Privacy answers,
   and Play Console's Data safety form and policy URL (declare crash logs: collected, not shared,
   not for tracking).

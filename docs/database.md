@@ -88,6 +88,7 @@ desc)` backs the closet grid's per-user, newest-first query.
 | `price`                       | `numeric(10,2)`            | nullable; CHECK `>= 0`; client-writable; what the user paid, for cost per wear; a store link prefills the page's price |
 | `currency`                    | `text`                     | nullable; CHECK `~ '^[A-Z]{3}$'` (an ISO 4217 code); client-writable; set exactly when `price` is (CHECK `(price is null) = (currency is null)`) |
 | `brand`, `size`, `notes`      | `text`                     | nullable; CHECK 1–60, 1–20 and 1–500 characters; client-writable; the user's own words, null when empty, never sent to an AI provider; a store link prefills `brand` and puts the product's name in `notes` (garments have no name column), and never stores the link |
+| `sold`                        | `boolean`                  | `not null default false`; client-writable; CHECK `not sold or status = 'donated'`; the user marked it sold ([below](#a-sold-garment)) |
 | `created_at`, `updated_at`   | `timestamptz`              | `not null default now()`; kept/set by the same triggers as `profiles` |
 
 Enums added here (exact values):
@@ -114,6 +115,15 @@ Enums added here (exact values):
 - `extraction_status`: `pending`, `done`, `failed`, `over_quota`.
 - `garment_field`: `category`, `colors`, `pattern`, `material`, `formality`, `seasons`, `warmth`,
   `fit`, `occasions` — the subset of fields extraction can mark `uncertain_fields` for review.
+
+#### A sold garment
+
+"Mark as sold" writes `{ status: 'donated', sold: true }`: a flag on `donated`, not a fifth status. Every rule
+that drops a donated garment (suggestions, the unused list, counts, review, the push claim) drops a sold
+one with no change, while a new enum value would make every deployed function throw on it (`garmentFrom`
+refuses an unknown status) until all were redeployed. The `garments_clear_sold` trigger (before an update
+of `status`, when it leaves `donated`) sets `sold` back to false, so a Restore, an older app's included,
+needs only the status.
 
 **Slot (`top`, `bottom`, `one_piece`, `outerwear`, `shoes`, `bag`, `headwear`, `accessory`) is
 derived in TypeScript, not a database column or enum.** `supabase/functions/_shared/catalog.ts`'s
@@ -234,6 +244,22 @@ saved trips per user`), holding a per-user advisory lock so two concurrent saves
 the count; the app lists the newest 50. Index
 `saved_trips_user_id_created_at_idx` on `(user_id, created_at desc)` backs the saved list.
 
+### `public.wishlist_items`
+
+A piece the user checked with "Should I buy it?" and saved (`20261214120100_wishlist_resale.sql`). Nothing
+is stored unless the user taps Save. Columns: `id`, which the app generates once per check, so a retried
+save finds its own row; `user_id` (cascade); the nine attributes typed like `garments`' (`category` not
+null), with the same checks; `price` with `currency` (both or neither), `brand` (1–60 characters) and
+`note` (1–200); the check's last result, `verdict` (enum `buy_verdict`: `buy`, `think`, `skip`),
+`duplicate_ids` (at most 3; no foreign key is possible on an array, so the app ignores ids no longer in the
+closet), `new_outfits` (`>= 0`) and `checked_at`; `created_at` and `updated_at`. Its photo is
+`{uid}/wishlist/{id}/{full,thumb}.webp`.
+
+The `wishlist_items_limit` trigger (`security definer`, execute revoked from clients) refuses a user's
+201st item with `23514`, after refusing another user's row with `42501` (so the limit never tells their
+count), under a per-user advisory lock. `wishlist_items_user_id_created_at_idx` on `(user_id, created_at
+desc)` backs the list and the count.
+
 ### `public.push_tokens`
 
 One opted-in phone per row for the server's two notices (`20261125120000_push_notifications.sql`):
@@ -322,9 +348,10 @@ not null default 0 check (count >= 0))`, primary key `(user_id, day, kind)`. `qu
 values: `extraction` (Plan 3), `rating`/`lucky` (Plan 4, added by `alter type … add value` in
 `20261108120000_outfits_wears_caches.sql`), `for_you` (Plan 5, added the same way in
 `20261109000000_insights_account.sql`), `trip` (`20261122120000_planner_trips.sql`), `buy_check`
-(`20261123120000_buy_check_quota.sql`), `stylist` (`20261124120000_stylist_quota.sql`) and
-`link_import` (`20261213120000_link_import_quota_kind.sql`, alone in its file because the next one
-seeds its limit), each the same way — each `add value` is its own statement, and the new value
+(`20261123120000_buy_check_quota.sql`), `stylist` (`20261124120000_stylist_quota.sql`),
+`link_import` (`20261213120000_link_import_quota_kind.sql`) and `resale_draft`
+(`20261214120000_resale_draft_quota_kind.sql`), these two alone in their files because the next one
+seeds their limit, each the same way — each `add value` is its own statement, and the new value
 isn't referenced anywhere else in that migration, so it commits in the same transaction as the rest
 of it; Postgres only forbids using a brand new enum value in the same transaction that added it, not
 adding it). RLS is enabled with **no policies at all** and `revoke all` from
@@ -333,7 +360,8 @@ through `public.consume_quota()` and `public.quota_status()`.
 
 `public.quota_limits (kind quota_kind primary key, daily_limit integer not null check (daily_limit >=
 1))` (`20261212120000_quota_status.sql`) holds each kind's daily limit, seeded with the values above
-(the functions' former constants), plus `link_import` = 20 (`20261213120100_link_import.sql`). A table rather than constants in SQL: the owner can raise a limit
+(the functions' former constants), plus `link_import` = 20 (`20261213120100_link_import.sql`) and `resale_draft` = 10
+(`20261214120100_wishlist_resale.sql`). A table rather than constants in SQL: the owner can raise a limit
 for a demo day from the SQL editor with no deploy, as with `app_config`
 ([`owner-runbook.md`](owner-runbook.md#changing-an-ai-quota)). RLS with no policies and `revoke all`
 from `anon` and `authenticated`; only the two definer functions read it. pgTAP pins one row per
@@ -456,7 +484,10 @@ privileges), the client gets back only:
   — a client insert supplies `id` and may state `user_id` (default `auth.uid()`); and
   `grant insert (price, currency, brand, notes)` (`20261213120100_link_import.sql`), so a garment
   added from a store link carries what the page said in the same insert (a retried commit stays a
-  no-op), under the columns' own checks; `size` and every attribute stay out. Every other
+  no-op), under the columns' own checks; and `grant insert (category, colors, pattern, material,
+  formality, seasons, warmth, fit, occasions)` (`20261214120100_wishlist_resale.sql`), so a bought wishlist
+  item arrives with what its check read ([Extraction trigger](#extraction-trigger)). `size`, `sold` and
+  `extraction_status` stay out. Every other
   column takes its own default (`status = 'available'`, `extraction_status = 'pending'`, empty
   arrays, `photo_version = 1`, `wear_count = 0`, …). The app always states the owner it queued the
   photo for, so `garments_insert_own`'s `with check (user_id = (select auth.uid()))` rejects
@@ -476,6 +507,8 @@ privileges), the client gets back only:
   set `pinned_on` on their own garment. Unused-for-6-months' "Suggest tomorrow" sets it to tomorrow's local
   date; `lucky-list` includes the garment in that day's outfits when any complete outfit with it
   passes the rules. Nothing clears it automatically — the day simply passes.
+- `grant update (sold)` (`20261214120100_wishlist_resale.sql`): "Mark as sold", together with `status =
+  'donated'` ([A sold garment](#a-sold-garment)).
 - `grant update (suggest)` (`20261121120000_suggestion_feedback.sql`) — Today's "Don't suggest
   this piece" sets it to false, and the garment detail's "Use in suggestions" switch sets it either
   way. `lucky-list` and `for-you` build no outfit with a garment whose `suggest` is false.
@@ -581,6 +614,14 @@ references from authenticated`. RLS runs before the check constraint, so a singl
 comparing `user_id = (select auth.uid())`. `revoke all from anon`; `revoke update, truncate,
 trigger, references from authenticated`: a saved trip is kept or deleted, never edited.
 
+### `public.wishlist_items`
+
+`wishlist_items_select_own`, `_insert_own`, `_update_own` and `_delete_own`, all comparing `user_id = (select
+auth.uid())`. `revoke all from anon`. Insert is granted on every column the save writes (not `checked_at` or
+the row's times); update on `verdict`, `duplicate_ids`, `new_outfits` and `checked_at`, which `buy-check`
+rewrites with the caller's token, and on `price`, `currency`, `brand` and `note`, for a retried save that finds its
+earlier row. The attributes are never updated: there is no edit screen.
+
 ### `public.push_tokens`
 
 `push_tokens_select_own` and `push_tokens_delete_own`, comparing `user_id = (select auth.uid())`.
@@ -626,7 +667,8 @@ migrations:
 Object paths are namespaced per user: `<user_id>/<anything>`: a garment's photos at
 `{uid}/{garmentId}/{full,thumb}.webp` and a diary outfit photo at
 `{uid}/wears/{wearId}/{full,thumb}.webp` (uploaded by the Diary without the background cut-out, the
-full image up to 1280 px). The app deletes an outfit photo before its wear's row, so a failure
+full image up to 1280 px), and a wishlist item's at `{uid}/wishlist/{itemId}/{full,thumb}.webp`. The app
+deletes an outfit or wishlist photo before its row, so a failure
 part-way leaves the row to retry, never a photo nobody can see. Four policies on `storage.objects`
 (select, insert, update, delete) all require:
 
@@ -642,8 +684,8 @@ The Edge Functions reach the bucket only through `supabase/functions/_shared/pho
 with the service role (which bypasses these policies, so every caller passes a uid it has verified):
 
 - `photoPath(uid, garmentId, 'full' | 'thumb')` builds `{uid}/{garmentId}/{kind}.webp`, and
-  `wearPhotoPath(uid, wearId, kind)` `{uid}/wears/{wearId}/{kind}.webp`; both throw when an id isn't a
-  uuid;
+  `wearPhotoPath(uid, wearId, kind)` `{uid}/wears/{wearId}/{kind}.webp`, `wishlistPhotoPath(uid, itemId, kind)`
+  `{uid}/wishlist/{itemId}/{kind}.webp`; each throws when an id isn't a uuid;
 - `listUserObjects` lists everything under `{uid}/` at any depth (1000 entries a page, the garment
   folders 5 at a time), and `removeObjects` removes paths 1000 per call;
 - `signedUrls` signs up to 500 paths per call;
@@ -679,6 +721,11 @@ from `public`, `anon` and `authenticated`. It reads two secrets from `vault.decr
 - `extract_attributes_url` — the `extract-attributes` Edge Function URL as the database sees it;
 - `extract_webhook_secret` — the shared secret the function checks in the `x-webhook-secret`
   header (its `EXTRACT_WEBHOOK_SECRET`).
+
+The trigger fires only `when (new.extraction_status = 'pending')` (`20261214120100_wishlist_resale.sql`): a
+garment inserted with a category (a bought wishlist item) is marked `done` by the
+`garments_prefilled_extraction` trigger before the insert, so it asks for no reading, and it still goes to
+review.
 
 With both present it calls `net.http_post` (the `pg_net` extension, created `with schema
 extensions`; its functions live in the `net` schema) with body `{"garment_id": <id>}` and a 5 s
@@ -1113,7 +1160,7 @@ inside them, never in `src/`.
      failed read of the row) is logged as `revoke_failed` and never blocks the deletion;
   3. with the service role, `DELETE /auth/v1/admin/users/{uid}`, after which every public table cascades away:
      `profiles`, `garments` (and through them `outfit_items`), `outfits`, `wears`,
-     `dismissed_outfits`, `planned_outfits`, `saved_trips`, `push_tokens`, `push_claims`, `push_claim_starts`, `client_errors`, `usage_counters`, `rating_cache`,
+     `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items`, `push_tokens`, `push_claims`, `push_claim_starts`, `client_errors`, `usage_counters`, `rating_cache`,
      `lucky_cache`, `for_you_cache`, `trip_cache` and `apple_tokens` all
      reference `auth.users` with `on delete cascade` (pinned by `insights_account.test.sql`).
   4. once this call has deleted the user, sweeps `garments/{uid}/` one last time, best effort:
@@ -1134,15 +1181,16 @@ inside them, never in `src/`.
 - **`export-data`** — reads `profiles` and `garments` (every column, so `price`, `currency`, `brand`,
   `size`, `notes`, the time zone, the wash thresholds and the laundry columns too), `outfits` (with
   `items:outfit_items(garment_id)`),
-  `wears`, `dismissed_outfits`, `planned_outfits`, `saved_trips` and `push_tokens` (every column but
+  `wears`, `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items` and `push_tokens` (every column but
   the token and its secret's hash) with the caller's own token, so RLS applies, in pages (at most 1000 rows each, the
   `max_rows` cap) until a page comes back empty, and drops any row whose `user_id` isn't the
   caller's. Each page starts after the rows already received, so a lower hosted `max_rows` still
   reads every row. Photo URLs are signed with the service role for 7 days, only for
   `{uid}/{garmentId}/{full,thumb}.webp` paths built from the caller's own garments and
   `{uid}/wears/{wearId}/{full,thumb}.webp` paths of the caller's own wears whose `photo_updated_at` is
-  set (a missing variant is `null`, and a garment or wear with no photo at all is left out of `photos`
-  and `wearPhotos`). The answer's
+  set, and `{uid}/wishlist/{itemId}/{full,thumb}.webp` of the caller's own wishlist items (a missing variant is
+  `null`, and a garment, wear or item with no photo at all is left out of `photos`, `wearPhotos` and
+  `wishlistPhotos`). The answer's
   shape is in [`api.md`](api.md#export-data). It leaves out `client_errors`: crash reports are kept
   only to fix errors, are scrubbed on the phone and go after 30 days, as the privacy policies say,
   though a message may quote what the user typed and the route can carry a garment id.

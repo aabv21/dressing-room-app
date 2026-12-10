@@ -342,7 +342,7 @@ test('each photo keeps the details it was queued with', async () => {
   const { enqueuePhotos, listQueue } = await loadQueueStore();
   registerSourceFile('file:///cache/link.jpg');
   registerSourceFile('file:///cache/shot.jpg');
-  const details = { price: 129900, currency: 'COP', brand: 'Acme', notes: 'Linen shirt · Navy' };
+  const details = { price: 129900, currency: 'COP', brand: 'Acme', notes: 'Linen shirt · Navy', attributes: null };
 
   enqueuePhotos('user-1', ['file:///cache/link.jpg'], details);
   enqueuePhotos('user-1', ['file:///cache/shot.jpg']);

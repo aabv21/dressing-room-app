@@ -43,7 +43,7 @@
       "id": "capture",
       "type": "frontend",
       "label": "Camera · gallery",
-      "sublabel": "+ screenshot · link · share",
+      "sublabel": "+ link · share · wishlist",
       "stage": 0,
       "row": 1,
       "width": 152
@@ -98,7 +98,7 @@
       "id": "review",
       "type": "frontend",
       "label": "Review queue",
-      "sublabel": "asks only doubts",
+      "sublabel": "doubts · duplicates",
       "stage": 4,
       "row": 2,
       "width": 136

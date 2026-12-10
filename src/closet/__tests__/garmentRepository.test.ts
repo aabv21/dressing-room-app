@@ -223,7 +223,7 @@ test('insertGarment sends the id and the owner, and ignores a duplicate', async 
 test('insertGarment sends the prefilled columns that hold a value with the same insert', async () => {
   const { client, builder } = fakeClient();
 
-  await insertGarment('g-1', 'user-1', { price: 129900, currency: 'COP', brand: null, notes: 'Linen shirt' }, client);
+  await insertGarment('g-1', 'user-1', { price: 129900, currency: 'COP', brand: null, notes: 'Linen shirt', attributes: null }, client);
 
   expect(builder['upsert']).toHaveBeenCalledWith(
     { id: 'g-1', user_id: 'user-1', price: 129900, currency: 'COP', notes: 'Linen shirt' },

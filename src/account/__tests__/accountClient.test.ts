@@ -204,6 +204,8 @@ describe('exportData', () => {
     pushPreferences: [],
     photos: [],
     wearPhotos: [],
+    wishlistItems: [],
+    wishlistPhotos: [],
   };
 
   test("returns the function's document", async () => {

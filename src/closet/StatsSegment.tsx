@@ -30,11 +30,12 @@ import { KpiTile } from '../ui/charts/KpiTile';
 import { ProportionBar } from '../ui/charts/ProportionBar';
 import { ChipGroup } from '../ui/ChipGroup';
 import { useLargeText } from '../ui/layout';
+import { MiniButton } from '../ui/MiniButton';
 import { colors, fontSizes, layout, radii, shadows, spacing } from '../ui/theme';
 import type { GarmentColor } from './catalog';
 import { useCloset } from './ClosetProvider';
 import { formatMonthDay } from './dayLabels';
-import { COUNTED_COLORS, donatedGarments, isActive, type ColorFilter } from './closetSelectors';
+import { COUNTED_COLORS, donatedGarments, isActive, isSold, type ColorFilter } from './closetSelectors';
 import { deleteGarment, updateGarment, type Garment } from './garmentRepository';
 import { formatMoney } from './price';
 
@@ -43,8 +44,6 @@ const PERIODS: readonly Period[] = ['week', 'month', 'sixMonths'];
 const WEARS_VALUE_WIDTH = 62;
 const BALANCE_VALUE_WIDTH = 28;
 const THUMB_SIZE = 30;
-const MINI_HEIGHT = 26;
-const MINI_SLOP = (layout.minHitTarget - MINI_HEIGHT) / 2;
 // ChipGroup's chips are 36 pt tall with hitSlop up to the 44 pt minimum.
 const CHIP_SLOP = (layout.minHitTarget - 36) / 2;
 
@@ -146,22 +145,6 @@ function CurrencyBlock({ value, labeled }: { value: CurrencyValue; labeled: bool
   );
 }
 
-function MiniButton({ label, piece, busy, onPress }: { label: string; piece: string; busy: boolean; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${label}, ${piece}`}
-      accessibilityState={{ disabled: busy }}
-      disabled={busy}
-      hitSlop={{ top: MINI_SLOP, bottom: MINI_SLOP, left: 2, right: 2 }}
-      onPress={onPress}
-      style={[styles.mini, busy ? styles.dimmed : null]}
-    >
-      <Text style={styles.miniText}>{label}</Text>
-    </Pressable>
-  );
-}
-
 /** A garment's thumbnail and label with its small buttons (`kind` names the testIDs). */
 function PieceRow({
   garment,
@@ -175,11 +158,10 @@ function PieceRow({
   children: React.ReactNode;
 }): React.JSX.Element {
   const { t } = useI18n();
-  // At the largest text sizes the label gets its own line and the buttons wrap under it, so none
-  // of them is pushed off the card.
+  // The buttons always go under the label: beside it, three of them leave it no width on a 360 pt phone.
   const largeText = useLargeText();
   const head = (
-    <>
+    <View style={styles.unusedHead}>
       <View style={styles.thumb}>
         {thumbUri === undefined ? null : (
           <Image
@@ -193,12 +175,12 @@ function PieceRow({
       <Text style={styles.unusedLabel} {...(largeText ? {} : { numberOfLines: 1 })}>
         {pieceLabel(garment, t)}
       </Text>
-    </>
+    </View>
   );
   return (
-    <View style={largeText ? styles.unusedRowStacked : styles.unusedRow} testID={`${kind}-row-${garment.id}`}>
-      {largeText ? <View style={styles.unusedHead}>{head}</View> : head}
-      <View style={[styles.minis, largeText ? styles.minisWrap : null]} testID={`${kind}-minis-${garment.id}`}>
+    <View style={styles.unusedRow} testID={`${kind}-row-${garment.id}`}>
+      {head}
+      <View style={styles.minis} testID={`${kind}-minis-${garment.id}`}>
         {children}
       </View>
     </View>
@@ -250,6 +232,14 @@ function UnusedRow({
           onDonate(garment);
         }}
       />
+      <MiniButton
+        label={t('stats.unused.sell')}
+        piece={label}
+        busy={busy}
+        onPress={() => {
+          router.push(`/sell/${garment.id}`);
+        }}
+      />
     </PieceRow>
   );
 }
@@ -271,6 +261,7 @@ function DonatedRow({
   const label = pieceLabel(garment, t);
   return (
     <PieceRow garment={garment} thumbUri={thumbUri} kind="donated">
+      {isSold(garment) ? <Text style={styles.statusNote}>{t('stats.donated.soldTag')}</Text> : null}
       <MiniButton
         label={t('stats.donated.restore')}
         piece={label}
@@ -484,7 +475,8 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
       const result = await updateGarment(g.id, { status });
       setSaving(false);
       if (result.ok) {
-        replaceLocal({ ...latest(g), status });
+        // Leaving Donated clears `sold` in the database too (`garments_clear_sold`).
+        replaceLocal({ ...latest(g), status, sold: false });
         announceForAccessibility(announcement);
         return true;
       }
@@ -710,7 +702,7 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
 
       {donated.length === 0 ? null : (
         <View testID="donated-card">
-          <Card title={t('stats.donated.title')} aside={String(donated.length)}>
+          <Card title={t(donated.some(isSold) ? 'stats.donated.titleWithSold' : 'stats.donated.title')} aside={String(donated.length)}>
             {donated.map((g) => (
               <DonatedRow
                 key={g.id}
@@ -855,12 +847,6 @@ const styles = StyleSheet.create({
     color: colors.ink,
   },
   unusedRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: layout.minHitTarget,
-  },
-  unusedRowStacked: {
     flexDirection: 'column',
     gap: spacing.sm,
     paddingVertical: spacing.xs,
@@ -891,25 +877,9 @@ const styles = StyleSheet.create({
   minis: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs + 2,
-  },
-  minisWrap: {
+    columnGap: spacing.xs + 2,
     flexWrap: 'wrap',
     rowGap: spacing.sm,
-  },
-  mini: {
-    minHeight: MINI_HEIGHT,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.sm + 2,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.surface,
-  },
-  miniText: {
-    fontSize: fontSizes.caption,
-    fontWeight: '700',
-    color: colors.ink,
   },
   pinned: {
     flexShrink: 1,
@@ -922,9 +892,6 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.caption,
     fontWeight: '600',
     color: colors.muted,
-  },
-  dimmed: {
-    opacity: 0.4,
   },
   undoRow: {
     alignItems: 'center',
