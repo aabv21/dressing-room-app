@@ -25,6 +25,9 @@ import { listPlans, type PlannedOutfit } from '../planner/plannedOutfits';
 import { plansKey } from '../planner/planCache';
 import { reminderPromptKey } from '../reminder/reminderPrompt';
 import { reminderKey, writeReminder } from '../reminder/reminderStore';
+import { recapCardKey } from '../stats/recapCardFlag';
+import { storedWearsKey } from '../stats/storedWears';
+import { listWears } from '../stats/wearsRepository';
 import { hear, recognition } from '../test/dictation';
 import { garment } from '../test/garmentFixture';
 import { fetchQuotaStatus } from '../quota/quotaClient';
@@ -77,7 +80,8 @@ jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
 jest.mock('../outfits/aiClient', () => ({
   fetchLuckyList: jest.fn(),
 }));
-jest.mock('../lib/localDate', () => ({ localDate: () => '2026-11-08' }));
+const mockDay = { today: '2026-11-08' };
+jest.mock('../lib/localDate', () => ({ localDate: () => mockDay.today }));
 
 jest.mock('../outfits/outfitRepository', () => ({
   logWear: jest.fn(),
@@ -87,7 +91,7 @@ jest.mock('expo-crypto', () => ({ randomUUID: jest.fn() }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- the share and store sheets read Reduce Motion; see src/test/reanimatedMock.ts's module doc
 jest.mock('react-native-reanimated', () => require('../test/reanimatedMock'));
 jest.mock('expo-sharing', () => ({ isAvailableAsync: jest.fn(() => Promise.resolve(true)), shareAsync: jest.fn() }));
-jest.mock('../stats/wearsRepository', () => ({ deleteWear: jest.fn(() => Promise.resolve({ ok: true })) }));
+jest.mock('../stats/wearsRepository', () => ({ deleteWear: jest.fn(() => Promise.resolve({ ok: true })), listWears: jest.fn() }));
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/garmentRepositoryMock.ts
 jest.mock('../closet/garmentRepository', () => require('../test/garmentRepositoryMock'));
@@ -132,6 +136,7 @@ beforeEach(() => {
   mockAuth.userId = 'user-1';
   mockAuth.profile = { city_name: null };
   mockFocus.focused = true;
+  mockDay.today = '2026-11-08';
   mockCloset.garments = CLOSET;
   mockCloset.status = 'ready';
   mockedFetch.mockReset();
@@ -150,6 +155,8 @@ beforeEach(() => {
   kvRemove(reminderPromptKey('user-1'));
   kvRemove(reminderKey('user-1'));
   kvRemove('laundryNote.user-1');
+  kvRemove(recapCardKey('user-1'));
+  kvRemove(storedWearsKey('user-1'));
   mockedListPlans.mockReset();
   mockedListPlans.mockResolvedValue([]);
   appStateListeners = [];
@@ -181,6 +188,23 @@ async function advance(ms: number): Promise<void> {
     await Promise.resolve();
   });
 }
+
+test("last month's recap is offered under the outfit, never above it", async () => {
+  mockDay.today = '2026-11-02';
+  jest.mocked(listWears).mockResolvedValue(
+    ['05', '06', '07', '08', '09'].map((day) => ({ id: day, wornOn: `2026-10-${day}`, occasion: null, score: null, garmentIds: [JEANS] })),
+  );
+  mockedFetch.mockReturnValue(ok(list()));
+  await render(<TodayScreen />);
+  await screen.findByText('Jeans · Blue');
+  const title = await screen.findByText('Your October recap is ready');
+
+  const order = within(screen.getByTestId('screen-scroll'))
+    .getAllByText(/^(Feeling lucky|Jeans · Blue|Your October recap is ready|MORE IDEAS)$/)
+    .map((node) => node.props.children as string);
+  expect(title).toBeOnTheScreen();
+  expect(order).toEqual(['Feeling lucky', 'Jeans · Blue', 'Your October recap is ready', 'MORE IDEAS']);
+});
 
 describe('the lucky list', () => {
   test('renders the first outfit with its labels, wear counts, weather and the fresh line', async () => {

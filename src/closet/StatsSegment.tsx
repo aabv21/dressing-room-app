@@ -1,7 +1,7 @@
 // The Closet tab's Stats segment, computed on the device from the closet and the wear history; no AI cost.
 import { Image } from 'expo-image';
 import { router, useIsFocused } from 'expo-router';
-import { RotateCw } from 'lucide-react-native';
+import { CalendarHeart, ChevronRight, RotateCw } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -35,7 +35,7 @@ import { colors, fontSizes, layout, radii, shadows, spacing } from '../ui/theme'
 import type { GarmentColor } from './catalog';
 import { useCloset } from './ClosetProvider';
 import { formatMonthDay } from './dayLabels';
-import { COUNTED_COLORS, donatedGarments, isActive, isSold, type ColorFilter } from './closetSelectors';
+import { COUNTED_COLORS, donatedGarments, donatedLocally, isActive, isSold, type ColorFilter } from './closetSelectors';
 import { deleteGarment, updateGarment, type Garment } from './garmentRepository';
 import { formatMoney } from './price';
 
@@ -456,7 +456,7 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
       const result = await updateGarment(g.id, { status: 'donated' });
       setSaving(false);
       if (result.ok) {
-        replaceLocal({ ...latest(g), status: 'donated' });
+        replaceLocal({ ...latest(g), ...donatedLocally() });
         setDonatedUndo({ garment: g, previous });
         announceForAccessibility(t('stats.donated.done', { piece: pieceLabel(g, t) }));
       } else {
@@ -635,6 +635,19 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
         </>
       )}
 
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={t('recap.entry')}
+        onPress={() => {
+          router.push('/recap');
+        }}
+        style={styles.recap}
+      >
+        <CalendarHeart size={18} color={colors.accentText} />
+        <Text style={styles.recapLabel}>{t('recap.entry')}</Text>
+        <ChevronRight size={18} color={colors.accentText} />
+      </Pressable>
+
       {segments.length === 0 ? null : (
         <Card title={t('stats.colors.title')} aside={t('stats.colors.hint')}>
           <ProportionBar segments={segments} onSelect={onColor} />
@@ -806,6 +819,24 @@ const styles = StyleSheet.create({
   offline: {
     fontSize: fontSizes.bodySmall,
     color: colors.muted,
+  },
+  recap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: layout.minHitTarget,
+    paddingHorizontal: spacing.sm + 4,
+    paddingVertical: spacing.sm,
+    borderRadius: radii.cell + 4,
+    borderWidth: 1,
+    borderColor: colors.tintBorder,
+    backgroundColor: colors.tint,
+  },
+  recapLabel: {
+    flex: 1,
+    fontSize: fontSizes.body,
+    fontWeight: '700',
+    color: colors.accentText,
   },
   insight: {
     minHeight: layout.minHitTarget,

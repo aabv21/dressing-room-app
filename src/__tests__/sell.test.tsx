@@ -173,9 +173,13 @@ describe('Mark as sold', () => {
     await press('Mark as sold');
     expect(updateGarment).not.toHaveBeenCalled();
     alert.mockClear();
+    const before = Date.now();
     await confirmSold();
     expect(updateGarment).toHaveBeenCalledWith('garment-1', { status: 'donated', sold: true });
-    expect(mockReplaceLocal).toHaveBeenCalledWith({ ...JEANS, status: 'donated', sold: true });
+    // With the day it left, which the recap reads before the server's row arrives.
+    const row = mockReplaceLocal.mock.calls[0]?.[0] as Garment;
+    expect(row).toEqual({ ...JEANS, status: 'donated', sold: true, updated_at: row.updated_at });
+    expect(Date.parse(row.updated_at)).toBeGreaterThanOrEqual(before);
   });
 
   test('a write that failed keeps the piece and says so', async () => {

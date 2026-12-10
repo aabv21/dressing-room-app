@@ -61,7 +61,7 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
     backgroundColor: colors.scrim,
   },
-  // A tall sheet stops short of the status bar; its content scrolls instead (ShareOutfitSheet).
+  // A tall sheet stops short of the status bar; its content scrolls instead (ShareImageSheet).
   sheet: {
     maxHeight: '90%',
     gap: spacing.sm,

@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react-native';
 
-import { kvRemove } from '../../lib/kv';
+import { kvGet, kvRemove } from '../../lib/kv';
 import { enqueueWear, wearQueueKey } from '../../outfits/wearQueue';
 import { readStoredWears, storedWearsKey, storeWears } from '../storedWears';
 import { useWears, type WearsOptions } from '../useWears';
@@ -86,6 +86,93 @@ test('merge: a range starting before the stored record fails', async () => {
   await flush();
 
   expect(result.current).toMatchObject({ wears: null, failed: true });
+});
+
+describe('none: the record is only read', () => {
+  const october = { from: '2026-10-01', to: '2026-10-31', enabled: true, record: 'none' } as const;
+
+  test.each([
+    ['a record that ends before the range', '2025-09-01', '2026-08-31'],
+    ['a record that holds the range', '2025-11-08', '2026-11-07'],
+  ])('a fetch leaves %s exactly as it was', async (_case, from, to) => {
+    storeWears(USER, from, to, [wear('old', '2026-08-01')]);
+    const before = kvGet(storedWearsKey(USER));
+    list.mockResolvedValue([wear('w1', '2026-10-02')]);
+
+    const { result } = await setup(october);
+    await flush();
+
+    expect(result.current.wears?.map((w) => w.id)).toEqual(['w1']);
+    expect(kvGet(storedWearsKey(USER))).toBe(before);
+  });
+
+  test('with nothing stored, it starts no record', async () => {
+    list.mockResolvedValue([wear('w1', '2026-10-02')]);
+
+    await setup(october);
+    await flush();
+
+    expect(kvGet(storedWearsKey(USER))).toBeNull();
+  });
+
+  test('offline, the record serves the range', async () => {
+    storeWears(USER, '2025-11-05', '2026-11-05', [wear('w2', '2026-11-02'), wear('w1', '2026-10-02')]);
+    list.mockRejectedValue(new Error('offline'));
+
+    const { result } = await setup(october);
+    await flush();
+
+    expect(result.current.wears?.map((w) => w.id)).toEqual(['w1']);
+    expect(result.current.offlineSince).toBe('2026-11-05');
+  });
+});
+
+describe('neededFrom: a range with a lookback before the days it must have', () => {
+  const recap = { from: '2025-10-03', to: '2026-11-08', enabled: true, record: 'none', neededFrom: '2026-01-01' } as const;
+
+  test('a fetched answer covers the whole range', async () => {
+    list.mockResolvedValue([wear('w1', '2026-02-01')]);
+
+    const { result } = await setup(recap);
+    await flush();
+
+    expect(result.current).toMatchObject({ from: '2025-10-03', failed: false });
+  });
+
+  test('offline, a stored copy that covers the needed days will do, and says where it starts', async () => {
+    storeWears(USER, '2025-11-05', '2026-11-05', [wear('w2', '2026-02-01'), wear('w1', '2025-12-01')]);
+    list.mockRejectedValue(new Error('offline'));
+
+    const { result } = await setup(recap);
+    await flush();
+
+    expect(result.current.wears?.map((w) => w.id)).toEqual(['w2', 'w1']);
+    expect(result.current).toMatchObject({ from: '2025-11-05', offlineSince: '2026-11-05', failed: false });
+  });
+
+  test('offline, a stored copy that covers the whole range answers only the range', async () => {
+    storeWears(USER, '2025-09-01', '2026-11-05', [wear('w2', '2026-02-01'), wear('w1', '2025-09-20')]);
+    list.mockRejectedValue(new Error('offline'));
+
+    const { result } = await setup(recap);
+    await flush();
+
+    expect(result.current.wears?.map((w) => w.id)).toEqual(['w2']);
+    expect(result.current.from).toBe('2025-10-03');
+  });
+
+  test.each([
+    ['starts after the first needed day', '2026-01-02', '2026-11-05'],
+    ['ends before it', '2025-10-03', '2025-12-31'],
+  ])('offline, a stored copy that %s fails', async (_case, from, to) => {
+    storeWears(USER, from, to, []);
+    list.mockRejectedValue(new Error('offline'));
+
+    const { result } = await setup(recap);
+    await flush();
+
+    expect(result.current).toMatchObject({ wears: null, failed: true });
+  });
 });
 
 test('replace: a failed fetch shows the whole stored record', async () => {

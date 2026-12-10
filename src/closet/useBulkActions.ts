@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { useUndoWindowMs } from '../outfits/useWearLog';
 import { useCloset } from './ClosetProvider';
+import { donatedLocally } from './closetSelectors';
 import { deleteGarments, updateGarments, type BulkResult, type Garment, type GarmentPatch } from './garmentRepository';
 
 export type BulkAction = 'laundry' | 'available' | 'lent' | 'donate' | 'exclude' | 'include' | 'delete';
@@ -70,7 +71,7 @@ export function useBulkActions(): {
       const patch = patchFor(action);
       const result = await updateGarments(ids, patch);
       if (result.done.length > 0) {
-        patchLocal(result.done, patch);
+        patchLocal(result.done, action === 'donate' ? donatedLocally() : patch);
         // The server resets a washed garment's count; the next read brings it.
         if (patch.status !== undefined) void refresh();
       }

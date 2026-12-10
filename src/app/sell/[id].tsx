@@ -8,6 +8,7 @@ import { ActivityIndicator, Alert, Linking, Share, StyleSheet, Text, View } from
 
 import { TITLE_MAX } from '../../../supabase/functions/_shared/resale.ts';
 import { useCloset } from '../../closet/ClosetProvider';
+import { donatedLocally } from '../../closet/closetSelectors';
 import { updateGarment, type Garment } from '../../closet/garmentRepository';
 import { formatMoney } from '../../closet/price';
 import { useI18n } from '../../i18n';
@@ -45,7 +46,7 @@ function SellGarment({ garment }: { garment: Garment }): React.JSX.Element {
     const sold = { status: 'donated', sold: true } as const;
     const result = await updateGarment(garment.id, sold);
     setMarking(false);
-    if (result.ok) replaceLocal({ ...garment, ...sold });
+    if (result.ok) replaceLocal({ ...garment, ...sold, ...donatedLocally() });
     else setMarkError(result.error);
     announceForAccessibility(result.ok ? t('sell.sold') : t(`closet.error.${result.error}`));
   };
