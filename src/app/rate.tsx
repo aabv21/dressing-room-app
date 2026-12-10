@@ -33,6 +33,7 @@ import { ScoreRing, ScoreRingPlaceholder } from '../outfits/ScoreRing';
 import { ShareOutfitSheet } from '../outfits/ShareOutfitSheet';
 import type { RatingReason, RatingResult } from '../outfits/types';
 import { useWearLog } from '../outfits/useWearLog';
+import { QuotaLine } from '../quota/QuotaLine';
 import { announceForAccessibility } from '../ui/a11y';
 import { ActionNotice, UndoNotice } from '../ui/ActionNotice';
 import { AnchoredCta, type CtaAction } from '../ui/AnchoredCta';
@@ -483,19 +484,22 @@ function RateOutfit({
   } else {
     const { result } = rating;
     body = (
-      <ResultBody
-        result={result}
-        pieces={pieces}
-        byId={byId}
-        thumbUrls={thumbUrls}
-        // A logged wear is of this outfit; swapping after it would rate one that wasn't worn.
-        swapDisabled={pending || logged}
-        onSwap={trySwap}
-        onEdit={() => {
-          // Back down to the tabs under this screen, on Build (as "Build your own" does).
-          router.dismissTo(buildLink({ garmentIds: ids, occasion, savedId }));
-        }}
-      />
+      <>
+        <ResultBody
+          result={result}
+          pieces={pieces}
+          byId={byId}
+          thumbUrls={thumbUrls}
+          // A logged wear is of this outfit; swapping after it would rate one that wasn't worn.
+          swapDisabled={pending || logged}
+          onSwap={trySwap}
+          onEdit={() => {
+            // Back down to the tabs under this screen, on Build (as "Build your own" does).
+            router.dismissTo(buildLink({ garmentIds: ids, occasion, savedId }));
+          }}
+        />
+        <QuotaLine kind="rating" style={styles.quota} />
+      </>
     );
     cta = (
       <AnchoredCta
@@ -820,6 +824,9 @@ const styles = StyleSheet.create({
     shadowRadius: 18,
     shadowOffset: { width: 0, height: 6 },
     elevation: 2,
+  },
+  quota: {
+    textAlign: 'center',
   },
   errorMessage: {
     color: colors.ink,

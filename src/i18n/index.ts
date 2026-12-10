@@ -94,6 +94,7 @@ export type PluralBase =
   | 'stats.kpi.streak'
   | 'diary.outfits'
   | 'saved.count'
+  | 'quota.left'
   | 'profile.hidden.count'
   | 'profile.hidden.confirmTitle'
   | 'forYou.outfits'

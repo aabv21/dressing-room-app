@@ -46,6 +46,13 @@ jest.mock('../../push/pushRegistration', () => ({
   },
 }));
 
+const mockForgetQuota = jest.fn<undefined, []>();
+jest.mock('../../quota/quotaStore', () => ({
+  forgetQuota: () => {
+    mockForgetQuota();
+  },
+}));
+
 import * as Notifications from 'expo-notifications';
 
 import { I18nProvider, useLocalePreference } from '../../i18n/I18nProvider';
@@ -1000,5 +1007,29 @@ describe('pending push unregistrations', () => {
 
     expect(mockForgetPushTokenLater).toHaveBeenCalledWith('user-2');
     expect(mockFlushPendingUnregister).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the quota counts', () => {
+  test('are forgotten when another account signs in and on sign-out, not on a token refresh', async () => {
+    mockGetProfile.mockResolvedValue({ onboarding_completed_at: '2026-01-01T00:00:00Z' });
+    const { result } = await renderHook(() => useAuth(), { wrapper });
+    await act(() => {
+      authStateCallback?.('SIGNED_IN', { user: { id: 'user-1' } });
+    });
+    await waitFor(() => {
+      expect(result.current.status).toBe('signedIn');
+    });
+    expect(mockForgetQuota).toHaveBeenCalledTimes(1);
+
+    await act(() => {
+      authStateCallback?.('TOKEN_REFRESHED', { user: { id: 'user-1' } });
+    });
+    expect(mockForgetQuota).toHaveBeenCalledTimes(1);
+
+    await act(() => {
+      authStateCallback?.('SIGNED_OUT', null);
+    });
+    expect(mockForgetQuota).toHaveBeenCalledTimes(2);
   });
 });

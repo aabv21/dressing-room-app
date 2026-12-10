@@ -45,6 +45,7 @@ import { OpenSettingsLink } from '../../ui/OpenSettingsLink';
 import { Screen } from '../../ui/Screen';
 import { useWaitStage } from '../../ui/useWaitStage';
 import { PlannedTodayCard } from '../../planner/PlannedTodayCard';
+import { QuotaLine } from '../../quota/QuotaLine';
 import { planFor, usePlans } from '../../planner/planCache';
 import { refreshPlans } from '../../planner/planStore';
 import { ReminderPromptCard } from '../../reminder/ReminderPromptCard';
@@ -743,6 +744,7 @@ export default function TodayScreen(): React.JSX.Element {
           {occasionDictation.problem === 'denied' ? <OpenSettingsLink /> : null}
         </View>
       ) : null}
+      {lucky.state === 'error' && lucky.error === 'over_quota' ? null : <QuotaLine kind="lucky" />}
       {lucky.offline ? <OfflineNote /> : null}
       {body}
       <LaundryNote />

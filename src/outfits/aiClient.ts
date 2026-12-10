@@ -8,6 +8,8 @@ import { type Occasion, SLOTS } from '../closet/catalog';
 import type { Locale } from '../i18n';
 import type { Database } from '../lib/database.types';
 import { supabase } from '../lib/supabase';
+import type { QuotaKind } from '../quota/quotaClient';
+import { noteQuotaUse } from '../quota/quotaStore';
 import { isForYouResponse } from './storedForYou';
 import { isLuckyResponse } from './storedLucky';
 import type { ForYouResponse, LuckyResponse, RatingResult } from './types';
@@ -70,19 +72,40 @@ export function isRatingResult(value: unknown): value is RatingResult {
   );
 }
 
+type FunctionName = 'rate-outfit' | 'lucky-list' | 'for-you' | 'trip-plan' | 'buy-check' | 'stylist';
+
+/** The quota each function spends on a cache miss. */
+const FUNCTION_QUOTA: ReadonlyMap<FunctionName, QuotaKind> = new Map([
+  ['rate-outfit', 'rating'],
+  ['lucky-list', 'lucky'],
+  ['for-you', 'for_you'],
+  ['trip-plan', 'trip'],
+  ['buy-check', 'buy_check'],
+  ['stylist', 'stylist'],
+]);
+
+/** Any answer may have spent a use; a call that never reached the server didn't. */
+function settled<T>(name: FunctionName, outcome: AiOutcome<T>): AiOutcome<T> {
+  const kind = FUNCTION_QUOTA.get(name);
+  if (kind !== undefined && (outcome.ok || outcome.error !== 'network')) {
+    noteQuotaUse(kind, !outcome.ok && outcome.error === 'over_quota');
+  }
+  return outcome;
+}
+
 /** One function call, its answer checked with `guard`; `trip-plan`, `buy-check` and `stylist` share it. */
 export async function invoke<T>(
-  name: 'rate-outfit' | 'lucky-list' | 'for-you' | 'trip-plan' | 'buy-check' | 'stylist',
+  name: FunctionName,
   body: Record<string, unknown>,
   guard: (value: unknown) => value is T,
   client: Client,
 ): Promise<AiOutcome<T>> {
   try {
     const response = await client.functions.invoke<unknown>(name, { body });
-    if (response.error !== null) return { ok: false, error: errorFrom(response.error) };
-    return guard(response.data) ? { ok: true, result: response.data } : { ok: false, error: 'unknown' };
+    if (response.error !== null) return settled(name, { ok: false, error: errorFrom(response.error) });
+    return settled(name, guard(response.data) ? { ok: true, result: response.data } : { ok: false, error: 'unknown' });
   } catch (error) {
-    return { ok: false, error: errorFrom(error) };
+    return settled(name, { ok: false, error: errorFrom(error) });
   }
 }
 

@@ -15,6 +15,8 @@ import type { ForYouCard, ForYouResponse } from '../outfits/types';
 import { garment } from '../test/garmentFixture';
 
 const mockFocus = { focused: true };
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
 jest.mock('expo-router', () => ({
   router: { push: jest.fn() },
   useIsFocused: () => mockFocus.focused,
@@ -285,7 +287,7 @@ describe('the other states', () => {
     mockedFetch.mockReturnValue(failed('over_quota'));
     await render(<ForYouScreen />);
 
-    expect(await screen.findByText("You've used today's ideas. Try again tomorrow.")).toBeOnTheScreen();
+    expect(await screen.findByText("You've used today's ideas. They reset at midnight.")).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
@@ -294,7 +296,7 @@ describe('the other states', () => {
     mockedFetch.mockReturnValue(failed('over_quota'));
     await render(<ForYouScreen />);
 
-    expect(await screen.findByText("You've used today's new ideas. Showing your last ones until tomorrow.")).toBeOnTheScreen();
+    expect(await screen.findByText("You've used today's new ideas. Showing your last ones until midnight.")).toBeOnTheScreen();
     expect(screen.getByText('Blazer · Camel')).toBeOnTheScreen();
   });
 

@@ -22,6 +22,7 @@ loadIntegrationEnv();
 type ExtractionStatus = Database['public']['Enums']['extraction_status'];
 
 const PASSWORD = 'Password123!';
+// `quota_limits`' seeded extraction limit.
 const QUOTA_LIMIT = 100;
 const POLL_INTERVAL_MS = 250;
 
@@ -178,11 +179,7 @@ test('an exhausted daily quota marks the garment over_quota without calling Clau
   const userC = await signedInUser('extraction-user-quota');
   const service = serviceClient();
   for (let used = 0; used < QUOTA_LIMIT; used += 1) {
-    const { data, error } = await service.rpc('consume_quota', {
-      p_user_id: userC.id,
-      p_kind: 'extraction',
-      p_limit: QUOTA_LIMIT,
-    });
+    const { data, error } = await service.rpc('consume_quota', { p_user_id: userC.id, p_kind: 'extraction' });
     expect(error).toBeNull();
     expect(data).toBe(true);
   }

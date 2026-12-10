@@ -27,6 +27,7 @@ import { countDismissed, restoreDismissed } from '../../outfits/suggestionFeedba
 import { AboutSection } from '../../profile/AboutSection';
 import { LaundrySection } from '../../profile/LaundrySection';
 import { PushSection } from '../../push/PushSection';
+import { QuotaSection } from '../../quota/QuotaSection';
 import { ReminderSection } from '../../reminder/ReminderSection';
 
 /** How long "Saved" stays on the button after a save. */
@@ -429,6 +430,8 @@ function ProfileEditor({ userId, initial }: { userId: string; initial: ProfilePa
         <AccountAndPrivacy />
         <SectionHeading>{t('profile.section.about')}</SectionHeading>
         <AboutSection />
+        <SectionHeading>{t('profile.section.quota')}</SectionHeading>
+        <QuotaSection />
         {saveError === undefined ? null : <View style={styles.noticeRoom} />}
       </View>
     </Screen>

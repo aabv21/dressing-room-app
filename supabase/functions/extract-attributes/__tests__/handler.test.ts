@@ -185,7 +185,7 @@ describe('extraction', () => {
       expect(call?.headers.get('apikey')).toBe(ENV.serviceRoleKey);
       expect(call?.headers.get('authorization')).toBe(`Bearer ${ENV.serviceRoleKey}`);
     }
-    expect(JSON.parse(rpc?.body ?? '')).toEqual({ p_user_id: USER_ID, p_kind: 'extraction', p_limit: 100 });
+    expect(JSON.parse(rpc?.body ?? '')).toEqual({ p_user_id: USER_ID, p_kind: 'extraction', p_day: null });
     expect(profile?.url).toBe(`${ENV.supabaseUrl}/rest/v1/profiles?user_id=eq.${USER_ID}&select=clothing_type`);
     expect(storage?.url).toBe(`${ENV.supabaseUrl}/storage/v1/object/garments/${USER_ID}/${GARMENT_ID}/full.webp`);
 

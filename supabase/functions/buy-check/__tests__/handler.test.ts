@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import type { GarmentCategory } from '../../_shared/catalog.ts';
 import type { ClaudeEnv, SupabaseEnv } from '../../_shared/env.ts';
 import { EXTRACTION_CLAUDE_TIMEOUT_MS, EXTRACTION_MODEL } from '../../_shared/extraction.ts';
-import { BUY_CHECK_DAILY_LIMIT, type BuyCheckResponse, handleBuyCheck, MAX_BODY_BYTES, MAX_IMAGE_BYTES } from '../handler.ts';
+import { type BuyCheckResponse, handleBuyCheck, MAX_BODY_BYTES, MAX_IMAGE_BYTES } from '../handler.ts';
 
 const { jest } = import.meta;
 
@@ -320,8 +320,7 @@ describe('checking', () => {
       expect(call.headers.get('authorization')).toBe(AUTH);
     }
     const quota = calls.find((call) => call.route === 'quota');
-    expect(JSON.parse(quota?.body ?? '{}')).toEqual({ p_user_id: USER_ID, p_kind: 'buy_check', p_limit: BUY_CHECK_DAILY_LIMIT, p_day: TODAY });
-    expect(BUY_CHECK_DAILY_LIMIT).toBe(5);
+    expect(JSON.parse(quota?.body ?? '{}')).toEqual({ p_user_id: USER_ID, p_kind: 'buy_check', p_day: TODAY });
   });
 
   test('sends the photo through the extraction request with the profile’s clothing type', async () => {

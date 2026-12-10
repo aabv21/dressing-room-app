@@ -245,6 +245,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"quota_limits": {
+                  Row: {
+                    "daily_limit": number,"kind": Database["public"]['Enums']["quota_kind"]
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "daily_limit": number,"kind": Database["public"]['Enums']["quota_kind"]
+                  }
+                  Update: {
+                    "daily_limit"?: number,"kind"?: Database["public"]['Enums']["quota_kind"]
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"rating_cache": {
                   Row: {
                     "cache_key": string,"created_at": string,"result": NonNullable<Json>,"user_id": string
@@ -347,6 +361,8 @@ isOneToOne: false
             }[]
                            },
 "consume_quota":
+{ Args: { "p_day"?: string,"p_kind": Database["public"]['Enums']["quota_kind"],"p_user_id": string }; Returns: boolean
+                           } |
 { Args: { "p_kind": Database["public"]['Enums']["quota_kind"],"p_limit": number,"p_user_id": string }; Returns: boolean
                            } |
 { Args: { "p_day": string,"p_kind": Database["public"]['Enums']["quota_kind"],"p_limit": number,"p_user_id": string }; Returns: boolean
@@ -380,6 +396,14 @@ isOneToOne: false
                            },
 "push_claim_attempt":
 { Args: { "p_nonce_hash": string,"p_token": string,"p_user_id": string }; Returns: string
+                           },
+"quota_day":
+{ Args: { "p_day": string }; Returns: string
+                           },
+"quota_status":
+{ Args: { "p_local_day": string }; Returns: {
+              "daily_limit": number,"kind": Database["public"]['Enums']["quota_kind"],"resets_at": string,"used": number
+            }[]
                            },
 "register_push_token":
 { Args: { "p_device_secret": string,"p_platform": string,"p_review_ready": boolean,"p_token": string,"p_weekly": boolean }; Returns: undefined

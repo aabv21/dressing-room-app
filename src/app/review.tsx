@@ -18,6 +18,8 @@ import { useNow } from '../closet/useNow';
 import { useI18n } from '../i18n';
 import type { RequestError } from '../lib/requestResult';
 import { useClothingType } from '../profile/useClothingType';
+import { formatResetTime } from '../quota/quotaRules';
+import { useQuota } from '../quota/quotaStore';
 import { announceForAccessibility } from '../ui/a11y';
 import { AnchoredCta } from '../ui/AnchoredCta';
 import { BackChevron } from '../ui/BackChevron';
@@ -44,7 +46,8 @@ function ReviewCard(props: {
   batch: { count: number; running: boolean; failed: boolean; onPress: () => void } | null;
 }): React.JSX.Element {
   const { garment, now, clothingType, index, total, onSkip, onConfirmed, batch } = props;
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const extractionReset = useQuota('extraction')?.resetsAt ?? null;
   const insets = useScreenContentInsets('none');
   const { replaceLocal } = useCloset();
   // Fixed for this garment: answering a question doesn't turn it into a confirmed row mid-review.
@@ -70,7 +73,8 @@ function ReviewCard(props: {
 
   let notice: string | null = null;
   if (garment.extraction_status === 'over_quota') {
-    notice = t('review.overQuota');
+    // Extraction counts on the UTC day, so the server's reset instant is the one to show.
+    notice = extractionReset === null ? t('review.overQuota') : t('review.overQuota.at', { time: formatResetTime(extractionReset, locale) });
   } else if (garment.extraction_status === 'failed' || isStalePending(garment, now)) {
     notice = t('review.failed');
   }

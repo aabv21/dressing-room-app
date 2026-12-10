@@ -17,7 +17,7 @@ import {
 import { type RuleGarment, seasonOf } from '../../_shared/outfitRules.ts';
 import { RATING_LEVELS } from '../../_shared/rating.ts';
 import type { FnEnv } from '../../_shared/env.ts';
-import { FOR_YOU_DAILY_LIMIT, type ForYouCard, handleForYou } from '../handler.ts';
+import { type ForYouCard, handleForYou } from '../handler.ts';
 import { fakeTime } from '../../_shared/__tests__/fakeTime.ts';
 
 const { jest } = import.meta;
@@ -464,8 +464,7 @@ describe('the ideas', () => {
     expect(jevPeak()).toBeLessThanOrEqual(5);
     expect(count(calls, 'claude')).toBe(1);
     const quota = calls.find((call) => call.route === 'quota');
-    expect(JSON.parse(quota?.body ?? '{}')).toEqual({ p_user_id: USER_ID, p_kind: 'for_you', p_limit: FOR_YOU_DAILY_LIMIT, p_day: '2026-11-08' });
-    expect(FOR_YOU_DAILY_LIMIT).toBe(1);
+    expect(JSON.parse(quota?.body ?? '{}')).toEqual({ p_user_id: USER_ID, p_kind: 'for_you', p_day: '2026-11-08' });
 
     expect(body).not.toHaveProperty('degraded');
     expect(cachedResults(w)).toEqual([{ ...(body as OkBody), degraded: false }]);

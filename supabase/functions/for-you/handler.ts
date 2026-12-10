@@ -80,7 +80,6 @@ type OkResponse = Extract<ForYouResponse, { kind: 'ok' }>;
 /** The response plus the internal `degraded` marker (a failed or skipped fit, or a template line), stripped before answering. */
 type CachedForYou = OkResponse & { degraded: boolean };
 
-export const FOR_YOU_DAILY_LIMIT = 1;
 /** An older entry is a miss, so the ideas follow the user's taste at least weekly. */
 export const FOR_YOU_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** Fewer wardrobe garments (categorized, not donated) than this answer `too_small`, with no quota or model call. */
@@ -276,7 +275,7 @@ export async function handleForYou(request: Request, deps: ForYouDeps): Promise<
     const stored = row === null ? null : fromCache(row.result);
     if (row !== null && stored !== null && cacheFresh(row, now(), FOR_YOU_TTL_MS)) return reply('cached', 200, stored);
 
-    if (!(await consumeQuota(env, fetchFn, userId, 'for_you', FOR_YOU_DAILY_LIMIT, day))) {
+    if (!(await consumeQuota(env, fetchFn, userId, 'for_you', day))) {
       const stale = await staleAnswer(deps, userId, stored, wardrobe);
       if (stale !== null) return reply('stale', 200, stale);
       return reply('over_quota', 429, { error: 'over_quota' });

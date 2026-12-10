@@ -8,9 +8,14 @@ import type { Garment } from '../closet/garmentRepository';
 import { kvKeys, kvRemove } from '../lib/kv';
 import { hear } from '../test/dictation';
 import { garment } from '../test/garmentFixture';
+import { fetchQuotaStatus } from '../quota/quotaClient';
+import { forgetQuota } from '../quota/quotaStore';
+import { quotaStatus } from '../test/quotaFixture';
 import { deleteSavedTrip, listSavedTrips, saveTrip, type SavedTrip } from '../trips/savedTrips';
 import { planTripRequest, type TripResponse } from '../trips/tripClient';
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
 jest.mock('expo-router', () => ({ router: { back: jest.fn(), push: jest.fn() }, useIsFocused: () => true }));
 const mockLocales = { tags: ['en-US'] };
 jest.mock('expo-localization', () => ({
@@ -59,6 +64,8 @@ const mockedSave = jest.mocked(saveTrip);
 const mockedDelete = jest.mocked(deleteSavedTrip);
 
 beforeEach(() => {
+  forgetQuota();
+  jest.mocked(fetchQuotaStatus).mockReset().mockReturnValue(new Promise(() => undefined));
   for (const key of kvKeys()) kvRemove(key);
   mockLocales.tags = ['en-US'];
   mockCloset.garments = CLOSET;
@@ -161,7 +168,7 @@ test('the dictation mic fills the city', async () => {
 
 test.each([
   ['not_found', "Couldn't find that city. Check the spelling and try again."],
-  ['over_quota', "You've planned 5 trips today. Try again tomorrow."],
+  ['over_quota', "You've used today's trip plans. They reset at midnight."],
   ['network', "Couldn't plan the trip. Check your internet and try again."],
 ] as const)('%s says why', async (error, message) => {
   mockedPlan.mockResolvedValue({ ok: false, error });
@@ -183,4 +190,10 @@ test('in Spanish', async () => {
   expect(screen.getByRole('header', { name: 'Armar la maleta' })).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Planear la maleta' })).toBeOnTheScreen();
   expect(screen.getByRole('radio', { name: '3 días' })).toBeOnTheScreen();
+});
+
+test('how many trip plans are left once few are', async () => {
+  jest.mocked(fetchQuotaStatus).mockResolvedValue(quotaStatus({ trip: { used: 3, limit: 5, resetsAt: null } }));
+  await render(<TripScreen />);
+  expect(await screen.findByText('2 of 5 left today')).toBeOnTheScreen();
 });

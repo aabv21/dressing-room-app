@@ -22,6 +22,8 @@ const SKIRT = '00000000-0000-4000-8000-000000000004';
 
 const mockParams: { ids?: string } = {};
 const mockFocus = { focused: true };
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => true) },
   useIsFocused: () => mockFocus.focused,

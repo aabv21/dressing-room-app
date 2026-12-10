@@ -14,6 +14,7 @@ import { pluralKey, useI18n } from '../i18n';
 import type { AiError } from '../outfits/aiClient';
 import { pieceLabel } from '../outfits/outfitDisplay';
 import { OutfitStack } from '../outfits/OutfitStack';
+import { QuotaLine } from '../quota/QuotaLine';
 import { ActionNotice } from '../ui/ActionNotice';
 import type { AnchoredCta, CtaAction } from '../ui/AnchoredCta';
 import { BackChevron } from '../ui/BackChevron';
@@ -96,6 +97,7 @@ export default function BuyCheckScreen(): React.JSX.Element {
             <Lock size={13} color={colors.muted} />
             <Text style={styles.muted}>{t('buyCheck.privacy')}</Text>
           </View>
+          <QuotaLine kind="buy_check" />
         </>
       );
       cta = {
@@ -120,7 +122,12 @@ export default function BuyCheckScreen(): React.JSX.Element {
         );
         cta = { primary: { ...again, tone: 'commit' } };
       } else {
-        body = <ResultCard result={state.result} added={state.added} />;
+        body = (
+          <>
+            <ResultCard result={state.result} added={state.added} />
+            <QuotaLine kind="buy_check" />
+          </>
+        );
         cta = state.added
           ? { primary: { ...again, tone: 'commit' } }
           : { primary: { label: t('buyCheck.add'), tone: 'commit', icon: Plus, onPress: add }, secondary: again };

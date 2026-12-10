@@ -2,7 +2,7 @@
 // supabase/functions/stylist/__tests__/handler.test.ts
 import type { ClaudeEnv, SupabaseEnv, WeatherEnv } from '../../_shared/env.ts';
 import { MAX_TOOL_ROUNDS, STYLIST_MODEL } from '../../_shared/stylist.ts';
-import { handleStylist, MIN_CALL_MS, STYLIST_DAILY_LIMIT, STYLIST_DEADLINE_MS, type StylistResponse } from '../handler.ts';
+import { handleStylist, MIN_CALL_MS, STYLIST_DEADLINE_MS, type StylistResponse } from '../handler.ts';
 
 const { jest } = import.meta;
 
@@ -235,8 +235,7 @@ describe('answering', () => {
       expect(call.headers.get('authorization')).toBe(AUTH);
     }
     const quota = calls.find((call) => call.route === 'quota');
-    expect(JSON.parse(quota?.body ?? '{}')).toEqual({ p_user_id: USER_ID, p_kind: 'stylist', p_limit: STYLIST_DAILY_LIMIT, p_day: TODAY });
-    expect(STYLIST_DAILY_LIMIT).toBe(20);
+    expect(JSON.parse(quota?.body ?? '{}')).toEqual({ p_user_id: USER_ID, p_kind: 'stylist', p_day: TODAY });
   });
 
   test('sends the turns as messages, the model, the tools and the closet summary without names, ids or measurements', async () => {

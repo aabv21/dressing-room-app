@@ -65,7 +65,6 @@ type CachedRating = RatingResult & { degraded: boolean };
 
 type Outcome = 'cached' | 'rated' | 'fallback' | 'over_quota' | 'unavailable' | 'invalid' | 'error';
 
-export const RATING_DAILY_LIMIT = 50;
 export const MAX_SWAP_CANDIDATES = 8;
 /** No swap rating starts this long after the request arrived, so the answer beats the app's deadline. */
 export const SWAP_BUDGET_MS = 15_000;
@@ -253,7 +252,7 @@ async function rate(
   const cached = await cacheGet(ctx.env, ctx.fetch, 'rating_cache', userId, key);
   if (cached !== null) return { outcome: 'cached', status: 200, body: await recheckSwap(ctx, withoutMarker(cached)) };
 
-  if (!(await consumeQuota(ctx.env, ctx.fetch, userId, 'rating', RATING_DAILY_LIMIT, ctx.date))) {
+  if (!(await consumeQuota(ctx.env, ctx.fetch, userId, 'rating', ctx.date))) {
     return { outcome: 'over_quota', status: 429, body: { error: 'over_quota' } };
   }
 

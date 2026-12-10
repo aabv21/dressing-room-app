@@ -20,6 +20,9 @@ import { rateOutfit, type AiOutcome } from '../outfits/aiClient';
 import { logWear, saveOutfit, updateSavedOutfit } from '../outfits/outfitRepository';
 import type { RatingResult } from '../outfits/types';
 import { garment } from '../test/garmentFixture';
+import { fetchQuotaStatus } from '../quota/quotaClient';
+import { forgetQuota } from '../quota/quotaStore';
+import { quotaStatus } from '../test/quotaFixture';
 
 // UUID-shaped, as the screen checks before calling the function.
 const TOP = '00000000-0000-4000-8000-000000000001';
@@ -29,6 +32,8 @@ const BOOTS = '00000000-0000-4000-8000-000000000004';
 const SAVED = '00000000-0000-4000-8000-0000000000aa';
 
 const mockParams: { ids?: string; occasion?: string; saved?: string } = {};
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), replace: jest.fn(), push: jest.fn(), dismissTo: jest.fn(), canGoBack: jest.fn(() => true) },
   useLocalSearchParams: () => mockParams,
@@ -106,6 +111,8 @@ function ok(value: RatingResult): Promise<AiOutcome<RatingResult>> {
 }
 
 beforeEach(() => {
+  forgetQuota();
+  jest.mocked(fetchQuotaStatus).mockReset().mockReturnValue(new Promise(() => undefined));
   mockParams.ids = `${TOP},${SKIRT},${HEELS}`;
   mockParams.occasion = 'office';
   delete mockParams.saved;
@@ -557,7 +564,7 @@ test('a 429 says when the quota renews and offers Build instead of a retry', asy
   mockedRate.mockResolvedValue({ ok: false, error: 'over_quota' });
   await render(<RateScreen />);
 
-  expect(await screen.findByText("You've used today's AI ratings. Try again tomorrow.")).toBeOnTheScreen();
+  expect(await screen.findByText("You've used today's AI ratings. They reset at midnight.")).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: 'Build your own' }));
   // Back down to the tabs, on Build, instead of stacking a second tab navigator over the rating.
@@ -981,4 +988,13 @@ test('"Edit in Build" takes the rated pieces, the occasion and the saved outfit 
     pathname: '/build',
     params: { ids: `${TOP},${SKIRT},${HEELS}`, occasion: 'office', saved: SAVED, link: expect.any(String) as unknown },
   });
+});
+
+test('under the result, how many ratings are left once few are', async () => {
+  jest.mocked(fetchQuotaStatus).mockResolvedValue(quotaStatus({ rating: { used: 48, limit: 50, resetsAt: null } }));
+  mockedRate.mockReturnValue(ok(result()));
+  await render(<RateScreen />);
+
+  await screen.findByText('78%');
+  expect(await screen.findByText('2 of 50 left today')).toBeOnTheScreen();
 });

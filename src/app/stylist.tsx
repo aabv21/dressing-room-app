@@ -14,6 +14,7 @@ import type { AiError } from '../outfits/aiClient';
 import { OutfitStack } from '../outfits/OutfitStack';
 import { useWearLog } from '../outfits/useWearLog';
 import { TURN_MAX_CHARS } from '../stylist/stylistClient';
+import { QuotaLine } from '../quota/QuotaLine';
 import { type ChatMessage, useStylist } from '../stylist/useStylist';
 import { announceForAccessibility } from '../ui/a11y';
 import { BackChevron } from '../ui/BackChevron';
@@ -229,6 +230,7 @@ export default function StylistScreen(): React.JSX.Element {
             </View>
           )}
         </ScrollView>
+        {overQuota ? null : <QuotaLine kind="stylist" style={styles.problem} />}
         {dictation.problem === null ? null : (
           <Text style={[styles.muted, styles.problem]} accessibilityLiveRegion="polite">
             {t(`dictate.${dictation.problem}`)}

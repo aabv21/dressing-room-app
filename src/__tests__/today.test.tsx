@@ -27,6 +27,9 @@ import { reminderPromptKey } from '../reminder/reminderPrompt';
 import { reminderKey, writeReminder } from '../reminder/reminderStore';
 import { hear, recognition } from '../test/dictation';
 import { garment } from '../test/garmentFixture';
+import { fetchQuotaStatus } from '../quota/quotaClient';
+import { forgetQuota } from '../quota/quotaStore';
+import { quotaStatus } from '../test/quotaFixture';
 
 const TOP = '00000000-0000-4000-8000-000000000001';
 const JEANS = '00000000-0000-4000-8000-000000000002';
@@ -69,6 +72,8 @@ jest.mock('../outfits/suggestionFeedback', () => ({
   resumeSuggesting: jest.fn(),
 }));
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
 jest.mock('../outfits/aiClient', () => ({
   fetchLuckyList: jest.fn(),
 }));
@@ -122,6 +127,8 @@ const KV_KEY = 'today.occasion.user-1.2026-11-08';
 let appStateListeners: ((state: AppStateStatus) => void)[] = [];
 
 beforeEach(() => {
+  forgetQuota();
+  jest.mocked(fetchQuotaStatus).mockReset().mockReturnValue(new Promise(() => undefined));
   mockAuth.userId = 'user-1';
   mockAuth.profile = { city_name: null };
   mockFocus.focused = true;
@@ -960,7 +967,7 @@ describe('other states', () => {
     mockedFetch.mockResolvedValue({ ok: false, error: 'over_quota' });
     await render(<TodayScreen />);
 
-    expect(await screen.findByText("You've used today's outfit suggestions. Try again tomorrow.")).toBeOnTheScreen();
+    expect(await screen.findByText("You've used today's outfit suggestions. They reset at midnight.")).toBeOnTheScreen();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Build your own' }));
     expect(mockedPush).toHaveBeenCalledWith('/build');
@@ -1561,5 +1568,27 @@ describe('Planned for today', () => {
     expect(mockedPush).toHaveBeenLastCalledWith('/plan');
     await fireEvent.press(screen.getByRole('button', { name: 'Pack for a trip' }));
     expect(mockedPush).toHaveBeenLastCalledWith('/trip');
+  });
+});
+
+describe('the quota line', () => {
+  test('says how many outfit suggestions are left once few are', async () => {
+    jest.mocked(fetchQuotaStatus).mockResolvedValue(quotaStatus({ lucky: { used: 8, limit: 10, resetsAt: null } }));
+    mockedFetch.mockReturnValue(ok(list()));
+    await render(<TodayScreen />);
+
+    expect(await screen.findByText('2 of 10 left today')).toBeOnTheScreen();
+  });
+
+  test('stays out of the way of the over-quota message', async () => {
+    jest.mocked(fetchQuotaStatus).mockResolvedValue(quotaStatus({ lucky: { used: 10, limit: 10, resetsAt: null } }));
+    mockedFetch.mockResolvedValue({ ok: false, error: 'over_quota' });
+    await render(<TodayScreen />);
+
+    expect(await screen.findByText("You've used today's outfit suggestions. They reset at midnight.")).toBeOnTheScreen();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByText('None left today. Resets at midnight.')).toBeNull();
   });
 });
