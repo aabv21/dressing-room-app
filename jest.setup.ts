@@ -63,6 +63,19 @@ jest.mock('expo-speech-recognition', () => ({
     addListener: jest.fn(() => ({ remove: jest.fn() })),
   },
 }));
+// expo-updates and expo-application are native: under Jest updates are off (as in a dev build) and
+// the binary has no version; a suite that tests them mocks the module itself.
+jest.mock('expo-updates', () => ({
+  isEnabled: false,
+  updateId: null,
+  channel: null,
+  isEmbeddedLaunch: true,
+  useUpdates: () => ({ isUpdatePending: false, isStartupProcedureRunning: false }),
+  checkForUpdateAsync: jest.fn(() => Promise.resolve({ isAvailable: false, isRollBackToEmbedded: false })),
+  fetchUpdateAsync: jest.fn(() => Promise.resolve({ isNew: false, isRollBackToEmbedded: false })),
+  reloadAsync: jest.fn(() => Promise.resolve()),
+}));
+jest.mock('expo-application', () => ({ nativeApplicationVersion: null, nativeBuildVersion: null }));
 jest.mock('expo-haptics', () => ({
   selectionAsync: jest.fn(() => Promise.resolve()),
   impactAsync: jest.fn(() => Promise.resolve()),

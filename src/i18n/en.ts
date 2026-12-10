@@ -887,4 +887,25 @@ export const en = {
   'stylist.error.network': "Couldn't reach your stylist. Check your internet and try again.",
   'stylist.error.unavailable': "Your stylist couldn't answer right now. Try again in a moment.",
   'stylist.error.unknown': 'Something went wrong. Try again.',
+
+  'crash.title': 'Something went wrong',
+  'crash.body': 'The app ran into a problem. Try again, and if it keeps happening, close and reopen the app.',
+  'crash.retry': 'Try again',
+  'crash.restart': 'Restart to update',
+
+  'update.ready': 'An update is ready.',
+  'update.restart': 'Restart',
+  'update.later': 'Later',
+
+  'minVersion.title': 'Update Dressing Room',
+  'minVersion.body': 'This version of the app is no longer supported. Install the latest one to keep using Dressing Room.',
+  'minVersion.cta': 'Get the update',
+
+  'profile.section.about': 'About',
+  'about.version': 'Version {version}',
+  'about.versionUnknown': 'Version not available',
+  'about.update': 'update {id}',
+  'about.builtIn': 'built-in',
+  'about.privacy': 'Privacy policy',
+  'about.contact': 'Contact',
 } as const;

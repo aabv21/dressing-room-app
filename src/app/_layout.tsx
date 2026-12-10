@@ -1,4 +1,5 @@
-import { Stack } from 'expo-router';
+import { Stack, usePathname } from 'expo-router';
+import type { ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -10,10 +11,16 @@ import { UploadQueueProvider } from '../closet/UploadQueueProvider';
 import { WearQueueFlusher } from '../outfits/WearQueueFlusher';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { quietDevToastsForE2e } from '../lib/e2eLaunch';
+import { useUpdateReady } from '../lib/appUpdates';
+import { flushErrorReports, installGlobalErrorHandler, reportError, setReportRoute } from '../lib/errorReport';
+import { useMinVersionGate } from '../lib/minVersion';
 import { presentRemindersInForeground } from '../reminder/dailyReminder';
 import { PushClaimSync } from '../push/PushClaimSync';
 import { PushTapSync } from '../push/PushTapSync';
 import { DailyReminderSync } from '../reminder/DailyReminderSync';
+import { ErrorScreen } from '../ui/ErrorScreen';
+import { UpdateBanner } from '../ui/UpdateBanner';
+import { UpdateRequired } from '../ui/UpdateRequired';
 import { OnboardingArrivalContext } from '../ui/onboardingArrival';
 import { colors } from '../ui/theme';
 
@@ -22,6 +29,40 @@ import { colors } from '../ui/theme';
 void SplashScreen.preventAutoHideAsync();
 quietDevToastsForE2e();
 presentRemindersInForeground();
+installGlobalErrorHandler();
+
+/**
+ * Any screen that throws while rendering lands here (expo-router wraps this layout in it), so the
+ * providers above are gone: it brings its own `I18nProvider` for the chosen language, and offers
+ * "Restart to update" once a fix is downloaded.
+ */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps): React.JSX.Element {
+  // The update banner unmounted with the layout, and a caught render error never triggers native error
+  // recovery, so this screen looks for the fix itself.
+  const update = useUpdateReady({ checkOnMount: true });
+  useEffect(() => {
+    void reportError(error);
+  }, [error]);
+  return (
+    <I18nProvider>
+      <ErrorScreen
+        onRetry={() => {
+          void retry();
+        }}
+        {...(update.ready ? { onRestart: update.restart } : {})}
+      />
+    </I18nProvider>
+  );
+}
+
+/** Keeps the crash reports' route in step with the router. */
+function ReportRouteSync(): null {
+  const pathname = usePathname();
+  useEffect(() => {
+    setReportRoute(pathname);
+  }, [pathname]);
+  return null;
+}
 
 type Settled = { status: 'signedOut' | 'signedIn'; onboardingComplete: boolean; userId: string | null };
 
@@ -38,6 +79,7 @@ function Guards() {
     setArrivalPending(false);
   }, []);
   const arrival = useMemo(() => ({ pending: arrivalPending, settle: settleArrival }), [arrivalPending, settleArrival]);
+  const versionGate = useMinVersionGate();
 
   if (
     status !== 'loading' &&
@@ -58,10 +100,15 @@ function Guards() {
   }
 
   useEffect(() => {
-    if (status !== 'loading') {
+    if (status !== 'loading' || versionGate === 'blocked') {
       void SplashScreen.hideAsync();
     }
-  }, [status]);
+  }, [status, versionGate]);
+
+  // Nothing else is reachable from a build the server no longer supports.
+  if (versionGate === 'blocked') {
+    return <UpdateRequired />;
+  }
 
   let active: Settled;
   if (status === 'signedOut' || status === 'signedIn') {
@@ -124,6 +171,7 @@ function Guards() {
             <ActivityIndicator color={colors.accent} />
           </View>
         ) : null}
+        <UpdateBanner />
       </View>
     </OnboardingArrivalContext.Provider>
   );
@@ -144,9 +192,14 @@ const styles = StyleSheet.create({
 });
 
 export default function RootLayout() {
+  // Reports a crash left queued: by a fatal error last time, or while offline.
+  useEffect(() => {
+    void flushErrorReports();
+  }, []);
   return (
     <I18nProvider>
       <AuthProvider>
+        <ReportRouteSync />
         <Guards />
       </AuthProvider>
     </I18nProvider>

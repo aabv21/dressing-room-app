@@ -30,7 +30,8 @@ It runs in three places:
   5.5), TypeSafe (its Jev judgment model) and Open-Meteo (weather and geocoding). Apple and Google
   only take part in sign-in, and Apple once more when an account is deleted. Auth sends its emails
   (the password-reset code) through Brevo's SMTP relay, and the functions send the opted-in push
-  notices through Expo's push service, which hands them to FCM and APNs.
+  notices through Expo's push service, which hands them to FCM and APNs. The app itself also asks
+  EAS Update for JavaScript-only updates of its build ([`app.md`](app.md#updates-and-the-minimum-version)).
 
 Locally, the same Supabase stack runs in Docker (`pnpm db:start`), and every Claude, Jev,
 Open-Meteo, Apple and Expo push call goes to a mock on the host (`integration/mockAnthropic.ts`,
@@ -40,11 +41,11 @@ Open-Meteo, Apple and Expo push call goes to a mock on the host (`integration/mo
 
 | Component | Runs | What it does |
 |---|---|---|
-| Expo app | Phone | Five tabs (Today, Closet, Build, For you, Profile) plus the camera, review, garment detail, rating and city screens. Keeps the closet, today's lucky list, the last For you ideas and the last fetched wear history in a key-value store for offline reading. |
+| Expo app | Phone | Five tabs (Today, Closet, Build, For you, Profile) plus the camera, review, garment detail, rating and city screens. Keeps the closet, today's lucky list, the last For you ideas and the last fetched wear history in a key-value store for offline reading. A root error boundary and a global handler report JavaScript errors to `report_client_error`; `expo-updates` fetches JavaScript-only updates; a launch check against `min_app_version` asks a build the server no longer supports to update. |
 | Upload queue | Phone | `src/closet/upload/`: a SQLite queue that takes each photo through prepare, upload and commit, saving the stage reached before the next starts. Two items at a time, backoff from 5 s doubling to 10 min, 8 attempts. |
 | `garment-cutout` | Phone | A local native module: iOS 17+ Vision foreground masks and Android ML Kit subject segmentation remove the photo's background. Without it, the original photo is kept. |
 | Auth | Supabase | Email and password (8 characters or more), Sign in with Apple and Sign in with Google through native ID tokens, and a 6-digit password-reset code by email, sent through Brevo's SMTP relay (Mailpit catches it locally). |
-| Postgres 17 | Supabase | Profiles, garments, outfits, wears, the daily quota counters, the AI result caches, the Apple refresh tokens and the opted-in phones' push tokens. RLS on every table. Garment writes are narrowed by column grants; the app creates outfits and wears through the `log_wear` and `save_outfit` RPCs, and RLS limits any direct insert, or a wear's delete, to the caller's own rows. |
+| Postgres 17 | Supabase | Profiles, garments, outfits, wears, the daily quota counters, the AI result caches, the Apple refresh tokens, the opted-in phones' push tokens, the app's crash reports (30 days) and the minimum app version. RLS on every table. Garment writes are narrowed by column grants; the app creates outfits and wears through the `log_wear` and `save_outfit` RPCs, and RLS limits any direct insert, or a wear's delete, to the caller's own rows. |
 | Storage | Supabase | The private `garments` bucket: `{user id}/{garment id}/full.webp` and `thumb.webp`, 2 MiB at most per object, with folder policies that match RLS. |
 | `extract-attributes` | Edge Function | Called by the garment insert trigger through `pg_net`, with a shared secret header. Sends the photo to Claude and writes back enum-only attributes and the fields Claude doubted; once the user's batch is done, at most hourly, pushes "N garments are ready to review" to opted-in phones. |
 | `weekly-summary` | Edge Function | Called by a Sunday `pg_cron` job through `pg_net`, with its own secret header. Pushes each opted-in phone its week: outfits logged and pieces unused for 6 months, in the profile language. |
@@ -243,6 +244,11 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | Expo's push service fails or times out (5 s) | The notice is dropped and logged as `push: 'failed'`; the extraction's own result is written all the same. A `DeviceNotRegistered` ticket deletes the token. | The next batch, at most an hour later; the next Sunday. |
 | Sign-out can't reach the server | The phone keeps the push token in a device-wide pending list. | The next launch or sign-in sends it to `push-unregister` with the device secret. |
 | A backup step fails | The run exits 1 and leaves its `.partial` folder; no complete backup is rotated away. | Fix the cause; the next run starts clean. |
+| A screen throws while rendering | The root `ErrorBoundary` shows "Something went wrong" with Try again and reports the error; any other uncaught JavaScript error is reported, then React Native's own handler runs as before. | Try again renders the route again; the owner reads the report with `pnpm errors`. |
+| A crash report can't be sent (offline, the process ended, or a server without the RPC) | It waits in kv (the newest 10) and is sent at the next launch, under its own account only. A full rate-limit pool drops it and counts the drop. | Automatic; `pnpm errors` shows the drop counts. |
+| An update check or download fails | Nothing shows; launch never waited for it. | The native check at the next launch, or the next foreground after 30 minutes. |
+| A published update breaks the app | Only a fatal error early in its first launch (before its first screen, or within about 10 seconds of it) makes `expo-updates` fall back to the previous update by itself. A screen that throws while rendering is caught by the error screen, which isn't fatal, so nothing rolls back. | A forward fix: a new update, or Republish of the previous one. The native check at every launch downloads it whatever state the JavaScript is in, and the error screen looks for it too and offers "Restart to update". |
+| The minimum-version check fails or can't compare | The app opens as usual; only a clean lower version blocks. | The next launch. |
 
 ## Security and privacy
 
@@ -284,6 +290,9 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
   location (when-in-use permission) and kept as a city name with coordinates rounded to two
   decimals. The [privacy policy](privacy-policy.md)
   ([español](privacy-policy.es.md)) lists every processor.
+- **Crash reports** are scrubbed of emails and credential-shaped text on the phone, written only
+  through `report_client_error` (two rate-limit pools, so anon spam can't silence signed-in users),
+  never readable by a client, and deleted after 30 days ([`red-team.md`](red-team.md#crash-report-abuse)).
 - **Backups** hold password hashes and live refresh tokens, so they stay on the owner's Mac, at
   `0600`/`0700`, never in the repository or GitHub.
 
@@ -378,6 +387,17 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   secret, whose SHA-256 the row keeps, and a phone that lost its secret proves receipt of a pushed
   code instead (`push-claim`). The ceiling is someone holding the unlocked phone
   ([`red-team.md`](red-team.md)).
+- **Crash reports in Supabase, over Sentry.** No third-party account, no SDK and no new processor:
+  the reports go to the project the app already talks to, behind a security-definer RPC with rate
+  limits, and the owner reads them with `pnpm errors`. The ceiling is JavaScript errors only; Sentry's
+  React Native SDK is the upgrade once a native crash needs tracing.
+- **EAS Update with a fingerprint runtime, and a minimum version on the server.** A JavaScript-only
+  fix reaches the family's APK without a new install, and the fingerprint keeps an update off any
+  build whose native code differs, so a native change always means a new build. `min_app_version`
+  covers the rest: when a server change breaks an old build, the owner raises it and that build asks
+  to be updated instead of failing on every screen. Neither ever blocks launch: native checks at every
+  launch in the background (`ON_LOAD` with no wait), so even an app stuck on its error screen gets the
+  fix, and a failed check lets the app open.
 - **The phone's own voices and recognizer for Listen and dictation.** `expo-speech` and the
   community `expo-speech-recognition` cost nothing per use and keep the server out of it; iOS
   recognizes on the device when it can, and Android uses its default recognizer (usually Google's),

@@ -1,7 +1,7 @@
 # Owner runbook
 
 The steps that need the owner's accounts or hardware, in order, each with its status. Everything
-else in this repo runs offline ([`testing.md`](testing.md)). Statuses are as of 2026-11-21; update a
+else in this repo runs offline ([`testing.md`](testing.md)). Statuses are as of 2026-12-09; update a
 step's status and date when it changes.
 
 **Status words:** Done, Pending (not started or not finished), Blocked (waiting on someone else).
@@ -14,11 +14,12 @@ step's status and date when it changes.
 - **EAS project:** `@aabv211996/dressing-room-app` (`app.json`'s `owner` and `extra.eas.projectId`).
 - **Email sender:** Brevo's SMTP relay, from `hello.aabv21@gmail.com` as "Dressing Room".
 - **The family installs the Android preview APK** (EAS `preview` profile), which talks to the hosted
-  project without Metro.
+  project without Metro. From the first build with `expo-updates` on, JavaScript-only fixes reach it
+  through EAS Update's `preview` channel ([Shipping a JS-only fix](#shipping-a-js-only-fix)).
 - **Hosted secrets are set from an empty directory**, never from this repo (see
   [Setting a hosted secret](#setting-a-hosted-secret)).
-- **Nothing is deployed before the owner merges:** migrations, functions and builds go to the hosted
-  project only from merged code.
+- **Nothing is deployed before the owner merges:** migrations, functions, builds and EAS updates go
+  out only from merged code.
 
 ## Setting a hosted secret
 
@@ -45,7 +46,7 @@ init`, the OAuth clients and the store records.
 
 ## 2. Hosted project
 
-**Status: Done (2026-11-21).**
+**Status (2026-12-09): Done through wave 5b-4 (2026-11-22); wave 6a Pending (after merge).**
 
 - **Done.** Create the project, then `pnpm exec supabase login`,
   `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
@@ -54,115 +55,44 @@ init`, the OAuth clients and the store records.
   `supabase/seed.sql` is local only.
 - **Done.** Wave 1 (#45) is deployed: its migration `20261120120000_quota_local_day.sql` and the
   functions that send the local day to `consume_quota`.
-- **Pending (after merge).** Wave 5a-2 (saved outfits and suggestion feedback), in this order:
-  1. `pnpm exec supabase db push` for `20261121120000_suggestion_feedback.sql`
-     (`dismissed_outfits`, `garments.suggest`, `outfits.score`, the new `save_outfit` signature and
-     the saved-outfit delete policy);
-  2. `pnpm exec supabase functions deploy lucky-list for-you rate-outfit export-data`;
-  3. then the app build.
-
-  Incompatible combinations:
-  - New functions on the old schema: every garment read selects `wear_count` and `suggest`, so
-    lucky-list, for-you and rate-outfit answer 500, and lucky-list also reads `dismissed_outfits`.
-  - The new app before the new `export-data`: the app refuses an export without `dismissedOutfits`
-    ("Export my data" fails).
-  - The new app on the old schema: Saved, "Not for me", the suggestions switch, Profile's restore
-    and Save with a score all fail.
-  - An old app on the new schema and functions works: `save_outfit` still takes the garment ids
-    alone, and old builds never send `suggest`.
-- **Pending (after merge).** Wave 5a-3 (price and cost per wear, stores by country, sharing an
-  outfit image), after 5a-2 and in this order:
-  1. `pnpm exec supabase db push` for `20261121130000_garment_price.sql` (`garments.price` and
-     `garments.currency`, their checks and column grants);
-  2. `pnpm exec supabase functions deploy export-data` (its garment read is `select=*`, so its code
-     doesn't change; this makes sure the deployed one is 5a-2's and reads the new columns);
-  3. then a new app build (EAS `preview` for the family's APK, and the store profiles when they're
-     set up): the wave adds a native module, `react-native-view-shot`, so a JavaScript-only reload
-     of an older build can't run it.
-
-  Incompatible combinations:
-  - The new app on the old schema: saving a price fails ("Couldn't save"), and nothing else does;
-    the closet still loads, since it selects `*`.
-  - An old app on the new schema works: it never sends a price, and unpriced rows read as before.
-- **Pending (after merge).** Wave 5a-4 (the daily reminder, listen and dictate), after 5a-3: no
-  migration and no function deploy, only a new app build (EAS `preview`, and the store profiles
-  when they're set up). It adds native modules (`expo-notifications`, `expo-speech`, `expo-speech-recognition`), so
-  a JavaScript-only reload of an older build can't run it, and it changes the microphone
-  permission, so a local build must start from a clean prebuild (`pnpm expo prebuild --clean`, or
-  delete `ios/` and `android/` first): the old `AndroidManifest.xml` still blocks `RECORD_AUDIO`
-  with `tools:node="remove"`, and a plain `pnpm android` keeps it. EAS builds prebuild from scratch.
-  The on-device checks are in [section 5](#5-live-checks-on-the-phone).
-- **Pending (after merge).** Wave 5b-1 (the outfit planner and trip packing), after 5a-4 and in
+- **Done (2026-11-22).** Wave 5a-2 (saved outfits and suggestion feedback): `db push` for
+  `20261121120000_suggestion_feedback.sql`, then `functions deploy lucky-list for-you rate-outfit export-data`.
+- **Done (2026-11-22).** Wave 5a-3 (price and cost per wear, stores by country, sharing an outfit
+  image): `db push` for `20261121130000_garment_price.sql`, then `functions deploy export-data`.
+- **Done (2026-11-22).** Wave 5a-4 (the daily reminder, listen and dictate): no migration or function;
+  its native modules (`expo-notifications`, `expo-speech`, `expo-speech-recognition`) are in the
+  final APK below.
+- **Done (2026-11-22).** Wave 5b-1 (the outfit planner and trip packing): `db push` for
+  `20261122120000_planner_trips.sql`, then `functions deploy trip-plan export-data`.
+- **Done (2026-11-22).** Wave 5b-2 ("Should I buy it?"): `db push` for
+  `20261123120000_buy_check_quota.sql`, then `functions deploy buy-check`.
+- **Done (2026-11-22).** Wave 5b-3 ("Ask your stylist"): `db push` for
+  `20261124120000_stylist_quota.sql`, then `functions deploy stylist`.
+- **Done (2026-11-22).** Wave 5b-4 (server push notifications): `db push` for
+  `20261125120000_push_notifications.sql`; the weekly summary's Vault values and function secret
+  ([section 3](#3-secrets-keys-and-spend-caps)); `functions deploy weekly-summary push-unregister
+  push-claim extract-attributes export-data`; and `select public.request_weekly_summary();` in the SQL
+  editor answered 200. All 13 functions are deployed. Pushes reach phones only after the
+  [Firebase step](#4-eas-project-and-builds) (Android) and APNs (iOS), both still pending.
+- **Pending (after merge).** Wave 6a (crash reports, over-the-air updates, the minimum version), in
   this order:
-  1. `pnpm exec supabase db push` for `20261122120000_planner_trips.sql` (`planned_outfits` with
-     `plan_outfit`, `saved_trips`, the server-only `trip_cache`, the `trip` quota kind and
-     `prune_expired_caches()` with `trip_cache`'s 7-hour line);
-  2. `pnpm exec supabase functions deploy trip-plan export-data` (`trip-plan` is new and needs no
-     secret beyond the defaults: Open-Meteo has no key; `export-data` adds plans and saved trips);
-  3. then the app build (EAS `preview`, and the store profiles when they're set up). No native
-     module is added, but the planner and trip screens are new routes.
+  1. `pnpm exec supabase db push` for `20261209120000_client_errors.sql` (`client_errors`,
+     `client_error_drops`, `report_client_error()` and `prune_expired_caches()` with their 30-day
+     lines) and `20261209130000_app_config.sql` (`app_config` seeded `1.0.0` and
+     `min_app_version()`). No function deploy and no new secret.
+  2. Optional: `EXPO_PUBLIC_UPDATE_URL` in the EAS `preview` and `production` environments (plaintext,
+     like the other `EXPO_PUBLIC_*` values) once a store listing exists; unset, "Update Dressing Room"
+     opens the published privacy site.
+  3. The new app build from `develop` (`pnpm dlx eas-cli@27 build -p android --profile preview`): the
+     first with `expo-updates` and `expo-application`, both native, so no update can reach older
+     APKs. It reports version 1.2.0.
+  4. Republish both privacy policies ([section 8](#8-privacy-policy-and-store-forms)).
 
   Incompatible combinations:
-  - The new functions on the old schema: `trip-plan` answers 500 (no `trip` quota kind or
-    `trip_cache`) and `export-data` answers 500 (no `planned_outfits`).
-  - The new app before the new `export-data`: the app refuses an export without `plannedOutfits`
-    and `savedTrips` ("Export my data" fails).
-  - The new app before `trip-plan` is deployed: "Pack for a trip" says something went wrong; the
-    planner on the old schema can't save.
-  - An old app on the new schema and functions works: nothing it calls changed shape.
-- **Pending (after merge).** Wave 5b-2 ("Should I buy it?"), after 5b-1 and in this order:
-  1. `pnpm exec supabase db push` for `20261123120000_buy_check_quota.sql` (the `buy_check` quota
-     kind);
-  2. `pnpm exec supabase functions deploy buy-check` (new; it reads the same `ANTHROPIC_API_KEY` as
-     `extract-attributes`, so no new secret, and keeps `verify_jwt = true` from `config.toml`);
-  3. then the app build (EAS `preview`, and the store profiles when they're set up). No native
-     module is added (`expo-image-picker`'s camera was already in the build), but the screen is a new
-     route.
-
-  Incompatible combinations:
-  - `buy-check` on the old schema: every check answers 500 (no `buy_check` quota kind), before
-    Claude is called.
-  - The new app before `buy-check` is deployed: "Should I buy it?" says something went wrong.
-  - An old app on the new schema and function works: nothing it calls changed.
-- **Pending (after merge).** Wave 5b-3 ("Ask your stylist"), after 5b-2 and in this order:
-  1. `pnpm exec supabase db push` for `20261124120000_stylist_quota.sql` (the `stylist` quota kind);
-  2. `pnpm exec supabase functions deploy stylist` (new; it reads the same `ANTHROPIC_API_KEY` as
-     `extract-attributes` and the Open-Meteo defaults, so no new secret, and keeps
-     `verify_jwt = true` from `config.toml`);
-  3. then the app build (EAS `preview`, and the store profiles when they're set up). No native
-     module is added (dictation and Listen were already in the build), but the screen is a new route
-     and the microphone and speech recognition purpose strings now name the stylist, so build from a
-     clean prebuild.
-
-  Incompatible combinations:
-  - `stylist` on the old schema: every message answers 500 (no `stylist` quota kind), before Claude
-    is called.
-  - The new app before `stylist` is deployed: "Ask your stylist" says something went wrong.
-  - An old app on the new schema and function works: nothing it calls changed.
-- **Pending (after merge).** Wave 5b-4 (server push notifications), after 5b-3 and in this order:
-  1. `pnpm exec supabase db push` for `20261125120000_push_notifications.sql` (`push_tokens`,
-     `push_claims`, `register_push_token`, the three claim RPCs, `claim_review_push`,
-     `weekly_summary_targets`, `request_weekly_summary`, the `weekly-summary` pg_cron job and
-     `prune_expired_caches()` with the expired claims);
-  2. the weekly summary's Vault values and function secret, as listed in
-     [section 3](#3-secrets-keys-and-spend-caps) (the only place they're spelled out);
-  3. `pnpm exec supabase functions deploy weekly-summary push-unregister push-claim extract-attributes export-data`
-     (`weekly-summary`, `push-unregister` and `push-claim` are new: the first two keep
-     `verify_jwt = false` from `config.toml`, `push-claim` `true`; `extract-attributes` sends the
-     "ready to review" push; `export-data` adds `pushPreferences`);
-  4. then the app build (EAS `preview`, and the store profiles when they're set up). No native module
-     is added (`expo-notifications` was already in the build), but Profile gains the section; pushes
-     reach Android only after the [Firebase step](#4-eas-project-and-builds), and iOS after APNs.
-
-  Incompatible combinations:
-  - The new functions on the old schema: `extract-attributes` still extracts (the push claim fails
-    and is logged as `push: 'failed'`); `weekly-summary` answers 500; `export-data` answers 500 (no
-    `push_tokens`).
-  - The new app before the new `export-data`: the app refuses an export without `pushPreferences`.
-  - The new app on the old schema: turning a notice on says it couldn't save; nothing else changes.
-  - Without the Vault values the cron job does nothing; without `WEEKLY_SUMMARY_SECRET` the function
-    doesn't boot (the job's call fails, nothing else does).
-  - An old app on the new schema and functions works: it never registers a token.
+  - The new app on the old schema: crash reports wait on the phone (the 10 newest) until the
+    migration lands, the minimum-version check fails and so never blocks, and everything else works.
+  - An old app on the new schema works: nothing it calls changed. Old builds never report crashes or
+    check the minimum version.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -174,7 +104,7 @@ init`, the OAuth clients and the store records.
 
 ## 3. Secrets, keys and spend caps
 
-**Status (2026-11-21): Blocked on Apple; Pending: the TypeSafe rate-limit check and the sign-up decision; the rest Done.**
+**Status (2026-12-09): Blocked on Apple; Pending: the TypeSafe rate-limit check and the sign-up decision; the rest Done.**
 
 - **Done.** Hosted secrets: the Vault secrets `extract_attributes_url` (the deployed
   `extract-attributes` URL) and `extract_webhook_secret` (a random secret), and the function secrets
@@ -187,8 +117,8 @@ init`, the OAuth clients and the store records.
 
   Without them hosted garments reach review with empty fields, and the outfit functions answer 500
   (`index.ts` requires `TYPESAFE_API_KEY`; `rate-outfit` and `for-you` also `ANTHROPIC_API_KEY`).
-- **Pending (after merge, wave 5b-4).** The weekly summary's secrets: the Vault values (in the SQL
-  editor) and the function secret `WEEKLY_SUMMARY_SECRET` (the same random secret,
+- **Done (2026-11-22).** The weekly summary's secrets: the Vault values (in the SQL editor) and the
+  function secret `WEEKLY_SUMMARY_SECRET` (the same random secret,
   [from an empty directory](#setting-a-hosted-secret)):
 
   ```sql
@@ -235,7 +165,8 @@ init`, the OAuth clients and the store records.
 
 ## 4. EAS project and builds
 
-**Status: Done (2026-11-21).**
+**Status (2026-12-09): Done through the 2026-11-22 APK; Pending: the wave 6a APK, and Android push
+(Firebase, parked by the owner); Blocked: iOS push (Apple).**
 
 - **Done.** `eas init` wrote `app.json`'s `extra.eas.projectId` and `owner`. NOTE: it also writes
   the plugins' resolved config into `app.json`; keep only those two keys, since prebuild generates
@@ -255,6 +186,10 @@ init`, the OAuth clients and the store records.
   build without them crashes at launch (`src/lib/supabase.ts` throws on a missing URL or key).
 - **Done.** The Android preview APK (`pnpm dlx eas-cli@27 build -p android --profile preview`), the
   family's install path.
+- **Done (2026-11-22).** The final APK for waves 5a-2 to 5b-4: EAS build `1ec7f024`, from `develop`
+  at `09f5716`.
+- **Pending (after merge, wave 6a).** The first APK with `expo-updates` (step 3 of wave 6a in
+  [section 2](#2-hosted-project)). Until the family installs it, no EAS update reaches their phones.
 - **Pending (owner).** Push notifications on Android need FCM V1 credentials. Until they're in place,
   turning a notice on in Profile says "Notifications aren't available on this phone yet" and
   nothing else changes.
@@ -362,6 +297,17 @@ project:
   check `push_tokens` has no row for you; sign out with both on and check the same; sign in as
   another account on the same phone and turn one on: the other account's row is gone. Before
   Firebase is set up, turning one on says "Notifications aren't available on this phone yet".
+- **Pending (after the wave 6a APK).** Updates: change a visible string on a branch, merge, publish it
+  ([Shipping a JS-only fix](#shipping-a-js-only-fix)), then open the APK: within 30 minutes back in the
+  foreground (or at the next launch) "An update is ready." shows. Before it, Profile's About shows
+  `preview · built-in`; after Restart, `preview · update <id>`, and the id changes with each later
+  update. Later dismisses the banner, and the next launch runs the update anyway.
+- **Pending (after the wave 6a APK).** The minimum version: in the SQL editor,
+  `update public.app_config set min_app_version = '9.9.9';`, relaunch the app: "Update Dressing Room"
+  shows and its button opens the update page; set it back to `1.0.0` and relaunch. In airplane mode
+  the app opens as usual.
+- **Pending (after the wave 6a APK).** Crash reports: after the first real error (or none), `pnpm errors`
+  lists it with the version, update and screen, and no email address or token in the message.
 - **Pending.** Large text and screen readers: the largest Dynamic Type and Android font scale 2.0
   through every tab, the rating, review and Diary; then VoiceOver and TalkBack.
 - **Pending.** Google sign-in on the phone; Sign in with Apple and its revocation once Apple is
@@ -566,8 +512,12 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
   <https://aabv21.github.io/dressing-room-privacy/es>. This repo stays the source of truth; after a
   policy change merges, copy both files there (`index.md`, `es.md`, with the language links
   pointing at `es` and `./`).
+- **Pending (after merge, wave 6a).** Republish both files to `aabv21/dressing-room-privacy` (as
+  above): the policy now covers crash reports (what they hold, Supabase only, 30 days, not exported)
+  and EAS Update as a processor, dated December 9, 2026.
 - **Pending.** Store privacy forms: App Store Connect's privacy policy URL and App Privacy answers,
-  and Play Console's Data safety form and policy URL.
+  and Play Console's Data safety form and policy URL (declare crash logs: collected, not shared,
+  not for tracking).
 
 ## 9. End-to-end flows
 
@@ -588,6 +538,72 @@ before a release build. All three flows pass on both.
   first, or pass it as a flag), then add testers to the TestFlight internal group and confirm the
   Play internal track's testers before sharing either build.
 
+## Shipping a JS-only fix
+
+A change that touches only JavaScript (screens, copy, logic in `src/`) reaches installed builds
+without a new APK, through EAS Update. After the pull request is merged, from an up-to-date
+`develop` with a clean tree:
+
+```bash
+git switch develop && git pull
+pnpm install --frozen-lockfile
+pnpm dlx eas-cli@27 fingerprint:compare --build-id <the APK's EAS build id> --environment preview
+pnpm dlx eas-cli@27 update --channel preview --environment preview --message "Fix: <what changed>"
+```
+
+`fingerprint:compare` checks that this checkout's runtime version matches the installed APK's (also on
+the build's page in the EAS dashboard): the update reaches only builds with the same fingerprint
+(`runtimeVersion` policy `fingerprint`), so on a mismatch it would be published and silently never
+arrive. Then build a new APK instead (section 4).
+
+`--environment preview` is required on SDK 55 and later, and it decides which `EXPO_PUBLIC_*` values
+the update's bundle carries: the bundle is built on this Mac, and without the EAS environment it may
+pick up `.env.local` and point the family's phones at the local stack. Use
+`--channel production --environment production` for store builds once they exist.
+
+A new APK is needed, not an update, when the change:
+
+- adds, removes or upgrades a package with native code (an `expo-*` module, a React Native library,
+  `modules/garment-cutout`), or an Expo SDK upgrade;
+- changes a native field in `app.json`: a plugin or its options, permissions and usage strings,
+  `ios`/`android` settings, the icon or splash, the scheme, `runtimeVersion` or `updates`.
+
+If an update misbehaves, fix it forward: publish a fix the same way, or Republish the previous update
+in the EAS dashboard (Updates → the branch → Republish). The native check at the next launch
+downloads it, the banner (or, on the error screen, "Restart to update") offers it, and the launch
+after that runs it. Only a fatal error early in an update's first launch (before its first screen,
+or within about 10 seconds of it) makes `expo-updates` fall back to the previous update by itself; a
+screen that throws while rendering is caught by the app's error screen, which isn't fatal, so it
+needs the forward fix.
+
+## Raising the minimum version
+
+When a server change breaks older builds, raise the minimum to the oldest version that works, in the
+SQL editor, once the build with that version is out:
+
+```sql
+update public.app_config set min_app_version = '1.2.0';
+```
+
+At the next launch, older builds show "Update Dressing Room" with a link to `EXPO_PUBLIC_UPDATE_URL`
+(the privacy site until a store listing exists, so tell the family where the new APK is). Builds
+before 1.2.0 never check, so the gate works from the wave 6a APK on. A version must be plain `X.Y.Z`.
+
+## Crash reports
+
+The app's JavaScript errors land in `public.client_errors` for 30 days. Read the newest 50, and the
+last 24 hours of reports the rate limits turned away, with the same env file as the backup:
+
+```bash
+node --env-file="$HOME/.config/dressing-room/backup.env" scripts/errors.ts
+```
+
+or `pnpm errors` with `BACKUP_DB_URL` set. The password goes through `PGPASSWORD`, never the command
+line, and the output is safe to print: control characters in a client-written report show as `?`.
+Locally: `BACKUP_DB_URL='postgresql://postgres:postgres@127.0.0.1:54422/postgres?sslmode=disable' pnpm errors`.
+A steady `anon cap` or `global cap` line means someone is spamming the endpoint
+([`red-team.md`](red-team.md#crash-report-abuse)).
+
 ## Release configuration (`eas.json`)
 
 The EAS CLI isn't a dependency: run it as `pnpm dlx eas-cli@27 <command>`.
@@ -602,7 +618,11 @@ The EAS CLI isn't a dependency: run it as `pnpm dlx eas-cli@27 <command>`.
 - Each profile names its EAS environment (`preview` or `production`), whose variables hold the four
   `EXPO_PUBLIC_*` values (phase 4); `.env.local` never reaches EAS.
 - `cli.appVersionSource: "remote"`: EAS owns the build number; `app.json` keeps only the user-facing
-  `version` and never gains `ios.buildNumber` or `android.versionCode`.
+  `version` and never gains `ios.buildNumber` or `android.versionCode`. The `version` follows the
+  release tags: 1.2.0 is the next minor after `v1.1.1`, so bump it with the release that ships a
+  build.
+- `channel`: `preview` on the preview profile, `production` on production; a build only receives EAS
+  updates published to its channel ([Shipping a JS-only fix](#shipping-a-js-only-fix)).
 - `submit.production`: NOTE: `ios.ascAppId` is the placeholder `REPLACE_IN_INTEGRATION_SESSION`
   until the App Store Connect record exists; `android.track: "internal"` is the starting track,
   promoted only once internal testing passes.

@@ -69,6 +69,31 @@ create or edit them by hand. Native behavior lives in `app.json` and its config 
   prebuild (`pnpm expo prebuild --clean`): a `tools:node="remove"` already in an old
   `AndroidManifest.xml` survives a plain `expo run:android`.
 
+## Updates
+
+- `expo-updates` needs no `plugins` entry: prebuild applies its config plugin on its own, from
+  `app.json`'s `updates` and `runtimeVersion`.
+- `updates.url` is `https://u.expo.dev/<extra.eas.projectId>`; each build gets its channel from its
+  `eas.json` profile (`preview` or `production`), so an update published to one channel never reaches
+  the other's builds.
+- `runtimeVersion` uses `{ "policy": "fingerprint" }` (supported on SDK 58): a hash of everything
+  that affects the native side (native modules, config plugins, native `app.json` fields), so an update
+  only reaches builds with the same native code, and any native change needs a new build.
+- `checkAutomatically: "ON_LOAD"` and `fallbackToCacheTimeout: 0`: the native side checks and
+  downloads in the background at every launch, whatever state the JavaScript is in, and never makes
+  launch wait; the update runs at the next launch, or at once through Restart. That's what reaches a
+  phone stuck on the error screen: expo-router renders the root `ErrorBoundary` in place of the whole
+  layout, so the app's own checks there are the error screen's, and a caught render error never
+  triggers native error recovery. The app checks again only back in the foreground
+  ([`app.md`](app.md#updates-and-the-minimum-version)).
+- **Verified** with `expo config --type introspect` in a copy without `ios/` and `android/`: the
+  Android manifest gains `expo.modules.updates.EXPO_UPDATE_URL`, `EXPO_RUNTIME_VERSION`,
+  `EXPO_UPDATES_CHECK_ON_LAUNCH` (`ALWAYS` for `ON_LOAD`) and `EXPO_UPDATES_LAUNCH_WAIT_MS` (`0`), and
+  iOS's `Expo.plist` the same (`EXUpdatesURL`, `EXUpdatesRuntimeVersion` `file:fingerprint`,
+  `EXUpdatesCheckOnLaunch`, `EXUpdatesLaunchWaitMs`).
+- `expo-application` (the binary's version for the minimum-version check and About) has no config
+  plugin.
+
 ## Text to speech
 
 `expo-speech` (Listen) has no config plugin and asks for no permission: it uses the voices

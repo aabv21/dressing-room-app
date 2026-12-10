@@ -117,7 +117,7 @@ const listOf = (names: readonly string[]): string =>
 const PERCENT_ENCODING_HINT = "percent-encode its password's special characters (@ as %40, % as %25, / as %2F)";
 
 /** `url` split into the URL without its password and the decoded password, or why it can't be. */
-function splitDbUrl(url: string): { dbUrl: string; dbPassword: string } | { error: string } {
+export function splitDbUrl(url: string): { dbUrl: string; dbPassword: string } | { error: string } {
   let parsed: URL;
   try {
     parsed = new URL(url);

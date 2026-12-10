@@ -890,4 +890,25 @@ export const es: Record<MessageKey, string> = {
   'stylist.error.network': 'No se pudo llegar a tu estilista. Revisa tu conexión e inténtalo de nuevo.',
   'stylist.error.unavailable': 'Tu estilista no pudo responder ahora. Inténtalo en un momento.',
   'stylist.error.unknown': 'Algo salió mal. Inténtalo de nuevo.',
+
+  'crash.title': 'Algo salió mal',
+  'crash.body': 'La app tuvo un problema. Intenta de nuevo y, si sigue pasando, cierra y vuelve a abrir la app.',
+  'crash.retry': 'Intentar de nuevo',
+  'crash.restart': 'Reiniciar para actualizar',
+
+  'update.ready': 'Hay una actualización lista.',
+  'update.restart': 'Reiniciar',
+  'update.later': 'Después',
+
+  'minVersion.title': 'Actualiza Dressing Room',
+  'minVersion.body': 'Esta versión de la app ya no tiene soporte. Instala la más reciente para seguir usando Dressing Room.',
+  'minVersion.cta': 'Obtener la actualización',
+
+  'profile.section.about': 'Acerca de',
+  'about.version': 'Versión {version}',
+  'about.versionUnknown': 'Versión no disponible',
+  'about.update': 'actualización {id}',
+  'about.builtIn': 'integrada',
+  'about.privacy': 'Política de privacidad',
+  'about.contact': 'Contacto',
 };

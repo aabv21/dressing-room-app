@@ -23,7 +23,21 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "apple_tokens": {
+            "app_config": {
+                  Row: {
+                    "id": boolean,"min_app_version": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "id"?: boolean,"min_app_version": string
+                  }
+                  Update: {
+                    "id"?: boolean,"min_app_version"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"apple_tokens": {
                   Row: {
                     "created_at": string,"refresh_token": string,"user_id": string
                   }
@@ -33,6 +47,34 @@ export type Database = {
                   }
                   Update: {
                     "created_at"?: string,"refresh_token"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"client_error_drops": {
+                  Row: {
+                    "count": number,"hour": string,"reason": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "count": number,"hour": string,"reason": string
+                  }
+                  Update: {
+                    "count"?: number,"hour"?: string,"reason"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"client_errors": {
+                  Row: {
+                    "app_version": string | null,"created_at": string,"id": number,"message": string,"platform": string | null,"route": string | null,"stack": string | null,"update_id": string | null,"user_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "app_version"?: string | null,"created_at"?: string,"id"?: never,"message": string,"platform"?: string | null,"route"?: string | null,"stack"?: string | null,"update_id"?: string | null,"user_id"?: string | null
+                  }
+                  Update: {
+                    "app_version"?: string | null,"created_at"?: string,"id"?: never,"message"?: string,"platform"?: string | null,"route"?: string | null,"stack"?: string | null,"update_id"?: string | null,"user_id"?: string | null
                   }
                   Relationships: [
                     
@@ -318,6 +360,9 @@ isOneToOne: false
 "log_wear":
 { Args: { "p_garment_ids": (string)[],"p_occasion"?: Database["public"]['Enums']["occasion"],"p_score"?: number,"p_wear_id": string,"p_worn_on": string }; Returns: string
                            },
+"min_app_version":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
 "plan_outfit":
 { Args: { "p_garment_ids": (string)[],"p_occasion"?: Database["public"]['Enums']["occasion"],"p_planned_on": string }; Returns: string
                            },
@@ -332,6 +377,9 @@ isOneToOne: false
                            },
 "register_push_token":
 { Args: { "p_device_secret": string,"p_platform": string,"p_review_ready": boolean,"p_token": string,"p_weekly": boolean }; Returns: undefined
+                           },
+"report_client_error":
+{ Args: { "p_app_version"?: string,"p_message": string,"p_platform"?: string,"p_route"?: string,"p_stack"?: string,"p_update_id"?: string }; Returns: undefined
                            },
 "request_weekly_summary":
 { Args: Record<PropertyKey, never>; Returns: undefined

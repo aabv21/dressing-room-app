@@ -19,6 +19,9 @@ code (components, hooks, utils) stays outside `src/app/`.
   `/plan?day=<YYYY-MM-DD>&ids=<garment ids>`), `trip` ("Pack for a trip", pushed from Today),
   `buy-check` ("Should I buy it?", pushed from For you's header) and `stylist` ("Ask your stylist",
   pushed from For you's header).
+- The root `_layout.tsx` also exports the `ErrorBoundary` expo-router wraps it in ([Crash
+  reports](#crash-reports-srcliberrorreportts)), mounts the update banner and checks the minimum version
+  at launch ([Updates](#updates-and-the-minimum-version)).
 - Leaving never drops work silently: the camera with unsent shots and the garment detail with
   unsaved edits ask first through `usePreventRemove` (Discard / Keep editing), and Android's back on
   Forgot password's code step returns to the email step. `review`, `rate` and the garment detail
@@ -31,7 +34,10 @@ handling; `ScreenTitle` shows the title upper-cased but gives screen readers the
 (`useBottomChrome`, `useLargeText`), `BottomSheet` (React Native's `Modal` sliding up, or fading in with Reduce Motion on, with a title over a `scrim`, at most 90% of the screen tall; a tap outside or the back button closes it; For you's stores and the share sheet use it), `ActionNotice` and `UndoNotice` (an action's error, queued note or Undo button above the
 anchored buttons), `a11y.ts` (iOS screen-reader announcements; Android hears the live regions) and
 `theme.ts`: the color tokens (components hard-code no color, so a dark palette can follow), the
-`fontSizes` type scale (11 pt at the smallest, 15 pt body) and the shadows. `useWaitStage` times an
+`fontSizes` type scale (11 pt at the smallest, 15 pt body) and the shadows. `ErrorScreen` (the
+root `ErrorBoundary`'s "Something went wrong" with Try again), `UpdateBanner` ("An update is ready."
+with Restart and Later) and `UpdateRequired` (the blocking "Update Dressing Room") belong to the root
+layout. `useWaitStage` times an
 AI wait, so Today, the rating and For you say "Still thinking…" at 6 s and "Almost there…" at 20 s. A chosen chip or segment
 is filled with the `selected` violet, which Build's active slot row takes as its border. `feedback.ts` holds `tapHaptic` (a light impact
 for commit actions, a selection tick for choices, silent on a device without haptics) and the
@@ -160,6 +166,11 @@ state, its mapping to columns and the changed-fields diff) plus `ProfileForm.tsx
 only while there's a change (or a save, its error, or "Saved" for 2 seconds), with a failed save in
 the button's notice slot until the next edit, holds the daily reminder's section
 ([below](#the-daily-reminder-srcreminder)), and lists household mode as "Coming soon", a row with no action.
+`AboutSection.tsx` closes the tab: the version (`installedVersion()`), the channel with "built-in"
+on the build's own bundle or the first 8 characters of the update id once an update is running, the privacy policy in the app's language
+(`https://aabv21.github.io/dressing-room-privacy/` or `…/es`) and `mailto:hello.aabv21@gmail.com`;
+each row is a 44 pt link whose text wraps at large sizes. Welcome links the same policy under the
+sign-in options.
 
 ## Supabase client and storage (`src/lib/`)
 
@@ -178,6 +189,9 @@ the button's notice slot until the next edit, holds the daily reminder's section
   the closet, the upload queue and the wear queue catch up through it.
 - `e2eLaunch.ts`: `quietDevToastsForE2e` hides LogBox's toasts in a dev build Maestro launched with
   `-e2e 1`.
+- `errorReport.ts`, `appVersion.ts`, `appUpdates.ts`, `minVersion.ts`: crash reports, the build's
+  version, over-the-air updates and the minimum-version check (the two sections below). `links.ts`:
+  the privacy policy per language, the contact address and the update page.
 
 ## Outfits (`src/outfits/`)
 
@@ -574,7 +588,9 @@ compared across them. Each line opens the garment, and the card is hidden with n
   user's later kv writes.
   New per-user kv keys must keep the `<name>.<id>[.<more>]` shape to be cleared and refused;
   `queue.purge.<id>` is the one key it keeps. The device-wide `push.deviceSecret`,
-  `push.pendingUnregister` and `push.pendingClaim` have no user id in the key, so they stay.
+  `push.pendingUnregister`, `push.pendingClaim` and `errorReports.pending` have no user id in the
+  key, so they stay (each queued crash report names its account, and a flush drops another
+  account's instead of sending it).
 - `deviceFiles.ts`: `removeExports` and `forgetDeviceFiles` (the exports plus expo-image's caches).
 - `usePrivacyActions.ts`: one flow at a time. Export checks the share sheet, replaces earlier exports
   and shares as `public.json`; delete asks twice, then runs `runDeletion`. Profile's Sign out stays
@@ -615,6 +631,66 @@ account is gone) drops that account's kv data and records `queue.purge.<uid>`. T
 provider to mount, for whichever user signs in next, clears that account's queued rows and photo
 copies and drops the request; a failed clear keeps it. If that same account signs in again first,
 its session shows the account still exists, so the request is only dropped.
+
+## Crash reports (`src/lib/errorReport.ts`)
+
+No third-party service: reports go to `report_client_error()` in the app's own Supabase project
+([`database.md`](database.md#crash-reports)), and the owner reads them with `pnpm errors`
+([`owner-runbook.md`](owner-runbook.md#crash-reports)).
+
+- **What's caught.** The root `ErrorBoundary` (exported by `src/app/_layout.tsx`) catches any screen
+  that throws while rendering, reports it once and shows a calm "Something went wrong" with Try again
+  (expo-router's `retry`, which renders the route again). It sits outside the layout's providers, so
+  it mounts its own `I18nProvider` for the chosen language. `installGlobalErrorHandler()` (run at
+  module load) reports every other uncaught JavaScript error, then calls React Native's own handler
+  with the same arguments, so a fatal error still ends the app as before. Not caught: native crashes
+  and unhandled promise rejections (a `NOTE:` in the file names Sentry as the upgrade).
+- **What's sent.** The message and the stack, both scrubbed of email addresses, bearer tokens, JWTs,
+  Expo push tokens, `token=`/`key=`/`secret=`/`password=` values, the same keys as JSON fields
+  (`"password": "…"`) and any 32+ character hex or base64url run, then cut to 500 and 4000 UTF-16 units
+  and made well-formed (NULs removed, a pair the cut split loses its first half, any other lone
+  surrogate becomes U+FFFD), since PostgREST refuses either with a 400; the route `usePathname()` last reported; the build's
+  version and update id ([below](#updates-and-the-minimum-version)); and the platform with its OS
+  version. The server adds the account (none when signed out).
+- **Queue first.** Each report is written to the device-wide kv list `errorReports.pending` (the
+  newest 10) before it's sent, so a fatal error that ends the process is sent at the next launch:
+  the root layout flushes once on mount. Before each entry the flush reads the session
+  (`auth.getSession()`) and sends only an entry of that account (or of nobody, signed out), with that
+  session's token, or the anon key, pinned as its `Authorization`, so a sign-in or sign-out between
+  two sends can't file a report under the wrong account; another account's entries are dropped. A
+  report the server refuses for good (a 400, 413 or 422, `PGRST1xx`, `22xxx`) is dropped and the flush
+  goes on; anything else (offline, a 401, a server without the RPC yet, a 5xx) keeps it and the rest
+  for next time, and so does a session that can't be read. One flush runs at a time.
+- **Never in the way.** `reportError` and `flushErrorReports` never reject; a throwing kv write
+  means one direct send and nothing kept.
+
+## Updates and the minimum version
+
+- **Over-the-air updates** (`appUpdates.ts`, `UpdateBanner`). `expo-updates` runs with a
+  fingerprint runtime version, so an update only reaches builds with the same native code. Native
+  checks and downloads at every launch in the background (`ON_LOAD`), and the launch never waits
+  ([`native-config.md`](native-config.md#updates)). `useUpdateReady` reads that state
+  (`useUpdates().isUpdatePending`), and checks again itself only back in the foreground, at most every
+  30 minutes counted from launch and never while the native startup check is still running, so the two
+  can't collide; it stops once an update (or a rollback the owner published) is ready. The banner then
+  offers Restart (`reloadAsync`) or Later (the update loads at the next launch anyway). A failed check
+  shows nothing. Off in dev builds and Expo Go (`updatesSupported()`), where the API rejects.
+- **On the error screen.** expo-router renders the root `ErrorBoundary` in place of the whole layout,
+  banner included, and a caught render error never triggers native error recovery, so the boundary
+  runs the same hook with `checkOnMount` (a check at once) and, once a fix is downloaded, offers
+  "Restart to update" beside Try again.
+- **The build's version** (`appVersion.ts`). `installedVersion()` is `app.json`'s version in a dev
+  build (the native one is whatever the last prebuild wrote) and `expo-application`'s
+  `nativeApplicationVersion` in a release build, since an update's config could name a version the
+  binary doesn't have. `runningUpdate()` gives the update id and channel, both null in a dev build;
+  on the build's own bundle (`isEmbeddedLaunch`, which expo-updates gives an id too) the id is null and
+  `embedded` true, so About says "built-in" and crash reports send no update id.
+- **The minimum version** (`minVersion.ts`, `UpdateRequired`). At launch the root layout reads
+  `min_app_version()` ([`database.md`](database.md#minimum-app-version)); only a clean numeric
+  `X.Y.Z` below it (`isBelowMinimum`) replaces the whole app with "Update Dressing Room", whose one
+  button opens `EXPO_PUBLIC_UPDATE_URL` (default: the published privacy site, until a store listing
+  exists). The app shows as usual while the answer is pending, and a failed, unreadable or
+  unparseable check never blocks.
 
 ## Other folders
 

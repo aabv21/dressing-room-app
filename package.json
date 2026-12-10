@@ -14,6 +14,7 @@
     "@supabase/supabase-js": "^2.119.2",
     "expo": "~58.0.22",
     "expo-apple-authentication": "~58.0.2",
+    "expo-application": "~58.1.2",
     "expo-blur": "~58.0.5",
     "expo-camera": "~58.0.14",
     "expo-constants": "~58.0.16",
@@ -39,6 +40,7 @@
     "expo-sqlite": "~58.0.15",
     "expo-status-bar": "~58.0.4",
     "expo-system-ui": "~58.0.7",
+    "expo-updates": "~58.0.23",
     "lucide-react-native": "^1.77.0",
     "react": "19.3.0",
     "react-native": "0.88.1",
@@ -88,6 +90,7 @@
     "check:supply-chain": "node scripts/check-supply-chain.ts",
     "calibrate": "node scripts/calibrate.ts",
     "backup": "node scripts/backup.ts",
+    "errors": "node scripts/errors.ts",
     "e2e": "node scripts/e2e.ts"
   }
 }
