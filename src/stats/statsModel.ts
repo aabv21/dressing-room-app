@@ -66,27 +66,35 @@ export function kpis(garments: readonly Garment[], wears: readonly WearWithItems
   return { wornPct, outfits: inPeriod.length, avgScore, streak };
 }
 
-/** The top `limit` active garments by wear count within the period, ties broken by name, descending. */
-export function mostWorn(
+/** The top `limit` of `garments` by their count in `wears`, descending, ties broken by name; unworn ones are left out. */
+export function rankByWears(
   garments: readonly Garment[],
   wears: readonly WearWithItems[],
-  limit = MOST_WORN_LIMIT,
+  limit: number,
 ): { garment: Garment; count: number }[] {
-  const active = activeGarments(garments);
-  const activeById = new Map(active.map((g) => [g.id, g]));
+  const byId = new Map(garments.map((g) => [g.id, g]));
   const counts = new Map<string, number>();
   for (const wear of wears) {
     for (const id of wear.garmentIds) {
-      if (activeById.has(id)) {
+      if (byId.has(id)) {
         counts.set(id, (counts.get(id) ?? 0) + 1);
       }
     }
   }
   return [...counts.entries()]
-    .map(([id, count]) => ({ garment: activeById.get(id), count }))
+    .map(([id, count]) => ({ garment: byId.get(id), count }))
     .filter((entry): entry is { garment: Garment; count: number } => entry.garment !== undefined)
     .sort((a, b) => b.count - a.count || sortKey(a.garment).localeCompare(sortKey(b.garment)))
     .slice(0, limit);
+}
+
+/** Stats' most worn: `rankByWears` among the active garments. */
+export function mostWorn(
+  garments: readonly Garment[],
+  wears: readonly WearWithItems[],
+  limit = MOST_WORN_LIMIT,
+): { garment: Garment; count: number }[] {
+  return rankByWears(activeGarments(garments), wears, limit);
 }
 
 export type ColorShare = { color: GarmentColor | 'other'; pct: number; hex: string };

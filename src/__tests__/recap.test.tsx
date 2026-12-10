@@ -1,0 +1,330 @@
+// The recap screen: the periods, each line and when it's left out, too few days, offline, and Spanish.
+// The closet is a small external store whose `refresh` can change it, as the real provider's does.
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import type { ReactNode } from 'react';
+
+import RecapScreen from '../app/recap';
+import type { Garment } from '../closet/garmentRepository';
+import { I18nProvider } from '../i18n/I18nProvider';
+import { kvRemove, kvSet } from '../lib/kv';
+import { enqueueWear, wearQueueKey } from '../outfits/wearQueue';
+import { addDays } from '../stats/periods';
+import { storedWearsKey, storeWears } from '../stats/storedWears';
+import { listWears, type WearWithItems } from '../stats/wearsRepository';
+import { garment } from '../test/garmentFixture';
+
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true },
+  useIsFocused: () => true,
+}));
+jest.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ userId: 'user-1' }) }));
+jest.mock('../stats/wearsRepository', () => ({ listWears: jest.fn() }));
+
+// "Today" is fixed; a given moment still goes through the real conversion.
+const mockClock = { today: '2026-12-10' };
+jest.mock('../lib/localDate', () => {
+  const { localDate } = jest.requireActual<typeof import('../lib/localDate')>('../lib/localDate');
+  return { localDate: (now?: Date) => (now === undefined ? mockClock.today : localDate(now)) };
+});
+
+type ClosetState = { garments: Garment[]; thumbUrls: Map<string, string>; status: 'loading' | 'ready' | 'offline' };
+const mockCloset: { state: ClosetState; listeners: Set<() => void>; refresh: jest.Mock<Promise<void>, []> } = {
+  state: { garments: [], thumbUrls: new Map(), status: 'ready' },
+  listeners: new Set(),
+  refresh: jest.fn(() => Promise.resolve()),
+};
+function setCloset(patch: Partial<ClosetState>): void {
+  mockCloset.state = { ...mockCloset.state, ...patch };
+  for (const listener of mockCloset.listeners) listener();
+}
+jest.mock('../closet/ClosetProvider', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.mock()'s factory can only reference globals (incl. `require`)
+  const { useSyncExternalStore } = require('react') as typeof import('react');
+  const subscribe = (listener: () => void) => {
+    mockCloset.listeners.add(listener);
+    return () => {
+      mockCloset.listeners.delete(listener);
+    };
+  };
+  return {
+    useCloset: () => ({ ...useSyncExternalStore(subscribe, () => mockCloset.state), refresh: mockCloset.refresh }),
+  };
+});
+
+const mockWindow = { width: 390, height: 844, scale: 3, fontScale: 1 };
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({ __esModule: true, default: () => mockWindow }));
+
+const at = (day: string): string => new Date(`${day}T12:00:00`).toISOString();
+const piece = (id: string, overrides: Partial<Garment>): Garment =>
+  garment({ id, extraction_status: 'done', created_at: at('2026-01-05'), updated_at: at('2026-01-05'), ...overrides });
+
+const JEANS = piece('jeans', { category: 'jeans', colors: ['blue'], price: 40, currency: 'USD', wear_count: 20 });
+const BLOUSE = piece('blouse', { category: 'blouse', colors: ['white'] });
+const COAT = piece('coat', { category: 'coat', colors: ['green'] });
+const SKIRT = piece('skirt', { category: 'skirt', colors: ['camel'] });
+const CLOSET = [JEANS, BLOUSE, COAT, SKIRT];
+
+const wear = (wornOn: string, ...garmentIds: string[]): WearWithItems => ({
+  id: `${wornOn}-${garmentIds.join('-')}`,
+  wornOn,
+  occasion: null,
+  score: null,
+  garmentIds,
+});
+const days = (from: string, count: number): string[] => Array.from({ length: count }, (_, index) => addDays(from, index));
+
+/** Six November days with the jeans, five with the blouse and one with the coat, unused since it was added; October logged too. */
+const HISTORY: WearWithItems[] = [
+  wear('2026-11-20', 'jeans', 'coat'),
+  ...days('2026-11-02', 5).map((day) => wear(day, 'jeans', 'blouse')),
+  ...days('2026-10-05', 5).map((day) => wear(day, 'jeans')),
+];
+
+const list = jest.mocked(listWears);
+/** As the server answers: only the asked range. */
+const answer = (wears: WearWithItems[]) =>
+  list.mockImplementation((from, to) => Promise.resolve(wears.filter(({ wornOn }) => wornOn >= from && wornOn <= to)));
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockClock.today = '2026-12-10';
+  mockWindow.fontScale = 1;
+  mockCloset.refresh.mockImplementation(() => Promise.resolve());
+  setCloset({ garments: CLOSET, thumbUrls: new Map(), status: 'ready' });
+  answer(HISTORY);
+  kvRemove(storedWearsKey('user-1'));
+  kvRemove(wearQueueKey('user-1'));
+  kvSet('locale-preference', 'system');
+});
+
+async function open(wrapper?: (node: ReactNode) => React.JSX.Element): Promise<void> {
+  await render(wrapper === undefined ? <RecapScreen /> : wrapper(<RecapScreen />));
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+const pick = (name: string) => fireEvent.press(screen.getByRole('radio', { name }));
+
+describe('a month', () => {
+  test('opens on the last complete month, reading the 90 days before it too', async () => {
+    await open();
+
+    expect(list).toHaveBeenCalledWith('2026-08-03', '2026-11-30');
+    expect(screen.getByRole('radio', { name: 'November 2026' })).toBeSelected();
+    expect(screen.getByRole('header', { name: 'November 2026' })).toBeOnTheScreen();
+  });
+
+  test('each figure is one element a screen reader reads as a sentence', async () => {
+    await open();
+
+    expect(screen.getByLabelText('You logged 6 outfits on 6 days.')).toBeOnTheScreen();
+    // The two tiles inside it would be read again, one by one, on Android.
+    expect(screen.queryByLabelText('6 outfits logged')).toBeNull();
+    expect(screen.getByLabelText('You wore this 6 times: Jeans · Blue.')).toBeOnTheScreen();
+    expect(screen.getByLabelText('You wore this 5 times: Blouse · White.')).toBeOnTheScreen();
+    expect(screen.getByText('You wore 75% of your closet. Pieces worn: 3 of 4.')).toBeOnTheScreen();
+    expect(screen.getByText('Back after 90 days or more without use: Coat · Green.')).toBeOnTheScreen();
+    expect(screen.getByText('Best cost per wear to date: Jeans · Blue, $2.00.')).toBeOnTheScreen();
+    expect(screen.getByText('Only you see this: the image leaves it out.')).toBeOnTheScreen();
+  });
+
+  test('a line with nothing honest to say is left out', async () => {
+    setCloset({ garments: [piece('tee', { category: 't_shirt', colors: ['black'] }), ...CLOSET.map((g) => ({ ...g, price: null, currency: null }))] });
+    answer(days('2026-11-02', 5).map((day, index) => wear(day, ['tee', 'jeans', 'blouse', 'coat', 'skirt'].at(index) ?? '')));
+
+    await open();
+
+    expect(screen.getByLabelText('You logged 5 outfits on 5 days.')).toBeOnTheScreen();
+    expect(screen.getByText('You wore 100% of your closet. Pieces worn: 5 of 5.')).toBeOnTheScreen();
+    expect(screen.queryByText('What you wore most')).toBeNull();
+    expect(screen.queryByText(/^Back after/)).toBeNull();
+    expect(screen.queryByText(/cost per wear/)).toBeNull();
+    expect(screen.queryByText('Only you see this: the image leaves it out.')).toBeNull();
+    expect(screen.queryByText(/^Your month with the most outfits/)).toBeNull();
+  });
+
+  test('the current month is there as "so far"', async () => {
+    answer([...days('2026-12-01', 6).map((day) => wear(day, 'jeans')), ...HISTORY]);
+    await open();
+
+    await pick('December 2026 so far');
+
+    expect(await screen.findByLabelText('You logged 6 outfits on 6 days.')).toBeOnTheScreen();
+    expect(list).toHaveBeenLastCalledWith('2026-09-02', '2026-12-10');
+    expect(screen.getByRole('header', { name: 'December 2026 so far' })).toBeOnTheScreen();
+  });
+
+  test('tapping the chosen period keeps it', async () => {
+    await open();
+
+    await pick('November 2026');
+
+    expect(screen.getByRole('radio', { name: 'November 2026' })).toBeSelected();
+  });
+});
+
+describe('a year', () => {
+  test('from December 1, the current year so far, with its busiest month', async () => {
+    mockClock.today = '2026-12-01';
+    await open();
+
+    await pick('2026 so far');
+
+    expect(await screen.findByText('Your month with the most outfits: November, with 6.')).toBeOnTheScreen();
+    expect(list).toHaveBeenLastCalledWith('2025-10-03', '2026-12-01');
+    expect(screen.getByLabelText('You logged 11 outfits on 11 days.')).toBeOnTheScreen();
+  });
+
+  test('the rest of the time, the previous year', async () => {
+    mockClock.today = '2027-01-01';
+    await open();
+
+    expect(screen.getByRole('radio', { name: 'December 2026' })).toBeSelected();
+    expect(screen.getByRole('radio', { name: 'January 2027 so far' })).toBeOnTheScreen();
+    await pick('2026');
+
+    expect(await screen.findByRole('header', { name: '2026' })).toBeOnTheScreen();
+    expect(list).toHaveBeenLastCalledWith('2025-10-03', '2026-12-31');
+  });
+});
+
+describe('too few days', () => {
+  test('says how many are missing, with no figures', async () => {
+    answer(days('2026-11-02', 4).map((day) => wear(day, 'jeans')));
+    await open();
+
+    expect(screen.getByText('November 2026: 4 of the 5 days with a logged outfit that a recap needs.')).toBeOnTheScreen();
+    expect(screen.queryByLabelText(/^You logged/)).toBeNull();
+    expect(screen.queryByText('Every outfit you log adds to it.')).toBeNull();
+  });
+
+  test('a period still running says it can fill up', async () => {
+    await open();
+
+    await pick('December 2026 so far');
+
+    expect(await screen.findByText('December 2026 so far: 0 of the 5 days with a logged outfit that a recap needs.')).toBeOnTheScreen();
+    expect(screen.getByText('Every outfit you log adds to it.')).toBeOnTheScreen();
+  });
+});
+
+test('waits for the closet: a piece donated a moment ago still counts for last month', async () => {
+  // Stats' Donate changes the local row's status only; the server's row carries the day it changed.
+  const local = { ...SKIRT, status: 'donated' as const };
+  setCloset({ garments: [JEANS, BLOUSE, COAT, local] });
+  let finish = (): void => undefined;
+  mockCloset.refresh.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = () => {
+          setCloset({ garments: [JEANS, BLOUSE, COAT, { ...local, updated_at: at('2026-12-10') }] });
+          resolve();
+        };
+      }),
+  );
+  await open();
+  expect(screen.getByTestId('recap-loading')).toBeOnTheScreen();
+  expect(screen.queryByText(/of your closet/)).toBeNull();
+
+  await act(async () => {
+    finish();
+    await Promise.resolve();
+  });
+
+  expect(screen.getByText('You wore 75% of your closet. Pieces worn: 3 of 4.')).toBeOnTheScreen();
+  expect(screen.queryByTestId('recap-loading')).toBeNull();
+});
+
+describe('offline', () => {
+  beforeEach(() => {
+    list.mockRejectedValue(new Error('offline'));
+    setCloset({ status: 'offline' });
+  });
+
+  test('the stored history serves the recap, with the queued outfits, and says it may be incomplete', async () => {
+    storeWears('user-1', '2025-12-08', '2026-12-08', HISTORY);
+    enqueueWear('user-1', { wearId: 'q1', garmentIds: ['jeans'], wornOn: '2026-11-28', occasion: null, score: null });
+    await open();
+
+    expect(screen.getByLabelText('You logged 7 outfits on 7 days.')).toBeOnTheScreen();
+    expect(
+      screen.getByText('Offline: this uses the history saved on this phone up to December 8, so some outfits may be missing.'),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText(/^Connect to share/)).toBeNull();
+  });
+
+  test('a year Stats has stored works too, though the 90 days before it are not there', async () => {
+    storeWears('user-1', '2025-12-08', '2026-12-08', HISTORY);
+    await open();
+
+    await pick('2026 so far');
+
+    expect(await screen.findByLabelText('You logged 11 outfits on 11 days.')).toBeOnTheScreen();
+  });
+
+  test('a copy that stops partway through a finished month says it cannot be shared', async () => {
+    storeWears('user-1', '2025-11-20', '2026-11-20', HISTORY);
+    await open();
+
+    expect(screen.getByLabelText('You logged 6 outfits on 6 days.')).toBeOnTheScreen();
+    expect(screen.getByText('Connect to share it with every outfit counted.')).toBeOnTheScreen();
+  });
+
+  test('a copy older than the month is not a month without outfits: it offers Try again', async () => {
+    storeWears('user-1', '2025-10-20', '2026-10-20', HISTORY);
+    await open();
+
+    expect(screen.getByText("Couldn't load your outfit history. Check your internet and try again.")).toBeOnTheScreen();
+    expect(screen.queryByText(/of the 5 days/)).toBeNull();
+
+    answer(HISTORY);
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByLabelText('You logged 6 outfits on 6 days.')).toBeOnTheScreen();
+    expect(mockCloset.refresh).toHaveBeenCalledTimes(2);
+  });
+});
+
+test('a closet that could not be refreshed says its figures may be old', async () => {
+  setCloset({ status: 'offline' });
+  await open();
+
+  expect(screen.getByLabelText('You logged 6 outfits on 6 days.')).toBeOnTheScreen();
+  expect(screen.getByText("Your closet couldn't be updated, so some figures may be out of date.")).toBeOnTheScreen();
+});
+
+test('at the largest text sizes the figures stack and no label is cut', async () => {
+  mockWindow.fontScale = 2;
+  await open();
+
+  const row = screen.getByLabelText('You wore this 6 times: Jeans · Blue.');
+  for (const text of within(row).getAllByText(/./)) expect(text.props.numberOfLines).toBeUndefined();
+  const tiles = screen.getAllByLabelText(/^6 (outfits logged|days with an outfit)$/, { includeHiddenElements: true });
+  expect(tiles).toHaveLength(2);
+  for (const tile of tiles) expect(tile).toHaveStyle({ flexBasis: '100%' });
+});
+
+test('in Spanish', async () => {
+  kvSet('locale-preference', 'es');
+  mockClock.today = '2026-12-10';
+  await open((node) => <I18nProvider>{node}</I18nProvider>);
+
+  expect(screen.getByRole('header', { name: 'Noviembre 2026' })).toBeOnTheScreen();
+  expect(screen.getByLabelText('Registraste 6 outfits en 6 días.')).toBeOnTheScreen();
+  expect(screen.getByLabelText('Usaste esta prenda 6 veces: Jeans · Azul.')).toBeOnTheScreen();
+  expect(screen.getByText('Usaste el 75% de tu clóset. Prendas usadas: 3 de 4.')).toBeOnTheScreen();
+  expect(screen.getByText('De vuelta tras 90 días o más sin uso: Abrigo · Verde.')).toBeOnTheScreen();
+
+  await pick('2026 hasta ahora');
+
+  expect(await screen.findByText('Tu mes con más outfits: noviembre, con 6.')).toBeOnTheScreen();
+});
+
+test('Back returns where it was opened from', async () => {
+  await open();
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+
+  expect(router.back).toHaveBeenCalledTimes(1);
+});

@@ -88,6 +88,54 @@ test('merge: a range starting before the stored record fails', async () => {
   expect(result.current).toMatchObject({ wears: null, failed: true });
 });
 
+describe('neededFrom: a range with a lookback before the days it must have', () => {
+  const recap = { from: '2025-10-03', to: '2026-11-08', enabled: true, record: 'merge', neededFrom: '2026-01-01' } as const;
+
+  test('a fetched answer covers the whole range', async () => {
+    list.mockResolvedValue([wear('w1', '2026-02-01')]);
+
+    const { result } = await setup(recap);
+    await flush();
+
+    expect(result.current).toMatchObject({ from: '2025-10-03', failed: false });
+  });
+
+  test('offline, a stored copy that covers the needed days will do, and says where it starts', async () => {
+    storeWears(USER, '2025-11-05', '2026-11-05', [wear('w2', '2026-02-01'), wear('w1', '2025-12-01')]);
+    list.mockRejectedValue(new Error('offline'));
+
+    const { result } = await setup(recap);
+    await flush();
+
+    expect(result.current.wears?.map((w) => w.id)).toEqual(['w2', 'w1']);
+    expect(result.current).toMatchObject({ from: '2025-11-05', offlineSince: '2026-11-05', failed: false });
+  });
+
+  test('offline, a stored copy that covers the whole range answers only the range', async () => {
+    storeWears(USER, '2025-09-01', '2026-11-05', [wear('w2', '2026-02-01'), wear('w1', '2025-09-20')]);
+    list.mockRejectedValue(new Error('offline'));
+
+    const { result } = await setup(recap);
+    await flush();
+
+    expect(result.current.wears?.map((w) => w.id)).toEqual(['w2']);
+    expect(result.current.from).toBe('2025-10-03');
+  });
+
+  test.each([
+    ['starts after the first needed day', '2026-01-02', '2026-11-05'],
+    ['ends before it', '2025-10-03', '2025-12-31'],
+  ])('offline, a stored copy that %s fails', async (_case, from, to) => {
+    storeWears(USER, from, to, []);
+    list.mockRejectedValue(new Error('offline'));
+
+    const { result } = await setup(recap);
+    await flush();
+
+    expect(result.current).toMatchObject({ wears: null, failed: true });
+  });
+});
+
 test('replace: a failed fetch shows the whole stored record', async () => {
   storeWears(USER, '2026-10-01', '2026-11-05', [wear('w1', '2026-10-01')]);
   list.mockRejectedValue(new Error('offline'));

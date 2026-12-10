@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { localDate } from '../lib/localDate';
 import { withQueuedWears } from '../outfits/wearQueue';
-import { mergeStoredWears, readStoredWears, storeWears, wearsInRange } from './storedWears';
+import { mergeStoredWears, readStoredWears, storeWears, wearsInRange, type StoredWears } from './storedWears';
 import { listWears, type WearWithItems } from './wearsRepository';
 
 export type WearsOptions = {
@@ -15,11 +15,18 @@ export type WearsOptions = {
    * month), shown offline only when the record covers the range's start.
    */
   record: 'replace' | 'merge';
+  /**
+   * The first day a `merge` answer must have, when the range starts earlier to look back (the recap).
+   * Offline, the record then has to cover this day, and may start anywhere before it.
+   */
+  neededFrom?: string;
 };
 
 export type Wears = {
   /** The range's wears plus the queued ones not sent yet; null until the first answer. */
   wears: WearWithItems[] | null;
+  /** The first day the answer covers: the range's start, or later offline. */
+  from: string;
   /** The stored record's last day when it's shown because the fetch failed; null when fresh. */
   offlineSince: string | null;
   /** The fetch failed and nothing stored covers the range. */
@@ -31,9 +38,24 @@ export type Wears = {
   removeLocal: (wearId: string) => void;
 };
 
-type Loaded = { key: string; wears: WearWithItems[]; offlineSince: string | null };
+type Loaded = { key: string; from: string; wears: WearWithItems[]; offlineSince: string | null };
 
-export function useWears(from: string, to: string, { enabled, record }: WearsOptions): Wears {
+/** The stored record's answer for a range, or null when it doesn't cover enough of it. */
+function storedAnswer(
+  stored: StoredWears,
+  from: string,
+  to: string,
+  record: WearsOptions['record'],
+  neededFrom: string | undefined,
+): { from: string; wears: WearWithItems[] } | null {
+  if (record === 'replace') return { from: stored.from, wears: stored.wears };
+  if (neededFrom !== undefined && (stored.from > neededFrom || stored.to < neededFrom)) return null;
+  const start = neededFrom !== undefined && stored.from > from ? stored.from : from;
+  const wears = wearsInRange(stored, start, to);
+  return wears === null ? null : { from: start, wears };
+}
+
+export function useWears(from: string, to: string, { enabled, record, neededFrom }: WearsOptions): Wears {
   const { userId } = useAuth();
   const [today, setToday] = useState(() => localDate());
   // Keyed by range, so a new range never shows the previous one's wears.
@@ -56,26 +78,26 @@ export function useWears(from: string, to: string, { enabled, record }: WearsOpt
         if (!current) return;
         setToday(day);
         // Wears queued offline count too, until they're sent (stored without them).
-        setLoaded({ key, wears: userId === null ? wears : withQueuedWears(userId, wears, from, to), offlineSince: null });
+        setLoaded({ key, from, wears: userId === null ? wears : withQueuedWears(userId, wears, from, to), offlineSince: null });
         setFailedKey(null);
       },
       () => {
         if (!current) return;
         const stored = userId === null ? null : readStoredWears(userId);
-        const wears = stored === null ? null : record === 'replace' ? stored.wears : wearsInRange(stored, from, to);
-        if (userId === null || stored === null || wears === null) {
+        const answer = stored === null ? null : storedAnswer(stored, from, to, record, neededFrom);
+        if (userId === null || stored === null || answer === null) {
           setFailedKey(key);
           return;
         }
         setToday(localDate());
-        setLoaded({ key, wears: withQueuedWears(userId, wears, from, to), offlineSince: stored.to });
+        setLoaded({ key, from: answer.from, wears: withQueuedWears(userId, answer.wears, from, to), offlineSince: stored.to });
         setFailedKey(null);
       },
     );
     return () => {
       current = false;
     };
-  }, [enabled, from, to, key, record, userId, attempt]);
+  }, [enabled, from, to, key, record, neededFrom, userId, attempt]);
 
   const reload = useCallback(() => {
     setAttempt((value) => value + 1);
@@ -86,5 +108,13 @@ export function useWears(from: string, to: string, { enabled, record }: WearsOpt
   }, []);
 
   const current = loaded?.key === key ? loaded : null;
-  return { wears: current?.wears ?? null, offlineSince: current?.offlineSince ?? null, failed: failedKey === key, today, reload, removeLocal };
+  return {
+    wears: current?.wears ?? null,
+    from: current?.from ?? from,
+    offlineSince: current?.offlineSince ?? null,
+    failed: failedKey === key,
+    today,
+    reload,
+    removeLocal,
+  };
 }

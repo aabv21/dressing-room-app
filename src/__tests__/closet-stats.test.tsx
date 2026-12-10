@@ -210,6 +210,16 @@ describe('stats', () => {
     expect(screen.getByText('in a row')).toBeOnTheScreen();
   });
 
+  test('opens the recap, also while the history is loading', async () => {
+    mockedListWears.mockReturnValue(new Promise(() => undefined));
+    await render(<ClosetScreen />);
+    await fireEvent.press(tab('Stats'));
+
+    await fireEvent.press(screen.getByRole('link', { name: 'Your monthly and yearly recap' }));
+
+    expect(mockedPush).toHaveBeenCalledWith('/recap');
+  });
+
   test('switching the period rescopes the KPIs from the same year of history', async () => {
     await openStats();
 

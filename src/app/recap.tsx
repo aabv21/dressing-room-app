@@ -1,0 +1,242 @@
+// The monthly and yearly recap, pushed from Stats (docs/app.md#the-recap).
+import { useIsFocused } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+
+import { useCloset } from '../closet/ClosetProvider';
+import { formatMonthDay } from '../closet/dayLabels';
+import { leaveToCloset } from '../closet/leaveToCloset';
+import { formatMoney } from '../closet/price';
+import { formatWearCount, pluralKey, useI18n } from '../i18n';
+import { localDate } from '../lib/localDate';
+import { pieceLabel } from '../outfits/outfitDisplay';
+import { addDays } from '../stats/periods';
+import { QUIET_DAYS, recap, RECAP_MIN_DAYS, recapPeriod, type Recap, type RecapKind } from '../stats/recap';
+import { RecapPhoto } from '../stats/RecapPhoto';
+import { recapPeriodLabel, recapSentences } from '../stats/recapText';
+import { useWears } from '../stats/useWears';
+import { BackChevron } from '../ui/BackChevron';
+import { KpiTile } from '../ui/charts/KpiTile';
+import { ChipGroup } from '../ui/ChipGroup';
+import { LinkText } from '../ui/LinkText';
+import { Screen } from '../ui/Screen';
+import { colors, fontSizes, radii, shadows, spacing } from '../ui/theme';
+
+const KINDS: readonly RecapKind[] = ['lastMonth', 'thisMonth', 'year'];
+const PHOTO_SIZE = 64;
+
+function TopPieces({ top, thumbUrls }: { top: Recap['top']; thumbUrls: Map<string, string> }): React.JSX.Element {
+  const { t, locale } = useI18n();
+  return (
+    <View style={styles.card}>
+      <Text style={styles.cardTitle} accessibilityRole="header">
+        {t('recap.top.title')}
+      </Text>
+      {top.map(({ garment, count }) => {
+        const piece = pieceLabel(garment, t);
+        return (
+          <View key={garment.id} style={styles.piece} accessible accessibilityLabel={t('recap.top.piece', { count, piece })}>
+            <RecapPhoto garment={garment} uri={thumbUrls.get(garment.id)} size={PHOTO_SIZE} />
+            <View style={styles.pieceTexts}>
+              <Text style={styles.pieceLabel}>{piece}</Text>
+              <Text style={styles.muted}>{formatWearCount(count, locale)}</Text>
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function RecapBody({ data, label, thumbUrls }: { data: Recap; label: string; thumbUrls: Map<string, string> }): React.JSX.Element {
+  const { t, locale } = useI18n();
+  const sentences = recapSentences(data, t, locale);
+  return (
+    <>
+      <Text style={styles.period} accessibilityRole="header">
+        {label}
+      </Text>
+      <View accessible accessibilityLabel={t('recap.logged', { outfits: data.outfits, days: data.days })}>
+        {/* Android would focus each tile again after the sentence. */}
+        <View style={styles.figures} importantForAccessibility="no-hide-descendants">
+          <KpiTile value={String(data.outfits)} label={t(pluralKey('stats.kpi.outfits', data.outfits))} />
+          <KpiTile value={String(data.days)} label={t('recap.days')} />
+        </View>
+      </View>
+      {data.top.length === 0 ? null : <TopPieces top={data.top} thumbUrls={thumbUrls} />}
+      {sentences.length === 0 ? null : (
+        <View style={styles.card}>
+          {sentences.map(({ id, text }) => (
+            <Text key={id} style={styles.sentence}>
+              {text}
+            </Text>
+          ))}
+        </View>
+      )}
+      {data.costs.length === 0 ? null : (
+        <View style={styles.card}>
+          {data.costs.map(({ currency, garment, costPerWear }) => (
+            <Text key={currency} style={styles.sentence}>
+              {t('recap.cost', { piece: pieceLabel(garment, t), amount: formatMoney(costPerWear, currency, locale) })}
+            </Text>
+          ))}
+          <Text style={styles.muted}>{t('recap.cost.note')}</Text>
+        </View>
+      )}
+    </>
+  );
+}
+
+export default function RecapScreen(): React.JSX.Element {
+  const { t, locale } = useI18n();
+  const { garments, thumbUrls, status, refresh } = useCloset();
+  const focused = useIsFocused();
+  const today = localDate();
+  const [kind, setKind] = useState<RecapKind>('lastMonth');
+  const options = useMemo(
+    () => KINDS.map((value) => ({ value, label: recapPeriodLabel(recapPeriod(value, today), t, locale) })),
+    [today, t, locale],
+  );
+  const period = useMemo(() => recapPeriod(kind, today), [kind, today]);
+  const label = recapPeriodLabel(period, t, locale);
+  const { wears, from, offlineSince, failed, reload } = useWears(addDays(period.from, -QUIET_DAYS), period.to, {
+    enabled: focused,
+    record: 'merge',
+    neededFrom: period.from,
+  });
+
+  // A piece just donated in Stats gets the day it left from the server's row, so nothing is counted before a refresh.
+  const [closetChecked, setClosetChecked] = useState(false);
+  useEffect(() => {
+    void refresh().then(() => {
+      setClosetChecked(true);
+    });
+  }, [refresh]);
+
+  const data = useMemo(
+    () => (wears === null || !closetChecked ? null : recap(garments, wears, period, from)),
+    [garments, wears, closetChecked, period, from],
+  );
+  // The stored copy ends before a finished period does: its later outfits are missing.
+  const partial = offlineSince !== null && !period.soFar && offlineSince < period.to;
+
+  let body: React.ReactNode;
+  if (failed) {
+    body = (
+      <View style={styles.failed}>
+        <Text style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite">
+          {t('stats.error')}
+        </Text>
+        <LinkText
+          role="button"
+          onPress={() => {
+            reload();
+            void refresh();
+          }}
+          style={styles.retry}
+        >
+          {t('stats.retry')}
+        </LinkText>
+      </View>
+    );
+  } else if (data === null) {
+    body = <ActivityIndicator color={colors.accent} style={styles.loading} testID="recap-loading" />;
+  } else if (data.days < RECAP_MIN_DAYS) {
+    body = (
+      <View style={styles.card}>
+        <Text style={styles.sentence}>{t('recap.notEnough', { period: label, count: data.days, min: RECAP_MIN_DAYS })}</Text>
+        {period.soFar ? <Text style={styles.sentence}>{t('recap.notEnough.soFar')}</Text> : null}
+      </View>
+    );
+  } else {
+    body = <RecapBody data={data} label={label} thumbUrls={thumbUrls} />;
+  }
+
+  return (
+    <Screen title={t('recap.title')} chrome="none" headerAccessory={<BackChevron label={t('recap.back')} onPress={leaveToCloset} />}>
+      <ChipGroup
+        options={options}
+        selected={[kind]}
+        multiple={false}
+        tone="accent"
+        accessibilityLabel={t('stats.period')}
+        onChange={([next]) => {
+          // Tapping the selected period would clear a single-select ChipGroup: keep it.
+          if (next !== undefined) setKind(next);
+        }}
+      />
+      {data === null ? null : offlineSince !== null ? (
+        <Text style={styles.muted}>{t('recap.offline', { date: formatMonthDay(locale, offlineSince) })}</Text>
+      ) : status === 'offline' ? (
+        <Text style={styles.muted}>{t('recap.closetStale')}</Text>
+      ) : null}
+      {body}
+      {partial && data !== null && data.days >= RECAP_MIN_DAYS ? <Text style={styles.muted}>{t('recap.offline.noShare')}</Text> : null}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  period: {
+    marginTop: spacing.xs,
+    color: colors.ink,
+    fontSize: fontSizes.headline,
+    fontWeight: '900',
+  },
+  figures: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm - 2,
+  },
+  card: {
+    gap: spacing.sm,
+    padding: spacing.sm + 4,
+    borderRadius: radii.cell + 4,
+    borderWidth: 1,
+    borderColor: colors.surface,
+    backgroundColor: colors.glass[85],
+    boxShadow: shadows.card,
+  },
+  cardTitle: {
+    color: colors.ink,
+    fontSize: fontSizes.body,
+    fontWeight: '800',
+  },
+  piece: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm + 4,
+  },
+  pieceTexts: {
+    flex: 1,
+    gap: 2,
+  },
+  pieceLabel: {
+    color: colors.ink,
+    fontSize: fontSizes.body,
+    fontWeight: '700',
+  },
+  sentence: {
+    color: colors.ink,
+    fontSize: fontSizes.body,
+  },
+  muted: {
+    color: colors.muted,
+    fontSize: fontSizes.bodySmall,
+  },
+  failed: {
+    alignItems: 'flex-start',
+  },
+  error: {
+    color: colors.error,
+    fontSize: fontSizes.body,
+  },
+  retry: {
+    color: colors.accentText,
+    fontSize: fontSizes.body,
+    fontWeight: '700',
+  },
+  loading: {
+    paddingVertical: spacing.lg,
+  },
+});
