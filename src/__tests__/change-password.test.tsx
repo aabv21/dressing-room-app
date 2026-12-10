@@ -44,7 +44,7 @@ test('a change says so, and Done goes back', async () => {
   await typePasswords('NewPassword1!', 'NewPassword1!');
 
   expect(mockedChange).toHaveBeenCalledWith('NewPassword1!', null);
-  expect(await screen.findByText('Your password is changed.')).toBeOnTheScreen();
+  expect(await screen.findByText('Your password is changed. Other phones signed in to this account will be signed out.')).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
   expect(router.back).toHaveBeenCalled();
 });
@@ -63,7 +63,7 @@ test('when Auth asks to confirm it is you, a code goes by email and is sent with
   await fireEvent.changeText(screen.getByLabelText('Code'), '123456');
   await fireEvent.press(screen.getByRole('button', { name: 'Confirm' }));
   expect(mockedChange).toHaveBeenLastCalledWith('NewPassword1!', '123456');
-  expect(await screen.findByText('Your password is changed.')).toBeOnTheScreen();
+  expect(await screen.findByText('Your password is changed. Other phones signed in to this account will be signed out.')).toBeOnTheScreen();
 });
 
 test('a new code can be sent, and a wrong one says so', async () => {
@@ -90,4 +90,19 @@ test('the same password as now, or no connection, says why', async () => {
   mockedChange.mockResolvedValueOnce({ ok: false, error: 'auth.error.network' });
   await fireEvent.press(screen.getByRole('button', { name: 'Change password' }));
   expect(await screen.findByText("Couldn't connect. Check your internet and try again.")).toBeOnTheScreen();
+});
+
+test('a password problem found after the code step goes back to the passwords, saying why', async () => {
+  mockedChange.mockResolvedValueOnce({ ok: false, error: 'needsCode' }).mockResolvedValueOnce({ ok: false, error: 'auth.error.samePassword' });
+  await render(<ChangePasswordScreen />);
+  await typePasswords('Password123!', 'Password123!');
+  await screen.findByLabelText('Code');
+
+  await fireEvent.changeText(screen.getByLabelText('Code'), '123456');
+  await fireEvent.press(screen.getByRole('button', { name: 'Confirm' }));
+
+  expect(await screen.findByText('Choose a password different from your current one.')).toBeOnTheScreen();
+  expect(screen.getByLabelText('New password')).toBeOnTheScreen();
+  expect(screen.queryByLabelText('Code')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Change password' })).toBeOnTheScreen();
 });

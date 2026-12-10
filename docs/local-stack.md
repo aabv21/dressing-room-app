@@ -48,7 +48,9 @@ function directory is only found at start: until `pnpm db:stop && pnpm db:start`
   `double_confirm_changes`) and a password change's reauthentication (`reauthentication.html`).
   `config.toml` points Auth at all three; a template change needs `pnpm db:stop && pnpm db:start`.
   The local Auth auto-confirms (`enable_confirmations = false`), and then either email-change code
-  alone finishes the change.
+  alone finishes the change, so `app_config.email_change_enabled` stays false here too and Profile
+  shows no "Change email"; to try the screen, `update app_config set email_change_enabled = true;` in
+  Studio (`pnpm db:reset` turns it off again).
 - Passwords need at least 8 characters on the server too (`minimum_password_length`); the hosted
   project mirrors it.
 - GoTrue answers `over_email_send_rate_limit` both inside an address's resend window and at the

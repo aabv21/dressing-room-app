@@ -4,7 +4,7 @@ jest.mock('../../lib/supabase', () => ({ supabase: {} }));
 
 import { AuthError, AuthRetryableFetchError } from '@supabase/supabase-js';
 
-import { changeEmail, changePassword, confirmEmailChange, loadSecurityState, sendReauthCode } from '../accountSecurity';
+import { changeEmail, changePassword, confirmEmailChange, fetchEmailChangeEnabled, loadSecurityState, sendReauthCode } from '../accountSecurity';
 
 type Client = NonNullable<Parameters<typeof loadSecurityState>[0]>;
 
@@ -185,5 +185,21 @@ describe('confirmEmailChange', () => {
     const verifyOtp = jest.fn(() => Promise.resolve({ data: { session: null, user: null }, error: new AuthRetryableFetchError('offline', 0) }));
     expect(await confirmEmailChange('123456', addresses, fakeAuth({ verifyOtp }))).toEqual({ ok: false, error: 'auth.error.network' });
     expect(verifyOtp).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('fetchEmailChangeEnabled', () => {
+  const rpcClient = (rpc: jest.Mock): Client => ({ rpc }) as unknown as Client;
+
+  test('reads the server flag', async () => {
+    const rpc = jest.fn(() => Promise.resolve({ data: true, error: null }));
+    expect(await fetchEmailChangeEnabled(rpcClient(rpc))).toBe(true);
+    expect(rpc).toHaveBeenCalledWith('email_change_enabled');
+  });
+
+  test('off, a failed read and a thrown request all count as off', async () => {
+    expect(await fetchEmailChangeEnabled(rpcClient(jest.fn(() => Promise.resolve({ data: false, error: null }))))).toBe(false);
+    expect(await fetchEmailChangeEnabled(rpcClient(jest.fn(() => Promise.resolve({ data: null, error: { message: 'offline' } }))))).toBe(false);
+    expect(await fetchEmailChangeEnabled(rpcClient(jest.fn(() => Promise.reject(new TypeError('Network request failed')))))).toBe(false);
   });
 });

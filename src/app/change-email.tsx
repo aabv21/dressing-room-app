@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
 
-import { changeEmail, confirmEmailChange, loadSecurityState } from '../auth/accountSecurity';
+import { changeEmail, confirmEmailChange, fetchEmailChangeEnabled, loadSecurityState } from '../auth/accountSecurity';
 import { useAuth } from '../auth/AuthProvider';
 import type { AuthErrorKey } from '../auth/errors';
 import { isValidEmail } from '../auth/validation';
@@ -18,7 +18,12 @@ import { colors, fontSizes, spacing } from '../ui/theme';
 
 const CODE_LENGTH = 6;
 
-type Step = { kind: 'loading' } | { kind: 'email' } | { kind: 'code'; next: string } | { kind: 'done'; email: string };
+type Step =
+  | { kind: 'loading' }
+  | { kind: 'off' }
+  | { kind: 'email' }
+  | { kind: 'code'; next: string }
+  | { kind: 'done'; email: string };
 
 function leave(): void {
   if (router.canGoBack()) router.back();
@@ -36,20 +41,20 @@ export default function ChangeEmailScreen(): React.JSX.Element {
   const [note, setNote] = useState<MessageKey | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // A change asked for earlier (here or on another phone) picks up at its code.
+  // A change asked for earlier (here or on another phone) picks up at its code. Reached while the
+  // server keeps email changes off (a link), the screen changes nothing.
   useEffect(() => {
     let mounted = true;
-    void loadSecurityState().then(
-      (state) => {
-        if (!mounted) return;
-        if (state !== null && state.email !== null) setCurrent(state.email);
-        const pending = state?.pendingEmail ?? null;
-        setStep(pending === null ? { kind: 'email' } : { kind: 'code', next: pending });
-      },
-      () => {
-        if (mounted) setStep({ kind: 'email' });
-      },
-    );
+    void Promise.all([loadSecurityState().catch(() => null), fetchEmailChangeEnabled()]).then(([state, enabled]) => {
+      if (!mounted) return;
+      if (!enabled) {
+        setStep({ kind: 'off' });
+        return;
+      }
+      if (state !== null && state.email !== null) setCurrent(state.email);
+      const pending = state?.pendingEmail ?? null;
+      setStep(pending === null ? { kind: 'email' } : { kind: 'code', next: pending });
+    });
     return () => {
       mounted = false;
     };
@@ -137,6 +142,14 @@ export default function ChangeEmailScreen(): React.JSX.Element {
     return (
       <Screen title={title} chrome="none" headerAccessory={back}>
         <ActivityIndicator color={colors.accent} accessibilityLabel={t('security.email.loading')} />
+      </Screen>
+    );
+  }
+
+  if (step.kind === 'off') {
+    return (
+      <Screen title={title} chrome="none" headerAccessory={back} cta={{ primary: { label: t('security.done'), tone: 'commit', onPress: leave } }}>
+        <Text style={styles.message}>{t('security.email.off')}</Text>
       </Screen>
     );
   }

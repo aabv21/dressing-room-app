@@ -88,6 +88,7 @@ import { LAUNDRY_DEFAULTS } from '../test/profileFixture';
 import { fetchQuotaStatus } from '../quota/quotaClient';
 import { forgetQuota } from '../quota/quotaStore';
 import { quotaStatus } from '../test/quotaFixture';
+import { fetchEmailChangeEnabled } from '../auth/accountSecurity';
 
 const mockedSaveProfile = jest.mocked(saveProfile);
 
@@ -539,10 +540,11 @@ test('lists the daily AI uses under About', async () => {
 });
 
 test('"Sign-in and security" follows the account, with the changes for an email account', async () => {
+  jest.mocked(fetchEmailChangeEnabled).mockResolvedValueOnce(true);
   await openProfile();
 
   expect(await screen.findByRole('button', { name: 'Change password' })).toBeOnTheScreen();
-  expect(screen.getByRole('button', { name: 'Change email' })).toBeOnTheScreen();
+  expect(await screen.findByRole('button', { name: 'Change email' })).toBeOnTheScreen();
   const headers = screen.getAllByRole('header').map((header) => header.props.accessibilityLabel as string);
   expect(headers.indexOf('Sign-in and security')).toBe(headers.indexOf('Account') + 1);
 });

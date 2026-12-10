@@ -1,8 +1,10 @@
 // The day's quota status, cached in memory for every reader: fetched in the background, never awaited
 // by a screen, marked stale by each AI call (docs/app.md#quota-srcquota).
+import { useIsFocused } from 'expo-router';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 
 import { localDate } from '../lib/localDate';
+import { useOnResume } from '../lib/useOnResume';
 import { fetchQuotaStatus, type QuotaCount, type QuotaKind, type QuotaStatus } from './quotaClient';
 
 /** How long an answer is reused without an AI call in between. */
@@ -90,21 +92,31 @@ export function forgetQuota(): void {
   emit();
 }
 
+/**
+ * Checks whether a read is due on mount, on each focus (tabs stay mounted) and back in the foreground:
+ * a new local day, a use since, or an answer over a minute old reads again.
+ */
+function useRefreshWhenSeen(): void {
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (focused) refresh(false);
+  }, [focused]);
+  useOnResume(() => {
+    refresh(false);
+  });
+}
+
 /** One kind's count for today, null until known; starts a background fetch when due. */
 export function useQuota(kind: QuotaKind): QuotaCount | null {
   const count = useSyncExternalStore(subscribe, () => current(localDate())?.get(kind) ?? null);
-  useEffect(() => {
-    refresh(false);
-  }, []);
+  useRefreshWhenSeen();
   return count;
 }
 
 /** Every kind's count for today (null until known), whether the last read failed, and a retry. */
 export function useQuotaStatus(): { status: QuotaStatus | null; failed: boolean; retry: () => void } {
   const snapshot = useSyncExternalStore(subscribe, () => state);
-  useEffect(() => {
-    refresh(false);
-  }, []);
+  useRefreshWhenSeen();
   const retry = useCallback(() => {
     refresh(true);
   }, []);

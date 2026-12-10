@@ -4,7 +4,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(26);
+select plan(30);
 
 insert into auth.users (id, instance_id, aud, role, email, encrypted_password, raw_app_meta_data, raw_user_meta_data)
 values
@@ -81,6 +81,27 @@ select throws_ok(
   'an empty name is refused (the app sends null)'
 );
 
+select throws_ok(
+  $$ select public.save_outfit(array['aaaaaaaa-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000003']::uuid[], null, '   ') $$,
+  '23514',
+  null,
+  'a name of spaces only is refused'
+);
+
+select throws_ok(
+  $$ select public.save_outfit(array['aaaaaaaa-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000003']::uuid[], null, ' Brunch') $$,
+  '23514',
+  null,
+  'a name with a leading space is refused (the app trims it)'
+);
+
+select throws_ok(
+  $$ select public.save_outfit(array['aaaaaaaa-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000003']::uuid[], null, E'Brunch\n') $$,
+  '23514',
+  null,
+  'a name ending in a newline is refused'
+);
+
 -- update_saved_outfit() -------------------------------------------------------------------------------
 
 select is(
@@ -138,6 +159,13 @@ select throws_ok(
   '23514',
   null,
   'a rename past 40 characters is refused'
+);
+
+select throws_ok(
+  format($$ update public.outfits set name = E'\tMonday' where id = %L::uuid $$, current_setting('pgtap.plain_id')),
+  '23514',
+  null,
+  'a rename starting with a tab is refused'
 );
 
 select throws_ok(

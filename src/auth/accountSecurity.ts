@@ -34,6 +34,19 @@ export async function loadSecurityState(client: Client = supabase): Promise<Secu
   return stored.session === null ? null : stateOf(stored.session.user);
 }
 
+/**
+ * Whether "Change email" is offered: off until the owner has checked that the hosted Auth needs the
+ * current address's code too (docs/owner-runbook.md#2-hosted-project). A failed read counts as off.
+ */
+export async function fetchEmailChangeEnabled(client: Client = supabase): Promise<boolean> {
+  try {
+    const { data, error } = await client.rpc('email_change_enabled');
+    return error === null && data;
+  } catch {
+    return false;
+  }
+}
+
 /** The hourly cap and the per-address resend window share a code; only the window passes soon. */
 function sendErrorKey(error: unknown): AuthErrorKey {
   if (isAuthError(error) && error.code === 'over_email_send_rate_limit') {

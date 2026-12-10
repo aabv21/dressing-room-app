@@ -193,14 +193,24 @@ guards this repo can test offline:
 
 Owner decisions or accepted limits, not code changes:
 
-- **A password or email change from an unlocked, signed-in phone.** No current password is asked
-  (Auth takes none). With hosted "Secure password change" on, a session over 24 hours old needs a
-  6-digit code emailed to the account first. An email change needs a code, but the local Auth (which
-  auto-confirms, `GOTRUE_MAILER_AUTOCONFIRM`) takes one from either address, including the new one,
-  even with `double_confirm_changes` on (`integration/accountSecurity.int.test.ts`); the app works
-  either way. The owner checks on the hosted project that a change needs the current address's code
-  too ([`owner-runbook.md`](owner-runbook.md#2-hosted-project)); upgrade path: ask for the
-  current password before either change once Auth can check it.
+- **Taking over an account from an unlocked, signed-in phone through "Change email".** The risk: Auth
+  needs the current address's code only when it doesn't auto-confirm ("Confirm email" on) and "Secure
+  email change" is on; otherwise the new address's code alone finishes the change (reproduced locally,
+  where `GOTRUE_MAILER_AUTOCONFIRM` is on, in `integration/accountSecurity.int.test.ts`), and the
+  holder then resets the password through the new address. The defense: the app offers no "Change
+  email" while `app_config.email_change_enabled` is false (the default, and a failed read counts as
+  false; `supabase/tests/email_change_flag.test.sql`, `src/profile/__tests__/SecuritySection.test.tsx`,
+  `src/__tests__/change-email.test.tsx`), and the owner turns it on only after both hosted settings are
+  on and a hosted test refuses the new address's code alone
+  ([`owner-runbook.md`](owner-runbook.md#2-hosted-project)); the code email tells an unexpected
+  recipient to change their password and write to the owner. Residual: a stolen access token can still
+  call `PUT /auth/v1/user` directly, as it could before 7c; it expires within an hour and can't
+  refresh once the password changes.
+- **A password change from an unlocked, signed-in phone.** No current password is asked (Auth takes
+  none). With hosted "Secure password change" on (recommended), a session over 24 hours old needs a
+  6-digit code emailed to the account first. A change signs the account's other phones out at their
+  next refresh (`integration/accountSecurity.int.test.ts`); upgrade path: ask for the current
+  password once Auth can check it.
 
 - **Sign-up and per-account quotas.** Each new account gets its own daily quotas. Locally, sign-up
   is open with no email confirmation, and GoTrue limits sign-ups and sign-ins to 30 per IP per

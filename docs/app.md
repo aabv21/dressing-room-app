@@ -258,19 +258,25 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
 
 Profile's "Sign-in and security" (`src/profile/SecuritySection.tsx`, under Account) reads
 `accountSecurity.ts`'s `loadSecurityState` on each visit (`getUser`, else the stored session's user
-offline): an account with an `email` identity gets "Change password" and "Change email"; a Google- or
-Apple-only one gets "You sign in with Google. Your password and email are managed there." (Apple, or
-both, alike). A change waiting for its code shows "Waiting for you to confirm {email}." and the email
-row becomes "Confirm your new email".
+offline): an account with an `email` identity gets "Change password", and "Change email" only while
+the server's flag says so (`fetchEmailChangeEnabled`, `email_change_enabled()`; a failed read counts as
+off, and while it's off nothing about email changes shows, not even "coming soon"; see
+[`architecture.md`](architecture.md#design-decisions-and-their-trade-offs)); a Google- or Apple-only
+one gets "You sign in with Google. Your password and email are managed there." (Apple, or both,
+alike). A change waiting for its code shows "Waiting for you to confirm {email}." and the email row
+becomes "Confirm your new email".
 
 - `src/app/change-password.tsx`: the new password twice (`validation.ts`'s `newPasswordProblem`: 8
   characters, `MIN_PASSWORD_LENGTH`, shared with sign-up and the reset, then the match), then
   `changePassword`. When Auth answers `reauthentication_needed` (hosted "Secure password change" on
   and a session over 24 h old), `sendReauthCode` emails a 6-digit code and the screen asks for it
-  ("Send a new code" too), sending it as the nonce. "Your password is changed." with Done.
-- `src/app/change-email.tsx`: opens on the code when a change is already waiting; otherwise the
-  current email, "A 6-digit code goes to the new address, and one to your current address. Enter
-  either one here to finish.", and the new address (empty, malformed or the same one stop before a
+  ("Send a new code" too), sending it as the nonce; a weak or unchanged password refused after that
+  step goes back to the passwords with the reason. "Your password is changed. Other phones signed in
+  to this account will be signed out." with Done (Auth revokes their refresh tokens).
+- `src/app/change-email.tsx`: reached while the flag is off (a link), it says "Changing your email
+  isn't available." with Done and changes nothing. Otherwise it opens on the code when a change is
+  already waiting, else the current email, "A code goes to your new address, and to your current one
+  if your account requires both.", and the new address (empty, malformed or the same one stop before a
   request). `changeEmail`, then the code: `confirmEmailChange` tries it against the new address, then
   the current one; done once Auth answers with the new email ("Your email is now {email}."), else
   "One confirmed. Now enter the code sent to the other address." "Send the codes again" and "Use a
@@ -313,19 +319,24 @@ the server ([`database.md`](database.md#publicusage_counters)).
   mounted reader and reused for 60 s (`QUOTA_TTL_MS`); a screen never waits on it. `noteQuotaUse`
   (from `aiClient.ts`'s `invoke`) marks it stale after each AI answer and, on a 429, shows that kind
   spent at once; it refetches when something is mounted, and once more if a use lands during a
-  fetch. `forgetQuota` (from `AuthProvider` on sign-out or another account) drops it and ignores a
-  late answer. `useQuota(kind)` and `useQuotaStatus()` read it.
+  fetch. `ClosetProvider` notes an extraction that settled the same way (the upload queue spends
+  photo readings without `invoke`). Each reader checks whether a read is due on mount, on every focus
+  (the tabs stay mounted) and back in the foreground: a new local day, a use since, or an answer over
+  a minute old reads again. `forgetQuota` (from `AuthProvider` on sign-out or another account) drops
+  it and ignores a late answer. `useQuota(kind)` and `useQuotaStatus()` read it.
 - `quotaRules.ts`: the kinds in Profile's order, `quotaLeft` (never under 0, for a limit the owner
   lowered under the day's count), `showQuotaLine` and `formatResetTime` (the phone's time zone).
 - `QuotaLine.tsx`: an entry point's "3 of 10 left today", only for a kind with more than 3 a day
-  (`LOW_QUOTA`) and 3 or fewer left; "None left today. Resets at midnight." at 0; its label names the
+  (`LOW_QUOTA`) and 3 or fewer left; "None left today. Resets at midnight." at 0 (or "Resets at {time}"
+  when the server counted on the UTC day because the phone's date was over a day off); its label names the
   kind ("Stylist messages: …"). Under Today's occasion chips, under the rating, under For you's intro,
   above the stylist's input, on the buy check's start and result, and in the trip form; a screen
   hides it while it shows its own over-quota message. Extraction has none: the upload queue spends
   it, not a tap.
 - `QuotaSection.tsx`: Profile's "Daily AI uses": suggestions, ratings, stylist messages, purchase
-  checks, trip plans, For you ideas and photo readings with "{left} of {limit} left", then "They
-  reset at midnight." and the photo readings' own reset time (the next UTC midnight); "Checking
+  checks, trip plans, For you ideas and photo readings with "{left} of {limit} left" ("Queda 1 de 5"
+  in Spanish), then "They reset at midnight." (or "They reset at {time}." when the server counted on
+  the UTC day) and the photo readings' own reset time (the next UTC midnight); "Checking
   today's uses…" while loading, "Couldn't load today's uses." with Try again on failure.
 
 Every over-quota message ends "They reset at midnight." with no count (the limit lives on the server),
@@ -363,7 +374,7 @@ and the review screen's extraction note says the time from `resets_at`.
   "Save changes"; a null name or occasion keeps the saved one). Rate's Save always opens its sheet:
   "Name (optional)" (40 characters) and Save, or, for an outfit adjusted from a saved one, "Save
   changes" / "Save as new" with "Leave it empty to keep its current name."; the rating's occasion is
-  saved with it.
+  saved with it. A typed name stays after a failed save and clears after a saved one.
 - `savedOutfits.ts`, `savedList.ts`, `storedSaved.ts` and `useSavedOutfits.ts`: the Saved list: `listSavedOutfits`
   (at most 200, newest first, with `name` and `occasion`), `renameSavedOutfit` (only `name` and
   `occasion`, only a saved outfit) and `deleteSavedOutfit` (only a saved outfit no wear points at);

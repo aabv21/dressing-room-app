@@ -4,15 +4,19 @@ import { type StyleProp, StyleSheet, Text, type TextStyle } from 'react-native';
 import { pluralKey, useI18n } from '../i18n';
 import { colors, fontSizes } from '../ui/theme';
 import type { QuotaKind } from './quotaRules';
-import { quotaLeft, showQuotaLine } from './quotaRules';
+import { formatResetTime, quotaLeft, showQuotaLine } from './quotaRules';
 import { useQuota } from './quotaStore';
 
 export function QuotaLine({ kind, style }: { kind: QuotaKind; style?: StyleProp<TextStyle> }): React.JSX.Element | null {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const count = useQuota(kind);
   if (count === null || !showQuotaLine(count)) return null;
   const left = quotaLeft(count);
-  const text = left === 0 ? t('quota.none') : t(pluralKey('quota.left', left), { left, limit: count.limit });
+  let text = t(pluralKey('quota.left', left), { left, limit: count.limit });
+  if (left === 0) {
+    // A counter the server moved to the UTC day (a phone date over a day off) resets at that instant.
+    text = count.resetsAt === null ? t('quota.none') : t('quota.noneAt', { time: formatResetTime(count.resetsAt, locale) });
+  }
   return (
     <Text
       style={[styles.line, style]}

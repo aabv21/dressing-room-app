@@ -21,6 +21,8 @@ const CODE_LENGTH = 6;
 
 type Step = 'password' | 'code' | 'done';
 
+const PASSWORD_ERRORS: ReadonlySet<AuthErrorKey> = new Set(['auth.error.weakPassword', 'auth.error.samePassword']);
+
 function leave(): void {
   if (router.canGoBack()) router.back();
   else router.replace('/profile');
@@ -67,6 +69,11 @@ export default function ChangePasswordScreen(): React.JSX.Element {
         return;
       }
       if (result.error !== 'needsCode') {
+        // The server's refusal of the password itself sends the user back to type another.
+        if (PASSWORD_ERRORS.has(result.error)) {
+          setCode('');
+          setStep('password');
+        }
         fail(result.error);
         return;
       }

@@ -5,6 +5,7 @@ import { isRecord } from '../../supabase/functions/_shared/guards.ts';
 import { useAuth } from '../auth/AuthProvider';
 import { kvGetJson, kvSet } from '../lib/kv';
 import { useOnResume } from '../lib/useOnResume';
+import { noteQuotaUse } from '../quota/quotaStore';
 import { isLivePending } from './closetSelectors';
 import { garmentPhotoPath, listGarments, signedPhotoUrls, type Garment } from './garmentRepository';
 
@@ -207,6 +208,15 @@ export function ClosetProvider({ children }: { children: ReactNode }): React.JSX
   useOnResume(() => {
     void refresh();
   });
+
+  // An extraction that settled spent a photo reading (the upload queue never calls `invoke`), so the
+  // quota counts are read again.
+  const pendingIds = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const settled = garments.filter((g) => pendingIds.current.has(g.id) && g.extraction_status !== 'pending');
+    pendingIds.current = new Set(garments.filter((g) => g.extraction_status === 'pending').map((g) => g.id));
+    if (settled.length > 0) noteQuotaUse('extraction', settled.some((g) => g.extraction_status === 'over_quota'));
+  }, [garments]);
 
   const replaceLocal = useCallback(
     (g: Garment) => {

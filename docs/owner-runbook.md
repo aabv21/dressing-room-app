@@ -181,42 +181,63 @@ init`, the OAuth clients and the store records.
   the occasion filter, changing the password or email in the app, "More ideas" and the stylist's
   example questions): merged and shipped only once 7b is fully out (its `db push`, `export-data` and
   EAS Update). The server goes first again, and the functions before the app: the new functions call
-  a `consume_quota` only 7c's first migration creates, and the new app calls `quota_status` and sends
-  `p_name`/`p_occasion` to `save_outfit`.
+  a `consume_quota` only 7c's first migration creates, and the new app calls `quota_status`,
+  `email_change_enabled` and sends `p_name`/`p_occasion` to `save_outfit`.
   1. `pnpm exec supabase db push` from a checkout of 7c's merge commit, for
      `20261212120000_quota_status.sql` (`quota_limits` seeded with today's limits, `quota_day()`, the
      stored-limit `consume_quota`, `quota_status()`; the old `consume_quota` overloads stay, so the
-     deployed functions keep working) and `20261212130000_saved_outfit_names.sql` (`outfits.name` and
+     deployed functions keep working), `20261212130000_saved_outfit_names.sql` (`outfits.name` and
      `occasion`, their update grant and `outfits_update_saved_own`, and the new `save_outfit` and
-     `update_saved_outfit`; older apps' calls still resolve).
-  2. `pnpm exec supabase functions deploy rate-outfit lucky-list for-you trip-plan buy-check stylist
-     extract-attributes`: each now sends no limit. No new secret. Then the old overloads are unused;
-     a later migration drops them.
+     `update_saved_outfit`; older apps' calls still resolve) and `20261212140000_email_change_flag.sql`
+     (`app_config.email_change_enabled`, false, and `email_change_enabled()`).
+  2. Pre-flight, in the SQL editor; this must answer `true` before any function deploy:
+
+     ```sql
+     select to_regprocedure('public.consume_quota(uuid, public.quota_kind, date)') is not null;
+     ```
+
+     Then `pnpm exec supabase functions deploy rate-outfit lucky-list for-you trip-plan buy-check
+     stylist extract-attributes`: each now sends no limit. No new secret. Then the old overloads are
+     unused; a later migration drops them.
   3. The hosted Auth settings, in the dashboard (Authentication → Sign In / Providers → Email, and
-     Emails → Templates). Check:
-     - **Secure email change** on (it matches `double_confirm_changes = true`): the app tells users a
-       code goes to both addresses. Then change a test account's email with the app and confirm it
-       needs the current address's code too; if one code from the new address alone finishes it
-       (what the local stack does, since it auto-confirms), record that here and decide on "Confirm
-       email" ([`red-team.md`](red-team.md#parked)).
-     - **Secure password change**: on or off is fine; on, a session over 24 hours old gets the
-       6-digit reauthentication step.
+     Emails → Templates):
+     - **Secure password change** on (recommended): a session over 24 hours old then gets the
+       6-digit reauthentication step before a new password. A change signs the account's other
+       phones out at their next refresh either way.
      - Email OTP length still 6 (the code screens take 6 digits).
      - Templates: paste **Change Email Address** (subject `Your Dressing Room code to change your
        email`, body `supabase/templates/email_change.html`) and **Reauthentication** (subject `Your
        Dressing Room confirmation code`, body `supabase/templates/reauthentication.html`). Without
        them, the email change mail holds a link instead of a code: clicking it still confirms the
        change, and Profile shows it on the next visit, but the app's code field can't use it.
+     - **Blocking gate for "Change email".** `app_config.email_change_enabled` stays `false`, and the
+       app shows no "Change email" row, until all three hold:
+       1. **Confirm email** is ON. That needs a sign-up confirmation step the app doesn't have yet,
+          so it waits for the parked sign-up hardening ([section 3](#3-secrets-keys-and-spend-caps)).
+       2. **Secure email change** is ON.
+       3. A test on the hosted project refuses the new address's code alone: change a test
+          account's email, enter only the code sent to the new address, and see "One confirmed…"
+          rather than the change finishing; then the current address's code finishes it.
+
+       Only then, in the SQL editor:
+
+       ```sql
+       update app_config set email_change_enabled = true;
+       ```
+
+       While Auth auto-confirms, the new address's code alone finishes a change, so anyone holding
+       an unlocked phone could take the account ([`red-team.md`](red-team.md#parked)).
   4. The app side is JavaScript only (no new native module or `app.json` change): ship it with an EAS
      Update ([Shipping a JS-only fix](#shipping-a-js-only-fix)) on the wave 6a APK.
   5. Republish both privacy policies ([section 8](#8-privacy-policy-and-store-forms)): a saved
      outfit's name. The quota status and the account changes store nothing new.
 
   Incompatible combinations:
-  - The new functions on the old schema (step 2 before step 1): every AI call answers 500. Hence the
-    migration first.
-  - The new app on the old schema: Profile's "Daily AI uses" says it couldn't load, no entry point
-    shows a count, and Save fails with a name or an occasion. Hence the server first.
+  - The new functions on the old schema (step 2 before step 1): extraction marks every upload
+    `failed`, and the other six answer 500. Hence the pre-flight check.
+  - The new app on the old schema: Saved, the planner's saved picker and the garment detail's saved
+    outfits fail to load (the list asks for `name` and `occasion`); Profile's "Daily AI uses" says it
+    couldn't load and no entry point shows a count; Save fails. Hence the server first.
   - An older app on the new schema and functions works as before; its saved outfits have no name.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a

@@ -343,7 +343,7 @@
       "items": [
         "No policies, every client grant revoked",
         "consume_quota and quota_status are the only ways into the quota tables",
-        "Crash reports and app_config only through report_client_error and min_app_version"
+        "Crash reports and app_config only through report_client_error, min_app_version, email_change_enabled"
       ]
     }
   ]

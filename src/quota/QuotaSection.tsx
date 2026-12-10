@@ -2,7 +2,7 @@
 import { RotateCw } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { useI18n } from '../i18n';
+import { pluralKey, useI18n } from '../i18n';
 import { colors, fontSizes, layout, spacing } from '../ui/theme';
 import { formatResetTime, QUOTA_KINDS, quotaLeft } from './quotaRules';
 import { useQuotaStatus } from './quotaStore';
@@ -32,13 +32,18 @@ export function QuotaSection(): React.JSX.Element {
   }
 
   const extractionReset = status.get('extraction')?.resetsAt ?? null;
+  // The other kinds reset at the user's midnight, unless the server counted on the UTC day.
+  const otherReset = QUOTA_KINDS.flatMap((kind) => (kind === 'extraction' ? [] : [status.get(kind)?.resetsAt ?? null])).find(
+    (instant): instant is string => instant !== null,
+  );
   return (
     <View style={styles.card}>
       {QUOTA_KINDS.flatMap((kind) => {
         const count = status.get(kind);
         if (count === undefined) return [];
         const label = t(`quota.kind.${kind}`);
-        const value = t('quota.row', { left: quotaLeft(count), limit: count.limit });
+        const left = quotaLeft(count);
+        const value = t(pluralKey('quota.row', left), { left, limit: count.limit });
         return [
           <View key={kind} style={styles.row} accessible accessibilityLabel={t('quota.rowLabel', { kind: label, text: value })} testID="quota-row">
             <Text style={styles.label}>{label}</Text>
@@ -46,7 +51,9 @@ export function QuotaSection(): React.JSX.Element {
           </View>,
         ];
       })}
-      <Text style={[styles.muted, styles.note]}>{t('quota.resets')}</Text>
+      <Text style={[styles.muted, styles.note]}>
+        {otherReset === undefined ? t('quota.resets') : t('quota.resetsAt', { time: formatResetTime(otherReset, locale) })}
+      </Text>
       {extractionReset === null ? null : (
         <Text style={[styles.muted, styles.note]}>{t('quota.resetsAt.extraction', { time: formatResetTime(extractionReset, locale) })}</Text>
       )}

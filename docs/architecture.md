@@ -415,10 +415,18 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   from what the functions enforce, and the owner can raise a limit for a demo day from the SQL editor
   without a deploy, as with `app_config`. The app caches the answer for a minute and refreshes it after
   each AI call; it never waits on it, so a slow read only hides the line.
-- **A 6-digit code for an email change, over a link.** Like the password reset, the code stays in the
-  app instead of a browser round trip to a custom scheme; with "Secure email change" both addresses
-  get one. The app treats the change as done only when Auth answers with the new email, so it works
-  whether one code or both are required.
+- **"Change email" behind a server flag, off until the hosted Auth is checked.** An email change is
+  confirmed by a 6-digit code in the app (like the reset, no browser round trip). But Auth asks for the
+  current address's code only with both "Confirm email" and "Secure email change" on: while it
+  auto-confirms (the app's sign-up has no confirmation step), the new address's code alone finishes the
+  change, so anyone holding an unlocked phone could move the account to an address they own and then
+  reset the password. `app_config.email_change_enabled` (false; read with `email_change_enabled()`,
+  a failed read counting as off) hides the row until the owner has turned both settings on and seen
+  the new address's code refused on its own ([`owner-runbook.md`](owner-runbook.md#2-hosted-project)).
+  The app still treats a change as done only when Auth answers with the new email, so it follows
+  whichever rule the project applies. What the flag can't close: a stolen access token can call
+  `PUT /auth/v1/user` directly, which was true before the screen existed
+  ([`red-team.md`](red-team.md#parked)).
 - **The phone's own voices and recognizer for Listen and dictation.** `expo-speech` and the
   community `expo-speech-recognition` cost nothing per use and keep the server out of it; iOS
   recognizes on the device when it can, and Android uses its default recognizer (usually Google's),

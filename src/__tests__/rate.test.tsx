@@ -1040,3 +1040,17 @@ describe('naming a saved outfit', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 });
+
+test('a failed save keeps the typed name for the next try', async () => {
+  mockedRate.mockReturnValue(ok(result()));
+  mockedSaveOutfit.mockResolvedValueOnce({ ok: false, error: 'network' }).mockResolvedValueOnce({ ok: true });
+  await render(<RateScreen />);
+
+  await saveFromSheet('Save', 'Friday dinner');
+  expect(await screen.findByText("Couldn't connect. Check your internet and try again.")).toBeOnTheScreen();
+
+  await openSaveSheet();
+  expect(within(screen.getByTestId('save-choice')).getByLabelText('Name (optional)').props.value).toBe('Friday dinner');
+  await fireEvent.press(within(screen.getByTestId('save-choice')).getByRole('button', { name: 'Save' }));
+  expect(mockedSaveOutfit).toHaveBeenLastCalledWith([TOP, SKIRT, HEELS], 78, { name: 'Friday dinner', occasion: 'office' });
+});

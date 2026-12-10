@@ -20,7 +20,7 @@ import { quotaStatus } from '../test/quotaFixture';
 jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
 jest.mock('../auth/AuthProvider', () => require('../test/authMock'));
-jest.mock('expo-router', () => ({ router: { back: jest.fn(), push: jest.fn() } }));
+jest.mock('expo-router', () => ({ router: { back: jest.fn(), push: jest.fn() }, useIsFocused: () => true }));
 const mockLocales = { tags: ['en-US'] };
 jest.mock('expo-localization', () => ({
   getLocales: () => mockLocales.tags.map((languageTag) => ({ languageTag, languageCode: languageTag.slice(0, 2) })),

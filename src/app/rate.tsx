@@ -363,6 +363,8 @@ function RateOutfit({
     setSavePending(false);
     if (outcome.ok) {
       setSaved(true);
+      // Kept after a failure, so a retry doesn't lose what was typed.
+      setNameDraft('');
     } else {
       setSaveError({ error: outcome.error, over });
       announceForAccessibility(saveErrorText({ error: outcome.error, over }, t));
@@ -518,7 +520,6 @@ function RateOutfit({
           tone: 'ghost',
           disabled: saved || pending,
           onPress: () => {
-            setNameDraft('');
             setChoosing(true);
           },
         }}

@@ -4,13 +4,18 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
 import ChangeEmailScreen from '../app/change-email';
-import { changeEmail, confirmEmailChange, loadSecurityState, type SecurityState } from '../auth/accountSecurity';
+import { changeEmail, confirmEmailChange, fetchEmailChangeEnabled, loadSecurityState, type SecurityState } from '../auth/accountSecurity';
 import { resetAuth } from '../test/authMock';
 
 jest.mock('expo-router', () => ({ router: { back: jest.fn(), canGoBack: jest.fn(() => true), replace: jest.fn() } }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
 jest.mock('../auth/AuthProvider', () => require('../test/authMock'));
-jest.mock('../auth/accountSecurity', () => ({ changeEmail: jest.fn(), confirmEmailChange: jest.fn(), loadSecurityState: jest.fn() }));
+jest.mock('../auth/accountSecurity', () => ({
+  changeEmail: jest.fn(),
+  confirmEmailChange: jest.fn(),
+  loadSecurityState: jest.fn(),
+  fetchEmailChangeEnabled: jest.fn(),
+}));
 
 const mockedLoad = jest.mocked(loadSecurityState);
 const mockedChange = jest.mocked(changeEmail);
@@ -25,6 +30,7 @@ beforeEach(() => {
   mockedLoad.mockResolvedValue(STATE);
   mockedChange.mockResolvedValue({ ok: true, pending: true });
   mockedConfirm.mockResolvedValue({ ok: true, done: true });
+  jest.mocked(fetchEmailChangeEnabled).mockResolvedValue(true);
 });
 
 async function ask(email: string): Promise<void> {
@@ -42,7 +48,7 @@ test('says where the codes go, and stops an empty, malformed or unchanged addres
 
   expect(await screen.findByText('Your email now: ana@example.com')).toBeOnTheScreen();
   expect(
-    screen.getByText('A 6-digit code goes to the new address, and one to your current address. Enter either one here to finish.'),
+    screen.getByText('A code goes to your new address, and to your current one if your account requires both.'),
   ).toBeOnTheScreen();
   await ask('');
   expect(screen.getByText('Enter your email.')).toBeOnTheScreen();
@@ -59,7 +65,7 @@ test('a code from either email finishes the change', async () => {
   await ask(' new@example.com ');
 
   expect(mockedChange).toHaveBeenCalledWith('new@example.com');
-  expect(await screen.findByText('Enter the code sent to new@example.com or to ana@example.com.')).toBeOnTheScreen();
+  expect(await screen.findByText("Enter the code sent to new@example.com or to ana@example.com. If your account requires both, you'll be asked for the other one.")).toBeOnTheScreen();
   await enter('123456');
 
   expect(mockedConfirm).toHaveBeenCalledWith('123456', ADDRESSES);
@@ -85,7 +91,7 @@ test('a change already waiting opens on the code, which can be sent again or dro
   mockedLoad.mockResolvedValue({ ...STATE, pendingEmail: 'new@example.com' });
   await render(<ChangeEmailScreen />);
 
-  expect(await screen.findByText('Enter the code sent to new@example.com or to ana@example.com.')).toBeOnTheScreen();
+  expect(await screen.findByText("Enter the code sent to new@example.com or to ana@example.com. If your account requires both, you'll be asked for the other one.")).toBeOnTheScreen();
   await enter('12');
   expect(screen.getByText('Enter the 6-digit code.')).toBeOnTheScreen();
 
@@ -112,4 +118,15 @@ test('an address in use, a wrong code and too many requests use the sign-in mess
   mockedConfirm.mockResolvedValueOnce({ ok: false, error: 'auth.error.invalidCode' });
   await enter('000000');
   expect(await screen.findByText('That code is wrong or expired.')).toBeOnTheScreen();
+});
+
+test('opened while the server keeps it off (a link, say), it changes nothing and only goes back', async () => {
+  jest.mocked(fetchEmailChangeEnabled).mockResolvedValue(false);
+  await render(<ChangeEmailScreen />);
+
+  expect(await screen.findByText("Changing your email isn't available.")).toBeOnTheScreen();
+  expect(screen.queryByLabelText('New email')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+  expect(router.back).toHaveBeenCalled();
+  expect(mockedChange).not.toHaveBeenCalled();
 });

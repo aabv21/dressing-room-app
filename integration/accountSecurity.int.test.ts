@@ -36,6 +36,19 @@ test('an email account can change its password; the old one stops working', asyn
   expect(await signInWithEmail(email, 'NewPassword456!', anonClient())).toEqual({ ok: true });
 });
 
+test("a password change signs the account's other phones out at their next refresh", async () => {
+  const { email, client } = await signedIn('security-other-phone');
+  const otherPhone = anonClient();
+  expect(await signInWithEmail(email, PASSWORD, otherPhone)).toEqual({ ok: true });
+
+  expect(await changePassword('NewPassword456!', null, client)).toEqual({ ok: true });
+
+  const refreshed = await otherPhone.auth.refreshSession();
+  expect(refreshed.error).not.toBeNull();
+  expect(refreshed.data.session).toBeNull();
+  expect((await client.auth.refreshSession()).error).toBeNull();
+});
+
 test('the same password again is refused, and a short one is weak', async () => {
   const { client } = await signedIn('security-same');
   expect(await changePassword(PASSWORD, null, client)).toEqual({ ok: false, error: 'auth.error.samePassword' });

@@ -130,11 +130,13 @@ One outfit is a set of garments, logged either through a wear (`public.log_wear(
 own (`public.save_outfit()`). `public.outfits (id uuid primary key default gen_random_uuid(),
 user_id uuid not null default auth.uid() references auth.users on delete cascade, saved_at
 timestamptz, created_at timestamptz not null default now(), score smallint check (score between 0
-and 100), name text check (char_length(name) between 1 and 40), occasion public.occasion)` —
+and 100), name text check (name = btrim(name, E' \t\r\n') and char_length(name) between 1 and 40),
+occasion public.occasion)` —
 `saved_at` is null unless the outfit was explicitly saved, and `score` is the rating shown when it was
 saved (null for a worn outfit, or one an older build saved). `name` and `occasion`
 (`20261212130000_saved_outfit_names.sql`) are a saved outfit's optional name (the app trims it and
-sends null for an empty one, never `''`) and the occasion picked in Build or on Rate when it was
+sends null for a blank one; the check refuses `''`, a name of spaces and one padded with spaces, tabs
+or line breaks) and the occasion picked in Build or on Rate when it was
 saved; both null otherwise. `public.outfit_items (outfit_id uuid references public.outfits on delete
 cascade, garment_id uuid references public.garments on delete cascade, primary key (outfit_id,
 garment_id))` is the join table between an outfit and its garments; it has no `user_id` of its own,
@@ -403,7 +405,14 @@ always-true key allows exactly one row. `min_app_version` is the oldest app vers
 supports, seeded `1.0.0` (every build before 1.2.0 reports it), so no installed app is blocked until
 the owner raises it ([`owner-runbook.md`](owner-runbook.md#raising-the-minimum-version)). RLS with no
 policies and `revoke all` from `anon` and `authenticated`; clients read it only through
-`min_app_version()`.
+`min_app_version()` and `email_change_enabled()`.
+
+`email_change_enabled boolean not null default false` (`20261212140000_email_change_flag.sql`) decides
+whether the app offers "Change email"; it stays false until the hosted Auth refuses a change confirmed
+by the new address's code alone ([`owner-runbook.md`](owner-runbook.md#2-hosted-project),
+[`red-team.md`](red-team.md#parked)). `public.email_change_enabled() returns boolean` reads it like
+`min_app_version()`: `stable`, `security definer`, `search_path = ''`, executable by `anon` and
+`authenticated`, false without a row. pgTAP: `email_change_flag.test.sql`.
 
 ## RLS and storage rules
 

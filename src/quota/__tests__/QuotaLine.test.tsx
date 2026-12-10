@@ -2,7 +2,7 @@
 import { act, render, screen } from '@testing-library/react-native';
 
 import { fetchQuotaStatus } from '../quotaClient';
-import type { QuotaCount, QuotaKind } from '../quotaRules';
+import { formatResetTime, type QuotaCount, type QuotaKind } from '../quotaRules';
 import { QuotaLine } from '../QuotaLine';
 import { forgetQuota } from '../quotaStore';
 import { quotaStatus } from '../../test/quotaFixture';
@@ -10,6 +10,7 @@ import { quotaStatus } from '../../test/quotaFixture';
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
 jest.mock('../quotaClient', () => require('../../test/quotaClientMock'));
 jest.mock('../../lib/localDate', () => ({ localDate: () => '2026-12-11' }));
+jest.mock('expo-router', () => ({ useIsFocused: () => true }));
 
 const mockedFetch = jest.mocked(fetchQuotaStatus);
 
@@ -69,4 +70,11 @@ test('a 1-a-day kind never shows it', async () => {
   await settle();
   expect(mockedFetch).toHaveBeenCalledTimes(1);
   expect(screen.queryByText(/left today/)).toBeNull();
+});
+
+test('none left on a counter the server moved to the UTC day says the time it resets', async () => {
+  answer({ stylist: { used: 20, limit: 20, resetsAt: '2026-12-12T00:00:00+00:00' } });
+  await render(<QuotaLine kind="stylist" />);
+  const time = formatResetTime('2026-12-12T00:00:00+00:00', 'en');
+  expect(await screen.findByText(`None left today. Resets at ${time}.`)).toBeOnTheScreen();
 });

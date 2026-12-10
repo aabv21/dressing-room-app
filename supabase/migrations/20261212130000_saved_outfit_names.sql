@@ -4,11 +4,12 @@
 
 -- public.outfits: name and occasion ----------------------------------------------------------------
 
--- Null when not given: the app trims a name and sends null for an empty one, never ''.
+-- Null when not given: the app trims a name and sends null for a blank one, so a stored name is never
+-- '' nor padded with spaces, tabs or line breaks.
 alter table public.outfits
   add column name text,
   add column occasion public.occasion,
-  add constraint outfits_name_check check (char_length(name) between 1 and 40);
+  add constraint outfits_name_check check (name = btrim(name, E' \t\r\n') and char_length(name) between 1 and 40);
 
 comment on column public.outfits.name is
   'The name the user gave a saved outfit (1–40 characters); null when none. Worn-only outfits have none.';

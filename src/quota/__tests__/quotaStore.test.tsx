@@ -11,6 +11,7 @@ import { quotaStatus } from '../../test/quotaFixture';
 jest.mock('../quotaClient', () => require('../../test/quotaClientMock'));
 const mockDay = { value: '2026-12-11' };
 jest.mock('../../lib/localDate', () => ({ localDate: () => mockDay.value }));
+jest.mock('expo-router', () => ({ useIsFocused: () => true }));
 
 const mockedFetch = jest.mocked(fetchQuotaStatus);
 

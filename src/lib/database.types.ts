@@ -25,14 +25,14 @@ export type Database = {
           Tables: {
             "app_config": {
                   Row: {
-                    "id": boolean,"min_app_version": string
+                    "email_change_enabled": boolean,"id": boolean,"min_app_version": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "id"?: boolean,"min_app_version": string
+                    "email_change_enabled"?: boolean,"id"?: boolean,"min_app_version": string
                   }
                   Update: {
-                    "id"?: boolean,"min_app_version"?: string
+                    "email_change_enabled"?: boolean,"id"?: boolean,"min_app_version"?: string
                   }
                   Relationships: [
                     
@@ -369,6 +369,9 @@ isOneToOne: false
                            },
 "counts_since_wash":
 { Args: { "g": Omit<Database["public"]['Tables']["garments"]['Row'], Database["public"]['Tables']["garments"]['ComputedFields']>,"w": Omit<Database["public"]['Tables']["wears"]['Row'], Database["public"]['Tables']["wears"]['ComputedFields']> }; Returns: boolean
+                           },
+"email_change_enabled":
+{ Args: Record<PropertyKey, never>; Returns: boolean
                            },
 "finish_push_claim":
 { Args: { "p_device_secret": string,"p_platform": string,"p_review_ready": boolean,"p_token": string,"p_user_id": string,"p_weekly": boolean }; Returns: boolean

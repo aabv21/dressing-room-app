@@ -5,7 +5,7 @@ import { ChevronRight, KeyRound, Mail } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { loadSecurityState, type SecurityState } from '../auth/accountSecurity';
+import { fetchEmailChangeEnabled, loadSecurityState, type SecurityState } from '../auth/accountSecurity';
 import { useI18n } from '../i18n';
 import { colors, fontSizes, layout, spacing } from '../ui/theme';
 
@@ -23,6 +23,7 @@ export function SecuritySection(): React.JSX.Element | null {
   const { t } = useI18n();
   const focused = useIsFocused();
   const [state, setState] = useState<SecurityState | null>(null);
+  const [emailChange, setEmailChange] = useState(false);
 
   // Read again on each visit: a change confirmed from an email link, or on another phone, shows up.
   useEffect(() => {
@@ -33,6 +34,14 @@ export function SecuritySection(): React.JSX.Element | null {
         if (current) setState(next);
       },
       () => undefined,
+    );
+    fetchEmailChangeEnabled().then(
+      (enabled) => {
+        if (current) setEmailChange(enabled);
+      },
+      () => {
+        if (current) setEmailChange(false);
+      },
     );
     return () => {
       current = false;
@@ -49,11 +58,13 @@ export function SecuritySection(): React.JSX.Element | null {
       </View>
     );
   }
+  // While the server keeps email changes off, nothing about them shows, a change left pending included.
+  const pending = emailChange ? state.pendingEmail : null;
   return (
     <View style={styles.card}>
-      {state.pendingEmail === null ? null : (
+      {pending === null ? null : (
         <Text style={[styles.muted, styles.line]} accessibilityLiveRegion="polite">
-          {t('security.pending', { email: state.pendingEmail })}
+          {t('security.pending', { email: pending })}
         </Text>
       )}
       <Row
@@ -63,14 +74,18 @@ export function SecuritySection(): React.JSX.Element | null {
           router.push('/change-password');
         }}
       />
-      <View style={styles.divider} />
-      <Row
-        label={state.pendingEmail === null ? t('security.changeEmail') : t('security.confirmEmail')}
-        icon={Mail}
-        onPress={() => {
-          router.push('/change-email');
-        }}
-      />
+      {emailChange ? (
+        <>
+          <View style={styles.divider} />
+          <Row
+            label={pending === null ? t('security.changeEmail') : t('security.confirmEmail')}
+            icon={Mail}
+            onPress={() => {
+              router.push('/change-email');
+            }}
+          />
+        </>
+      ) : null}
     </View>
   );
 }
