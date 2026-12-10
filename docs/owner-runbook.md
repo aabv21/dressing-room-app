@@ -46,7 +46,7 @@ init`, the OAuth clients and the store records.
 
 ## 2. Hosted project
 
-**Status (2026-12-10): Done through wave 8a (2026-12-10); waves 8b and 8c Pending (after merge).**
+**Status (2026-12-10): Done through wave 8c (2026-12-10). The live checks in section 5 are pending.**
 
 - **Done.** Create the project, then `pnpm exec supabase login`,
   `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
@@ -278,8 +278,8 @@ init`, the OAuth clients and the store records.
   - The 8a APK changes the native fingerprint, so once 8a merges, every later `eas update` reaches only
     phones with the 8a APK; a phone still on an older APK keeps its last update until the new APK is
     installed.
-- **Pending (after merge).** Wave 8b (the wishlist, "Sell it" and the duplicate note in Review): shipped
-  once the family has the 8a APK. The database goes first,
+- **Done (2026-12-10).** Wave 8b (the wishlist, "Sell it" and the duplicate note in Review): `db push`, the
+  pre-flight (10 and `wishlist_items`) and the three functions, with the app in wave 8c's update. The database goes first,
   then the functions, then the app. It adds no native code and doesn't touch `app.json`, so it ships as **an EAS
   Update on the 8a APK**. No native change (a native module or dependency, or a native `app.json` setting) may merge
   between the 8a APK's build and 8b's update: the fingerprint would change and the update would reach no phone.
@@ -306,7 +306,8 @@ init`, the OAuth clients and the store records.
     functions: "Check again" and "Write the listing" fail.
   - An older app on the new schema and functions works as before: a sold piece shows there as donated, and
     restoring it clears the flag.
-- **Pending (after merge).** Wave 8c (the monthly and yearly recap): **an EAS Update only**, after 8b's steps above. It has no
+- **Done (2026-12-10), except step 2.** Wave 8c (the monthly and yearly recap): EAS Update `0a1ca059` from `a5c3a4a`
+  ships 8b and 8c to the 1.3.0 APK, and the policies are republished. **An EAS Update only**, after 8b's steps above. It has no
   migration, function, secret or native change.
   1. The EAS Update from 8c's merge commit ([Shipping a JS-only fix](#shipping-a-js-only-fix)), once 8b's
      database and functions are live: the same bundle carries 8b's screens. If both are merged by then, one update ships both.
@@ -759,11 +760,9 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
   link, stores the photo like any garment photo; a shared link or image only starts adding a
   garment), the store-link usage count, and the store as the recipient of that request, dated
   the day it shipped (December 10, 2026).
-- **Pending (after merge, wave 8b).** Republish both files once 8b ships: the wishlist (what's kept, until when),
-  resale listings (which attributes go to Anthropic, and that the photo, brand, size, notes and price don't) and the
-  resale sites, dated the day it ships.
-- **Pending (after merge, wave 8c).** Republish both files with the outfits you logged in the list of what the phone
-  keeps. Stats and Diary already kept that copy, and the policies left it out.
+- **Done (2026-12-10).** Republished both files for waves 8b and 8c: the wishlist, resale listings (which
+  attributes go to Anthropic, and that the photo, brand, size, notes and price don't), the resale sites, and
+  the outfits you logged in the list of what the phone keeps.
 - **Pending.** Store privacy forms: App Store Connect's privacy policy URL and App Privacy answers,
   and Play Console's Data safety form and policy URL (declare crash logs: collected, not shared,
   not for tracking).
