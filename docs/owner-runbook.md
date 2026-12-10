@@ -833,8 +833,7 @@ The EAS CLI isn't a dependency: run it as `pnpm dlx eas-cli@27 <command>`.
   `EXPO_PUBLIC_*` values (phase 4); `.env.local` never reaches EAS.
 - `cli.appVersionSource: "remote"`: EAS owns the build number; `app.json` keeps only the user-facing
   `version` and never gains `ios.buildNumber` or `android.versionCode`. The `version` follows the
-  release tags: 1.2.0 is the next minor after `v1.1.1`, so bump it with the release that ships a
-  build.
+  release tags and goes up with each new build: 1.2.0 was the wave 6a APK, and 1.3.0 is wave 8a's.
 - `channel`: `preview` on the preview profile, `production` on production; a build only receives EAS
   updates published to its channel ([Shipping a JS-only fix](#shipping-a-js-only-fix)).
 - `submit.production`: NOTE: `ios.ascAppId` is the placeholder `REPLACE_IN_INTEGRATION_SESSION`

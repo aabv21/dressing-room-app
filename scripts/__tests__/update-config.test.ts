@@ -23,8 +23,8 @@ type EasJson = { build: Record<string, { channel?: string }> };
 const app = (readJson('app.json') as AppJson).expo;
 const eas = readJson('eas.json') as EasJson;
 
-test('the build reports 1.2.0, and EAS still owns the build numbers', () => {
-  expect(app.version).toBe('1.2.0');
+test('the build reports 1.3.0, and EAS still owns the build numbers', () => {
+  expect(app.version).toBe('1.3.0');
   expect(app.ios).not.toHaveProperty('buildNumber');
   expect(app.android).not.toHaveProperty('versionCode');
 });
