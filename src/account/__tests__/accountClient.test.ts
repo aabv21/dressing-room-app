@@ -4,6 +4,7 @@ jest.mock('../../lib/supabase', () => ({
 
 import {
   AuthApiError,
+  type AuthError,
   AuthRetryableFetchError,
   AuthSessionMissingError,
   FunctionsFetchError,
@@ -119,7 +120,7 @@ describe('deleteAccount', () => {
       expect(getUser).toHaveBeenCalledWith(TOKEN);
     });
 
-    test.each([
+    test.each<[string, AuthError]>([
       ['session_not_found', new AuthApiError('Session not found', 403, 'session_not_found')],
       ['refresh_token_not_found', new AuthApiError('Invalid Refresh Token', 400, 'refresh_token_not_found')],
       ['a missing session', new AuthSessionMissingError()],
