@@ -2,7 +2,7 @@
 
 [English](privacy-policy.md)
 
-Última actualización: 11 de diciembre de 2026
+Última actualización: 12 de diciembre de 2026
 
 Dressing Room es una app de clóset digital: fotografías tu ropa y la app te sugiere outfits,
 califica los outfits que armas y lleva la cuenta de lo que usas. Esta página explica qué datos
@@ -41,6 +41,16 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   ni su servidor guardan la foto ni la respuesta; Anthropic trata la foto según sus propias reglas
   de conservación (ver "Cuánto tiempo se guardan"). Solo si tocas "Agregar a mi clóset" se sube,
   como cualquier foto de una prenda.
+- **Enlaces de tiendas y lo que compartes con la app.** Cuando agregas una prenda desde el enlace
+  de una tienda (pegado, o compartido a la app desde otra app en Android), el servidor de la app
+  abre esa página y la foto del producto para leer su nombre, foto, precio, marca y color. No se
+  guardan ni la página ni el enlace, y en ese paso nada de ella se envía a los servicios de IA.
+  Luego la foto se prepara y se guarda como la de cualquier prenda, y el precio, la moneda, la marca
+  y el nombre (en las notas de la prenda) quedan completados para que los cambies. La tienda ve una
+  solicitud del servidor de la app, que se identifica como Dressing Room, nunca de tu teléfono, sin
+  cookies ni datos de tu cuenta. Lo que compartes con la app desde otra app (un enlace o una imagen)
+  solo se usa para empezar a agregar esa prenda, y nada se agrega hasta que tocas "Agregar al
+  clóset": primero ves la imagen compartida, y luego se trata como una foto que eliges.
 - **Mensajes de "Pregúntale a tu estilista".** Lo que escribes o dictas en el chat, y las
   respuestas, se envían a Anthropic para responderte, junto con un resumen de tu clóset (la
   categoría, los colores, la formalidad, las temporadas, las veces que usaste cada prenda y su
@@ -72,7 +82,7 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   palabras resultantes, y usa una ciudad, una ocasión o un mensaje dictados igual que si los
   escribieras o tocaras. Una respuesta de tu estilista que pides escuchar la leen las voces de tu
   propio teléfono.
-- **Conteos de uso.** Cuántas solicitudes de IA de cada tipo hiciste cada día, para aplicar los
+- **Conteos de uso.** Cuántas solicitudes de IA y enlaces de tiendas de cada tipo usaste cada día, para aplicar los
   límites diarios, y los resultados de solicitudes recientes, para que repetir una no cueste nada.
 - **Avisos de la app, solo si los activas.** En Perfil → "Avisos de la app", "Prendas listas para
   revisar" y "Resumen semanal" están desactivados hasta que actives uno. Entonces la app guarda el
@@ -140,7 +150,9 @@ app abría, que la biblioteca de actualizaciones envía a Expo como se describe 
 
 Los servicios de IA reciben estas solicitudes desde el servidor de la app, nunca directamente desde
 tu teléfono, y el servidor nunca les envía tus fotos salvo para el reconocimiento de prendas y la
-revisión de "¿Lo compro?" descritos arriba. Cuando tocas "Buscar en tiendas" en una idea de "Para ti" y eliges una tienda (Falabella, Mercado
+revisión de "¿Lo compro?" descritos arriba. Cuando agregas una prenda desde el enlace de una
+tienda, el servidor de la app pide esa página y su foto al sitio web de la tienda, sin enviar nada
+sobre ti; a su sitio se aplica la política de privacidad de la tienda. Cuando tocas "Buscar en tiendas" en una idea de "Para ti" y eliges una tienda (Falabella, Mercado
 Libre, Google Shopping o Google, según tu país), tu navegador abre la búsqueda de esa tienda con
 palabras genéricas como "blazer camel mujer"; a esa búsqueda se aplica la política de privacidad de
 la tienda.

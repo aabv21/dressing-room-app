@@ -18,6 +18,7 @@ import { presentRemindersInForeground } from '../reminder/dailyReminder';
 import { PushClaimSync } from '../push/PushClaimSync';
 import { PushTapSync } from '../push/PushTapSync';
 import { DailyReminderSync } from '../reminder/DailyReminderSync';
+import { ShareIntentSync } from '../share/ShareIntentSync';
 import { ErrorScreen } from '../ui/ErrorScreen';
 import { UpdateBanner } from '../ui/UpdateBanner';
 import { UpdateRequired } from '../ui/UpdateRequired';
@@ -135,8 +136,10 @@ function Guards() {
         <Stack.Screen name="camera" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="review" />
         <Stack.Screen name="garment/[id]" />
-        {/* "Add from a store link", pushed from the closet's "Add from…" and from the share sheet. */}
+        {/* "Add from a store link", pushed from the closet's "Add from…" and by the share sheet, which
+            also pushes a shared photo's preview. */}
         <Stack.Screen name="add-link" />
+        <Stack.Screen name="add-shared" />
         {/* Laundry day, pushed from the closet and from Today's empty list. */}
         <Stack.Screen name="laundry" />
         {/* The rating, pushed from Today and Build with the outfit's garment ids. */}
@@ -163,7 +166,10 @@ function Guards() {
         {active.status === 'signedIn' && active.userId !== null ? (
           // Keyed by user: another account never sees the previous one's closet or upload queue.
           <ClosetProvider key={active.userId}>
-            <UploadQueueProvider>{stack}</UploadQueueProvider>
+            <UploadQueueProvider>
+              {stack}
+              {active.onboardingComplete ? <ShareIntentSync /> : null}
+            </UploadQueueProvider>
             <WearQueueFlusher />
             {active.onboardingComplete ? <DailyReminderSync /> : null}
             {active.onboardingComplete ? <PushTapSync /> : null}

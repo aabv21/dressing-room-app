@@ -110,9 +110,38 @@ installed on the phone. On an iPhone in silent mode it makes no sound.
   reversed id. A new iOS client means a new scheme and a native rebuild.
 - `expo-apple-authentication` provides Sign in with Apple on iOS.
 
+## Share sheet
+
+- **Android.** `app.json`'s `android.intentFilters` adds two `SEND` filters (category `DEFAULT`) to
+  `MainActivity`, one for `text/plain` (a link, usually inside a sentence) and one for `image/*`, so
+  Dressing Room shows up in other apps' share sheets. Expo's own `withAndroidIntentFilters` renders
+  them (no custom config plugin); `scripts/__tests__/share-intent-config.test.ts` pins them.
+- **Reading the intent.** `expo-linking`'s initial URL carries only an intent's data URI, never
+  `EXTRA_TEXT` or `EXTRA_STREAM`, so the local Android-only module `modules/share-intent`
+  ([its README](../modules/share-intent/README.md)) reads them: the launch intent once (then
+  replaced, so a recreated activity doesn't hand the same share over again) and each later one
+  through `OnNewIntent`, since `MainActivity` is `singleTask`; a launch from Recents
+  (`FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`) redelivers an old intent, so it isn't read. An image is copied
+  into the cache while the read grant lasts, and only from another app's `content://` provider: the
+  authority is resolved with `resolveContentProvider` first, and one of this app's own providers, an
+  unresolvable one or a `file://` path is refused (`ShareRules.kt`, tested on the JVM with
+  `./gradlew :share-intent:testDebugUnitTest`). App code reaches it only through
+  `src/share/incomingShare.ts` ([`app.md`](app.md#the-share-sheet-srcshare)).
+- **Why not `expo-share-intent`.** Its 9.0.0 supports SDK 58 and passes the age gate, but it has one
+  maintainer and no provenance, three runtime dependencies, and a config plugin that edits the native
+  projects (an iOS share extension target included); one intent read didn't justify that.
+- **iOS** has no share extension yet: that needs an extension target, an App Group and the Apple
+  account, all parked with the iOS build. On iOS the module isn't linked and the app never sees a share.
+- **A new native build.** The filters and the module change the native fingerprint, so an EAS Update
+  can't deliver them: the share sheet needs a new APK ([`owner-runbook.md`](owner-runbook.md#4-eas-project-and-builds)).
+- **Verified** with `pnpm expo prebuild -p android --clean`: `MainActivity` keeps
+  `android:launchMode="singleTask"` and gains both filters; `./gradlew :share-intent:compileDebugKotlin`
+  (Java 17) builds the module.
+
 ## Native dependencies
 
 Add a package with native code with `pnpm expo install <package>` (it resolves the SDK-compatible
 version), then rebuild with `pnpm expo run:ios` / `pnpm expo run:android`; Fast Refresh doesn't pick
-up native changes. The local module `modules/garment-cutout` is documented in
-[its README](../modules/garment-cutout/README.md).
+up native changes. The local modules `modules/garment-cutout` and `modules/share-intent` are
+documented in their READMEs ([garment-cutout](../modules/garment-cutout/README.md),
+[share-intent](../modules/share-intent/README.md)).

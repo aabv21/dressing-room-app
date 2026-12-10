@@ -1,5 +1,5 @@
 // The columns a queued photo may carry into its garment's insert: what a store link found
-// (docs/app.md#the-upload-queue-srccloset-upload). Checked against the columns' own rules.
+// (docs/app.md#the-upload-queue-srcclosetupload). Checked against the columns' own rules.
 import { isRecord } from '../../supabase/functions/_shared/guards.ts';
 
 export type GarmentDetails = { price: number | null; currency: string | null; brand: string | null; notes: string | null };

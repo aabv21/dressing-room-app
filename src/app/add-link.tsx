@@ -1,7 +1,7 @@
 // "Add from a store link": a pasted or shared link read by the server, then added like any photo, or a
-// screenshot instead (docs/app.md#add-from-a-store-link-srclinkimport). Pushed from the closet and the share sheet.
+// screenshot instead (docs/app.md#add-from-a-store-link-srclinkimport). Pushed from the closet and by the share sheet.
 import { Image } from 'expo-image';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import { Camera, Link2, Lock, Plus, RotateCcw, RotateCw, Search } from 'lucide-react-native';
 import type { ComponentProps } from 'react';
 import { useEffect, useRef, useState } from 'react';
@@ -14,6 +14,7 @@ import { useI18n, type MessageKey } from '../i18n';
 import type { LinkProduct } from '../linkImport/linkImportClient';
 import { useLinkImport, type LinkProblem } from '../linkImport/useLinkImport';
 import { QuotaLine } from '../quota/QuotaLine';
+import { takeHeldText } from '../share/heldShare';
 import type { AnchoredCta, CtaAction } from '../ui/AnchoredCta';
 import { BackChevron } from '../ui/BackChevron';
 import { Screen } from '../ui/Screen';
@@ -61,20 +62,20 @@ function ProductCard({ product, photoUri }: { product: LinkProduct; photoUri: st
 
 export default function AddLinkScreen(): React.JSX.Element {
   const { t } = useI18n();
-  const params = useLocalSearchParams<{ text?: string }>();
   const { state, find, add, reset, fallbackDetails } = useLinkImport();
   const { pickScreenshot } = useGalleryImport();
   const [field, setField] = useState('');
+  // Only a share the app took itself, never a route param, so a deep link can't start a read.
+  const [sharedText] = useState(() => takeHeldText());
   const shared = useRef(false);
 
-  // A share opens the screen with its text: the link in it is read at once, since sharing was the ask.
+  // The link in a share is read at once, since sharing was the ask; adding still waits for a tap.
   useEffect(() => {
-    const text = params.text;
-    if (shared.current || text === undefined || text === '') return;
+    if (shared.current || sharedText === null) return;
     shared.current = true;
-    setField(firstLink(text) ?? text.trim());
-    void find(text, 'shared');
-  }, [params.text, find]);
+    setField(firstLink(sharedText) ?? sharedText.trim());
+    void find(sharedText, 'shared');
+  }, [sharedText, find]);
 
   const findField = (): void => {
     void find(field);

@@ -19,8 +19,11 @@ code (components, hooks, utils) stays outside `src/app/`.
   `/plan?day=<YYYY-MM-DD>&ids=<garment ids>`), `trip` ("Pack for a trip", pushed from Today),
   `buy-check` ("Should I buy it?", pushed from For you's header and Today's "More ideas") and `stylist` ("Ask your stylist",
   pushed from the same two), `laundry` (Laundry day, pushed from the closet's banner and from
-  Today's laundry cause), and `change-password` and `change-email` (pushed from Profile's
-  [Sign-in and security](#sign-in-and-security-srcauth)).
+  Today's laundry cause), `change-password` and `change-email` (pushed from Profile's
+  [Sign-in and security](#sign-in-and-security-srcauth)), and `add-link` ("Add from a store link",
+  pushed from the closet's "Add from…" and, with `?text=<what was shared>`, from the share sheet;
+  [below](#add-from-a-store-link-srclinkimport)), and `add-shared` (a photo shared from another app,
+  shown before it's added; [below](#the-share-sheet-srcshare)).
 - The root `_layout.tsx` also exports the `ErrorBoundary` expo-router wraps it in ([Crash
   reports](#crash-reports-srcliberrorreportts)), mounts the update banner and checks the minimum version
   at launch ([Updates](#updates-and-the-minimum-version)).
@@ -65,6 +68,11 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   (`account.deleting.<userId>`); then, on mount, foreground and reconnect it only verifies the
   deletion with `confirmPendingDeletion`, never deleting without a tap. On mount it also clears
   every other account's queue that has a `queue.purge.<id>` request (`upload/queuePurge.ts`).
+- **"Add from…"** (`AddSourceSheet.tsx`): the closet's secondary button, beside Take photos, opens a
+  sheet with "Photos from your gallery" (up to 30, `useGalleryImport`'s `pickFromGallery`), "A
+  screenshot" (`pickScreenshot`: one photo through `expo-image-picker`'s `allowsEditing` crop, free on
+  Android and square on iOS, enqueued like any pick) and "A store link" (pushes `/add-link`). A picker
+  opens over the sheet, which closes once photos are chosen (or not), as in the Diary.
 - Both providers wrap the signed-in navigator in `src/app/_layout.tsx`, keyed by user. Both drop
   late results once their user is gone, and the queue steps refuse to upload or commit an item under
   another account's session (a retryable `SessionMismatchError`).
@@ -205,10 +213,14 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
 
 ### The upload queue (`src/closet/upload/`)
 
-- `queueStore.ts`: SQLite persistence, schema version 1 in `PRAGMA user_version`, with CHECKs on the
+- `queueStore.ts`: SQLite persistence, schema version 2 in `PRAGMA user_version`, with CHECKs on the
   stage and flags. New garments and photo replacements; a burst is stamped one millisecond apart so
   it uploads in order; a photo that can't be copied is reported while the rest still queue;
-  `clearQueue` drops one user's rows and copies.
+  `clearQueue` drops one user's rows and copies. Version 2 added `details` (JSON, null for a camera
+  or gallery photo): the price, currency, brand and notes a store link found, which the commit
+  inserts with the garment (`garmentDetails.ts` checks them against the columns' rules, so a value
+  this version can't read loses the details, never the photo). A queue from an older build gains the
+  column in place, its waiting photos reading no details.
 - `queuePurge.ts`: the kv requests `queue.purge.<id>` to clear a forgotten account's queue. Unlike
   the account's other per-user keys, a request outlives `forgetAccountOnDevice` until the provider
   has carried it out.
@@ -220,8 +232,8 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   0.7 thumbnail built from that image. `prepareCheckPhoto` makes the same 784 px WebP for "Should I
   buy it?" and answers it as base64, deleting the saved file and the cut-out: that photo is never
   uploaded.
-- `queueSteps.ts`: the real prepare, upload and commit steps; `permanentUploadError.ts`: a rejected
-  upload that retrying can't fix.
+- `queueSteps.ts`: the real prepare, upload and commit steps (the commit's `insertGarment` carries the
+  item's `details`); `permanentUploadError.ts`: a rejected upload that retrying can't fix.
 
 ## Auth (`src/auth/`)
 
@@ -587,6 +599,60 @@ not the answer.
   the 5-a-day quota (no retry), offline, the AI unavailable and a photo the device can't decode each
   have their own line.
 - For you's header carries the "Should I buy it?" button, in every state of the ideas.
+
+## Add from a store link (`src/linkImport/`)
+
+A product page's photo, price, brand and name, read by `import-link` ([`api.md`](api.md#import-link))
+and added through the same upload queue as any photo, so the cut-out and Claude's attribute reading
+run exactly as for a picked photo.
+
+- `linkImportClient.ts`: `importLink({ url, date })` through `aiClient.ts`'s shared `invoke` (429 is
+  `over_quota`, and the answer notes a `link_import` use); `isImportLinkResponse` checks every field
+  against the server's caps (name 120, brand 60, color 40, a price only with its ISO currency, an https
+  source, a JPEG, PNG or WebP image of at most 5 MB as base64, a known failure reason).
+- `useLinkImport.ts`: the flow. The first `http(s)://` link in the field or the shared text
+  (`firstLink`, trailing punctuation dropped) is checked on the phone with the server's own
+  `checkLink`, so text that isn't a link ("Paste a link that starts with https://.") and an http,
+  IP, odd-port or internal link ("That link can't be opened…") spend no use and no round trip. The
+  answer's image is written to the cache (`linkPhoto.ts`) and deleted on "Another link", on leaving,
+  or once the queue has its copy.
+- `productDetails.ts`: what the new garment is prefilled with: the price with its currency, the brand,
+  and the product's name (plus " · {color}") in `notes`, since garments have no name column. The link
+  itself is never kept.
+- `src/app/add-link.tsx`: the intro, the "Product link" field, the privacy line ("Dressing Room's
+  server reads the page and doesn't keep it.") and the `link_import` quota line; then the photo, name
+  (or "No name on the page"), brand and price, with "Add to closet" (back to the closet, the photo
+  uploading) and "Another link". Every failure (blocked, unreachable, timeout, not a page, too large,
+  no product, no image, offline, over today's 20, a photo the phone couldn't save) has its own line
+  and "Use a screenshot instead", which opens the cropping picker and queues the screenshot with
+  whatever the page did say ("Your screenshot keeps the price and brand found."). Try again resends
+  the link, except over the quota; after a bad link the secondary button is Find it again.
+- Opened by the share sheet (the text held by `src/share/heldShare.ts`, never a route param), it fills
+  the field with the shared link and reads it at once; a share with no link says "That share has no
+  link in it." A late answer for a screen that's gone, or for a link replaced since, is dropped and its
+  photo never kept, and a second tap on "Add to closet" adds nothing more.
+
+## The share sheet (`src/share/`)
+
+Android only: sharing a link or an image from another app (a browser, a store's app, the gallery) to
+Dressing Room opens the add flow. iOS has no share extension yet ([`native-config.md`](native-config.md#share-sheet)).
+
+- `incomingShare.ts`: `takeIncomingShare()` asks `modules/share-intent` for the pending share once and
+  checks it (a non-blank text cut to 2,000 characters, or an image as a `file://` copy in the cache);
+  `addShareListener` follows the module's `onShare` for a share that reaches the running app. Without
+  the module (iOS, Expo Go, an older APK) there is never a share.
+- `heldShare.ts`: the taken share, held in memory until its screen takes it once (`takeHeldText`,
+  `takeHeldImage`); a newer share replaces it, deleting a replaced image's copy. Never a route param, so
+  a deep link to either screen starts nothing.
+- `ShareIntentSync.tsx`: mounted inside the upload queue while signed in and onboarded. It reads the
+  module once across mounts (a remount mid-read gets the same share), holds it, and pushes `/add-link`
+  for a text or `/add-shared` for an image. A share made while signed out waits, in the module or held,
+  until then.
+- `src/app/add-shared.tsx`: the shared photo's preview with "Add to closet" (queued like a gallery
+  pick, its copy deleted, back to the closet) and Cancel; leaving without adding deletes the copy, and
+  a copy the queue couldn't take (already alerted) stays for another try. Opened with nothing held, it
+  says "There's no shared photo to add." Nothing shared ever uploads without that tap; a shared link
+  is read at once, and adding it waits for "Add to closet" the same way.
 
 ## Ask your stylist (`src/stylist/`)
 

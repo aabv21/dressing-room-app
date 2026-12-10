@@ -7,7 +7,6 @@ import { NAME_MAX, parseAmount, parseProductPage } from '../productPage.ts';
 const PAGE = new URL('https://shop.example/p/brisa');
 
 function fixture(name: string): string {
-  // eslint-disable-next-line security/detect-non-literal-fs-filename -- a fixed fixture directory in the repo, not user input.
   return readFileSync(new URL(`./fixtures/pages/${name}.html`, import.meta.url), 'utf8');
 }
 

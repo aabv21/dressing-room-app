@@ -46,7 +46,7 @@ init`, the OAuth clients and the store records.
 
 ## 2. Hosted project
 
-**Status (2026-12-11): Done through wave 5b-4 (2026-11-22); waves 6a, 6b, 7a, 7b and 7c Pending (after merge).**
+**Status (2026-12-12): Done through wave 5b-4 (2026-11-22); waves 6a, 6b, 7a, 7b, 7c and 8a Pending (after merge).**
 
 - **Done.** Create the project, then `pnpm exec supabase login`,
   `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
@@ -239,6 +239,41 @@ init`, the OAuth clients and the store records.
     outfits fail to load (the list asks for `name` and `occasion`); Profile's "Daily AI uses" says it
     couldn't load and no entry point shows a count; Save fails. Hence the server first.
   - An older app on the new schema and functions works as before; its saved outfits have no name.
+- **Pending (after merge, after wave 7c).** Wave 8a (add a garment from a store link, a cropped
+  screenshot or Android's share sheet): merged and shipped only once 7c is fully out (its `db push`,
+  function deploys and EAS Update). The database goes first, then the function, then the app; and
+  this one needs **a new APK**, not an EAS Update: the share sheet's intent filters and the
+  `modules/share-intent` module are native, so the fingerprint changes.
+  1. `pnpm exec supabase db push` from a checkout of 8a's merge commit; the dry run must list
+     `20261213120000_link_import_quota_kind.sql` (the `link_import` quota kind, alone, since a new enum
+     value can't be used in its own transaction) and `20261213120100_link_import.sql` (its limit, 20 a
+     day, in `quota_limits`, and `grant insert (price, currency, brand, notes)` on `garments`).
+  2. Pre-flight, in the SQL editor; this must answer `20` before the deploy:
+
+     ```sql
+     select daily_limit from quota_limits where kind = 'link_import';
+     ```
+
+     Then `pnpm exec supabase functions deploy import-link` (`verify_jwt = true` from `config.toml`).
+     It needs no secret: only the `SUPABASE_*` values the runtime injects. No other function changes
+     behavior (`extract-attributes` only moved a helper into `_shared/base64.ts`; it can wait for its
+     next deploy). Check: from the new app, "Add from…" → "A store link" with a real product page.
+  3. The new APK (`pnpm dlx eas-cli@27 build -p android --profile preview`, [section 4](#4-eas-project-and-builds)),
+     installed by the family over the previous one. Then sharing a link or an image from a browser,
+     a store's app or the gallery to Dressing Room opens the add flow. iOS has no share extension yet.
+  4. Republish both privacy policies ([section 8](#8-privacy-policy-and-store-forms)): links are
+     fetched by the app's server, the page and the link aren't kept, the photo is stored like any
+     garment photo, and a shared link or image is used only to add that garment.
+
+  Incompatible combinations:
+  - The function before the migrations (step 2 before step 1): every link answers 500 (the
+    `link_import` kind doesn't exist yet, so the quota call errors). Hence the pre-flight check.
+  - The new app on the old schema: a link import answers 500, and a garment added from a link or a
+    screenshot that carries a price, brand or name fails its commit with `42501` (no insert grant on
+    those columns), retries 8 times and shows as failed; "Retry" works once step 1 is done.
+  - An older app (or an EAS Update on the old APK, which can't carry the native part) on the new
+    schema and function works as before: it never calls `import-link`, and without the module a share
+    to the app isn't offered at all.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -311,7 +346,7 @@ init`, the OAuth clients and the store records.
 
 ## 4. EAS project and builds
 
-**Status (2026-12-09): Done through the 2026-11-22 APK; Pending: the wave 6a APK, and Android push
+**Status (2026-12-12): Done through the 2026-11-22 APK; Pending: the wave 6a APK, the wave 8a APK, and Android push
 (Firebase, parked by the owner); Blocked: iOS push (Apple).**
 
 - **Done.** `eas init` wrote `app.json`'s `extra.eas.projectId` and `owner`. NOTE: it also writes
@@ -336,6 +371,9 @@ init`, the OAuth clients and the store records.
   at `09f5716`.
 - **Pending (after merge, wave 6a).** The first APK with `expo-updates` (step 3 of wave 6a in
   [section 2](#2-hosted-project)). Until the family installs it, no EAS update reaches their phones.
+- **Pending (after merge, wave 8a).** A new APK for the share sheet: `app.json`'s `SEND` intent filters
+  and the local `modules/share-intent` module are native, so no EAS Update can deliver them (step 3
+  of wave 8a in [section 2](#2-hosted-project)).
 - **Pending (owner).** Push notifications on Android need FCM V1 credentials. Until they're in place,
   turning a notice on in Profile says "Notifications aren't available on this phone yet" and
   nothing else changes.
@@ -663,6 +701,11 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
   exported) and EAS Update as a processor (wave 6a), and the time zone, diary outfit photos and
   garments' brand, size and notes (wave 7b), dated December 10, 2026. Publish the 7b text only once 7b ships; before that,
   the 6a commit's files.
+- **Pending (after merge, wave 8a).** Republish both files again once 8a ships: "Store links and what
+  you share to the app" (the server fetches the page and its photo, keeps neither the page nor the
+  link, stores the photo like any garment photo; a shared link or image only starts adding a
+  garment), the store-link usage count, and the store as the recipient of that request, dated
+  December 12, 2026.
 - **Pending.** Store privacy forms: App Store Connect's privacy policy URL and App Privacy answers,
   and Play Console's Data safety form and policy URL (declare crash logs: collected, not shared,
   not for tracking).

@@ -105,6 +105,7 @@ A daily `pg_cron` job prunes the caches ([Server-started work](#server-started-w
 | `POST /functions/v1/trip-plan` | `aiClient.ts` `planTripRequest` | User JWT | `{ city, start, end, occasion?, language, date }` | 200 `TripResponse` | 400, 401, 404, 405, 429, 500, 503 |
 | `POST /functions/v1/buy-check` | `src/buyCheck/buyCheckClient.ts` `checkPurchase` | User JWT | `{ image, mediaType, date, language }` | 200 `BuyCheckResponse` | 400, 401, 405, 413, 429, 500, 503 |
 | `POST /functions/v1/stylist` | `src/stylist/stylistClient.ts` `askStylist` | User JWT | `{ messages, date, language }` | 200 `StylistResponse` | 400, 401, 405, 429, 500, 503 |
+| `POST /functions/v1/import-link` | `src/linkImport/linkImportClient.ts` `importLink` | User JWT | `{ url, date }` | 200 `ImportLinkResponse` | 400, 401, 405, 429, 500 |
 | `POST /functions/v1/apple-token` | `src/auth/socialAuth.ts` (fire-and-forget) | User JWT | `{ code }` | 200 `{ outcome }` | 401, 405 |
 | `POST /functions/v1/delete-account` | `src/account/accountClient.ts` `deleteAccount` | User JWT (sent explicitly) | `{}` | 200 `{ outcome: 'deleted' }` | 401, 405, 500 |
 | `POST /functions/v1/export-data` | `accountClient.ts` `exportData` | User JWT | `{}` | 200 `DataExport` | 401, 405, 500 |
@@ -369,6 +370,41 @@ couldn't delete, with or without a session.
 | 200 / 503 | the reply's complete sentences / `{ error: 'analysis_unavailable' }` | `truncated` (with `rounds` on a 200) | The reply stopped at `max_tokens` (4,096): it's cut to its last complete sentence, or 503 when none is left (the quota is spent) |
 | 500 | `{ error: 'internal' }` | `error` | Loading garments or the profile, or the quota RPC, failed (no quota spent on a failed read) |
 
+### `import-link`
+
+"Add from a store link": a product page read without AI, and its photo, for the upload queue.
+
+- Request: `POST { "url": "https://…", "date": "YYYY-MM-DD" }`. `url` is at most 2,048 characters;
+  `date` is the app's local day (the quota's day). The app sends the first link of what was pasted or
+  shared, and checks the link's syntax itself first.
+- Response: `ImportLinkResponse` (`import-link/handler.ts`): `{ kind: 'ok', product, image }` or
+  `{ kind: 'failed', reason, product }`. `product` is `{ sourceUrl, name?, imageUrl?, price?, currency?,
+  brand?, color? }`: `sourceUrl` is the page after redirects; name ≤ 120, brand ≤ 60, color ≤ 40
+  characters, tags, entities and control or bidi characters removed; `price` (> 0, ≤ 99,999,999.99,
+  cents) only with its ISO `currency`. `image` is `{ data: base64, mediaType: 'image/jpeg' |
+  'image/png' | 'image/webp' }`, at most 5 MB. `reason` is `blocked`, `unreachable`, `timeout`,
+  `not_a_page`, `too_large`, `no_product` (no name and no image) or `no_image` (the product without a
+  usable photo); `product` is null when the page wasn't read. Nothing is stored or cached.
+- Both fetches (the page, then `imageUrl`) go through `_shared/guardedFetch.ts`: https on the default
+  port, no credentials, no IP literal or internal name (`localhost`, `.local`, `.internal`, …), every
+  A and AAAA answer public (no private, loopback, link-local, CGNAT, metadata, documentation or
+  multicast address), at most 3 redirects with each hop checked again, one 10 s deadline for DNS, hops
+  and body together, the body streamed and cut past its cap (page 2 MB, image 5 MB), `text/html` for
+  the page and the declared image type matching its first bytes, `User-Agent:
+  DressingRoom-LinkImport/1.0 (+https://aabv21.github.io/dressing-room-privacy/)`, no cookie.
+  Parsing order and limits: `_shared/productPage.ts`; the defenses: [`red-team.md`](red-team.md#link-import-ssrf).
+
+| Status | Body | Logged | When |
+| --- | --- | --- | --- |
+| 405 / 401 | as in `rate-outfit` | `invalid` | Method, token |
+| 400 | `{ error: 'invalid_input' }` | `invalid` | Malformed body, a `url` that isn't text, over 2,048 characters or not a URL, no local day |
+| 200 | `{ kind: 'failed', reason: 'blocked', product: null }` | `link_failed`, `reason`, `step: link` | Not https, another port, credentials, an IP literal or an internal name: refused before any network use, no quota spent |
+| 429 | `{ error: 'over_quota' }` | `over_quota` | 20 links already today (`link_import`); nothing is fetched |
+| 200 | `{ kind: 'failed', reason, product: null }` | `link_failed`, `reason`, `step: page` | The page: a non-public address (`blocked`), DNS, connection, TLS, an error status or a 4th redirect (`unreachable`), the deadline (`timeout`), not `text/html` (`not_a_page`), over 2 MB (`too_large`) |
+| 200 | `{ kind: 'failed', reason: 'no_product' \| 'no_image', product }` | `link_failed`, `reason`, `step: page` / `image` | Nothing to show, or no image URL, or the image failed any check |
+| 200 | `{ kind: 'ok', product, image }` | `imported`, `from: json_ld \| meta \| title` | Read |
+| 500 | `{ error: 'internal' }` | `error` | The quota RPC failed; nothing is fetched |
+
 ### `apple-token`
 
 Sent right after Sign in with Apple with the credential's one-time authorization code; the app
@@ -436,7 +472,7 @@ All through PostgREST with the user's JWT; RLS limits every row to the caller's 
 | Table | App calls | Client grants beyond RLS | Module |
 | --- | --- | --- | --- |
 | `profiles` | select own; update changed columns only (never upsert); `completeOnboarding` sends `'now'` | No insert or delete policy; `created_at` kept and `onboarding_completed_at` stamped by triggers | `src/profile/profileRepository.ts` |
-| `garments` | select all own, newest first; upsert `{ id, user_id }` ignoring duplicates; update attributes, status, `pinned_on`, `suggest`, `price` with `currency`, `brand`, `size`, `notes`, `photo_version`, `reviewed_at`; the closet's bulk actions and Laundry day update `status` or `suggest` with `id=in.(…)`, at most 100 ids a request (`updateGarments`); delete | Insert only `id`, `user_id`; update only the attribute columns, `status`, `photo_version`, `reviewed_at`, `pinned_on`, `suggest`, `price`, `currency`, `brand`, `size`, `notes` (the laundry columns are server-only) | `src/closet/garmentRepository.ts`, `src/closet/upload/queueSteps.ts` |
+| `garments` | select all own, newest first; upsert `{ id, user_id }` ignoring duplicates (with `price`, `currency`, `brand` and `notes` when a store link found them); update attributes, status, `pinned_on`, `suggest`, `price` with `currency`, `brand`, `size`, `notes`, `photo_version`, `reviewed_at`; the closet's bulk actions and Laundry day update `status` or `suggest` with `id=in.(…)`, at most 100 ids a request (`updateGarments`); delete | Insert only `id`, `user_id`, `price`, `currency`, `brand`, `notes`; update only the attribute columns, `status`, `photo_version`, `reviewed_at`, `pinned_on`, `suggest`, `price`, `currency`, `brand`, `size`, `notes` (the laundry columns are server-only) | `src/closet/garmentRepository.ts`, `src/closet/upload/queueSteps.ts` |
 | `wears` | select by `worn_on` range with `outfits(outfit_items(garment_id))`, pages of 1000, at most 20; a garment's history ([below](#garment-wear-history)); update `photo_updated_at` (`'now'` once an outfit photo is uploaded, null once removed); delete own, its photo first | Update only `photo_updated_at`; insert only through `log_wear` in practice | `src/stats/wearsRepository.ts`, `src/closet/garmentWears.ts` |
 | `outfits`, `outfit_items` | select saved outfits with `name`, `occasion` and `outfit_items(garment_id)`, newest first, at most 200; update a saved one's `name` and `occasion` (Rename); delete a saved one (its items cascade); otherwise through the RPCs and inside `wears` selects | Update only `name` and `occasion` of a saved outfit; delete only on `outfits`, and only a saved outfit no wear points at | `src/outfits/savedOutfits.ts` |
 | `planned_outfits` | select own by `planned_on` range (today to today + 13); delete one by id; writes through `plan_outfit` | Select, insert, update, delete own; insert and update only for the caller's own distinct garments on a day in the window | `src/planner/plannedOutfits.ts` |

@@ -12,6 +12,8 @@ export default defineConfig(
       '.expo/**',
       'ios/**',
       'android/**',
+      // A local module's Gradle output (a JVM test run writes an HTML report with scripts); gitignored too.
+      'modules/*/android/build/**',
       'dist/**',
       '.perf-fixtures/**',
       'src/lib/database.types.ts',
@@ -36,6 +38,11 @@ export default defineConfig(
   {
     // Scans the repo's own `src/` files, listed by `readdirSync`.
     files: ['src/ui/__tests__/themeUsage.test.ts'],
+    rules: { 'security/detect-non-literal-fs-filename': 'off' },
+  },
+  {
+    // Reads its own fixture pages from `fixtures/pages/`, by a fixed name.
+    files: ['supabase/functions/_shared/__tests__/productPage.test.ts'],
     rules: { 'security/detect-non-literal-fs-filename': 'off' },
   },
 );

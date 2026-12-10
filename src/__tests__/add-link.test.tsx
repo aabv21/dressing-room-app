@@ -10,15 +10,14 @@ import { importLink, type ImportLinkResponse, type LinkProduct } from '../linkIm
 import { deleteLinkPhoto, saveLinkPhoto } from '../linkImport/linkPhoto';
 import { fetchQuotaStatus } from '../quota/quotaClient';
 import { forgetQuota } from '../quota/quotaStore';
+import { holdShare, takeHeldText } from '../share/heldShare';
 import { quotaStatus } from '../test/quotaFixture';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
 jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
-const mockParams: { current: Record<string, string | undefined> } = { current: {} };
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), push: jest.fn(), navigate: jest.fn() },
   useIsFocused: () => true,
-  useLocalSearchParams: () => mockParams.current,
 }));
 jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: jest.fn() }));
 jest.mock('../lib/supabase', () => ({ supabase: {} }));
@@ -51,7 +50,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   forgetQuota();
   jest.mocked(fetchQuotaStatus).mockReset().mockReturnValue(new Promise(() => undefined));
-  mockParams.current = {};
+  takeHeldText();
   mockedImport.mockResolvedValue({ ok: true, result: FOUND });
   jest.mocked(saveLinkPhoto).mockResolvedValue(PHOTO);
   mockedLibrary.mockResolvedValue({ canceled: false, assets: [{ uri: PICKED, width: 1080, height: 2400 }] });
@@ -249,7 +248,7 @@ test('a photo that cannot be saved on the phone says so', async () => {
 });
 
 test('opened from a share, it reads the link in the shared text at once', async () => {
-  mockParams.current = { text: 'Mira esto! https://shop.example/p/brisa.' };
+  holdShare({ kind: 'text', text: 'Mira esto! https://shop.example/p/brisa.' });
   await render(<AddLinkScreen />);
 
   expect(await screen.findByText('Camisa Brisa')).toBeTruthy();
@@ -258,7 +257,7 @@ test('opened from a share, it reads the link in the shared text at once', async 
 });
 
 test('a shared text fills the field with its link alone', async () => {
-  mockParams.current = { text: 'Mira esto! https://shop.example/p/brisa.' };
+  holdShare({ kind: 'text', text: 'Mira esto! https://shop.example/p/brisa.' });
   mockedImport.mockResolvedValue({ ok: false, error: 'network' });
   await render(<AddLinkScreen />);
 
@@ -267,11 +266,18 @@ test('a shared text fills the field with its link alone', async () => {
 });
 
 test('a share without a link says so, and reads nothing', async () => {
-  mockParams.current = { text: 'hola, mira esta camisa' };
+  holdShare({ kind: 'text', text: 'hola, mira esta camisa' });
   await render(<AddLinkScreen />);
 
   expect(await screen.findByText('That share has no link in it.')).toBeTruthy();
   expect(mockedImport).not.toHaveBeenCalled();
+});
+
+test('a route param can never start a read: only a share the app took itself does', async () => {
+  await render(<AddLinkScreen />);
+
+  expect(mockedImport).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('Product link').props.value).toBe('');
 });
 
 test('the quota line shows once 3 store links are left', async () => {
