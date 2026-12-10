@@ -1137,6 +1137,7 @@ export const es: Record<MessageKey, string> = {
   'quota.kind.trip': 'Planes de viaje',
   'quota.kind.for_you': 'Ideas nuevas de Para ti',
   'quota.kind.extraction': 'Lecturas de fotos',
+  'quota.kind.link_import': 'Enlaces de tiendas',
   'quota.row.one': 'Queda {left} de {limit}',
   'quota.row.other': 'Quedan {left} de {limit}',
   'quota.rowLabel': '{kind}, {text}',

@@ -6,4 +6,6 @@ declare namespace Deno {
   namespace env {
     function get(key: string): string | undefined;
   }
+
+  function resolveDns(query: string, recordType: 'A' | 'AAAA', options?: { signal?: AbortSignal }): Promise<string[]>;
 }
