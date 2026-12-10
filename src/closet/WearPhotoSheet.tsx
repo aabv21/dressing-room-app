@@ -40,17 +40,21 @@ function useFullPhoto(wearId: string | null, photoAt: string | null): string | n
 function Choice({
   label,
   tone = 'plain',
+  disabled = false,
   onPress,
 }: {
   label: string;
   tone?: 'commit' | 'plain' | 'danger' | 'quiet';
+  disabled?: boolean;
   onPress: () => void;
 }): React.JSX.Element {
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onPress}
-      style={[styles.choice, tone === 'commit' ? styles.commit : tone === 'quiet' ? null : styles.outlined]}
+      style={[styles.choice, tone === 'commit' ? styles.commit : tone === 'quiet' ? null : styles.outlined, disabled ? styles.dimmed : null]}
     >
       <Text style={[styles.choiceLabel, tone === 'commit' ? styles.onCommit : tone === 'danger' ? styles.danger : null]}>{label}</Text>
     </Pressable>
@@ -61,6 +65,7 @@ export function WearPhotoSheet({
   wearId,
   photoAt,
   step,
+  saving,
   onStep,
   onPick,
   onRemove,
@@ -70,6 +75,8 @@ export function WearPhotoSheet({
   wearId: string | null;
   photoAt: string | null;
   step: PhotoStep;
+  /** The wear's photo is being saved or removed: it can be looked at, not changed. */
+  saving: boolean;
   onStep: (step: PhotoStep) => void;
   onPick: (source: PhotoSource) => void;
   onRemove: () => void;
@@ -103,8 +110,8 @@ export function WearPhotoSheet({
         </View>
       ) : null}
       {step === 'view' ? (
-        <View style={styles.choices}>
-          <View style={styles.frame}>
+        <View style={styles.view} testID="wear-photo-view">
+          <View style={styles.frame} testID="wear-photo-frame">
             {source === null ? null : (
               <Image
                 testID="wear-photo-full"
@@ -121,6 +128,7 @@ export function WearPhotoSheet({
           </View>
           <Choice
             label={t('diary.photo.replace')}
+            disabled={saving}
             onPress={() => {
               onStep('source');
             }}
@@ -128,6 +136,7 @@ export function WearPhotoSheet({
           <Choice
             label={t('diary.photo.remove')}
             tone="danger"
+            disabled={saving}
             onPress={() => {
               onStep('confirmRemove');
             }}
@@ -140,7 +149,7 @@ export function WearPhotoSheet({
           <Text style={styles.message} accessibilityLiveRegion="polite">
             {t('diary.photo.removeMessage')}
           </Text>
-          <Choice label={t('diary.photo.remove')} tone="danger" onPress={onRemove} />
+          <Choice label={t('diary.photo.remove')} tone="danger" disabled={saving} onPress={onRemove} />
           <Choice
             label={t('diary.photo.cancel')}
             tone="quiet"
@@ -158,12 +167,15 @@ const styles = StyleSheet.create({
   choices: {
     gap: spacing.sm,
   },
-  // A portrait frame that leaves the buttons on screen on a small phone.
+  // The sheet stops at 90% of the screen: on a small phone, or with large text, the photo gives way
+  // and the buttons keep their size, so Close is always in reach.
+  view: {
+    flexShrink: 1,
+    gap: spacing.sm,
+  },
   frame: {
-    width: '100%',
-    aspectRatio: 3 / 4,
-    maxHeight: 420,
-    alignSelf: 'center',
+    height: 420,
+    flexShrink: 1,
     borderRadius: radii.cell,
     overflow: 'hidden',
     backgroundColor: colors.surface,
@@ -184,6 +196,9 @@ const styles = StyleSheet.create({
   outlined: {
     borderWidth: 1,
     borderColor: colors.hairline,
+  },
+  dimmed: {
+    opacity: 0.4,
   },
   choiceLabel: {
     color: colors.ink,

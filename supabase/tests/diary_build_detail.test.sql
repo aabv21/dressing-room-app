@@ -1,31 +1,18 @@
 -- The diary, Build and the garment detail: a past-day wear counts toward the laundry only from the
--- day of the last wash (laundry_day()), never moves a lent garment and keeps the latest last_worn_at;
+-- day of the last wash in the user's time zone (garments.counted_since, stored at the wash), whatever
+-- the zone is later; it never moves a lent garment and keeps the latest last_worn_at;
 -- no wear is dated in the future; a wear's photo column is the one a client may update; brand, size
 -- and notes with their limits and grants; update_saved_outfit() and who may call it.
 begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(51);
+select plan(66);
 
 insert into auth.users (id, instance_id, aud, role, email, encrypted_password, raw_app_meta_data, raw_user_meta_data)
 values
   ('11111111-1111-1111-1111-111111111111', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'diary-a@example.com', crypt('password', gen_salt('bf')), '{}', '{}'),
   ('22222222-2222-2222-2222-222222222222', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'diary-b@example.com', crypt('password', gen_salt('bf')), '{}', '{}');
-
--- laundry_day() ---------------------------------------------------------------------------------------
-
-select is(
-  public.laundry_day('2026-12-09 06:00+00'::timestamptz),
-  '2026-12-08'::date,
-  'laundry_day is the earliest calendar day an instant falls on anywhere (UTC-12): 06:00 UTC is still the 8th'
-);
-
-select is(
-  public.laundry_day('2026-12-09 13:00+00'::timestamptz),
-  '2026-12-09'::date,
-  'from 12:00 UTC on, the instant is that day everywhere it has begun'
-);
 
 -- A's closet: everything counting since November, the t-shirt washed on Dec 5 (15:00 UTC).
 insert into public.garments (id, user_id, category, status, count_from, washed_at)
@@ -176,6 +163,144 @@ select lives_ok(
   ),
   'tomorrow in UTC is still today east of it, so it''s allowed'
 );
+
+-- The wash's day in the user's time zone ---------------------------------------------------------------
+
+reset role;
+
+insert into auth.users (id, instance_id, aud, role, email, encrypted_password, raw_app_meta_data, raw_user_meta_data)
+values ('33333333-3333-3333-3333-333333333333', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'diary-c@example.com', crypt('password', gen_salt('bf')), '{}', '{}');
+
+-- C's t-shirts, each washed on Dec 5 at 09:00 where C was; the last one with no zone stored.
+update public.profiles set timezone = 'America/Bogota' where user_id = '33333333-3333-3333-3333-333333333333';
+insert into public.garments (id, user_id, category, count_from, washed_at)
+values ('cccccccc-0000-0000-0000-000000000001', '33333333-3333-3333-3333-333333333333', 't_shirt', '2026-11-01', timestamp '2026-12-05 09:00' at time zone 'America/Bogota');
+update public.profiles set timezone = 'Europe/Madrid' where user_id = '33333333-3333-3333-3333-333333333333';
+insert into public.garments (id, user_id, category, count_from, washed_at)
+values ('cccccccc-0000-0000-0000-000000000002', '33333333-3333-3333-3333-333333333333', 't_shirt', '2026-11-01', timestamp '2026-12-05 09:00' at time zone 'Europe/Madrid');
+update public.profiles set timezone = 'Asia/Tokyo' where user_id = '33333333-3333-3333-3333-333333333333';
+insert into public.garments (id, user_id, category, count_from, washed_at)
+values ('cccccccc-0000-0000-0000-000000000003', '33333333-3333-3333-3333-333333333333', 't_shirt', '2026-11-01', timestamp '2026-12-05 09:00' at time zone 'Asia/Tokyo');
+update public.profiles set timezone = null where user_id = '33333333-3333-3333-3333-333333333333';
+insert into public.garments (id, user_id, category, count_from, washed_at)
+values ('cccccccc-0000-0000-0000-000000000004', '33333333-3333-3333-3333-333333333333', 't_shirt', '2026-11-01', '2026-12-05 06:00+00');
+
+select is(
+  (select array_agg(counted_since order by id) from public.garments where user_id = '33333333-3333-3333-3333-333333333333'),
+  array['2026-12-05', '2026-12-05', '2026-12-05', '2026-12-04']::date[],
+  'the wash is stored as its day in the user''s zone, and as the UTC-12 day with no zone stored'
+);
+
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', '33333333-3333-3333-3333-333333333333', 'role', 'authenticated')::text, true);
+
+select public.log_wear(
+  'ffffffff-0000-0000-0000-000000000001'::uuid,
+  array['cccccccc-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000003', 'cccccccc-0000-0000-0000-000000000004']::uuid[],
+  '2026-12-04'::date
+);
+
+select is((select wears_since_wash from public.garments where id = 'cccccccc-0000-0000-0000-000000000001'), 0,
+  'Bogotá: washed at 09:00, the day before doesn''t count');
+select is((select wears_since_wash from public.garments where id = 'cccccccc-0000-0000-0000-000000000002'), 0,
+  'Madrid: washed at 09:00, the day before doesn''t count');
+select is((select wears_since_wash from public.garments where id = 'cccccccc-0000-0000-0000-000000000003'), 0,
+  'Tokyo: washed at 09:00, the day before doesn''t count');
+select is((select wears_since_wash from public.garments where id = 'cccccccc-0000-0000-0000-000000000004'), 1,
+  'no zone stored: the UTC-12 day, which may let the day before count but never skips today');
+
+select public.log_wear(
+  'ffffffff-0000-0000-0000-000000000002'::uuid,
+  array['cccccccc-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000003']::uuid[],
+  '2026-12-05'::date
+);
+
+select is(
+  (select array_agg(wears_since_wash order by id) from public.garments where id::text like 'cccccccc-%' and id <> 'cccccccc-0000-0000-0000-000000000004'),
+  array[1, 1, 1],
+  'the day of the wash itself counts in every zone'
+);
+
+-- C travels: the zone changes between logging the two wears and deleting them.
+select lives_ok(
+  $$ update public.profiles set timezone = 'Pacific/Kiritimati' where user_id = '33333333-3333-3333-3333-333333333333' $$,
+  'a user can store their own time zone'
+);
+
+delete from public.wears where id = 'ffffffff-0000-0000-0000-000000000001';
+
+select is(
+  (select array_agg(wears_since_wash order by id) from public.garments where user_id = '33333333-3333-3333-3333-333333333333'),
+  array[1, 1, 1, 0],
+  'after a zone change, deleting a wear still lowers exactly the counts it raised'
+);
+
+update public.profiles set timezone = 'Etc/GMT+12' where user_id = '33333333-3333-3333-3333-333333333333';
+delete from public.wears where id = 'ffffffff-0000-0000-0000-000000000002';
+
+select is(
+  (select array_agg(wears_since_wash order by id) from public.garments where user_id = '33333333-3333-3333-3333-333333333333'),
+  array[0, 0, 0, 0],
+  'and so does deleting the day of the wash, from the other end of the world'
+);
+
+-- A real wash and a new garment take the zone of the moment. Kiritimati (UTC+14) is at least a day
+-- ahead of UTC-12 at any hour, so the two can't agree by luck.
+update public.profiles set timezone = 'Pacific/Kiritimati' where user_id = '33333333-3333-3333-3333-333333333333';
+update public.garments set status = 'laundry' where id = 'cccccccc-0000-0000-0000-000000000001';
+update public.garments set status = 'available' where id = 'cccccccc-0000-0000-0000-000000000001';
+insert into public.garments (id) values ('cccccccc-0000-0000-0000-000000000005');
+
+select is(
+  (select array_agg(counted_since order by id) from public.garments where id in ('cccccccc-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000005')),
+  array[(now() at time zone 'Pacific/Kiritimati')::date, (now() at time zone 'Pacific/Kiritimati')::date],
+  'a wash, and a garment the app adds, start counting on the user''s own day'
+);
+
+select public.log_wear(
+  'ffffffff-0000-0000-0000-000000000003'::uuid,
+  array['cccccccc-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000005']::uuid[],
+  (now() at time zone 'Pacific/Kiritimati')::date
+);
+
+select is(
+  (select array_agg(wears_since_wash order by id) from public.garments where id in ('cccccccc-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000005')),
+  array[1, 1],
+  'today''s wear after a wash today counts'
+);
+
+-- The same day's earlier wear, in the count the wash reset: created_at tells it apart.
+update public.garments set status = 'laundry' where id = 'cccccccc-0000-0000-0000-000000000001';
+update public.garments set status = 'available' where id = 'cccccccc-0000-0000-0000-000000000001';
+select public.log_wear(
+  'ffffffff-0000-0000-0000-000000000004'::uuid,
+  array['cccccccc-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000002']::uuid[],
+  (now() at time zone 'Pacific/Kiritimati')::date
+);
+delete from public.wears where id = 'ffffffff-0000-0000-0000-000000000003';
+
+select is((select wears_since_wash from public.garments where id = 'cccccccc-0000-0000-0000-000000000001'), 1,
+  'deleting a wear logged before a wash on the same day leaves the count');
+
+select throws_ok(
+  $$ update public.profiles set timezone = 'Europe/Atlantis' where user_id = '33333333-3333-3333-3333-333333333333' $$,
+  '23514', null, 'a zone Postgres doesn''t know is refused'
+);
+select throws_ok(
+  $$ update public.profiles set timezone = 'XYZ+5' where user_id = '33333333-3333-3333-3333-333333333333' $$,
+  '23514', null, 'a POSIX rule Postgres would evaluate, but doesn''t list, is refused'
+);
+select throws_ok(
+  $$ update public.garments set counted_since = '2026-01-01' where id = 'cccccccc-0000-0000-0000-000000000001' $$,
+  '42501', null, 'a client cannot move the day a count starts'
+);
+
+with changed as (
+  update public.profiles set timezone = 'Asia/Tokyo' where user_id = '11111111-1111-1111-1111-111111111111' returning 1
+)
+select is((select count(*)::int from changed), 0, 'C cannot change A''s time zone');
+
+select set_config('request.jwt.claims', json_build_object('sub', '11111111-1111-1111-1111-111111111111', 'role', 'authenticated')::text, true);
 
 -- The wear's photo -------------------------------------------------------------------------------------
 
@@ -414,9 +539,17 @@ select is(
 );
 
 select ok(
-  not has_function_privilege('anon', 'public.laundry_day(timestamptz)', 'execute')
-    and not has_function_privilege('authenticated', 'public.laundry_day(timestamptz)', 'execute'),
-  'no client role may call laundry_day'
+  not has_function_privilege('anon', 'public.user_day(uuid, timestamptz)', 'execute')
+    and not has_function_privilege('authenticated', 'public.user_day(uuid, timestamptz)', 'execute')
+    and not has_function_privilege('anon', 'public.counts_since_wash(public.wears, public.garments)', 'execute')
+    and not has_function_privilege('authenticated', 'public.counts_since_wash(public.wears, public.garments)', 'execute'),
+  'no client role may call user_day (it reads any user''s zone) or counts_since_wash'
+);
+
+select ok(
+  not has_column_privilege('authenticated', 'public.garments', 'counted_since', 'UPDATE')
+    and not has_column_privilege('authenticated', 'public.garments', 'counted_since', 'INSERT'),
+  'the stored day has no client write grant'
 );
 
 select policies_are(

@@ -16,15 +16,18 @@ jest.mock('../../lib/supabase', () => ({
   readStoredSession: () => mockReadStoredSession(),
 }));
 
-type FakeProfile = { onboarding_completed_at: string | null; language?: 'en' | 'es' | null } | null;
+type FakeProfile = { onboarding_completed_at: string | null; language?: 'en' | 'es' | null; timezone?: string | null } | null;
+type FakePatch = { language: 'en' | 'es' | null } | { timezone: string };
 const mockGetProfile = jest.fn<Promise<FakeProfile>, [string]>();
-const mockSaveProfile = jest.fn<Promise<{ ok: true }>, [string, { language: 'en' | 'es' | null }]>(() =>
-  Promise.resolve({ ok: true }),
-);
+const mockSaveProfile = jest.fn<Promise<{ ok: true }>, [string, FakePatch]>(() => Promise.resolve({ ok: true }));
 jest.mock('../../profile/profileRepository', () => ({
   getProfile: (userId: string): Promise<FakeProfile> => mockGetProfile(userId),
-  saveProfile: (userId: string, patch: { language: 'en' | 'es' | null }) => mockSaveProfile(userId, patch),
+  saveProfile: (userId: string, patch: FakePatch) => mockSaveProfile(userId, patch),
 }));
+
+// Null outside the time zone tests: the phone names no zone, so nothing is stored.
+let mockTimeZone: string | null = null;
+jest.mock('../../lib/deviceTimeZone', () => ({ deviceTimeZone: () => mockTimeZone }));
 
 // The latest callback AuthProvider passed to `useOnResume`; a test calls it as a foreground or reconnect.
 let mockOnResume: () => void = () => undefined;
@@ -59,6 +62,8 @@ beforeEach(() => {
   authStateCallback = undefined;
   mockGetProfile.mockResolvedValue(null);
   mockReadStoredSession.mockReturnValue(null);
+  mockTimeZone = null;
+  mockSaveProfile.mockResolvedValue({ ok: true });
   kvRemove('locale-preference');
   kvRemove('onboarding-complete');
   kvRemove('language-save-pending');
@@ -232,6 +237,62 @@ describe('offline launch', () => {
     });
     expect(result.current.onboardingComplete).toBe(false);
     expect(kvGet('onboarding-complete')).toBeNull();
+  });
+});
+
+describe('the time zone, stored at sign-in and launch', () => {
+  async function launch(event = 'INITIAL_SESSION'): Promise<void> {
+    const { result } = await renderHook(() => useAuth(), { wrapper });
+    await act(() => {
+      authStateCallback?.(event, { user: { id: 'user-1' } });
+    });
+    await waitFor(() => {
+      expect(result.current.status).toBe('signedIn');
+    });
+  }
+
+  test.each([
+    ['none is stored', null],
+    ['the phone moved', 'America/Bogota'],
+  ])("saves the phone's zone when %s", async (_, timezone) => {
+    mockTimeZone = 'Europe/Madrid';
+    mockGetProfile.mockResolvedValue({ onboarding_completed_at: null, timezone });
+
+    await launch();
+
+    expect(mockSaveProfile.mock.calls).toEqual([['user-1', { timezone: 'Europe/Madrid' }]]);
+  });
+
+  test.each([
+    ['the stored zone is the same', 'Europe/Madrid'],
+    ['the phone names none', null],
+  ])('saves nothing when %s', async (_, zone) => {
+    mockTimeZone = zone;
+    mockGetProfile.mockResolvedValue({ onboarding_completed_at: null, timezone: 'Europe/Madrid' });
+
+    await launch('SIGNED_IN');
+
+    expect(mockSaveProfile).not.toHaveBeenCalled();
+  });
+
+  test('a save that fails is silent, waits for the next launch and is retried then', async () => {
+    mockTimeZone = 'Europe/Madrid';
+    mockGetProfile.mockResolvedValue({ onboarding_completed_at: null, timezone: null });
+    mockSaveProfile.mockResolvedValue({ ok: false, error: 'profile.error.network' } as never);
+    const { result, unmount } = await renderHook(() => useAuth(), { wrapper });
+    await act(() => {
+      authStateCallback?.('INITIAL_SESSION', { user: { id: 'user-1' } });
+    });
+    await act(async () => {
+      await result.current.refreshProfile();
+    });
+    expect(mockSaveProfile).toHaveBeenCalledTimes(1);
+    expect(result.current.profileStatus).toBe('ready');
+
+    await unmount();
+    await launch();
+
+    expect(mockSaveProfile).toHaveBeenCalledTimes(2);
   });
 });
 

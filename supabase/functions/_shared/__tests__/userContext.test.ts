@@ -15,6 +15,7 @@ import {
   loadProfile,
   mapLimit,
   POSTGREST_TIMEOUT_MS,
+  PROFILE_COLUMNS,
   type ProfileRow,
   runClaude,
   runJev,
@@ -739,4 +740,8 @@ test("the AI's garment read never asks for the user's own words: brand, size or 
   expect(GARMENT_COLUMNS.split(',')).not.toEqual(expect.arrayContaining(['brand']));
   expect(GARMENT_COLUMNS.split(',')).not.toEqual(expect.arrayContaining(['size']));
   expect(GARMENT_COLUMNS.split(',')).not.toEqual(expect.arrayContaining(['notes']));
+});
+
+test("the AI's profile read never asks for the time zone", () => {
+  expect(PROFILE_COLUMNS.split(',')).not.toContain('timezone');
 });

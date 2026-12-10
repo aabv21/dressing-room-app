@@ -24,6 +24,9 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   app pide acceso a la ubicación solo mientras la usas, y guarda el nombre de la ciudad y sus
   coordenadas redondeadas a dos decimales (alrededor de 1 km), nunca tu posición exacta. El propio
   sistema de tu teléfono convierte la ubicación en el nombre de la ciudad.
+- **Tu zona horaria.** El nombre de la zona que tiene tu teléfono, como "America/Bogota", que se actualiza
+  cuando cambia. La app la usa solo para saber qué día es para ti cuando lavas una prenda, y así llevar bien
+  la cuenta de la lavandería en cualquier país. No sale de tu ubicación ni se envía a los servicios de IA.
 - **Fotos de tu ropa.** Antes de que una foto salga de tu teléfono, la app le quita el fondo en el
   propio dispositivo (cuando el teléfono lo permite) y la reduce a un máximo de 784 píxeles, más una
   miniatura de 256 píxeles. Solo se suben esas dos versiones. La app no guarda nada en tu galería ni
@@ -161,8 +164,8 @@ Cada proveedor de arriba aplica sus propias reglas de conservación a lo que rec
 
 ## Tus opciones: exportar y eliminar
 
-- **Exportar.** Perfil → Privacidad → "Exportar mis datos" te da un archivo con tu perfil, tus
-  prendas (con los precios, marcas, tallas y notas que hayas escrito), tus outfits, tus usos, tus outfits planeados, tus viajes guardados, las combinaciones que marcaste con "No es para mí"
+- **Exportar.** Perfil → Privacidad → "Exportar mis datos" te da un archivo con tu perfil (incluida tu zona
+  horaria), tus prendas (con los precios, marcas, tallas y notas que hayas escrito), tus outfits, tus usos, tus outfits planeados, tus viajes guardados, las combinaciones que marcaste con "No es para mí"
   y tus preferencias de avisos (sin el token push), más enlaces a las fotos de tus prendas y outfits que
   funcionan durante 7 días. Los reportes de errores no van en el archivo: se guardan solo para corregir errores y se
   borran a los 30 días, aunque un mensaje puede citar algo que escribiste y la dirección de la

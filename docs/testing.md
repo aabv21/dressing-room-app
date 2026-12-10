@@ -283,7 +283,9 @@ Accounts, onboarding and the profile:
 - `src/profile/__tests__/AboutSection.test.tsx` — Profile's About: the version alone, "built-in" on
   the build's own bundle, the channel and a short update id once an update runs, an unknown version, the policy per language, the contact
   `mailto:`, and 44 pt link rows whose text isn't clamped.
-- `src/auth/__tests__/AuthProvider.test.tsx` — the session, an offline launch, the language sync,
+- `src/auth/__tests__/AuthProvider.test.tsx` — the session, an offline launch, the language sync, the time
+  zone stored only when it changed (a failed save silent, retried at the next launch; `src/lib/__tests__/deviceTimeZone.test.ts`
+  reads it),
   and the shared profile: read at sign-in (no row as `{}`), an error until a retry succeeds (loading
   while it runs), a failed refresh keeping the last good profile, a foreground or reconnect after an
   offline launch reading it again, `replaceProfileLocal` merging a saved patch, and another account
@@ -362,11 +364,12 @@ Outfits, Stats and Diary:
   "Planning for" line, "Plan this outfit" sending the ids to `/plan` (and leaving plan mode), Cancel,
   and a day outside the window ignored. "Edit in Build" (`?ids=`): the rows prefilled, what was left
   out counted (in the laundry, gone, malformed), the occasion and the saved outfit handed to the
-  rating, Cancel, a new link starting over, switching to and from a past day, and a link opened before
+  rating, Cancel, a new link starting over, switching to and from a past day (its picks never carried into planning), and a link opened before
   the closet loads. A past day (`?logFor=`): the 30-day strip, every piece
   still in the closet (lent and in the laundry too, not donated), the wear logged on the chosen day with
   its occasion, then the Diary opened on it, queued offline, a refused one keeping the picks and the
-  wear id, Cancel, and today or an older day ignored. `src/outfits/__tests__/buildParams.test.ts` covers
+  wear id, Cancel, today or an older day ignored, and while it's being sent: leaving Build, Cancel waiting, and
+  another link taking over. `src/outfits/__tests__/buildParams.test.ts` covers
   the links themselves: the past days, the ids, occasion and saved id, the prefill and `buildLink`.
 - `src/__tests__/plan.test.tsx` — the planner: 14 days from today with planned days marked, a Saved
   outfit or one of Today's stored suggestions planned for the chosen day (stored and shown as the
@@ -476,10 +479,11 @@ Outfits, Stats and Diary:
 - `src/__tests__/closet-diary.test.tsx` — the month calendar (worn days, month navigation, day
   numbers that stay inside their cells at a large text size, where the thumbnail shrinks), a day's
   wears, deleting a wear (today's too; a photo named in the question), and the empty and Spanish
-  months. "Add a past day" opening Build on the picked day or yesterday, and a link to a day. The
+  months. "Add a past day" opening Build on the picked day or yesterday, and a link to a day, used once. The
   outfit photo: the thumbnail and the larger view, one from the gallery prepared and attached with its
   files deleted, the camera's permission refused, a failed save, nothing uploaded while an account
-  deletion is unconfirmed, Remove after its question, and none for a wear not synced yet.
+  deletion is unconfirmed, Delete, Replace and Remove waiting for a photo being saved (and Add for a wear being
+  deleted), the old thumbnail never shown as the new photo, a failed signature tried again on focus, Remove after its question, and none for a wear not synced yet.
 - `src/__tests__/closet-saved.test.tsx` — the Saved segment: saved outfits newest first with the
   date, the score when known and the pieces; "Edit in Build" naming the saved outfit; Rate, "I'll wear it" with Undo (only the pieces still
   there and available; disabled with a reason when they no longer make an outfit; "Logged ✓" kept
@@ -491,7 +495,8 @@ Outfits, Stats and Diary:
   color shares, slot balance and cost per wear per currency) and
   `wearsRepository.test.ts` (the wears query with each photo's time, its paging in ranges of 1000 until a short page,
   at most 20 pages, a failed later page throwing, Diary's delete (the photo pair first, stopping when
-  it fails), and attaching (both sizes, then the server's time) and removing a wear's photo) and
+  it fails), and attaching (both sizes, then the server's time; after a failure, the files kept only
+  where the entry points at them) and removing a wear's photo) and
   `storedWears.test.ts` (the stored year round-trips, with and without photos, a malformed value reads as null, `wearsInRange` refuses a range before
   the stored one, and a fetched month merges into the stored range) and `useWears.test.tsx` (a
   range with its queued wears, replaced or merged into the stored record, the stored fallback
@@ -852,7 +857,8 @@ Supabase stack:
   naming another user's garment reports it failed and leaves it alone, and a client can't write the
   count.
 - `diary.int.test.ts` — the diary, Build and the garment detail through supabase-js: a past day
-  before the last wash adds a wear but no laundry count, a wear dated two days ahead is `invalid`; an
+  before the last wash adds a wear but no laundry count, a wash stored as its day in the user's zone and an
+  unknown zone `invalid`, a photo for an entry deleted meanwhile leaving nothing in storage, a wear dated two days ahead is `invalid`; an
   outfit photo stored under the user's folder, unreadable and unchangeable by a second user, gone with
   its wear, and removed alone; the garment history's month count and ten distinct days, nothing for
   the other user; "Save changes" keeping the saved outfit's id and refused to the other user; brand,
@@ -988,7 +994,11 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   no client write of the laundry columns; own
   thresholds only, 1–30; moves off with `laundry_auto` false and back on at the next wear; no client
   execute of `garment_slot()`, `wears_before_wash()` or `track_laundry()`.
-- `diary_build_detail.test.sql` — `laundry_day()`; a past day before the last wash (or before the
+- `diary_build_detail.test.sql` — the wash's day in the user's zone: washed at 09:00 in Bogotá, Madrid and
+  Tokyo, the day before doesn't count and the day itself does; the UTC−12 day with no zone stored; a zone
+  changed between logging and deleting leaving no drift; a wash and a new garment taking the zone of the
+  moment; a wear before a wash on the same day; an unknown zone or a POSIX rule refused; no client write of
+  the stored day nor of another user's zone; a past day before the last wash (or before the
   count began) adding a wear but nothing toward the laundry, one on the wash's day or after it
   counting and moving, its deletion leaving the count, a backdated wear keeping a later
   `last_worn_at`, a lent garment never moving, today's wear after a wash always counting; no wear two

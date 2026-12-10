@@ -13,7 +13,7 @@ import { plansKey, readStoredPlans } from '../planner/planCache';
 import { garment } from '../test/garmentFixture';
 
 jest.mock('expo-router', () => ({
-  router: { push: jest.fn(), navigate: jest.fn(), back: jest.fn(), setParams: jest.fn() },
+  router: { push: jest.fn(), navigate: jest.fn(), dismissTo: jest.fn(), back: jest.fn(), setParams: jest.fn() },
   useIsFocused: jest.fn(() => true),
   useLocalSearchParams: jest.fn(() => ({})),
 }));
@@ -71,6 +71,7 @@ beforeEach(() => {
   mockedSaved.mockReset().mockResolvedValue([SAVED]);
   jest.mocked(router.push).mockClear();
   jest.mocked(router.navigate).mockClear();
+  jest.mocked(router.dismissTo).mockClear();
   jest.mocked(router.setParams).mockClear();
 });
 
@@ -111,10 +112,20 @@ test('"Edit in Build" opens a planned day\'s outfit in Build with its occasion',
   await fireEvent.press(await screen.findByRole('radio', { name: 'Mon, Nov 23, planned' }));
   await fireEvent.press(within(await screen.findByTestId('day-plan')).getByRole('button', { name: 'Edit in Build' }));
 
-  expect(router.navigate).toHaveBeenCalledWith({
+  expect(router.dismissTo).toHaveBeenCalledWith({
     pathname: '/build',
     params: { ids: [BLOUSE, SKIRT, SNEAKERS].join(','), occasion: 'office', link: expect.any(String) as unknown },
   });
+});
+
+test("a planned day's two buttons wrap, and their hit areas never overlap: Remove asks nothing", async () => {
+  mockedList.mockResolvedValue([MONDAY_PLAN]);
+  await render(<PlanScreen />);
+  await fireEvent.press(await screen.findByRole('radio', { name: 'Mon, Nov 23, planned' }));
+
+  const slop = within(screen.getByTestId('day-plan')).getByRole('button', { name: 'Edit in Build' }).props.hitSlop as number;
+  expect(slop).toBe(6);
+  expect(screen.getByTestId('day-plan-actions')).toHaveStyle({ flexWrap: 'wrap', gap: 2 * slop });
 });
 
 test('one of Today’s suggestions can be planned', async () => {
@@ -145,7 +156,7 @@ test('"Build one" opens Build to plan for the chosen day', async () => {
   await fireEvent.press(day('Wed, Nov 25'));
   await fireEvent.press(screen.getByRole('button', { name: 'Build one' }));
 
-  expect(router.navigate).toHaveBeenCalledWith({ pathname: '/build', params: { planFor: '2026-11-25' } });
+  expect(router.dismissTo).toHaveBeenCalledWith({ pathname: '/build', params: { planFor: '2026-11-25' } });
 });
 
 test('an outfit sent back from Build is chosen for its day, ready to plan', async () => {

@@ -24,6 +24,10 @@ where it is kept, who processes it and how you can export or delete it. Question
   for location access only while you use it, and keeps the city's name and its coordinates rounded
   to two decimals (about 1 km), never your exact position. Your phone's own system turns the
   location into a city name.
+- **Your time zone.** The name of the zone your phone is set to, such as "America/Bogota", updated when it
+  changes. The app uses it only to know which day it is for you when you wash a garment, so the laundry
+  count comes out right in any country. It isn't read from your location, and it isn't sent to the AI
+  services.
 - **Photos of your clothes.** Before a photo leaves your phone, the app removes its background on
   the device (when the phone supports it) and shrinks it to at most 784 pixels, plus a 256-pixel
   thumbnail. Only those two versions are uploaded. The app never saves to or reads from your photo
@@ -149,7 +153,7 @@ Each processor above applies its own retention rules to what it receives from th
 
 ## Your choices: export and deletion
 
-- **Export.** Profile → Privacy → "Export my data" gives you a file with your profile, garments
+- **Export.** Profile → Privacy → "Export my data" gives you a file with your profile (your time zone included), garments
   (with any prices, brands, sizes and notes you entered), outfits, wears, planned outfits, saved trips, the combinations you marked "Not for me"
   and your notification choices (not the push token itself), plus links to your garment and outfit
   photos that work for 7 days. Crash reports aren't in it: they're kept only to fix errors and go after 30 days,

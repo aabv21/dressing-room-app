@@ -612,13 +612,17 @@ function RealCloset(): React.JSX.Element {
     if (opened !== undefined) router.setParams({ segment: undefined });
   }, [opened]);
   const openedDay = typeof day === 'string' && DAY_PARAM.test(day) ? day : null;
-  const [dayLink, setDayLink] = useState<{ day: string; seq: number } | null>(null);
+  // Kept until the Diary has opened on it.
+  const [dayLink, setDayLink] = useState<string | null>(null);
+  const dropDayLink = useCallback(() => {
+    setDayLink(null);
+  }, []);
   const [appliedDay, setAppliedDay] = useState<string | null>(null);
   if (openedDay !== appliedDay) {
     setAppliedDay(openedDay);
     if (openedDay !== null) {
       setSegment('diary');
-      setDayLink((current) => ({ day: openedDay, seq: (current?.seq ?? 0) + 1 }));
+      setDayLink(openedDay);
     }
   }
   useEffect(() => {
@@ -684,7 +688,7 @@ function RealCloset(): React.JSX.Element {
       <View style={styles.segmentBody}>
         {tabs}
         {segment === 'stats' ? <StatsSegment onColorSelect={onColorSelect} /> : null}
-        {segment === 'diary' ? <DiarySegment openDay={dayLink} /> : null}
+        {segment === 'diary' ? <DiarySegment openDay={dayLink} onDayOpened={dropDayLink} /> : null}
         {segment === 'saved' ? <SavedSegment /> : null}
       </View>
     </Screen>

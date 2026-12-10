@@ -31,6 +31,7 @@ every client write is an update — see [Writing a profile](#writing-a-profile-u
 | `city_lat`                 | `double precision`    | nullable; CHECK -90–90; must be null iff `city_lon` is null      |
 | `city_lon`                 | `double precision`    | nullable; CHECK -180–180; must be null iff `city_lat` is null    |
 | `language`                 | `app_language`        | nullable; null means "follow the device"                        |
+| `timezone`                 | `text`                | nullable; the phone's IANA zone, stored by the app when it changes; the trigger `profiles_check_timezone` refuses (`23514`) a name `pg_timezone_names` doesn't list ([Laundry](#laundry)) |
 | `onboarding_completed_at`  | `timestamptz`         | nullable; CHECK requires `clothing_type` to be set when non-null |
 | `laundry_auto`             | `boolean`             | `not null default true`; whether a wear moves a garment to the laundry ([Laundry](#laundry)) |
 | `wash_after_top`, `wash_after_bottom`, `wash_after_one_piece`, `wash_after_outerwear`, `wash_after_shoes`, `wash_after_bag`, `wash_after_headwear`, `wash_after_accessory` | `smallint` | wears before a garment of that slot goes to the laundry; defaults 2, 4, 2, 8 and null (never) for the other four; CHECK 1–30 or null |
@@ -82,6 +83,7 @@ desc)` backs the closet grid's per-user, newest-first query.
 | `washed_at`                   | `timestamptz`              | nullable; server-only; when it last left the laundry for available    |
 | `laundry_wear_id`             | `uuid`                     | nullable; server-only; the wear that moved it to the laundry, while it's still there (no foreign key) |
 | `count_from`                  | `timestamptz`              | `not null default now()`; server-only; when `wears_since_wash` began counting (the migration's time for older rows) |
+| `counted_since`               | `date`                     | `not null`; server-only; the user's calendar day `wears_since_wash` counts from: the last wash's, else the one counting began on |
 | `suggest`                     | `boolean`                  | `not null default true`; client-writable; false keeps the piece out of suggested outfits |
 | `price`                       | `numeric(10,2)`            | nullable; CHECK `>= 0`; client-writable; what the user paid, for cost per wear |
 | `currency`                    | `text`                     | nullable; CHECK `~ '^[A-Z]{3}$'` (an ISO 4217 code); client-writable; set exactly when `price` is (CHECK `(price is null) = (currency is null)`) |
@@ -136,7 +138,7 @@ so its policies check the referenced outfit/garment instead. `public.wears (id u
 default gen_random_uuid(), user_id uuid not null default auth.uid() references auth.users on delete
 cascade, outfit_id uuid not null references public.outfits on delete cascade, worn_on date not
 null, occasion public.occasion, score smallint check (score between 0 and 100), created_at
-timestamptz not null default now(), photo_updated_at timestamptz)` is one row per logged wear of an
+timestamptz not null default clock_timestamp(), photo_updated_at timestamptz)` is one row per logged wear of an
 outfit. `photo_updated_at` is set while the wear has an outfit photo (see [the bucket](#storagebuckets--storageobjects-garments-bucket)),
 and `wears_worn_on_not_future` (`worn_on <= (created_at at time zone 'utc')::date + 1`) keeps every
 wear at most a day after the UTC date it was logged on, which is still today east of UTC; how far
@@ -414,7 +416,7 @@ privileges), the client gets back only:
 - `grant update (category, colors, pattern, material, formality, seasons, warmth, fit, occasions,
   status, photo_version, reviewed_at)` — the client can edit a garment's attributes and status, but
   **can never write** `user_id`, `extraction_status`, `uncertain_fields`, `wear_count`,
-  `last_worn_at`, `wears_since_wash`, `washed_at`, `laundry_wear_id`, `count_from`, `created_at` or
+  `last_worn_at`, `wears_since_wash`, `washed_at`, `laundry_wear_id`, `count_from`, `counted_since`, `created_at` or
   `updated_at`. Attempting to `set extraction_status = …` (or any
   other ungranted column) in the same `update` statement as a granted column raises `42501` for the
   whole statement, even if the row would otherwise be the caller's own — a column-privilege
@@ -902,25 +904,39 @@ laundry on its own when the count reaches its slot's threshold.
   or null when `laundry_auto` is off, the slot is "never" or the category is null. No client execute.
 - **A wear** (`maintain_wear_counts()` on insert, so inside `log_wear`'s transaction, and the same
   for a wear queued offline and sent later) adds 1 to `wears_since_wash` of every garment in the
-  outfit, except one whose last wash (or `count_from`) came after the wear's day: a past day logged in
-  the Diary after a wash never sends a piece to the laundry. A garment that is `available` and reaches
+  outfit that `counts_since_wash()` puts it in. A garment that is `available` and reaches
   `wears_before_wash` goes to `laundry`, and `laundry_wear_id` records the wear; a lent garment, or
   one already in the laundry, only counts.
-- **"After the wear's day"** is decided by `public.laundry_day(timestamptz) returns date`
-  (`immutable`, no client execute): the instant's day at UTC−12, the earliest calendar day it falls on
-  anywhere. The wear counts when `worn_on >= laundry_day(greatest(count_from, washed_at))`. No time
-  zone is stored, so this errs one way only: today's wear after a wash always counts, in every zone,
-  and a past day is skipped whenever the wash came after 12 h plus the UTC offset of local time (07:00
-  in Bogotá); a wash before dawn can still let the day before count.
-- **Deleting a wear** (Today's Undo, Diary's Delete) lowers `wears_since_wash` by 1 (floor 0) only
-  when the wear was created at or after the later of `count_from` and `washed_at` and was counted
-  when it was logged (the same `laundry_day` test): a wear from before the migration, the garment or
-  the last wash was never in the count. A garment whose
+- **Which wears are in the count** (`20261211120000_diary_build_detail.sql`):
+  `public.counts_since_wash(wears, garments) returns boolean` (`immutable`, no client execute) asks two
+  things. The wear's day is `counted_since` or later, so a past day logged after a wash doesn't count;
+  and the wear was logged (`created_at`) at or after the later of `count_from` and `washed_at`, which
+  tells apart a wear and a wash on the same day.
+- **The day is the user's own.** `counted_since` is `public.user_day(user_id, timestamptz)` (`stable`, no
+  client execute) at the moment of the wash, or of the garment's insert (trigger
+  `garments_start_wash_count`): that instant's calendar day in `profiles.timezone`. Washed at 09:00 in
+  Bogotá, Madrid or Tokyo, yesterday doesn't count and today does. The app stores the phone's zone at
+  sign-in or launch when it changed (`syncTimeZone` in `src/auth/AuthProvider.tsx`).
+- **It's stored, not derived,** so the zone may change between logging a wear and deleting it (a trip)
+  and both compare with the same day. One column holds both the wash's day and the day counting began,
+  because only the later one is ever compared and a wash always comes after.
+- **Limits.** With no zone stored (a phone not yet updated, or one that names none) the day is the one at
+  UTC−12, the earliest anywhere: today's wear is never skipped, but the day before a morning wash may
+  still count. And a wear logged right after flying west across midnight from where the piece was washed
+  can be dated before the wash, so it adds nothing. Either way it's one wear early or late.
+- **Overlapping requests.** The trigger's update reads the garment itself, so a wear that waits on a wash
+  holding the row is tested again on what the wash left. `washed_at` and `wears.created_at` use
+  `clock_timestamp()`, not `now()` (a transaction's start): the wash is stamped once it holds the row,
+  so it's later than every wear already counted.
+- **Deleting a wear** (Today's Undo, Diary's Delete) lowers `wears_since_wash` by 1 (floor 0) when
+  `counts_since_wash()` still says it's in the count: never for one from before the migration, the
+  garment or the last wash, nor for a past day that didn't count. A garment whose
   `laundry_wear_id` is that wear and is still in the laundry goes back to `available`, and its
   `laundry_wear_id` is cleared, so no wash is recorded.
 - **Washing** is any client update from `laundry` to `available` (the garment detail, a bulk update,
   Laundry day, the first-move note's Undo): `public.track_laundry()` (`before update` trigger
-  `garments_track_laundry`, execute revoked) sets the count to 0 and `washed_at` to `now()`. Because
+  `garments_track_laundry`, execute revoked) sets the count to 0, `washed_at` to
+  `clock_timestamp()` and `counted_since` to that moment's day for the user. Because
   a client can't write `laundry_wear_id`, an update that clears it is the wear trigger taking its own
   move back, which the reset skips, whether or not the count could drop. `lent → available` keeps the
   count; leaving the laundry for any status clears `laundry_wear_id`.
@@ -1055,7 +1071,7 @@ inside them, never in `src/`.
   What the app does around the call (the marker, the paused queue, `reauth`, the local cleanup and
   the later checks) is in [`app.md`](app.md#account-deletion-on-the-device).
 - **`export-data`** — reads `profiles` and `garments` (every column, so `price`, `currency`, `brand`,
-  `size`, `notes`, the wash thresholds and the laundry columns too), `outfits` (with
+  `size`, `notes`, the time zone, the wash thresholds and the laundry columns too), `outfits` (with
   `items:outfit_items(garment_id)`),
   `wears`, `dismissed_outfits`, `planned_outfits`, `saved_trips` and `push_tokens` (every column but
   the token and its secret's hash) with the caller's own token, so RLS applies, in pages (at most 1000 rows each, the

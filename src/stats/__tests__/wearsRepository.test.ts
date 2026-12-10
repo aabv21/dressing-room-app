@@ -314,6 +314,56 @@ describe('attachWearPhoto', () => {
   });
 });
 
+describe('a failed attach leaves files only where the entry points at them', () => {
+  const files = { fullUri: 'file:///uploads/full.webp', thumbUri: 'file:///uploads/thumb.webp' };
+  type Answer = { data: unknown; error: unknown; status?: number };
+  const stored = (photoAt: string | null): Answer => ({ data: [{ photo_updated_at: photoAt }], error: null });
+  const gone: Answer = { data: [], error: null };
+  const lost: Answer = { data: null, error: { code: '', message: 'offline' }, status: 0 };
+
+  /** `update` answers the stamp; `entry` is what reading the wear again finds; `thumb` fails its upload. */
+  function client({ update = gone, entry, thumb = false }: { update?: Answer; entry: Answer; thumb?: boolean }) {
+    const remove = jest.fn<Promise<{ data: unknown; error: null }>, [string[]]>(() => Promise.resolve({ data: [], error: null }));
+    const upload = jest.fn((path: string) =>
+      Promise.resolve(thumb && path.endsWith('thumb.webp') ? { data: null, error: { message: 'boom', status: 500 } } : { data: { path }, error: null }),
+    );
+    const answering = (answer: Answer) => {
+      const builder: Record<string, unknown> = {};
+      for (const method of ['eq', 'select']) Object.assign(builder, { [method]: () => builder });
+      return Object.assign(builder, {
+        then: (resolve: (value: unknown) => unknown) => Promise.resolve({ status: 200, ...answer }).then(resolve),
+      });
+    };
+    const from = () => ({ update: () => answering(update), select: () => answering(entry) });
+    return { remove, client: { from, storage: { from: () => ({ remove, upload }) } } as unknown as Client };
+  }
+
+  test('the entry was deleted on another phone: both files go', async () => {
+    const fake = client({ entry: gone });
+
+    expect(await attachWearPhoto('user-1', 'w-1', files, fake.client)).toEqual({ ok: false, error: 'unknown' });
+    expect(fake.remove.mock.calls).toEqual([[PHOTOS]]);
+  });
+
+  test('a first photo whose thumbnail fails: the full image goes too', async () => {
+    const fake = client({ thumb: true, entry: stored(null) });
+
+    expect((await attachWearPhoto('user-1', 'w-1', files, fake.client)).ok).toBe(false);
+    expect(fake.remove.mock.calls).toEqual([[PHOTOS]]);
+  });
+
+  test.each([
+    ['a replace whose thumbnail fails', { thumb: true, entry: stored('2026-11-09T20:00:00+00:00') }],
+    ['a stamp that landed though its answer was lost', { update: lost, entry: stored('2026-11-09T20:00:00+00:00') }],
+    ['offline, when nobody can say', { update: lost, entry: lost }],
+  ])('%s: nothing is removed', async (_, answers) => {
+    const fake = client(answers);
+
+    expect((await attachWearPhoto('user-1', 'w-1', files, fake.client)).ok).toBe(false);
+    expect(fake.remove).not.toHaveBeenCalled();
+  });
+});
+
 describe('removeWearPhoto', () => {
   test('removes the pair first, then clears the wear\'s photo', async () => {
     const { client, builder, remove } = fakeClient({ data: [{ id: 'w-1' }], error: null });

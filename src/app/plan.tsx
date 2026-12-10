@@ -191,11 +191,12 @@ export default function PlanScreen(): React.JSX.Element {
             {t('plan.planned', { day: dayLabel })}
           </Text>
           <OutfitStack garments={piecesOf(dayPlan.garmentIds)} thumbUrls={thumbUrls} compact />
-          <View style={styles.cardFooter}>
+          <View style={styles.cardFooter} testID="day-plan-actions">
             <MiniButton
               label={t('outfit.editInBuild')}
               onPress={() => {
-                router.navigate(buildLink({ garmentIds: dayPlan.garmentIds, occasion: dayPlan.occasion }));
+                // Back down to the tabs under this screen; `navigate` would stack another tab navigator.
+                router.dismissTo(buildLink({ garmentIds: dayPlan.garmentIds, occasion: dayPlan.occasion }));
               }}
             />
             <MiniButton
@@ -218,7 +219,7 @@ export default function PlanScreen(): React.JSX.Element {
         <Pressable
           accessibilityRole="button"
           onPress={() => {
-            router.navigate({ pathname: '/build', params: { planFor: selected } });
+            router.dismissTo({ pathname: '/build', params: { planFor: selected } });
           }}
           android_ripple={androidRipple}
           style={styles.build}
@@ -300,9 +301,12 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.bodySmall,
     fontWeight: '700',
   },
+  // The gap keeps the buttons' hit areas apart: Remove asks nothing.
   cardFooter: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'flex-end',
+    gap: 2 * MINI_SLOP,
   },
   sectionHeader: {
     flexDirection: 'row',

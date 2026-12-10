@@ -103,6 +103,16 @@ export function deleteWear(userId: string, id: string, client: Client = supabase
 
 export type AttachResult = { ok: true; photoAt: string } | { ok: false; error: RequestError };
 
+/**
+ * After a failed attach: both files go unless the entry points at a photo (a replace, or a stamp whose
+ * answer was lost), so none outlives an entry deleted on another phone. When the entry can't be read, they stay.
+ * NOTE: offline right after uploading to an entry deleted elsewhere, its files wait for the account's deletion; upgrade: a server sweep of wears/ folders with no row, if one is ever found.
+ */
+async function removeUnattached(userId: string, wearId: string, client: Client): Promise<void> {
+  const { data, error } = await client.from('wears').select('photo_updated_at').eq('id', wearId);
+  if (error === null && (data[0]?.photo_updated_at ?? null) === null) await removePhotos(userId, wearId, client);
+}
+
 /** Split from `attachWearPhoto` so the integration tests drive the same writes without expo-file-system. */
 export async function attachWearPhotoBytes(
   userId: string,
@@ -131,7 +141,11 @@ export async function attachWearPhotoBytes(
     },
     () => stored.at !== null,
   );
-  if (!result.ok) return result;
+  if (!result.ok) {
+    // Best effort: the failure to report is the attach's own.
+    await removeUnattached(userId, wearId, client).catch(() => undefined);
+    return result;
+  }
   return stored.at === null ? { ok: false, error: 'unknown' } : { ok: true, photoAt: stored.at };
 }
 

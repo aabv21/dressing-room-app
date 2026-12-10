@@ -3,7 +3,7 @@
 import { Image } from 'expo-image';
 import { router, useIsFocused } from 'expo-router';
 import { CalendarPlus, ChevronLeft, ChevronRight } from 'lucide-react-native';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '../auth/AuthProvider';
@@ -153,6 +153,8 @@ type CardPhoto = {
   /** Still in the offline queue: no row to attach a photo to yet. */
   queued: boolean;
   saving: boolean;
+  /** The wear itself is being deleted: a photo added now would belong to nothing. */
+  deleting: boolean;
   problem: PhotoProblem | null;
   onAdd: () => void;
   onOpen: () => void;
@@ -235,7 +237,7 @@ function WearCard({
           {photoNote}
         </Text>
       )}
-      <View style={styles.wearFooter}>
+      <View style={styles.wearFooter} testID={`diary-footer-${wear.id}`}>
         {error === null ? null : (
           <Text style={styles.error} accessibilityRole="alert">
             {t(`diary.deleteError.${error}`)}
@@ -245,11 +247,11 @@ function WearCard({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('diary.photo.add')}
-            accessibilityState={{ disabled: photo.saving }}
-            disabled={photo.saving}
+            accessibilityState={{ disabled: photo.saving || photo.deleting }}
+            disabled={photo.saving || photo.deleting}
             hitSlop={MINI_SLOP}
             onPress={photo.onAdd}
-            style={[styles.mini, photo.saving ? styles.dimmed : null]}
+            style={[styles.mini, photo.saving || photo.deleting ? styles.dimmed : null]}
           >
             <Text style={[styles.miniText, styles.miniAccent]}>{t('diary.photo.add')}</Text>
           </Pressable>
@@ -272,8 +274,17 @@ function WearCard({
   );
 }
 
-/** The Diary segment's body, rendered under the Closet title and segment tabs; `openDay` (a link's day) opens its month on it. */
-export function DiarySegment({ openDay = null }: { openDay?: { day: string; seq: number } | null }): React.JSX.Element {
+/**
+ * The Diary segment's body, rendered under the Closet title and segment tabs. `openDay` (a link's day) opens
+ * its month on it, once: `onDayOpened` then tells the Closet to drop it, since leaving the segment unmounts this.
+ */
+export function DiarySegment({
+  openDay = null,
+  onDayOpened,
+}: {
+  openDay?: string | null;
+  onDayOpened?: () => void;
+}): React.JSX.Element {
   const { t, locale } = useI18n();
   const { userId } = useAuth();
   const { garments, thumbUrls, refresh } = useCloset();
@@ -282,13 +293,18 @@ export function DiarySegment({ openDay = null }: { openDay?: { day: string; seq:
   const [picked, setPicked] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<{ id: string; error: RequestError } | null>(null);
-  // Each link applies once, even to the day already shown.
-  const [appliedSeq, setAppliedSeq] = useState(0);
-  if (openDay !== null && openDay.seq !== appliedSeq) {
-    setAppliedSeq(openDay.seq);
-    setMonth(monthOf(openDay.day));
-    setPicked(openDay.day);
+  const [appliedDay, setAppliedDay] = useState<string | null>(null);
+  if (openDay !== appliedDay) {
+    // Storing derived state during render (React's documented pattern): a link arrived, or was dropped.
+    setAppliedDay(openDay);
+    if (openDay !== null) {
+      setMonth(monthOf(openDay));
+      setPicked(openDay);
+    }
   }
+  useEffect(() => {
+    if (openDay !== null) onDayOpened?.();
+  }, [openDay, onDayOpened]);
 
   const key = monthKey(month);
   const weeks = useMemo(() => visibleWeeks(monthGrid(month.year, month.month)), [month]);
@@ -312,7 +328,7 @@ export function DiarySegment({ openDay = null }: { openDay?: { day: string; seq:
   const selectedDay = picked !== null && byDay.has(picked) ? picked : latestDay;
   const selectedWears = selectedDay === null ? [] : (byDay.get(selectedDay) ?? []);
   const isCurrentMonth = key >= today.slice(0, 7);
-  const photos = useWearPhotos(selectedWears);
+  const photos = useWearPhotos(selectedWears, wears);
   const [photoSheet, setPhotoSheet] = useState<{ wear: WearWithItems; step: PhotoStep } | null>(null);
   const closePhotoSheet = useCallback(() => {
     setPhotoSheet(null);
@@ -486,13 +502,15 @@ export function DiarySegment({ openDay = null }: { openDay?: { day: string; seq:
               byId={byId}
               thumbUrls={thumbUrls}
               // Offline, only a wear still in the queue can go: it never reached the server.
-              busy={deletingId !== null || (offlineSince !== null && !queuedIds.has(wear.id))}
+              // Nor one whose photo is still on its way: it would land after the entry is gone.
+              busy={deletingId !== null || photos.saving.has(wear.id) || (offlineSince !== null && !queuedIds.has(wear.id))}
               error={deleteError?.id === wear.id ? deleteError.error : null}
               photo={{
                 at: photos.photoAtOf(wear),
-                thumbUrl: photos.thumbs.get(wear.id),
+                thumbUrl: photos.thumbUrlOf(wear),
                 queued: queuedIds.has(wear.id),
-                saving: photos.busy === wear.id,
+                saving: photos.saving.has(wear.id),
+                deleting: deletingId === wear.id,
                 problem: photos.problem?.wearId === wear.id ? photos.problem.problem : null,
                 onAdd: () => {
                   setPhotoSheet({ wear, step: 'source' });
@@ -508,6 +526,7 @@ export function DiarySegment({ openDay = null }: { openDay?: { day: string; seq:
         wearId={photoSheet?.wear.id ?? null}
         photoAt={photoSheet === null ? null : photos.photoAtOf(photoSheet.wear)}
         step={photoSheet?.step ?? 'source'}
+        saving={photoSheet !== null && photos.saving.has(photoSheet.wear.id)}
         onStep={(step) => {
           setPhotoSheet((current) => (current === null ? null : { ...current, step }));
         }}
@@ -688,11 +707,13 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.bodySmall,
     fontWeight: '700',
   },
+  // Wraps at a large text size; the gap keeps the buttons' hit areas apart.
   wearFooter: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    gap: spacing.sm,
+    gap: 2 * MINI_SLOP,
   },
   muted: {
     fontSize: fontSizes.caption,

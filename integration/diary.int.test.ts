@@ -1,7 +1,7 @@
 // integration/diary.int.test.ts
 //
 // The diary, Build and the garment detail through supabase-js, the way the app reaches them: a past
-// day before the last wash leaves the laundry count alone, a wear's outfit photo is stored under the
+// day before the last wash (in the user's time zone) leaves the laundry count alone, a wear's outfit photo is stored under the
 // user's folder and goes with the wear, the garment history reads count and list the right wears,
 // "Save changes" keeps a saved outfit's id, brand and notes keep their limits, and no wear is dated in
 // the future. A second user can't reach any of it.
@@ -14,6 +14,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { signInWithEmail } from '../src/auth/emailAuth';
 import { garmentWearSummary } from '../src/closet/garmentWears';
 import { updateGarment } from '../src/closet/garmentRepository';
+import { saveProfile } from '../src/profile/profileRepository';
 import type { Database } from '../src/lib/database.types';
 import { logWear, saveOutfit, updateSavedOutfit } from '../src/outfits/outfitRepository';
 import { listSavedOutfits } from '../src/outfits/savedOutfits';
@@ -55,7 +56,7 @@ async function addGarment(client: Client, id: string, category: Database['public
   expect((await client.from('garments').insert({ id })).error).toBeNull();
   const update = await serviceClient()
     .from('garments')
-    .update({ category, extraction_status: 'done', reviewed_at: new Date().toISOString(), count_from: new Date(Date.now() - 40 * DAY_MS).toISOString() })
+    .update({ category, extraction_status: 'done', reviewed_at: new Date().toISOString(), count_from: new Date(Date.now() - 40 * DAY_MS).toISOString(), counted_since: daysAgo(40) })
     .eq('id', id);
   expect(update.error).toBeNull();
 }
@@ -95,15 +96,27 @@ afterAll(async () => {
 });
 
 test('a past day before the last wash adds a wear but nothing toward the laundry', async () => {
-  // Washed an hour ago, so a day five days back was certainly before it everywhere.
-  const washed = await serviceClient().from('garments').update({ washed_at: new Date(Date.now() - 60 * 60 * 1000).toISOString() }).eq('id', tee);
-  expect(washed.error).toBeNull();
+  expect(await updateGarment(tee, { status: 'laundry' }, userA.client)).toEqual({ ok: true });
+  expect(await updateGarment(tee, { status: 'available' }, userA.client)).toEqual({ ok: true });
 
   await logged([tee, jeans], daysAgo(5));
 
   const { data } = await serviceClient().from('garments').select('id, wear_count, wears_since_wash, status').in('id', [tee, jeans]).order('id');
   expect(data?.find((row) => row.id === tee)).toEqual(expect.objectContaining({ wear_count: 1, wears_since_wash: 0, status: 'available' }));
   expect(data?.find((row) => row.id === jeans)).toEqual(expect.objectContaining({ wear_count: 1, wears_since_wash: 1 }));
+});
+
+test("a wash is stored as the day it is in the user's own time zone, and an unknown zone is refused", async () => {
+  // UTC+14, at least a day ahead of the UTC-12 day used with no zone stored.
+  expect(await saveProfile(userA.id, { timezone: 'Pacific/Kiritimati' }, userA.client)).toEqual({ ok: true });
+  expect(await saveProfile(userA.id, { timezone: 'Europe/Atlantis' }, userA.client)).toEqual({ ok: false, error: 'profile.error.invalid' });
+
+  expect(await updateGarment(shoes, { status: 'laundry' }, userA.client)).toEqual({ ok: true });
+  expect(await updateGarment(shoes, { status: 'available' }, userA.client)).toEqual({ ok: true });
+
+  const { data } = await userA.client.from('garments').select('counted_since, washed_at').eq('id', shoes).single();
+  const local = new Intl.DateTimeFormat('en-CA', { timeZone: 'Pacific/Kiritimati' }).format(new Date(data?.washed_at ?? 0));
+  expect(data?.counted_since).toBe(local);
 });
 
 test('a wear two days ahead of today is refused as invalid', async () => {
@@ -134,6 +147,15 @@ test("a wear's outfit photo is stored under the user's folder, readable only by 
   expect(await deleteWear(userA.id, wearId, userA.client)).toEqual({ ok: true });
   expect(await objectsUnder(`${userA.id}/wears/${wearId}`)).toEqual([]);
   expect((await serviceClient().from('wears').select('id').eq('id', wearId)).data).toEqual([]);
+});
+
+test('a photo for an entry deleted meanwhile (on another phone) leaves nothing in storage', async () => {
+  const wearId = await logged([jeans, shoes], daysAgo(0));
+  expect(await deleteWear(userA.id, wearId, userA.client)).toEqual({ ok: true });
+
+  expect(await attachWearPhotoBytes(userA.id, wearId, { full: PHOTO, thumb: PHOTO }, userA.client)).toEqual({ ok: false, error: 'unknown' });
+
+  expect(await objectsUnder(`${userA.id}/wears/${wearId}`)).toEqual([]);
 });
 
 test('removing a photo deletes both files and clears the wear, which stays', async () => {

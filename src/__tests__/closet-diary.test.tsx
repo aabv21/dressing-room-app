@@ -4,7 +4,7 @@
 // through Build, and an outfit photo per wear.
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { Alert, type AlertButton } from 'react-native';
 
 import { clearDeletionMarker, markDeletion } from '../account/deletionMarker';
@@ -555,6 +555,21 @@ describe('adding a past day', () => {
   });
 });
 
+test("a day link is used once: back from another segment, the Diary opens on this month again", async () => {
+  const september: WearWithItems = { id: 'w-sep', wornOn: '2026-09-14', occasion: null, score: null, garmentIds: [JEANS, BLOUSE] };
+  mockedListWears.mockImplementation((from) => Promise.resolve(from === '2026-09-01' ? [september] : from === '2026-10-01' ? october() : []));
+  Object.assign(mockParams, { segment: 'diary', day: '2026-09-14' });
+  const view = await render(<ClosetScreen />);
+  await screen.findByRole('header', { name: 'September 2026' });
+  for (const key of Object.keys(mockParams)) Reflect.deleteProperty(mockParams, key);
+  await view.rerender(<ClosetScreen />);
+
+  await fireEvent.press(screen.getByRole('tab', { name: 'Saved' }));
+  await fireEvent.press(screen.getByRole('tab', { name: 'Diary' }));
+
+  expect(await screen.findByRole('header', { name: 'October 2026' })).toBeOnTheScreen();
+});
+
 describe('the outfit photo', () => {
   const PHOTO_AT = '2026-10-21T20:00:00+00:00';
   const withPhoto = () => october().map((wear) => (wear.id === 'w-21-early' ? { ...wear, photoAt: PHOTO_AT } : wear));
@@ -671,6 +686,127 @@ describe('the outfit photo', () => {
     expect(mockedAttach).not.toHaveBeenCalled();
     expect(within(wearCard('w-28')).getByText("Couldn't save the photo. Try again.")).toBeOnTheScreen();
     expect(jest.mocked(deletePhoto)).toHaveBeenCalledWith('file:///picked.jpg');
+  });
+
+  /** Picks a photo from the gallery for a wear; the attach stays pending until the returned call. */
+  async function startSaving(open: () => Promise<void>, photoAt: string): Promise<() => Promise<void>> {
+    let finish: (value: { ok: true; photoAt: string }) => void = () => undefined;
+    jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValue({
+      canceled: false,
+      assets: [{ uri: 'file:///picked.jpg' }],
+    } as ImagePicker.ImagePickerResult);
+    mockedPrepare.mockResolvedValue({ fullUri: 'file:///cache/full.webp', thumbUri: 'file:///cache/thumb.webp' });
+    mockedAttach.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await open();
+    await act(async () => {
+      await fireEvent.press(within(photoSheet()).getByRole('button', { name: 'Choose from your gallery' }));
+    });
+    return async () => {
+      await act(async () => {
+        finish({ ok: true, photoAt });
+        await Promise.resolve();
+      });
+    };
+  }
+  const OPEN = { name: 'Outfit photo. Opens it larger' };
+  const replaceEarly = async () => {
+    await fireEvent.press(await within(wearCard('w-21-early')).findByRole('button', OPEN));
+    await fireEvent.press(within(photoSheet()).getByRole('button', { name: 'Replace photo' }));
+  };
+
+  test('while a photo is saving, its wear can be neither deleted nor given another photo; other wears can', async () => {
+    await openDay21();
+    const finish = await startSaving(replaceEarly, '2026-10-28T21:00:00+00:00');
+
+    expect(within(wearCard('w-21-early')).getByText('Saving the photo…')).toBeOnTheScreen();
+    expect(within(wearCard('w-21-early')).getByRole('button', { name: 'Delete' })).toBeDisabled();
+    await fireEvent.press(within(wearCard('w-21-early')).getByRole('button', OPEN));
+    expect(within(photoSheet()).getByRole('button', { name: 'Replace photo' })).toBeDisabled();
+    expect(within(photoSheet()).getByRole('button', { name: 'Remove photo' })).toBeDisabled();
+    await fireEvent.press(within(photoSheet()).getByRole('button', { name: 'Close' }));
+    expect(within(wearCard('w-21-late')).getByRole('button', { name: 'Delete' })).toBeEnabled();
+
+    // A second photo, for the day's other wear: each keeps its own state.
+    const finishLate = await startSaving(async () => {
+      await fireEvent.press(within(wearCard('w-21-late')).getByRole('button', { name: 'Add a photo' }));
+    }, '2026-10-28T21:05:00+00:00');
+    await finishLate();
+    expect(within(wearCard('w-21-late')).getByRole('button', { name: 'Delete' })).toBeEnabled();
+    expect(within(wearCard('w-21-early')).getByRole('button', { name: 'Delete' })).toBeDisabled();
+
+    await finish();
+    expect(within(wearCard('w-21-early')).getByRole('button', { name: 'Delete' })).toBeEnabled();
+  });
+
+  test('while a wear is being deleted, no photo can be added to it', async () => {
+    const alert = jest.spyOn(Alert, 'alert');
+    mockedDeleteWear.mockReturnValue(new Promise(() => undefined));
+    await openDiary();
+
+    await fireEvent.press(within(wearCard('w-28')).getByRole('button', { name: 'Delete' }));
+    await act(() => {
+      lastAlertButtons(alert).find((button) => button.style === 'destructive')?.onPress?.();
+    });
+
+    expect(within(wearCard('w-28')).getByRole('button', { name: 'Add a photo' })).toBeDisabled();
+    alert.mockRestore();
+  });
+
+  test('after Replace the old thumbnail never shows under the new photo: empty until the new one is signed', async () => {
+    const thumb = () => within(wearCard('w-21-early')).queryByTestId('diary-photo-w-21-early');
+    await openDay21();
+    await within(wearCard('w-21-early')).findByTestId('diary-photo-w-21-early');
+    const finish = await startSaving(replaceEarly, '2026-10-28T21:00:00+00:00');
+    let sign: (urls: Map<string, string>) => void = () => undefined;
+    mockedSign.mockReturnValue(
+      new Promise((resolve) => {
+        sign = resolve;
+      }),
+    );
+
+    await finish();
+    expect(thumb()).toBeNull();
+
+    await act(async () => {
+      sign(new Map([['user-1/wears/w-21-early/thumb.webp', 'https://signed/new']]));
+      await Promise.resolve();
+    });
+    expect((thumb()?.props.source as { uri: string; cacheKey: string }[])[0]).toEqual({
+      uri: 'https://signed/new',
+      cacheKey: 'w-21-early:thumb:2026-10-28T21:00:00+00:00',
+    });
+  });
+
+  test('a thumbnail that could not be signed is signed again when the Diary is opened again', async () => {
+    mockedSign.mockRejectedValue(new Error('offline'));
+    mockedListWears.mockImplementation((from) => Promise.resolve(from === '2026-10-01' ? withPhoto() : []));
+    const view = await render(<ClosetScreen />);
+    await fireEvent.press(screen.getByRole('tab', { name: 'Diary' }));
+    await screen.findByText('19 outfits');
+    await fireEvent.press(screen.getByTestId('diary-cell-2026-10-21'));
+    expect(within(wearCard('w-21-early')).queryByTestId('diary-photo-w-21-early')).toBeNull();
+
+    mockedSign.mockImplementation(signAll);
+    jest.mocked(useIsFocused).mockReturnValue(false);
+    await view.rerender(<ClosetScreen />);
+    jest.mocked(useIsFocused).mockReturnValue(true);
+    await view.rerender(<ClosetScreen />);
+
+    expect(await within(wearCard('w-21-early')).findByTestId('diary-photo-w-21-early')).toBeOnTheScreen();
+  });
+
+  test('on a small phone the photo gives way, so its buttons stay on screen; the card wraps its own', async () => {
+    await openDay21();
+    await fireEvent.press(await within(wearCard('w-21-early')).findByRole('button', OPEN));
+
+    expect(screen.getByTestId('wear-photo-view')).toHaveStyle({ flexShrink: 1 });
+    expect(screen.getByTestId('wear-photo-frame')).toHaveStyle({ flexShrink: 1 });
+    // Two 8 pt hit slops: "Add a photo" and Delete never share a touch.
+    expect(screen.getByTestId('diary-footer-w-21-early')).toHaveStyle({ flexWrap: 'wrap', gap: 16 });
   });
 
   test('Remove asks first, then removes the photo and the wear stays', async () => {

@@ -108,15 +108,30 @@ init`, the OAuth clients and the store records.
 
   The app and the functions don't depend on each other's version: an older `lucky-list` only keeps
   a list ranked after a geocode timeout for the day, as before.
+- **Order for waves 7a and 7b: one at a time, 7b merged only after 7a is fully out.** 7a needs the app
+  before the database, 7b the database before the app, and **`supabase db push` can't apply a single
+  file: it applies every migration in the checkout that the project lacks.** So run it only from a
+  checkout that holds exactly what is meant to go out (`git worktree add <folder> <commit>`, linked to
+  the project), after reading the list `pnpm exec supabase db push --dry-run` prints.
+  1. Merge 7a, with 7b not merged. Publish the EAS Update from 7a's merge commit.
+  2. Once every phone runs it (opened online, then restarted from the banner it shows), `db push` from a
+     checkout of that same commit. The dry run must list `20261210120000_laundry.sql` alone.
+  3. Merge 7b. From a checkout of its merge commit: 7b's pre-check below, `db push` (the dry run must
+     list `20261211120000_diary_build_detail.sql` alone), `functions deploy export-data`, and then the
+     EAS Update.
+  4. Republish the privacy policies ([section 8](#8-privacy-policy-and-store-forms)).
+
 - **Pending (after merge, after wave 6b).** Wave 7a (search, sort and bulk actions in the closet;
-  the laundry): no function deploy and no new secret. The app goes first, the migration second: an
-  old app on the new schema swaps Today away after a wear and moves pieces to the laundry silently.
+  the laundry): steps 1 and 2 above; no function deploy and no new secret. The app goes first, the
+  migration second: an old app on the new schema swaps Today away after a wear and moves pieces to the
+  laundry silently.
   1. Get the 7a app code onto the phones: the wave 6a APK plus an EAS Update carrying 7a
      ([Shipping a JS-only fix](#shipping-a-js-only-fix)), or any build that includes 7a. The app side
      is JavaScript only, so no new build is needed once the wave 6a APK is installed. No
      privacy-policy change: the wash count and dates are closet state derived from wears the app
      already stores, and nothing new leaves the phone.
-  2. Only then, `pnpm exec supabase db push` for `20261210120000_laundry.sql`: the profile's
+  2. Only then, `pnpm exec supabase db push` from a checkout of 7a's merge commit, so that
+     `20261210120000_laundry.sql` is the only one it applies: the profile's
      `laundry_auto` and `wash_after_<slot>` columns (existing rows get the defaults), the garments'
      `wears_since_wash`, `washed_at`, `laundry_wear_id` and `count_from` (every count starts at 0 and
      counts from the push), `garment_slot()`, `wears_before_wash()`, the new `maintain_wear_counts()`
@@ -131,14 +146,21 @@ init`, the OAuth clients and the store records.
     outfit's pieces may go to the laundry, so Today shows the next outfit, and there is no note or
     Laundry day (the garment detail still sets a garment available, which resets its count).
 - **Pending (after merge, after wave 7a).** Wave 7b (a past day and an outfit photo in the Diary, "Edit
-  in Build" with "Save changes", and the garment detail's history, brand, size and notes). Here the
-  server goes first: the new app reads `wears.photo_updated_at`, calls `update_saved_outfit` and
+  in Build" with "Save changes", and the garment detail's history, brand, size and notes): steps 3 and
+  4 above, merged only once 7a's `db push` is done. Here the server goes first: the new app reads `wears.photo_updated_at`, calls `update_saved_outfit` and
   refuses an export without `wearPhotos`.
-  1. `pnpm exec supabase db push` for `20261211120000_diary_build_detail.sql`: the wear trigger counts
-     a past day toward the laundry only from the day of the last wash, no wear is dated after tomorrow
-     (UTC), `wears.photo_updated_at` with its one-column update grant and policy, garments' `brand`,
-     `size` and `notes`, and `update_saved_outfit()`. It builds on wave 7a's migration, so run 7a's
-     steps first: pushing both before the 7a app is on the phones opens 7a's silent-move window.
+  1. The pre-check, in the SQL editor: the migration adds a check that no wear is dated in the future,
+     and fails if a stored one is. This must answer 0:
+
+     ```sql
+     select count(*) from wears where worn_on > (created_at at time zone 'utc')::date + 1;
+     ```
+
+     Then `pnpm exec supabase db push` from a checkout of 7b's merge commit, for
+     `20261211120000_diary_build_detail.sql`: `profiles.timezone` and `garments.counted_since`, the wear
+     trigger counting a past day toward the laundry only from the day of the last wash in the user's
+     zone, no wear dated after tomorrow (UTC), `wears.photo_updated_at` with its one-column update grant
+     and policy, garments' `brand`, `size` and `notes`, and `update_saved_outfit()`.
   2. `pnpm exec supabase functions deploy export-data` (the outfit photos in the export).
      `delete-account` needs no deploy: it already removes everything under the user's folder, the
      outfit photos included. No new secret, and no Storage change: the bucket's policies cover the
@@ -146,13 +168,15 @@ init`, the OAuth clients and the store records.
   3. The app side is JavaScript only (the camera and the gallery go through expo-image-picker, already
      in the wave 6a APK): ship it with an EAS Update ([Shipping a JS-only fix](#shipping-a-js-only-fix)).
      Its iOS camera and photo texts don't name the diary yet; say so when the iOS build is made.
-  4. Republish both privacy policies ([section 8](#8-privacy-policy-and-store-forms)): outfit photos, brand, size and notes.
+  4. Republish both privacy policies ([section 8](#8-privacy-policy-and-store-forms)): the time zone, outfit photos,
+     brand, size and notes.
 
   Incompatible combinations:
   - The new app on the old schema: the Diary and Stats can't load their wears (no
     `photo_updated_at`), and "Save changes" fails. Hence the server first.
   - The new app with the old `export-data`: the export fails until step 2.
-  - A wave 7a app on the new schema and function works as before.
+  - A wave 7a app on the new schema and function works as before. It stores no time zone, so a wash's
+    day is read at UTC−12 until that phone updates ([`database.md`](database.md#laundry)).
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -574,8 +598,8 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
   pointing at `es` and `./`).
 - **Pending (after merge, waves 6a and 7b).** Republish both files to `aabv21/dressing-room-privacy`
   (as above): the policy now covers crash reports (what they hold, Supabase only, 30 days, not
-  exported) and EAS Update as a processor (wave 6a), and diary outfit photos and garments' brand, size
-  and notes (wave 7b), dated December 10, 2026. Publish the 7b text only once 7b ships; before that,
+  exported) and EAS Update as a processor (wave 6a), and the time zone, diary outfit photos and
+  garments' brand, size and notes (wave 7b), dated December 10, 2026. Publish the 7b text only once 7b ships; before that,
   the 6a commit's files.
 - **Pending.** Store privacy forms: App Store Connect's privacy policy URL and App Privacy answers,
   and Play Console's Data safety form and policy URL (declare crash logs: collected, not shared,

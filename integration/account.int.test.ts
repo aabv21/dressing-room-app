@@ -161,6 +161,7 @@ async function userWithCloset(label: string): Promise<SignedInUser> {
   });
   expect(wear.error).toBeNull();
   expect((await attachWearPhotoBytes(id, wearId, { full: PHOTO, thumb: PHOTO }, client)).ok).toBe(true);
+  expect((await client.from('profiles').update({ timezone: 'America/Bogota' }).eq('user_id', id)).error).toBeNull();
   const dismissed = await client.from('dismissed_outfits').insert({ outfit_key: [...garmentIds].sort().join(',') });
   expect(dismissed.error).toBeNull();
   const planned = await client.rpc('plan_outfit', { p_planned_on: new Date().toISOString().slice(0, 10), p_garment_ids: garmentIds });
@@ -290,7 +291,7 @@ test('export-data holds the caller’s profile, garments (with their prices and 
   expect(status).toBe(200);
   const data = body as {
     exportedAt: string;
-    profile: { user_id: string } | null;
+    profile: { user_id: string; timezone: string | null } | null;
     garments: { id: string; user_id: string; price: number | null; currency: string | null; brand: string | null; size: string | null; notes: string | null }[];
     outfits: { id: string; user_id: string; items: { garment_id: string }[] }[];
     wears: { id: string; outfit_id: string; user_id: string; occasion: string | null; score: number | null; photo_updated_at: string | null }[];
@@ -301,7 +302,7 @@ test('export-data holds the caller’s profile, garments (with their prices and 
     wearPhotos: { wearId: string; full: string | null; thumb: string | null }[];
   };
   expect(Number.isNaN(Date.parse(data.exportedAt))).toBe(false);
-  expect(data.profile?.user_id).toBe(userA.id);
+  expect(data.profile).toMatchObject({ user_id: userA.id, timezone: 'America/Bogota' });
   expect(data.garments.map((garment) => garment.id).sort()).toEqual([...userA.garmentIds].sort());
   expect(data.garments.map(({ price, currency }) => ({ price, currency }))).toEqual(
     expect.arrayContaining([

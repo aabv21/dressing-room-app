@@ -209,7 +209,7 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 
 | Store | What it holds | How long |
 |---|---|---|
-| `public.profiles` | One row per user: clothing type, body type, height, optional chest, waist, hips and sizes, age group, styles, occasions, city and its coordinates, language | Until the account is deleted |
+| `public.profiles` | One row per user: clothing type, body type, height, optional chest, waist, hips and sizes, age group, styles, occasions, city and its coordinates, language, time zone | Until the account is deleted |
 | `public.garments` | One row per garment: enum attributes, doubted fields, extraction status, status (available, laundry, lent, donated), photo version, wear count, last worn, a "Suggest tomorrow" pin, and the user's own price, brand, size and notes | Until the user deletes it or the account |
 | `public.outfits`, `outfit_items`, `public.wears` | Saved and worn outfits, their pieces, and each wear's day, occasion, score and photo time | Until deleted (a wear from the diary) or the account |
 | `garments` bucket | `full.webp` (784 px) and `thumb.webp` (256 px) per garment; `full.webp` (1280 px) and `thumb.webp` per diary entry with an outfit photo | Until the garment, the photo, its diary entry or the account is deleted |

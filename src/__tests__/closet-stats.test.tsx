@@ -28,6 +28,7 @@ jest.mock('../perf/useFrameStats', () => ({
   }),
 }));
 jest.mock('expo-router', () => ({
+  useNavigation: () => ({ setParams: jest.fn(), isFocused: () => true }),
   router: { push: jest.fn(), setParams: jest.fn() },
   useIsFocused: jest.fn(() => true),
   useLocalSearchParams: () => ({}),

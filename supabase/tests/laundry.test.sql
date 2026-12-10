@@ -74,7 +74,7 @@ select ok(
 
 -- Counting since November, so the fixed December days below count; a day before count_from's or the
 -- last wash's wouldn't (diary_build_detail.test.sql). Wears after a wash here are dated today.
-update public.garments set count_from = '2026-11-01';
+update public.garments set count_from = '2026-11-01', counted_since = '2026-11-01';
 
 -- Wears and the automatic move ----------------------------------------------------------------------
 

@@ -25,8 +25,11 @@ const DONATED_JEANS = '00000000-0000-4000-8000-00000000000a';
 const SAVED = '00000000-0000-4000-8000-0000000000aa';
 
 const mockParams: { planFor?: string; logFor?: string; ids?: string; occasion?: string; saved?: string; link?: string } = {};
+// Build's own navigation object: its params and focus, whichever screen is in front.
+const mockNavigation = { setParams: jest.fn(), isFocused: jest.fn(() => true) };
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), setParams: jest.fn(), navigate: jest.fn() },
+  useNavigation: () => mockNavigation,
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock('../lib/localDate', () => ({ localDate: () => '2026-11-21' }));
@@ -79,6 +82,8 @@ beforeEach(() => {
   for (const key of Object.keys(mockParams)) Reflect.deleteProperty(mockParams, key);
   jest.mocked(router.setParams).mockClear();
   jest.mocked(router.navigate).mockClear();
+  mockNavigation.setParams.mockClear();
+  mockNavigation.isFocused.mockReturnValue(true);
   mockedPush.mockClear();
   mockRefresh.mockClear();
   jest.mocked(logWear).mockReset();
@@ -421,6 +426,19 @@ describe('switching between links', () => {
     expect(row('Shoes, Pick one')).toBeOnTheScreen();
   });
 
+  test("a past day's picks don't carry into planning a day", async () => {
+    mockParams.logFor = '2026-11-19';
+    const view = await render(<BuildScreen />);
+    await fireEvent.press(cell('Blouse, 9 wears'));
+
+    delete mockParams.logFor;
+    mockParams.planFor = '2026-11-24';
+    await view.rerender(<BuildScreen />);
+
+    expect(screen.getByText('Planning for Tue, Nov 24')).toBeOnTheScreen();
+    expect(row('Top, Pick one')).toBeOnTheScreen();
+  });
+
   test('a link opened before the closet loads fills in once it has, leaving nothing out', async () => {
     mockCloset.garments = [];
     mockCloset.status = 'loading';
@@ -479,8 +497,64 @@ describe('logging a past day from Build', () => {
       score: null,
     });
     expect(mockRefresh).toHaveBeenCalled();
-    expect(router.setParams).toHaveBeenCalledWith({ logFor: undefined });
+    expect(mockNavigation.setParams).toHaveBeenCalledWith({ logFor: undefined });
     expect(router.navigate).toHaveBeenCalledWith({ pathname: '/closet', params: { segment: 'diary', day: '2026-11-17' } });
+  });
+
+  describe('while the wear is being sent', () => {
+    async function startLogging(): Promise<{ view: Awaited<ReturnType<typeof render>>; finish: () => Promise<void> }> {
+      mockParams.logFor = '2026-11-19';
+      let answer: (value: { ok: true }) => void = () => undefined;
+      jest.mocked(logWear).mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      const view = await render(<BuildScreen />);
+      await fireEvent.press(cell('Blouse, 9 wears'));
+      await fireEvent.press(cell('Skirt, 21 wears'));
+      await fireEvent.press(cell('Sneakers, 30 wears'));
+      await fireEvent.press(logButton());
+      const finish = async () => {
+        await act(async () => {
+          answer({ ok: true });
+          await Promise.resolve();
+        });
+      };
+      return { view, finish };
+    }
+
+    test("leaving Build isn't undone: no jump to the Diary, and Build itself is cleared, so the day isn't logged twice", async () => {
+      const { finish } = await startLogging();
+      mockNavigation.isFocused.mockReturnValue(false);
+
+      await finish();
+
+      expect(router.navigate).not.toHaveBeenCalled();
+      // `router.setParams` would clear the params of the screen in front.
+      expect(router.setParams).not.toHaveBeenCalled();
+      expect(mockNavigation.setParams).toHaveBeenCalledWith({ logFor: undefined });
+      expect(row('Top, Pick one')).toBeOnTheScreen();
+    });
+
+    test("Cancel waits: it couldn't take the wear back", async () => {
+      const { finish } = await startLogging();
+
+      expect(screen.getByRole('button', { name: 'Cancel logging a past day' })).toBeDisabled();
+      await finish();
+    });
+
+    test('an outfit opened to adjust meanwhile keeps its pieces', async () => {
+      const { view, finish } = await startLogging();
+      delete mockParams.logFor;
+      Object.assign(mockParams, { ids: `${BLOUSE},${SKIRT},${BOOTS}`, link: '1' });
+      await view.rerender(<BuildScreen />);
+
+      await finish();
+
+      expect(row('Shoes, Boots · Brown ✓')).toBeOnTheScreen();
+      expect(router.navigate).not.toHaveBeenCalled();
+    });
   });
 
   test('offline it queues the wear and still opens the Diary', async () => {

@@ -98,11 +98,14 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   (`firstOutfitProgress`), with "Back to closet" second.
 - **The Diary's past day and outfit photo.** "Add a past day" opens Build to log one
   ([Build's links](#outfits-srcoutfits)) on the picked day when it's one of the last 30, else
-  yesterday. `useWearPhotos.ts` signs the shown wears' thumbnails (again when `photo_updated_at`
-  moves), picks a photo with expo-image-picker's camera (after asking for its permission) or gallery,
+  yesterday. `useWearPhotos.ts` signs the shown wears' thumbnails (again
+  with every answer of the wears, so one that failed comes back on focus; each is shown only for the photo it
+  was signed for), picks a photo with expo-image-picker's camera (after asking for its permission) or gallery,
   prepares it with `prepareOutfitPhoto` (the upload pipeline without the cut-out, 1280 px) and
   attaches it (`attachWearPhoto`: both sizes, then `photo_updated_at`), and removes it
-  (`removeWearPhoto`: the files, then the column). Nothing is queued: offline the save says so, and
+  (`removeWearPhoto`: the files, then the column). When an attach fails, the files go unless the entry on
+  the server points at a photo, so none outlives an entry deleted on another phone. While a wear's photo is
+  being saved it can't be deleted, nor its photo replaced or removed. Nothing is queued: offline the save says so, and
   the picked copy and the prepared files are deleted either way. Like the upload queue, it uploads
   nothing while an account deletion on this phone is unconfirmed. `WearPhotoSheet.tsx` is one sheet
   with three steps: where the photo comes from, the photo larger with Replace and Remove, and
@@ -220,7 +223,9 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   and shared by every screen (`profile`, `profileStatus`, `refreshProfile`, and
   `replaceProfileLocal` for a patch a screen just saved; a failed re-read keeps the last good one,
   and a failed launch read is retried on foreground and reconnect),
-  the device language reconciled with `profile.language` once per sign-in, an offline launch kept signed in from the stored session,
+  the device language reconciled with `profile.language` once per sign-in, the phone's time zone
+  (`src/lib/deviceTimeZone.ts`) stored in `profile.timezone` once per sign-in or launch when it changed (a failed
+  save is silent and waits for the next launch; it decides the day a wash falls on, [`database.md`](database.md#laundry)), an offline launch kept signed in from the stored session,
   and, when a session ends or another user signs in, `forgetInterruptedDeletions` for any account
   whose deletion was under way (which also records its `queue.purge.<id>` request).
 - `deviceState.ts`: per-account facts for offline launches: the last known onboarding status and a
@@ -319,7 +324,7 @@ sign-in options.
   (`pastDays`, yesterday first; any other day is ignored) as a strip, every categorized garment still
   in the closet whatever its status (a donated one has left it), the occasion chips, and "Log this
   outfit", which logs the wear on that day through `log_wear` or the offline queue, keeps one wear id
-  until it succeeds, and then opens the Diary on that day. Only one mode at a time: a past day, else
+  until it succeeds, and then opens the Diary on that day if the user is still on Build. Only one mode at a time: a past day, else
   an outfit to adjust, else a day to plan.
 - `useStoredQuery.ts`: a function answer fetched one request at a time for the latest inputs and
   shown over its stored copy until this session has one (`offline` when the fetch couldn't

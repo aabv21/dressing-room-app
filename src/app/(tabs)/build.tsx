@@ -1,9 +1,9 @@
 // Build: pick an outfit piece by piece (slot rows, the active row's garments in a grid), then "How
 // does it look?"; `?planFor=` plans it, `?logFor=` logs a past day, `?ids=` opens an outfit to adjust.
 import { randomUUID } from 'expo-crypto';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { CalendarCheck, CalendarPlus, Sparkles } from 'lucide-react-native';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '../../auth/AuthProvider';
@@ -50,6 +50,8 @@ const ROWS: readonly Row[] = [
 ];
 
 const NO_DAYS: ReadonlySet<string> = new Set();
+/** How a past day's link key starts, to tell that mode when leaving it. */
+const LOG_KEY = 'log:';
 
 // ChipGroup's chips are 36 pt tall with hitSlop up to the 44 pt minimum.
 const CHIP_SLOP = (layout.minHitTarget - 36) / 2;
@@ -118,12 +120,30 @@ function SlotRow({
 }
 
 /** The banner over the rows in a mode other than rating: what's happening, and a way out. */
-function ModeBanner({ text, cancelLabel, onCancel }: { text: string; cancelLabel: string; onCancel: () => void }): React.JSX.Element {
+function ModeBanner({
+  text,
+  cancelLabel,
+  disabled = false,
+  onCancel,
+}: {
+  text: string;
+  cancelLabel: string;
+  disabled?: boolean;
+  onCancel: () => void;
+}): React.JSX.Element {
   const { t } = useI18n();
   return (
     <View style={styles.planning}>
       <Text style={styles.planningText}>{text}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={cancelLabel} hitSlop={CHIP_SLOP} onPress={onCancel}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={cancelLabel}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        hitSlop={CHIP_SLOP}
+        onPress={onCancel}
+        style={disabled ? styles.dimmed : null}
+      >
         <Text style={styles.planningCancel}>{t('build.planning.cancel')}</Text>
       </Pressable>
     </View>
@@ -133,6 +153,7 @@ function ModeBanner({ text, cancelLabel, onCancel }: { text: string; cancelLabel
 export default function BuildScreen(): React.JSX.Element {
   const { t, locale } = useI18n();
   const { userId } = useAuth();
+  const navigation = useNavigation<{ setParams: (params: { logFor: undefined }) => void; isFocused: () => boolean }>();
   const params = useLocalSearchParams<{
     planFor?: string;
     logFor?: string;
@@ -174,7 +195,7 @@ export default function BuildScreen(): React.JSX.Element {
   // "Edit in Build" tap) starts over from it.
   const linkKey =
     logFor !== null
-      ? `log:${logFor}`
+      ? `${LOG_KEY}${logFor}`
       : outfitLink === null
         ? null
         : `edit:${params.link ?? ''}:${params.ids ?? ''}:${params.occasion ?? ''}:${params.saved ?? ''}`;
@@ -196,8 +217,16 @@ export default function BuildScreen(): React.JSX.Element {
       setOccasion(outfitLink.occasion);
       setDropped(prefilled.dropped + outfitLink.skipped);
       setActiveKey(firstMissingKey(prefilled.selection));
+    } else if (appliedKey?.startsWith(LOG_KEY) === true) {
+      // Out of a past day to plan one: what was worn then isn't a start for another day.
+      setPicked({});
     }
   }
+  // The link a wear being sent belongs to may be gone by the time it's answered.
+  const currentLink = useRef(linkKey);
+  useEffect(() => {
+    currentLink.current = linkKey;
+  }, [linkKey]);
 
   // A piece deleted or sent to the laundry elsewhere leaves the outfit.
   const selection = useMemo(() => retainSelection(picked, usable), [picked, usable]);
@@ -297,7 +326,7 @@ export default function BuildScreen(): React.JSX.Element {
   if (logFor !== null) {
     banner = (
       <>
-        <ModeBanner text={t('build.log.title')} cancelLabel={t('build.log.cancel.label')} onCancel={cancelLog} />
+        <ModeBanner text={t('build.log.title')} cancelLabel={t('build.log.cancel.label')} disabled={logBusy} onCancel={cancelLog} />
         <PlanDayStrip
           days={pastDays(today)}
           selected={logDay ?? logFor}
@@ -407,6 +436,7 @@ export default function BuildScreen(): React.JSX.Element {
     setLogBusy(true);
     setLogError(null);
     const garmentIds = selectionIds(selection);
+    const link = currentLink.current;
     const key = `${day}|${outfitIdentity(garmentIds)}`;
     const wearId = wearIds.current.get(key) ?? randomUUID();
     wearIds.current.set(key, wearId);
@@ -421,10 +451,14 @@ export default function BuildScreen(): React.JSX.Element {
     }
     wearIds.current.delete(key);
     if (outcome.status === 'logged') void refresh();
+    // Another link took Build over meanwhile: its picks are its own.
+    if (currentLink.current !== link) return;
     setPicked({});
-    router.setParams({ logFor: undefined });
-    router.navigate({ pathname: '/closet', params: { segment: 'diary', day } });
-  }, [logDay, logFor, occasion, refresh, selection, t, userId, setLogBusy, setLogError, setPicked]);
+    // Build's own params, and the Diary only if the user is still here: `router` acts on the screen in front.
+    const stayed = navigation.isFocused();
+    navigation.setParams({ logFor: undefined });
+    if (stayed) router.navigate({ pathname: '/closet', params: { segment: 'diary', day } });
+  }, [navigation, logDay, logFor, occasion, refresh, selection, t, userId, setLogBusy, setLogError, setPicked]);
 
   const savedId = outfitLink?.savedId ?? null;
   const cta = useMemo<React.ComponentProps<typeof AnchoredCta>>(() => {
@@ -508,6 +542,9 @@ const styles = StyleSheet.create({
     color: colors.muted,
     fontSize: fontSizes.bodySmall,
     fontWeight: '700',
+  },
+  dimmed: {
+    opacity: 0.4,
   },
   dropped: {
     color: colors.muted,

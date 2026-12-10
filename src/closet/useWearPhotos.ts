@@ -20,10 +20,10 @@ export type PhotoProblem = RequestError | 'denied';
 export type WearPhotos = {
   /** The wear's photo time (its cache key): this session's change, else the row's; null when it has none. */
   photoAtOf: (wear: WearWithItems) => string | null;
-  /** Signed thumbnail URLs by wear id. */
-  thumbs: ReadonlyMap<string, string>;
-  /** The wear whose photo is being saved or removed. */
-  busy: string | null;
+  /** The signed thumbnail of the wear's current photo; undefined until it's signed. */
+  thumbUrlOf: (wear: WearWithItems) => string | undefined;
+  /** The wears whose photo is being saved or removed. */
+  saving: ReadonlySet<string>;
   problem: { wearId: string; problem: PhotoProblem } | null;
   /** The picked photo's file, or null when cancelled or refused (a refusal sets `problem`). */
   pick: (wear: WearWithItems, source: PhotoSource) => Promise<string | null>;
@@ -40,12 +40,21 @@ async function launch(source: PhotoSource): Promise<ImagePicker.ImagePickerResul
   return ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
 }
 
-export function useWearPhotos(wears: readonly WearWithItems[]): WearPhotos {
+/** `set` with `id` in or out, as a new set. */
+function toggled(set: ReadonlySet<string>, id: string, on: boolean): ReadonlySet<string> {
+  const next = new Set(set);
+  if (on) next.add(id);
+  else next.delete(id);
+  return next;
+}
+
+/** `answer` is the fetch the wears came from: each new one (a focus, a reload) signs the thumbnails again. */
+export function useWearPhotos(wears: readonly WearWithItems[], answer: unknown): WearPhotos {
   const { t } = useI18n();
   const { userId } = useAuth();
   const [changed, setChanged] = useState<ReadonlyMap<string, string | null>>(new Map());
-  const [thumbs, setThumbs] = useState<ReadonlyMap<string, string>>(new Map());
-  const [busy, setBusy] = useState<string | null>(null);
+  const [thumbs, setThumbs] = useState<ReadonlyMap<string, { at: string; url: string }>>(new Map());
+  const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<WearPhotos['problem']>(null);
 
   const photoAtOf = useCallback(
@@ -53,7 +62,15 @@ export function useWearPhotos(wears: readonly WearWithItems[]): WearPhotos {
     [changed],
   );
 
-  // Re-signed when a photo appears or changes: a replaced photo keeps its path, so only a new URL is sure to be fresh.
+  // Only for the photo it was signed for: right after a replace, the old URL would be cached as the new photo.
+  const thumbUrlOf = useCallback(
+    (wear: WearWithItems): string | undefined => {
+      const signed = thumbs.get(wear.id);
+      return signed !== undefined && signed.at === photoAtOf(wear) ? signed.url : undefined;
+    },
+    [thumbs, photoAtOf],
+  );
+
   const signKey = wears
     .flatMap((wear) => {
       const at = photoAtOf(wear);
@@ -63,26 +80,29 @@ export function useWearPhotos(wears: readonly WearWithItems[]): WearPhotos {
   useEffect(() => {
     if (userId === null || signKey === '') return undefined;
     let current = true;
-    const ids = signKey.split(',').map((entry) => entry.slice(0, entry.indexOf('|')));
-    signedPhotoUrls(ids.map((id) => wearPhotoPath(userId, id, 'thumb'))).then(
+    const photos = signKey.split(',').map((entry) => {
+      const bar = entry.indexOf('|');
+      return { id: entry.slice(0, bar), at: entry.slice(bar + 1) };
+    });
+    signedPhotoUrls(photos.map(({ id }) => wearPhotoPath(userId, id, 'thumb'))).then(
       (urls) => {
         if (!current) return;
         setThumbs((previous) => {
           const next = new Map(previous);
-          for (const id of ids) {
+          for (const { id, at } of photos) {
             const url = urls.get(wearPhotoPath(userId, id, 'thumb'));
-            if (url !== undefined) next.set(id, url);
+            if (url !== undefined) next.set(id, { at, url });
           }
           return next;
         });
       },
-      // Offline the thumbnail stays empty; the photo is still there.
+      // Offline the thumbnail stays empty until the next answer; the photo is still there.
       () => undefined,
     );
     return () => {
       current = false;
     };
-  }, [userId, signKey]);
+  }, [userId, signKey, answer]);
 
   const pick = useCallback(
     async (wear: WearWithItems, source: PhotoSource): Promise<string | null> => {
@@ -107,7 +127,7 @@ export function useWearPhotos(wears: readonly WearWithItems[]): WearPhotos {
   const save = useCallback(
     async (wear: WearWithItems, sourceUri: string) => {
       if (userId === null) return;
-      setBusy(wear.id);
+      setSaving((current) => toggled(current, wear.id, true));
       setProblem(null);
       let files: { fullUri: string; thumbUri: string } | null = null;
       let result: AttachResult;
@@ -126,7 +146,7 @@ export function useWearPhotos(wears: readonly WearWithItems[]): WearPhotos {
           deletePhoto(files.thumbUri);
         }
       }
-      setBusy(null);
+      setSaving((current) => toggled(current, wear.id, false));
       if (result.ok) {
         const { photoAt } = result;
         setChanged((previous) => new Map(previous).set(wear.id, photoAt));
@@ -140,17 +160,12 @@ export function useWearPhotos(wears: readonly WearWithItems[]): WearPhotos {
   const remove = useCallback(
     async (wear: WearWithItems) => {
       if (userId === null) return;
-      setBusy(wear.id);
+      setSaving((current) => toggled(current, wear.id, true));
       setProblem(null);
       const result = await removeWearPhoto(userId, wear.id);
-      setBusy(null);
+      setSaving((current) => toggled(current, wear.id, false));
       if (result.ok) {
         setChanged((previous) => new Map(previous).set(wear.id, null));
-        setThumbs((previous) => {
-          const next = new Map(previous);
-          next.delete(wear.id);
-          return next;
-        });
       } else {
         setProblem({ wearId: wear.id, problem: result.error });
       }
@@ -158,5 +173,5 @@ export function useWearPhotos(wears: readonly WearWithItems[]): WearPhotos {
     [userId],
   );
 
-  return { photoAtOf, thumbs, busy, problem, pick, save, remove };
+  return { photoAtOf, thumbUrlOf, saving, problem, pick, save, remove };
 }
