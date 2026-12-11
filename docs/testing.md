@@ -81,7 +81,8 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   re-sign that lands after the account's deletion leaving no kv copy, foreground and reconnect),
   `GarmentPhoto.test.tsx` (the full photo signed once, and again for a new `photo_version`),
   `UploadQueueProvider.test.tsx` (when the queue runs, counts, `enqueue` answering how many photos
-  it queued and passing a store link's details, retry/discard, the backoff timer,
+  it queued and passing a store link's details, `enqueuePrepared` storing an imported garment's photos
+  and running the queue, retry/discard, the backoff timer,
   `pause` waiting for the queue and keeping its photos, `clear`, `resume` with and without a run,
   and an unconfirmed deletion marker blocking every run and only verified on mount, foreground and
   reconnect, never deleted and with no Alert; on mount, each other account's `queue.purge.<id>`
@@ -113,8 +114,10 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   enqueue, replacements, conditional saves, `clearQueue` dropping one user's rows and copies; schema
   version 2 with `details` on a fresh database, a version 1 queue altered in place with its waiting
   photos reading no details, a pre-v1 table altered but left unstamped, a current one untouched, each
-  photo keeping its details, and unreadable details dropped without the photo),
-  `runQueue.test.ts` (stages, resuming an interrupted item, backoff, failing after 8 attempts or a
+  photo keeping its details, and unreadable details dropped without the photo; `enqueuePrepared`
+  queuing an imported garment's two WebPs as a `prepared` replacement, and nothing, with no file left,
+  when a write fails), `runQueue.test.ts` (stages, an imported garment's prepared photos uploaded and
+  committed with no prepare, resuming an interrupted item, backoff, failing after 8 attempts or a
   permanent error, an attempt claimed before a stage runs so a native crash still counts toward the
   8, concurrency 2, and `pauseQueue`: a stage in flight finishes but no upload, commit or next item
   starts, a stopped item keeps its stage and attempts and is due at once, and nothing runs until
@@ -187,7 +190,36 @@ The Profile tab's Privacy section (data export and account deletion):
 - `src/account/__tests__/archiveFiles.test.ts` — over `src/test/memoryFileSystem.ts`, an in-memory
   expo-file-system: `writeExportFile` writes the day's ZIP with every photo, replaces that day's earlier
   one, and leaves no downloaded photo or open handle; a failed download leaves no partial ZIP, no
-  photo and no open handle; `openPickedArchive` reads each range from its own offset, one at a time.
+  photo and no open handle; `openPickedArchive` reads each range from its own offset, one at a time;
+  `decodeManifest` strict UTF-8, and through a cache file it deletes when `TextDecoder` is missing;
+  `discardPicked`.
+- `src/account/__tests__/importManifest.test.ts` — the import's manifest checks
+  ([`red-team.md`](red-team.md#closet-import)): a valid export read into typed rows and its preview
+  counts; a newer format, a JSON-only export, a missing or non-array section and anything not an object
+  refused; each broken field (ids, enums, ranges, prices, text lengths, timestamps, plan and outfit
+  pieces, trip days and snapshots, wishlist duplicates, dismissed keys) drops only its own row and
+  counts it; a second row with the same id dropped; a worn outfit kept only for a wear; a photo counted
+  only under its own name and when the archive holds it; unknown fields never copied; a `__proto__` key
+  polluting nothing.
+- `src/account/__tests__/closetImport.test.ts` — `runImport` against a fake store that keeps the
+  database's keys and limits: new ids with the file's ids as `source_id` and the account as owner;
+  each garment's photos queued once (one standing in for a missing other); outfits, items and the
+  diary rebuilt on the new garments, a wear's photo under its new id; garment ids remapped inside plans,
+  trips, the wishlist and dismissed combinations; a past plan and a combination naming a missing
+  garment skipped; a network failure resumed without duplicates or a second queued photo; the same file
+  again (state lost) and the account it came from adding nothing; refused rows skipped one by one; a
+  trip over the limit skipped; another file's state ignored; progress up to every row.
+- `src/account/__tests__/importState.test.ts` — the id map under `closetImport.<id>`, cleared by
+  `forgetAccountOnDevice`; another file's state and a value of another shape read as none.
+- `src/account/__tests__/useClosetImport.test.tsx` — the import flow with the picker and the run
+  mocked and the reader real: a cancelled picker; a valid export's preview; a JSON export, a newer
+  format, a manifest that isn't JSON and an unsafe name each with its message and the picked copy
+  dropped; a file over 2 GiB refused unread; Import running with the kv state, queuing photos through
+  the queue, then reporting, refreshing the closet and dropping the copy; a network failure keeping the
+  file so Import again resumes the same run; leaving the screen closing and dropping the file.
+- `src/__tests__/import.test.tsx` — the screen's copy and actions in each phase: what an import adds
+  and leaves alone, the preview's non-zero counts and skipped entries, a file with nothing to import,
+  the progress, the report, Import again after a failure that can resume and another file otherwise.
 - `src/account/__tests__/deviceFiles.test.ts` — `removeExports` deletes the JSON and ZIP exports and
   the export's photo folder and nothing else; `forgetDeviceFiles` also deletes the picked copies of
   imported files and clears the image caches, also when a folder is already gone.
@@ -224,7 +256,7 @@ The Profile tab's Privacy section (data export and account deletion):
   refused (`refresh_token_not_found`), and offline with an expired token (the stored session is
   cleared directly) all end in SIGNED_OUT with nothing left in storage; `storedSessionUserId`.
 - `src/__tests__/profile-privacy.test.tsx` — through the real route tree: the section's note and
-  buttons and what the export file holds; Export replaces earlier exports (JSON and ZIP) in the cache
+  buttons, what the export file holds, and "Import a closet" opening its screen; Export replaces earlier exports (JSON and ZIP) in the cache
   directory and shares the ZIP as `public.zip-archive`, shows the photos' progress, and when the
   photos can't be saved shares the JSON as `public.json` with a notice; no share sheet on the device
   has its own message, and a failed export, file write or share shows the export message; a second Delete or an Export while the delete confirms are
@@ -1152,6 +1184,15 @@ Supabase stack:
   when retried, with the values last typed; a garment inserted with its attributes `done` at once with no Claude call; `buy-check` comparing the
   item again (the new result stored, one `buy_check`, no Claude call) and 404 for another user; the export; and the
   photos gone with the item.
+- `closetImport.int.test.ts` — one account's closet (garments with and without a reading, photos, a
+  saved outfit, a logged wear with a photo, a plan, a trip, a wishlist item, a dismissed combination)
+  exported through `export-data`, written to a ZIP with the app's writer and read back with its reader,
+  then imported into another account through `supabaseImportStore`: new ids with `source_id`,
+  `extraction_status` `done` or `failed` and never `pending`, the wear trigger's counts, the wear's,
+  wishlist's and garments' photos under the new ids, every garment id remapped; the same file again
+  adds nothing; the source account untouched; a run cut off by the network after ten requests resumes
+  to the same counts; and an answer lost after the wears were written is sent again without a
+  duplicate (with a plain insert instead of the upsert, this one fails).
 - `resale.int.test.ts` — `resale-draft` with the mock Claude: the draft, a request without the garment's brand or
   notes, 404 for another user's garment, 429 on the eleventh; and a garment marked sold, then restored.
 - `stylist.int.test.ts` — `stylist` through the real gateway with the mock Claude answering a
@@ -1453,6 +1494,13 @@ the in-app language choice, and the app follows the device.
 - **Fixtures.** `node scripts/e2e.ts fixtures` regenerates the four JPEGs with `sharp`, drawn from
   `scripts/perf-fixtures.ts`'s garment shapes on a plain background. They're fictional, never
   real photos.
+- **Not a flow: the export and the import.** Against the local stack the export's photo links name the
+  Edge Runtime's internal gateway (`http://kong:8000`, [`database.md`](database.md#account-deletion-and-data-export-plan-5)),
+  which the emulator can't reach, so an export there always takes the JSON fallback and never makes a ZIP
+  a flow could import. The import half alone would need the script to stage a file where Android's
+  system file picker (DocumentsUI, not the app's UI) lists it, with nothing equivalent on the iOS
+  simulator. Both are covered by the unit, screen and integration suites above, and checked on the
+  phone with APK 1.4.0 ([`owner-runbook.md`](owner-runbook.md#2-hosted-project)).
 
 ### What CI runs
 

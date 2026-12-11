@@ -75,3 +75,20 @@ export function openPickedArchive(uri: string): RandomAccess & { close(): void }
     },
   };
 }
+
+/** Deletes expo-document-picker's copy of a picked file: it holds a whole export, body measurements included. */
+export function discardPicked(uri: string): void {
+  deleteQuietly(new File(uri));
+}
+
+/** The manifest's text; strict UTF-8, so a file that isn't one throws. Without `TextDecoder`, through a file. */
+export async function decodeManifest(bytes: Uint8Array): Promise<string> {
+  if (typeof TextDecoder === 'function') return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  const file = new File(Paths.cache, 'import-manifest.json');
+  try {
+    await file.write(bytes);
+    return await file.text();
+  } finally {
+    deleteQuietly(file);
+  }
+}

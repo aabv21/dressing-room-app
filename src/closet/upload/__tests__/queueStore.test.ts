@@ -139,6 +139,9 @@ const mockFiles = new Map<string, FakeFile>();
 // `copyIntoUploads` in queueStore.ts, and the "already exists" tests below).
 const mockDirectories = new Set<string>();
 
+/** Makes the next writes fail, like a full disk. */
+const mockFailWrites = { current: false };
+
 function registerSourceFile(uri: string): void {
   mockFiles.set(uri, { uri, exists: true });
 }
@@ -172,6 +175,11 @@ jest.mock('expo-file-system', () => {
         throw new Error(`fake file-system: delete on missing file: ${this.uri}`);
       }
       mockFiles.delete(this.uri);
+    }
+    write(): Promise<void> {
+      if (mockFailWrites.current) return Promise.reject(new Error('fake file-system: disk full'));
+      mockFiles.set(this.uri, { uri: this.uri, exists: true });
+      return Promise.resolve();
     }
   }
 
@@ -239,6 +247,7 @@ async function loadQueueStore(): Promise<typeof import('../queueStore')> {
 
 beforeEach(() => {
   jest.useFakeTimers().setSystemTime(1_700_000_000_000);
+  mockFailWrites.current = false;
   mockTableExisted = false;
   mockVersion = 0;
   mockColumns = V1_COLUMNS;
@@ -392,6 +401,30 @@ test('enqueuing a second batch does not fail on the already-created uploads/ dir
   }).not.toThrow();
 
   expect(listQueue('user-1')).toHaveLength(2);
+});
+
+test("enqueuePrepared queues an imported garment's photos as prepared, so the queue only uploads them", async () => {
+  const { enqueuePrepared, listQueue } = await loadQueueStore();
+
+  const item = await enqueuePrepared('user-1', 'garment-7', { full: new Uint8Array([1]), thumb: new Uint8Array([2]) });
+
+  expect(item).toMatchObject({ garmentId: 'garment-7', userId: 'user-1', stage: 'prepared', replace: true, failed: false, attempts: 0, details: null });
+  expect(item.fullUri).toMatch(/^file:\/\/\/document\/uploads\/garment-7-.*-full\.webp$/);
+  expect(item.thumbUri).toMatch(/^file:\/\/\/document\/uploads\/garment-7-.*-thumb\.webp$/);
+  expect(item.sourceUri).toBe(item.fullUri);
+  expect(mockFiles.has(item.fullUri ?? '')).toBe(true);
+  expect(mockFiles.has(item.thumbUri ?? '')).toBe(true);
+  expect(listQueue('user-1')).toEqual([item]);
+});
+
+test('enqueuePrepared queues nothing and leaves no file when a photo cannot be written', async () => {
+  const { enqueuePrepared, listQueue } = await loadQueueStore();
+  mockFailWrites.current = true;
+
+  await expect(enqueuePrepared('user-1', 'garment-7', { full: new Uint8Array([1]), thumb: new Uint8Array([2]) })).rejects.toThrow('disk full');
+
+  expect(listQueue('user-1')).toEqual([]);
+  expect([...mockFiles.keys()].filter((uri) => uri.includes('/uploads/'))).toEqual([]);
 });
 
 test('enqueueReplacement sets replace to true', async () => {

@@ -2,7 +2,7 @@
 
 [Español](privacy-policy.es.md)
 
-Last updated: December 10, 2026
+Last updated: December 11, 2026
 
 Dressing Room is a digital closet app: you photograph your clothes, and it suggests outfits, rates
 the outfits you build and keeps track of what you wear. This page explains what the app collects,
@@ -178,12 +178,19 @@ Each processor above applies its own retention rules to what it receives from th
 
 ## Your choices: export and deletion
 
-- **Export.** Profile → Privacy → "Export my data" gives you a file with your profile (your time zone included), garments
-  (with any prices, brands, sizes and notes you entered), outfits, wears, planned outfits, saved trips, wishlist, the combinations you marked "Not for me"
-  and your notification choices (not the push token itself), plus links to your garment, outfit and
-  wishlist photos that work for 7 days. Crash reports aren't in it: they're kept only to fix errors and go after 30 days,
-  though a message may quote something you typed and the screen's address can carry a garment's id;
-  to ask for yours, write to the address below.
+- **Export.** Profile → Privacy → "Export my data" gives you a ZIP file with your profile (your time zone and
+  body measurements included), garments (with any prices, brands, sizes and notes you entered), outfits, wears, planned
+  outfits, saved trips, wishlist, the combinations you marked "Not for me" and your notification choices (not the push
+  token itself), plus your garment, outfit and wishlist photos as image files. The phone builds the file and hands it to
+  the share sheet; the app keeps only the newest one, in its cache, and deletes it with your account. If a photo can't
+  be downloaded, you get the data alone, with links to your photos that work for one hour. Keep the file somewhere
+  private. Crash reports aren't in it: they're kept only to fix errors and go after 30 days, though a message may quote
+  something you typed and the screen's address can carry a garment's id; to ask for yours, write to the address below.
+- **Import.** Profile → Privacy → "Import a closet" adds the garments, outfits, wears, plans, saved trips, wishlist,
+  combinations and photos from such a file to the account you're signed in to, as your own new rows. Your profile and
+  notification choices aren't changed. The file is read on your phone; only what it adds is sent, to the same server as
+  anything else you save, and no part of it goes to an AI provider. The phone deletes its copy of the file when the
+  import ends.
 - **Delete your account.** Profile → Privacy → "Delete account", confirmed twice, removes your
   photos, revokes Sign in with Apple if you used it, and deletes your account and every row that
   belongs to it. The app then clears its copy of your data on that phone and signs you out.

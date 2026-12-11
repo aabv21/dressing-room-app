@@ -103,7 +103,17 @@ export type PluralBase =
   | 'trip.item'
   | 'buyCheck.verdict.buy'
   | 'buyCheck.outfits'
-  | 'wishlist.outfits';
+  | 'wishlist.outfits'
+  | 'import.count.garments'
+  | 'import.count.outfits'
+  | 'import.count.wears'
+  | 'import.count.plans'
+  | 'import.count.trips'
+  | 'import.count.wishlist'
+  | 'import.count.photos'
+  | 'import.invalid'
+  | 'import.report.alreadyThere'
+  | 'import.report.skipped';
 
 /** `{base}.one` for exactly 1, otherwise `{base}.other` — the same en/es rule as `formatWearCount`. */
 export function pluralKey(base: PluralBase, count: number): MessageKey {

@@ -110,6 +110,10 @@ class MemoryFile {
     mockFs.files.set(this.uri, typeof content === 'string' ? new TextEncoder().encode(content) : content.slice());
     return Promise.resolve();
   }
+  text(): Promise<string> {
+    const bytes = mockFs.files.get(this.uri);
+    return bytes === undefined ? Promise.reject(new Error(`no file ${this.uri}`)) : Promise.resolve(Buffer.from(bytes).toString('utf8'));
+  }
   bytes(): Promise<Uint8Array> {
     const bytes = mockFs.files.get(this.uri);
     return bytes === undefined ? Promise.reject(new Error(`no file ${this.uri}`)) : Promise.resolve(bytes.slice());

@@ -82,6 +82,7 @@ beforeEach(() => {
     failed: 0,
     enqueue: mockEnqueue,
     enqueueReplacement: jest.fn(),
+    enqueuePrepared: jest.fn(),
     retryFailed: jest.fn(),
     discardFailed: jest.fn(),
     pause: jest.fn(() => Promise.resolve()),

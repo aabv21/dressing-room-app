@@ -21,7 +21,8 @@ code (components, hooks, utils) stays outside `src/app/`.
   from that check), `sell/[id]` ("Sell it", pushed from Stats' unused pieces and the garment detail) and `stylist` ("Ask your stylist",
   pushed from the same two), `laundry` (Laundry day, pushed from the closet's banner and from
   Today's laundry cause), `recap` ([the recap](#the-recap), pushed from Stats and Today's card), `change-password` and `change-email` (pushed from Profile's
-  [Sign-in and security](#sign-in-and-security-srcauth)), and `add-link` ("Add from a store link",
+  [Sign-in and security](#sign-in-and-security-srcauth)), `import` ("Import a closet", pushed from Profile's Privacy section;
+  [below](#account-privacy-srcaccount)), and `add-link` ("Add from a store link",
   pushed from the closet's "Add from…" and by the share sheet, which hands it the shared text in memory;
   [below](#add-from-a-store-link-srclinkimport)), and `add-shared` (a photo shared from another app,
   shown before it's added; [below](#the-share-sheet-srcshare)).
@@ -238,7 +239,10 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
 ### The upload queue (`src/closet/upload/`)
 
 - `queueStore.ts`: SQLite persistence, schema version 2 in `PRAGMA user_version`, with CHECKs on the
-  stage and flags. New garments and photo replacements; a burst is stamped one millisecond apart so
+  stage and flags. New garments and photo replacements, and an imported garment's photos
+  (`enqueuePrepared`: both WebPs written to `uploads/` and queued `prepared` with `replace`, so the queue
+  skips the cut-out and its commit only bumps `photo_version`, or removes the photos of a garment deleted
+  meanwhile); a burst is stamped one millisecond apart so
   it uploads in order; a photo that can't be copied is reported while the rest still queue;
   `clearQueue` drops one user's rows and copies. Version 2 added `details` (JSON, null for a camera
   or gallery photo): the price, currency, brand and notes a store link found, which the commit
@@ -1035,6 +1039,15 @@ the card could show, and never change Stats' stored history.
 - `deviceFiles.ts`: `removeExports` (the JSON and ZIP exports and the export's photo folder),
   `removeImportCopies` (expo-document-picker's `DocumentPicker/` copies) and `forgetDeviceFiles` (both,
   plus expo-image's caches).
+- The import ([`architecture.md`](architecture.md#exporting-and-importing-a-closet)): `importManifest.ts`
+  (`parseManifest`, the manifest read row by row against the columns' rules, and `previewCounts`),
+  `closetImport.ts` (`runImport`: new ids, the lookup by `source_id`, the steps in order, each recorded
+  done, and a report of what was added, already there or skipped), `importStore.ts` (the `ImportStore`
+  interface and `supabaseImportStore`, the user's own client; each write ignores a row already there),
+  `importState.ts` (the id map in kv `closetImport.<id>`, keyed to the file, so account deletion clears it)
+  and `useClosetImport.ts` (the screen's flow: `expo-document-picker` with a cache copy, the reader, the
+  preview, the run with the upload queue's `enqueuePrepared`, the report; the copy is deleted when it ends
+  or the screen closes, and a failed run keeps the file for Import again).
 - `usePrivacyActions.ts`: one flow at a time. Export checks the share sheet, replaces earlier exports,
   writes the ZIP with the photos (showing "Saving photos (n of N)") and shares it as
   `public.zip-archive`; when any photo fails it writes the function's JSON instead, shares it as

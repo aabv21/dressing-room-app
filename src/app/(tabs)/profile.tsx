@@ -1,5 +1,5 @@
-import { useIsFocused } from 'expo-router';
-import { Check, Download, Eye, LogOut, Trash2, Users } from 'lucide-react-native';
+import { router, useIsFocused } from 'expo-router';
+import { Check, Download, Eye, LogOut, Trash2, Upload, Users } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -89,7 +89,7 @@ function exportLabel(exporting: ReturnType<typeof usePrivacyActions>['exporting'
   return progress === null || progress.total === 0 ? t('profile.privacy.exporting') : t('profile.privacy.exportingPhotos', { ...progress });
 }
 
-/** Export (a ZIP via the share sheet) and Delete account (two confirms); both disabled while either runs. */
+/** Export (a ZIP via the share sheet), Import a closet and Delete account (two confirms); all disabled while an export or deletion runs. */
 function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyActions>): React.JSX.Element {
   const styles = useStyles();
   const { t } = useI18n();
@@ -110,6 +110,19 @@ function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyAct
         >
           {exporting.busy ? <ActivityIndicator size="small" color={colors.ink} /> : <Download size={16} color={colors.ink} />}
           <Text style={styles.signOutLabel}>{exportLabel(exporting, t)}</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('profile.privacy.import')}
+          accessibilityState={{ disabled: busy }}
+          disabled={busy}
+          onPress={() => {
+            router.push('/import');
+          }}
+          style={[styles.signOut, busy ? styles.disabled : null]}
+        >
+          <Upload size={16} color={colors.ink} />
+          <Text style={styles.signOutLabel}>{t('profile.privacy.import')}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"

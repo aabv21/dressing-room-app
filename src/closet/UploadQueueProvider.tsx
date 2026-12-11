@@ -12,6 +12,7 @@ import type { GarmentDetails } from './garmentDetails';
 import {
   clearQueue,
   enqueuePhotos,
+  enqueuePrepared as storePrepared,
   enqueueReplacement as storeReplacement,
   listQueue,
   removeItem,
@@ -30,6 +31,8 @@ interface UploadQueueContextValue {
   /** Answers how many were queued: fewer than given when a copy failed (already alerted). `details` go into each garment's insert. */
   enqueue: (uris: readonly string[], details?: GarmentDetails | null) => number;
   enqueueReplacement: (garmentId: string, uri: string) => void;
+  /** An imported garment's photos, ready to upload (docs/app.md#the-upload-queue-srcclosetupload); rejects when they can't be stored. */
+  enqueuePrepared: (garmentId: string, photos: { full: Uint8Array; thumb: Uint8Array }) => Promise<void>;
   retryFailed: () => void;
   discardFailed: () => void;
   /**
@@ -238,6 +241,18 @@ export function UploadQueueProvider({ children }: { children: ReactNode }): Reac
     [userId, syncCounts, run, t],
   );
 
+  const enqueuePrepared = useCallback(
+    async (garmentId: string, photos: { full: Uint8Array; thumb: Uint8Array }) => {
+      if (userId === null) {
+        return;
+      }
+      await storePrepared(userId, garmentId, photos);
+      syncCounts();
+      void run();
+    },
+    [userId, syncCounts, run],
+  );
+
   const retryFailed = useCallback(() => {
     if (userId === null) {
       return;
@@ -260,8 +275,8 @@ export function UploadQueueProvider({ children }: { children: ReactNode }): Reac
   }, [userId, syncCounts]);
 
   const value = useMemo<UploadQueueContextValue>(
-    () => ({ ...counts, enqueue, enqueueReplacement, retryFailed, discardFailed, pause, clear, resume }),
-    [counts, enqueue, enqueueReplacement, retryFailed, discardFailed, pause, clear, resume],
+    () => ({ ...counts, enqueue, enqueueReplacement, enqueuePrepared, retryFailed, discardFailed, pause, clear, resume }),
+    [counts, enqueue, enqueueReplacement, enqueuePrepared, retryFailed, discardFailed, pause, clear, resume],
   );
 
   return <UploadQueueContext.Provider value={value}>{children}</UploadQueueContext.Provider>;

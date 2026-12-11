@@ -1219,7 +1219,8 @@ rebuilds a closet from that file in the signed-in account ([`app.md`](app.md#acc
   in the export as `source_id`, so a second import of the same file finds them and skips them. The
   partial unique indexes `garments_user_id_source_id_key` and `outfits_user_id_source_id_key` on
   `(user_id, source_id) where source_id is not null` hold that to once per account (`23505`), and serve
-  the import's lookup. Another account may import the same file.
+  the import's lookup; a `23505` from a row another phone imported since the lookup maps to that row.
+  Another account may import the same file.
 - **The import writes through the user's own token**, like any other client write: RLS pins `user_id`,
   and the column grants and checks apply. Garments gained the insert grant on `source_id`, `size`,
   `status`, `sold`, `suggest`, `reviewed_at` and `created_at`. All but `source_id` and `created_at`

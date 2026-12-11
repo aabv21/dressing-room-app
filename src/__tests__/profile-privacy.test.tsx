@@ -55,6 +55,9 @@ jest.mock('../account/accountClient', () => ({
   exportFileName: jest.fn(() => 'dressing-room-export-2026-11-09.json'),
 }));
 
+// The import screen's own flow is covered by its suites; here it only has to open.
+jest.mock('../account/useClosetImport', () => ({ useClosetImport: () => ({ phase: { kind: 'idle' }, choose: jest.fn(), start: jest.fn(), reset: jest.fn() }) }));
+
 // The ZIP and its photo downloads; the JSON fallback below still goes through the expo-file-system mock.
 jest.mock('../account/archiveFiles', () => ({ writeExportFile: jest.fn() }));
 
@@ -262,6 +265,14 @@ test('shows the privacy note, Export my data and a destructive Delete account', 
   expect(screen.getByText(/visible only to you/)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Export my data' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Delete account' })).toBeTruthy();
+});
+
+test('Import a closet opens its screen', async () => {
+  await openProfile();
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Import a closet' }));
+
+  expect(await screen.findByRole('header', { name: 'Import a closet' })).toBeTruthy();
 });
 
 test('says what the export file holds, body measurements included', async () => {

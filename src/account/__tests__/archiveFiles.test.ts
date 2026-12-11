@@ -7,7 +7,7 @@ jest.mock('../../lib/supabase', () => ({ supabase: {} }));
 import { exportFixture } from '../../test/exportFixture';
 import { mockFs, resetMemoryFs } from '../../test/memoryFileSystem';
 import { buildManifest } from '../archiveManifest';
-import { openPickedArchive, writeExportFile } from '../archiveFiles';
+import { decodeManifest, discardPicked, openPickedArchive, writeExportFile } from '../archiveFiles';
 import { openArchive } from '../zipReader';
 
 const NOW = new Date(2026, 11, 11, 10, 0);
@@ -75,4 +75,38 @@ describe('openPickedArchive', () => {
     file.close();
     expect(mockFs.openHandles).toBe(0);
   });
+});
+
+describe('decodeManifest', () => {
+  const text = '{"note":"Lino, talla M, ñandú"}';
+
+  test('decodes UTF-8 and refuses bytes that are not', async () => {
+    expect(await decodeManifest(new TextEncoder().encode(text))).toBe(text);
+    await expect(decodeManifest(new Uint8Array([0xff, 0xfe, 0x00]))).rejects.toThrow();
+  });
+
+  test('without TextDecoder, goes through a cache file and leaves none behind', async () => {
+    const original = globalThis.TextDecoder;
+    // @ts-expect-error -- a runtime without TextDecoder, as an older engine would be.
+    delete globalThis.TextDecoder;
+    mockFs.files.clear();
+    try {
+      // The in-memory File reads its bytes back as text through Node's own decoder.
+      const decoded = decodeManifest(new TextEncoder().encode(text));
+      globalThis.TextDecoder = original;
+      expect(await decoded).toBe(text);
+    } finally {
+      globalThis.TextDecoder = original;
+    }
+    expect(mockFs.files.size).toBe(0);
+  });
+});
+
+test('discardPicked deletes the picked copy, and a missing one is fine', () => {
+  mockFs.files.set('file:///cache/DocumentPicker/a.zip', new Uint8Array([1]));
+
+  discardPicked('file:///cache/DocumentPicker/a.zip');
+  discardPicked('file:///cache/DocumentPicker/a.zip');
+
+  expect(mockFs.files.size).toBe(0);
 });

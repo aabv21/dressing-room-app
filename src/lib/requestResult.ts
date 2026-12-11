@@ -15,7 +15,7 @@ export type RequestOutcome = { error: ErrorWithCode | null; status: number; data
  * 23514 check_violation (the CHECK ranges), 23502 not_null_violation, 22P02 invalid enum/number
  * text, 22003 numeric out of range, 22001 string too long.
  */
-const INVALID_VALUE_CODES: ReadonlySet<string> = new Set(['23514', '23502', '22P02', '22003', '22001']);
+export const INVALID_VALUE_CODES: ReadonlySet<string> = new Set(['23514', '23502', '22P02', '22003', '22001']);
 
 export function toRequestError(error: ErrorWithCode, status: number): RequestError {
   // postgrest-js reports a rejected `fetch` (offline, DNS, timeout) as status 0 with an empty code.

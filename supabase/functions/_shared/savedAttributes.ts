@@ -31,10 +31,10 @@ function every<T extends string>(allowed: readonly T[], value: unknown): T[] | u
   return members.length === value.length ? members : undefined;
 }
 
-/** All or nothing: null when any field is missing or outside the catalog, so no half-read piece is compared or inserted. */
-export function savedAttributesFrom(value: unknown): SavedAttributes | null {
+/** A garment's attribute columns, all or nothing, with the category allowed to be null (never read). */
+export function garmentAttributesFrom(value: unknown): (GarmentAttributes & { category: GarmentCategory | null }) | null {
   if (!isRecord(value)) return null;
-  const category = GARMENT_CATEGORIES.find((candidate) => candidate === value.category);
+  const category = oneOrNull(GARMENT_CATEGORIES, value.category);
   const colors = every(GARMENT_COLORS, value.colors);
   const pattern = oneOrNull(GARMENT_PATTERNS, value.pattern);
   const material = oneOrNull(GARMENT_MATERIALS, value.material);
@@ -46,4 +46,10 @@ export function savedAttributesFrom(value: unknown): SavedAttributes | null {
   if (category === undefined || colors === undefined || colors.length > MAX_COLORS || pattern === undefined || material === undefined) return null;
   if (formality === undefined || seasons === undefined || warmth === undefined || fit === undefined || occasions === undefined) return null;
   return { category, colors, pattern, material, formality, seasons, warmth, fit, occasions };
+}
+
+/** All or nothing: null when any field is missing or outside the catalog, so no half-read piece is compared or inserted. */
+export function savedAttributesFrom(value: unknown): SavedAttributes | null {
+  const attributes = garmentAttributesFrom(value);
+  return attributes === null || attributes.category === null ? null : { ...attributes, category: attributes.category };
 }

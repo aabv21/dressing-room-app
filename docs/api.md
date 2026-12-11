@@ -521,6 +521,16 @@ All through PostgREST with the user's JWT; RLS limits every row to the caller's 
 | `dismissed_outfits` | insert `{ outfit_key }` ignoring duplicates (upsert on `user_id,outfit_key`); delete one by key (Today's Undo) or all own (Profile's restore); count own (head) | Select, insert, delete own; no update | `src/outfits/suggestionFeedback.ts` (which also sets `garments.suggest` false, or true for the Undo) |
 | `push_tokens` | writes through `rpc/register_push_token`; select own; delete own by token (both switches off, sign-out, an old token) | Select every column but `device_secret_hash`, delete own; no insert or update | `src/push/pushRegistration.ts` |
 
+**"Import a closet"** (`src/account/importStore.ts`, through the user's own client): selects `id, source_id`
+of `garments` and `outfits` with `or=(id.in.(…),source_id.in.(…))`, 50 ids a request; selects `saved_trips`'
+`city, start_on, end_on` and `wishlist_items`' attributes to skip one already there; then upserts ignoring
+duplicates, every column stated: `garments` (`onConflict: id`, 100 rows a request, with `source_id`, `status`,
+`sold`, `suggest`, `size`, `reviewed_at` and `created_at` under their insert grant), `outfits` (with
+`source_id`), `outfit_items` (`outfit_id,garment_id`, 500 a request), `wears` (with `created_at` and
+`photo_updated_at`), `planned_outfits` and `saved_trips` and `wishlist_items` one at a time (`id`), and
+`dismissed_outfits` (`user_id,outfit_key`). A `23505` on a plan is a day already planned; a refused value or
+limit (`23514` and kin) is a skipped row ([`database.md`](database.md#importing-a-closet)).
+
 A bulk update is one statement per chunk, so a chunk lands whole or not at all; an id it didn't reach
 (deleted on another device, or not the caller's) is reported as failed, and offline the chunks after
 the failed one aren't sent. No RPC: RLS and the column grants already cover the plain update, and a
@@ -548,9 +558,9 @@ Bucket `garments`: private, 2 MiB per object, `image/webp`, `image/png` or `imag
 
 | Operation | Caller | Auth | Notes |
 | --- | --- | --- | --- |
-| Upload (upsert) | Upload queue, `uploadGarmentPhotoBytes`; the Diary, `attachWearPhoto` (not queued: offline it fails) | User JWT | Folder policy: the first path segment must be the caller's id. 60 s app timeout. A 4xx other than 401, 403, 408 and 429 is a `PermanentUploadError`, which retrying can't fix |
+| Upload (upsert) | Upload queue, `uploadGarmentPhotoBytes` (an imported garment's photos too, queued already prepared); the Diary, `attachWearPhoto` (not queued: offline it fails); "Import a closet", a wear's and a wishlist item's photos under their new ids, before their rows | User JWT | Folder policy: the first path segment must be the caller's id. 60 s app timeout. A 4xx other than 401, 403, 408 and 429 is a `PermanentUploadError`, which retrying can't fix |
 | Sign (`createSignedUrls`) | `signedPhotoUrls` (used by `ClosetProvider`, `GarmentPhoto.tsx`, `useWearPhotos` and `WearPhotoSheet`) | User JWT | 1 hour |
-| Remove | `deleteGarment` and `deleteWear` (photos before the row), `removeWearPhoto`; `queueSteps.ts` for a replacement whose garment was deleted meanwhile | User JWT | A missing object isn't an error |
+| Remove | `deleteGarment` and `deleteWear` (photos before the row), `removeWearPhoto`; `queueSteps.ts` for a replacement (or an imported garment's photos) whose garment was deleted meanwhile; an imported wishlist item the full list refused | User JWT | A missing object isn't an error |
 | List, remove, sign, download | Functions, only through `_shared/photoStore.ts` | Service role | Download for extraction; 1-hour signing for the export; list and remove for deletion |
 | List and download | `scripts/backup.ts` | Service role | Every object, into the nightly backup |
 

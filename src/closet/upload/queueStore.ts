@@ -196,6 +196,43 @@ export function enqueuePhotos(
   return { items, failed };
 }
 
+/**
+ * An imported garment's photos, already WebP: queued `prepared`, so the queue only uploads them (no
+ * cut-out). The garment's row exists, so the commit is a replacement's: it bumps `photo_version`, or
+ * removes the photos if the garment was deleted meanwhile. A failed write queues nothing.
+ */
+export async function enqueuePrepared(userId: string, garmentId: string, photos: { full: Uint8Array; thumb: Uint8Array }): Promise<QueueItem> {
+  const uploadsDir = new Directory(Paths.document, 'uploads');
+  uploadsDir.create({ intermediates: true, idempotent: true });
+  const stem = `${garmentId}-${Crypto.randomUUID()}`;
+  const full = new File(uploadsDir, `${stem}-full.webp`);
+  const thumb = new File(uploadsDir, `${stem}-thumb.webp`);
+  try {
+    await full.write(photos.full);
+    await thumb.write(photos.thumb);
+  } catch (error) {
+    deleteIfExists(full.uri);
+    deleteIfExists(thumb.uri);
+    throw error;
+  }
+  const item: QueueItem = {
+    garmentId,
+    userId,
+    replace: true,
+    sourceUri: full.uri,
+    stage: 'prepared',
+    fullUri: full.uri,
+    thumbUri: thumb.uri,
+    attempts: 0,
+    nextAttemptAt: 0,
+    failed: false,
+    createdAt: Date.now(),
+    details: null,
+  };
+  upsert(item);
+  return item;
+}
+
 export function enqueueReplacement(userId: string, garmentId: string, sourceUri: string): QueueItem {
   const previous = getRow(garmentId);
   const copiedUri = copyIntoUploads(garmentId, sourceUri);
