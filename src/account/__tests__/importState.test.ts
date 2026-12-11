@@ -1,7 +1,7 @@
 import { allowUserKeys, kvGet, kvKeys, kvRemove, kvSet } from '../../lib/kv';
 import type { ImportState } from '../closetImport';
 import { forgetAccountOnDevice } from '../forgetAccount';
-import { importStateKey, loadImportState, saveImportState } from '../importState';
+import { clearImportState, importStateKey, loadImportState, saveImportState } from '../importState';
 
 const USER = '0b7f6d7e-1111-4c4c-9a9a-000000000001';
 
@@ -42,4 +42,12 @@ test('reads nothing from a value of another shape', () => {
   expect(loadImportState(USER, STATE.file)).toBeNull();
   kvSet(importStateKey(USER), 'not json');
   expect(loadImportState(USER, STATE.file)).toBeNull();
+});
+
+test('clearImportState drops the map once an import has finished', () => {
+  saveImportState(USER, STATE);
+
+  clearImportState(USER);
+
+  expect(kvGet(importStateKey(USER))).toBeNull();
 });

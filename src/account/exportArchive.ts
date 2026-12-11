@@ -17,34 +17,38 @@ export type ExportArchiveDeps = {
 const DOWNLOADS_IN_FLIGHT = 4;
 
 /**
- * Writes the archive and finishes it. Any failure rejects once the downloads already started have
- * settled, so the caller can delete their files, and leaves the archive unfinished.
+ * Writes the archive and finishes it. Each photo is tried twice (one network blip shouldn't cost every
+ * photo), and only the downloads in flight are held. Any failure rejects once those have settled, so
+ * the caller can delete their files, and leaves the archive unfinished.
  */
 export async function writeExportArchive(data: DataExport, deps: ExportArchiveDeps): Promise<void> {
   const { manifest, downloads } = buildManifest(data);
   await deps.writer.add(MANIFEST_NAME, new TextEncoder().encode(JSON.stringify(manifest, null, 2)));
   const total = downloads.length;
   deps.onProgress?.(0, total);
-  const started: Promise<Uint8Array>[] = [];
+  // In download order; each is dropped once appended, so a written photo can be collected.
+  const inFlight: Promise<Uint8Array>[] = [];
+  let started = 0;
   const start = (): void => {
-    const next = downloads.at(started.length);
+    const next = downloads.at(started);
     if (next === undefined) return;
-    const download = deps.download(next.url);
+    started += 1;
+    const download = deps.download(next.url).catch(() => deps.download(next.url));
     // Awaited in order below; this only keeps a later failure from going unhandled meanwhile.
     download.catch(() => undefined);
-    started.push(download);
+    inFlight.push(download);
   };
   for (let i = 0; i < (deps.concurrency ?? DOWNLOADS_IN_FLIGHT); i += 1) start();
   try {
     for (const [index, { entry }] of downloads.entries()) {
-      const bytes = await started.at(index);
+      const bytes = await inFlight.shift();
       if (bytes === undefined || bytes.length > ARCHIVE_LIMITS.maxPhotoBytes) throw new Error('export: photo too large');
       await deps.writer.add(entry, bytes);
       deps.onProgress?.(index + 1, total);
       start();
     }
   } catch (error) {
-    await Promise.allSettled(started);
+    await Promise.allSettled(inFlight);
     throw error;
   }
   await deps.writer.finish();

@@ -221,11 +221,12 @@ hour with the service role. The app then builds `dressing-room-export-<day>.zip`
 1. `manifest.json` first: the function's document with `formatVersion: 2` and each photo link replaced
    by its entry name (`photos/<garment>/full.webp`, `photos/wears/<wear>/…`, `photos/wishlist/<item>/…`).
 2. Then each photo, four downloads at a time into `export-photos/` in the cache, appended in order to
-   the ZIP through a `FileHandle` and deleted once appended. Only one entry is ever in memory per
-   download, never the whole closet.
+   the ZIP through a `FileHandle` and deleted once appended. A failed download is tried once more.
+   Only the downloads in flight are held in memory: a photo is let go once appended, never the whole
+   closet.
 3. The central directory and the end record, then the share sheet (`public.zip-archive`).
 
-If any photo fails (a link that expired, the network, a photo over 2 MiB), the partial ZIP and the
+If any photo still fails (a link that expired, the network, a photo over 2 MiB), the partial ZIP and the
 downloads are deleted and the app shares the function's JSON instead, saying its photo links work for
 an hour. The entries are stored, not compressed: WebP doesn't shrink, and a stored ZIP needs no
 inflater on either side. The writer states version 2.0, no flags, no extra fields and no comment.
@@ -238,22 +239,29 @@ before anything is written. Then `runImport` (`closetImport.ts`), through the us
 
 1. Gives every row a new id and saves the map in kv `closetImport.<uid>`, keyed to the file (its
    manifest's CRC and size).
-2. Looks up garments and outfits whose `source_id` or own id is in the file: a re-import, or an import
-   into the account it came from, maps to those rows and writes nothing of theirs again.
+2. Looks up garments and outfits whose `source_id` or own id is in the file, or whose own id is a file
+   row's `source_id`: a re-import, an import into the account it came from, or a round trip (A to B and
+   back to A) maps to those rows and writes nothing of theirs again.
 3. Inserts the garments with their source ids; an imported garment is never `pending`, so the
    extraction trigger never fires and no AI use is spent ([`database.md`](database.md#importing-a-closet)).
    Their photos go to the upload queue as `prepared` items, so the queue skips the cut-out and only
    uploads them.
-4. Inserts the outfits, their items and the wears (each wear's photo uploaded first). The wear trigger
-   rebuilds every garment's wear count and last-worn day.
+4. Inserts the outfits, their items and the wears (each wear's photo uploaded first). An outfit already
+   in the account keeps the wears it has, matched by day, and gains the ones it lacks (a newer export).
+   The wear trigger rebuilds every garment's wear count and last-worn day.
 5. Inserts the plans still in the planner's window, the trips and the wishlist (both skipped when the
    account already holds the same one), with every garment id inside them remapped, and the dismissed
    combinations.
 
 Every write is an upsert that ignores a row already there, and each finished step is recorded, so a
-run cut off by the network resumes from the same map with Import again, and nothing doubles. Not
-imported: the profile (the account has its own from onboarding), push choices, caches and quota
-counters. The picked copy is deleted when the screen closes.
+run cut off by the network resumes from the same map with Import again, and nothing doubles. A photo
+the run can't read (anything but a damaged entry, which is skipped and counted) stops it the same way,
+so no garment is left without its photo. A finished run clears its map, so the same file imported
+again starts over and finds its rows already there. While a run is going the screen can't be left (the
+back button, gesture and hardware back wait), and only one run goes at a time. Not imported: the
+profile (the account has its own from onboarding), push choices, caches and quota counters. The app
+deletes its copy of the picked file when the import ends or fails, or the screen closes; on iOS the
+system also keeps a copy in the app's temporary folder, which iOS clears by itself.
 
 ## What gets stored where
 
@@ -296,8 +304,8 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | The network fails on Today or For you | The app shows the last good answer with an offline note. | The next focus or reconnect refetches. |
 | "I'll wear it" without a connection (Today or the rating) | The wear goes to an on-device queue, the outfit shows Logged ✓ with "Logged — it syncs when you're back online.", and Stats and Diary count it. The queue is sent on the next launch, foreground or reconnect; the client wear id makes a resend harmless. A wear the server refuses (a garment deleted meanwhile) is dropped. | Automatic. Every other write (saving an outfit, garment edits and status changes, Donate, the "Suggest tomorrow" pin, a Diary delete of a sent wear) needs the connection and shows its error instead: the owner's 2026-11-11 decision, so no edit can conflict with a later one. |
 | The network fails on Stats or Diary | Both show the stored wear history with an "Offline — your history as of …" note; Diary's Delete is disabled meanwhile. A Diary month older than the stored range shows the load error. The recap uses the same copy, and can't be shared from one too old to have the whole period. | The next focus refetches. |
-| A photo can't be downloaded during an export (an expired link, the network) | The partial ZIP and the downloaded photos are deleted, and the export falls back to the function's JSON, whose photo links work for an hour; the app says so. | The user exports again. |
-| An import is cut off (offline, the app killed) or the database refuses a row | A network failure stops the run with the id map and the finished steps saved in kv; a refused row (a plan for a past day, a full trip or wishlist list, a value outside a check) is skipped and counted, and the rest go in. | Import again with the same file resumes; nothing is written twice. |
+| A photo can't be downloaded during an export (an expired link, the network), twice | The partial ZIP and the downloaded photos are deleted, and the export falls back to the function's JSON, whose photo links work for an hour; the app says so. | The user exports again. |
+| An import is cut off (offline, the app killed, a photo it can't read) or the database refuses a row | A network failure or an unreadable photo stops the run with the id map and the finished steps saved in kv; a refused row (a plan for a past day, a full trip or wishlist list, a value outside a check) is skipped and counted, and the rest go in. | Import again with the same file resumes; nothing is written twice. |
 | A deletion answer is lost | The marker stays, uploads stay paused, and the app says the deletion couldn't be confirmed. | The next check asks Auth: gone means the local cleanup; still there after 10 minutes lifts the marker. |
 | Expo's push service fails or times out (5 s) | The notice is dropped and logged as `push: 'failed'`; the extraction's own result is written all the same. A `DeviceNotRegistered` ticket deletes the token. | The next batch, at most an hour later; the next Sunday. |
 | Sign-out can't reach the server | The phone keeps the push token in a device-wide pending list. | The next launch or sign-in sends it to `push-unregister` with the device secret. |

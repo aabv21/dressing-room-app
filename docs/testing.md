@@ -185,8 +185,10 @@ The Profile tab's Privacy section (data export and account deletion):
 - `src/account/__tests__/exportArchive.test.ts` — `buildManifest` names each photo by its entry, keeps
   null and every other section, and leaves out an id an import would refuse; `writeExportArchive`
   writes the manifest first and every photo under its name, keeps at most four downloads in flight
-  and reports progress to the end; a download failing on the third photo rejects only after the
-  others settled and never finishes the file; a photo over 2 MiB is refused.
+  and reports progress to the end; a photo whose download fails once is tried again and goes in; a
+  third photo failing twice rejects only after the others settled and never finishes the file; no photo
+  already appended stays held (a full collection between appends, through `v8`'s `--expose-gc`, finds at
+  most the downloads in flight and the one being written); a photo over 2 MiB is refused.
 - `src/account/__tests__/archiveFiles.test.ts` — over `src/test/memoryFileSystem.ts`, an in-memory
   expo-file-system: `writeExportFile` writes the day's ZIP with every photo, replaces that day's earlier
   one, and leaves no downloaded photo or open handle; a failed download leaves no partial ZIP, no
@@ -199,8 +201,9 @@ The Profile tab's Privacy section (data export and account deletion):
   refused; each broken field (ids, enums, ranges, prices, text lengths, timestamps, plan and outfit
   pieces, trip days and snapshots, wishlist duplicates, dismissed keys) drops only its own row and
   counts it; a second row with the same id dropped; a worn outfit kept only for a wear; a photo counted
-  only under its own name and when the archive holds it; unknown fields never copied; a `__proto__` key
-  polluting nothing.
+  only under its own name and when the archive holds it; a garment's and an outfit's own `source_id`
+  carried (a round trip), and one that isn't a uuid dropping its row; unknown fields never copied; a
+  `__proto__` key polluting nothing.
 - `src/account/__tests__/closetImport.test.ts` — `runImport` against a fake store that keeps the
   database's keys and limits: new ids with the file's ids as `source_id` and the account as owner;
   each garment's photos queued once (one standing in for a missing other); outfits, items and the
@@ -208,18 +211,26 @@ The Profile tab's Privacy section (data export and account deletion):
   trips, the wishlist and dismissed combinations; a past plan and a combination naming a missing
   garment skipped; a network failure resumed without duplicates or a second queued photo; the same file
   again (state lost) and the account it came from adding nothing; refused rows skipped one by one; a
-  trip over the limit skipped; another file's state ignored; progress up to every row.
+  trip over the limit skipped; another file's state ignored; a photo that can't be read stopping the run
+  unrecorded and queued by the next one, while a damaged entry is skipped and counted; a finished run
+  clearing its state, so the same file again reports nothing added and rows deleted since come back; a
+  newer export's wear of an outfit already here going in beside the ones already there; a round trip
+  mapping back to the original rows; the report counting saved outfits as the preview does, its skipped
+  count including the file's unusable rows; progress up to every row.
 - `src/account/__tests__/importState.test.ts` — the id map under `closetImport.<id>`, cleared by
-  `forgetAccountOnDevice`; another file's state and a value of another shape read as none.
+  `forgetAccountOnDevice` and by `clearImportState`; another file's state and a value of another shape
+  read as none.
 - `src/account/__tests__/useClosetImport.test.tsx` — the import flow with the picker and the run
   mocked and the reader real: a cancelled picker; a valid export's preview; a JSON export, a newer
   format, a manifest that isn't JSON and an unsafe name each with its message and the picked copy
-  dropped; a file over 2 GiB refused unread; Import running with the kv state, queuing photos through
+  dropped; a file that can't be opened dropping its copy too; a file over 2 GiB refused before it's read;
+  one run at a time, even from a second screen; a finished run clearing its saved state; Import running with the kv state, queuing photos through
   the queue, then reporting, refreshing the closet and dropping the copy; a network failure keeping the
   file so Import again resumes the same run; leaving the screen closing and dropping the file.
 - `src/__tests__/import.test.tsx` — the screen's copy and actions in each phase: what an import adds
   and leaves alone, the preview's non-zero counts and skipped entries, a file with nothing to import,
-  the progress, the report, Import again after a failure that can resume and another file otherwise.
+  the progress, the report, Import again after a failure that can resume and another file otherwise;
+  leaving blocked while a run goes (the back chevron disabled, `usePreventRemove` on) and free otherwise.
 - `src/account/__tests__/deviceFiles.test.ts` — `removeExports` deletes the JSON and ZIP exports and
   the export's photo folder and nothing else; `forgetDeviceFiles` also deletes the picked copies of
   imported files and clears the image caches, also when a folder is already gone.
@@ -1190,7 +1201,9 @@ Supabase stack:
   then imported into another account through `supabaseImportStore`: new ids with `source_id`,
   `extraction_status` `done` or `failed` and never `pending`, the wear trigger's counts, the wear's,
   wishlist's and garments' photos under the new ids, every garment id remapped; the same file again
-  adds nothing; the source account untouched; a run cut off by the network after ten requests resumes
+  adds nothing; a newer export's wear of an outfit already there goes in once, raising the wear count;
+  the importing account's own export, imported back into the source, maps to the original rows (a round
+  trip); the source account otherwise untouched; a run cut off by the network after ten requests resumes
   to the same counts; and an answer lost after the wears were written is sent again without a
   duplicate (with a plain insert instead of the upsert, this one fails).
 - `resale.int.test.ts` — `resale-draft` with the mock Claude: the draft, a request without the garment's brand or

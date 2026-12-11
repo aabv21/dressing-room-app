@@ -14,7 +14,7 @@ import { MANIFEST_NAME } from './archiveManifest';
 import { decodeManifest, discardPicked, openPickedArchive } from './archiveFiles';
 import { runImport, type ImportReport } from './closetImport';
 import { parseManifest, previewCounts, type ImportPlan, type PreviewCounts } from './importManifest';
-import { loadImportState, saveImportState } from './importState';
+import { clearImportState, loadImportState, saveImportState } from './importState';
 import { supabaseImportStore } from './importStore';
 import { ARCHIVE_LIMITS, ArchiveDamagedError, openArchive, type Archive, type ArchiveError, type RandomAccess } from './zipReader';
 
@@ -31,6 +31,9 @@ export type ImportPhase =
 const PICKER_TYPES = ['application/zip', 'application/x-zip-compressed', 'application/octet-stream'];
 
 type Picked = { uri: string; source: RandomAccess & { close(): void } };
+
+// One run at a time across screens: two would share the same kv id map.
+let importRunning = false;
 type Loaded = Picked & { archive: Archive; plan: ImportPlan; file: string };
 
 const ARCHIVE_MESSAGES: Record<ArchiveError, MessageKey> = {
@@ -94,10 +97,12 @@ export function useClosetImport(): { phase: ImportPhase; choose: () => void; sta
     busy.current = true;
     void (async () => {
       let picked: Picked | null = null;
+      let pickedUri: string | null = null;
       try {
         const result = await DocumentPicker.getDocumentAsync({ type: PICKER_TYPES, copyToCacheDirectory: true, multiple: false });
         const asset = result.canceled ? undefined : result.assets[0];
         if (asset === undefined) return;
+        pickedUri = asset.uri;
         release();
         if (asset.size !== undefined && asset.size > ARCHIVE_LIMITS.maxArchiveBytes) {
           discardPicked(asset.uri);
@@ -119,7 +124,9 @@ export function useClosetImport(): { phase: ImportPhase; choose: () => void; sta
         }
         show({ kind: 'preview', counts: previewCounts(outcome.loaded.plan), invalid: outcome.loaded.plan.invalid });
       } catch {
-        release(picked);
+        // The picker's copy goes on every failure, opened or not.
+        if (picked !== null) release(picked);
+        else if (pickedUri !== null) discardPicked(pickedUri);
         show({ kind: 'error', message: 'import.error.notExport', canRetry: false });
       } finally {
         busy.current = false;
@@ -130,7 +137,12 @@ export function useClosetImport(): { phase: ImportPhase; choose: () => void; sta
   const start = useCallback(() => {
     const current = loaded.current;
     if (current === null || userId === null || busy.current) return;
+    if (importRunning) {
+      show({ kind: 'error', message: 'import.error.running', canRetry: true });
+      return;
+    }
     busy.current = true;
+    importRunning = true;
     show({ kind: 'importing', done: 0, total: 0 });
     void (async () => {
       const result = await runImport(current.plan, current.file, {
@@ -145,11 +157,16 @@ export function useClosetImport(): { phase: ImportPhase; choose: () => void; sta
         saveState: (state) => {
           saveImportState(userId, state);
         },
+        clearState: () => {
+          clearImportState(userId);
+        },
         newId: () => Crypto.randomUUID(),
         today: new Date().toISOString().slice(0, 10),
         onProgress: (done, total) => {
           show({ kind: 'importing', done, total });
         },
+      }).finally(() => {
+        importRunning = false;
       });
       busy.current = false;
       if (result.ok) {

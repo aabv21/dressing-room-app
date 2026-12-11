@@ -17,6 +17,8 @@ export type ImportPhoto = { full: boolean; thumb: boolean };
 
 export type ImportGarment = {
   id: string;
+  /** The id it had where it was imported from, if it was: a round trip matches the original row. */
+  sourceId: string | null;
   attributes: GarmentAttributes & { category: GarmentCategory | null };
   status: GarmentStatus;
   sold: boolean;
@@ -33,6 +35,7 @@ export type ImportGarment = {
 
 export type ImportOutfit = {
   id: string;
+  sourceId: string | null;
   savedAt: string | null;
   createdAt: string;
   score: number | null;
@@ -107,6 +110,8 @@ type Read<T> = T | undefined;
 const nullable = <T>(value: unknown, read: (value: unknown) => Read<T>): Read<T | null> => (value === null ? null : read(value));
 const text = (min: number, max: number) => (value: unknown): Read<string> => (typeof value === 'string' && length(value) >= min && length(value) <= max ? value : undefined);
 const timestamp = (value: unknown): Read<string> => (isTimestamp(value) ? value : undefined);
+// Absent from an export made before source ids existed.
+const sourceIdOf = (value: unknown): Read<string | null> => (value === undefined ? null : nullable(value, (id) => (isUuid(id) ? id : undefined)));
 const occasion = (value: unknown): Read<Occasion> => OCCASIONS.find((candidate) => candidate === value);
 const score = (value: unknown): Read<number> => (isWhole(value, 0, 100) ? value : undefined);
 
@@ -159,11 +164,13 @@ function garmentOf(row: Record<string, unknown>, photos: Photos, entries: Readon
   const brand = nullable(row.brand, text(1, 60));
   const size = nullable(row.size, text(1, 20));
   const notes = nullable(row.notes, text(1, 500));
+  const sourceId = sourceIdOf(row.source_id);
+  if (sourceId === undefined) return undefined;
   if (!isUuid(row.id) || attributes === null || status === undefined || money === undefined || !isTimestamp(row.created_at)) return undefined;
   if (typeof row.sold !== 'boolean' || (row.sold && status !== 'donated') || typeof row.suggest !== 'boolean') return undefined;
   if (reviewedAt === undefined || brand === undefined || size === undefined || notes === undefined) return undefined;
   const photo = photoOf(photos, row.id, garmentPhotoEntry, entries);
-  return { id: row.id, attributes, status, sold: row.sold, suggest: row.suggest, reviewedAt, createdAt: row.created_at, ...money, brand, size, notes, photo };
+  return { id: row.id, sourceId, attributes, status, sold: row.sold, suggest: row.suggest, reviewedAt, createdAt: row.created_at, ...money, brand, size, notes, photo };
 }
 
 function outfitOf(row: Record<string, unknown>): ImportOutfit | undefined {
@@ -175,9 +182,10 @@ function outfitOf(row: Record<string, unknown>): ImportOutfit | undefined {
   const items = Array.isArray(row.items) ? row.items.map((item: unknown) => (isRecord(item) ? item.garment_id : undefined)) : undefined;
   // An outfit keeps an item per garment still in the closet, so an old one may be down to one.
   const garmentIds = uuids(items, 1, MAX_OUTFIT_PIECES);
-  if (!isUuid(row.id) || !isTimestamp(row.created_at) || savedAt === undefined || outfitScore === undefined) return undefined;
+  const sourceId = sourceIdOf(row.source_id);
+  if (!isUuid(row.id) || !isTimestamp(row.created_at) || savedAt === undefined || outfitScore === undefined || sourceId === undefined) return undefined;
   if (name === undefined || outfitOccasion === undefined || garmentIds === undefined) return undefined;
-  return { id: row.id, savedAt, createdAt: row.created_at, score: outfitScore, name, occasion: outfitOccasion, garmentIds };
+  return { id: row.id, sourceId, savedAt, createdAt: row.created_at, score: outfitScore, name, occasion: outfitOccasion, garmentIds };
 }
 
 function wearOf(row: Record<string, unknown>, photos: Photos, entries: ReadonlySet<string>): ImportWear | undefined {

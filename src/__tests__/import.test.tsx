@@ -5,7 +5,15 @@ import { router } from 'expo-router';
 import type { ImportPhase } from '../account/useClosetImport';
 import ImportScreen from '../app/import';
 
-jest.mock('expo-router', () => ({ router: { back: jest.fn(), canGoBack: jest.fn(() => true), replace: jest.fn() } }));
+// Records whether the screen blocks leaving (the back gesture, hardware back) and what it does if tried.
+const mockPrevent = { active: false, onAttempt: undefined as (() => void) | undefined };
+jest.mock('expo-router', () => ({
+  router: { back: jest.fn(), canGoBack: jest.fn(() => true), replace: jest.fn() },
+  usePreventRemove: (prevent: boolean, callback: () => void) => {
+    mockPrevent.active = prevent;
+    mockPrevent.onAttempt = prevent ? callback : undefined;
+  },
+}));
 const mockFlow = { phase: { kind: 'idle' } as ImportPhase, choose: jest.fn(), start: jest.fn(), reset: jest.fn() };
 jest.mock('../account/useClosetImport', () => ({ useClosetImport: () => mockFlow }));
 
@@ -59,6 +67,25 @@ test('shows the progress while it imports, with nothing to press', async () => {
   expect(screen.queryByRole('button', { name: 'Import' })).toBeNull();
 });
 
+test('while it imports, leaving is blocked: the back button is disabled and a back gesture stays', async () => {
+  showing({ kind: 'importing', done: 4, total: 12 });
+  await render(<ImportScreen />);
+
+  expect(mockPrevent.active).toBe(true);
+  expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+  mockPrevent.onAttempt?.();
+  expect(router.back).not.toHaveBeenCalled();
+  expect(screen.getByText('Importing (4 of 12)…')).toBeOnTheScreen();
+});
+
+test('before and after an import, leaving is free', async () => {
+  await render(<ImportScreen />);
+  expect(mockPrevent.active).toBe(false);
+  await fireEvent.press(screen.getByRole('button', { name: 'Back' }));
+  expect(router.back).toHaveBeenCalled();
+});
+
 test('reports what was added, what was already there and what was skipped, and Done goes back', async () => {
   showing({ kind: 'done', report: { added: { garments: 3, outfits: 2, wears: 2, plans: 0, trips: 1, wishlist: 1 }, alreadyThere: 1, skipped: 2 } });
   await render(<ImportScreen />);
@@ -66,7 +93,7 @@ test('reports what was added, what was already there and what was skipped, and D
   expect(screen.getByText('Imported. Your photos keep uploading in the background.')).toBeOnTheScreen();
   expect(screen.getByText('3 garments')).toBeOnTheScreen();
   expect(screen.getByText('1 was already in this account, so it was left as it was.')).toBeOnTheScreen();
-  expect(screen.getByText("2 couldn't be imported (plans for past days, or lists that are full).")).toBeOnTheScreen();
+  expect(screen.getByText("2 couldn't be imported: unreadable, for a past day, over a list's limit or tied to a piece that wasn't imported.")).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
   expect(router.back).toHaveBeenCalled();
 });

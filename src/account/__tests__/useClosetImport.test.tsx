@@ -8,20 +8,26 @@ const mockEnqueuePrepared = jest.fn(() => Promise.resolve());
 jest.mock('../../closet/UploadQueueProvider', () => ({ useUploadQueue: () => ({ enqueuePrepared: mockEnqueuePrepared }) }));
 const mockRefresh = jest.fn(() => Promise.resolve());
 jest.mock('../../closet/ClosetProvider', () => ({ useCloset: () => ({ refresh: mockRefresh }) }));
-const mockPicked = { bytes: new Uint8Array() as Uint8Array, closed: 0, discarded: [] as string[] };
+const mockPicked = { bytes: new Uint8Array() as Uint8Array, closed: 0, discarded: [] as string[], openFails: false };
 jest.mock('../archiveFiles', () => ({
-  openPickedArchive: () => ({
-    size: mockPicked.bytes.length,
-    read: (offset: number, length: number) => Promise.resolve(mockPicked.bytes.slice(offset, offset + length)),
-    close: () => {
-      mockPicked.closed += 1;
-    },
-  }),
+  openPickedArchive: () => {
+    if (mockPicked.openFails) throw new Error('could not open');
+    return mockOpened();
+  },
   discardPicked: (uri: string) => {
     mockPicked.discarded.push(uri);
   },
   decodeManifest: (bytes: Uint8Array) => Promise.resolve(new TextDecoder().decode(bytes)),
 }));
+function mockOpened(): { size: number; read: (offset: number, length: number) => Promise<Uint8Array>; close: () => void } {
+  return {
+    size: mockPicked.bytes.length,
+    read: (offset: number, length: number) => Promise.resolve(mockPicked.bytes.slice(offset, offset + length)),
+    close: () => {
+      mockPicked.closed += 1;
+    },
+  };
+}
 jest.mock('../closetImport', () => ({ runImport: jest.fn() }));
 
 import { act, renderHook } from '@testing-library/react-native';
@@ -29,6 +35,7 @@ import * as DocumentPicker from 'expo-document-picker';
 
 import { exportFixture } from '../../test/exportFixture';
 import { resetAuth } from '../../test/authMock';
+import { kvGet, kvSet } from '../../lib/kv';
 import { buildManifest, MANIFEST_NAME } from '../archiveManifest';
 import { runImport, type ImportReport } from '../closetImport';
 import { useClosetImport } from '../useClosetImport';
@@ -80,6 +87,7 @@ beforeEach(() => {
   resetAuth({ userId: 'user-1' });
   mockPicked.closed = 0;
   mockPicked.discarded = [];
+  mockPicked.openFails = false;
 });
 
 test('a cancelled picker leaves the screen as it was', async () => {
@@ -118,6 +126,67 @@ test.each([
   expect(result.current.phase).toEqual({ kind: 'error', message, canRetry: false });
   expect(mockPicked.discarded).toEqual([PICKED]);
   expect(mockPicked.closed).toBe(1);
+});
+
+test('a file that cannot be opened says why and still drops the picked copy', async () => {
+  picks();
+  mockPicked.openFails = true;
+  const { result } = await renderHook(() => useClosetImport());
+
+  await choose(result);
+
+  expect(result.current.phase).toEqual({ kind: 'error', message: 'import.error.notExport', canRetry: false });
+  expect(mockPicked.discarded).toEqual([PICKED]);
+});
+
+test('one import at a time, even from a second screen', async () => {
+  mockPicked.bytes = await exportZip();
+  let finish: (value: { ok: true; report: ImportReport }) => void = () => undefined;
+  mockedRun.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const first = await renderHook(() => useClosetImport());
+  const second = await renderHook(() => useClosetImport());
+  picks();
+  await choose(first.result);
+  picks();
+  await choose(second.result);
+
+  await act(async () => {
+    first.result.current.start();
+    second.result.current.start();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  expect(mockedRun).toHaveBeenCalledTimes(1);
+  expect(second.result.current.phase).toEqual({ kind: 'error', message: 'import.error.running', canRetry: true });
+  await act(async () => {
+    finish({ ok: true, report: REPORT });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(first.result.current.phase).toEqual({ kind: 'done', report: REPORT });
+});
+
+test("a finished run's saved state is cleared, so the same file imported again starts over", async () => {
+  mockPicked.bytes = await exportZip();
+  picks();
+  mockedRun.mockImplementationOnce((_plan, _file, deps) => {
+    kvSet('closetImport.user-1', '{}');
+    deps.clearState();
+    return Promise.resolve({ ok: true, report: REPORT });
+  });
+  const { result } = await renderHook(() => useClosetImport());
+  await choose(result);
+
+  await act(async () => {
+    result.current.start();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  expect(kvGet('closetImport.user-1')).toBeNull();
 });
 
 test('a file over the size limit is refused without reading it', async () => {

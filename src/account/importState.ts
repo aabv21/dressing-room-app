@@ -2,7 +2,7 @@
 // (AGENTS.md's `<name>.<id>` rule) and a re-run of the same file picks up where the last one stopped.
 
 import { isRecord } from '../../supabase/functions/_shared/guards.ts';
-import { kvGetJson, kvSet } from '../lib/kv';
+import { kvGetJson, kvRemove, kvSet } from '../lib/kv';
 import type { ImportState } from './closetImport';
 
 export const importStateKey = (userId: string): string => `closetImport.${userId}`;
@@ -33,4 +33,8 @@ export function loadImportState(userId: string, file: string): ImportState | nul
 
 export function saveImportState(userId: string, state: ImportState): void {
   kvSet(importStateKey(userId), JSON.stringify(state));
+}
+
+export function clearImportState(userId: string): void {
+  kvRemove(importStateKey(userId));
 }

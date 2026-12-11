@@ -1,7 +1,8 @@
 import { exportFixture, id } from '../../test/exportFixture';
 import { buildManifest, MANIFEST_NAME } from '../archiveManifest';
 import { runImport, type ImportDeps, type ImportState } from '../closetImport';
-import { parseManifest, type ImportPlan } from '../importManifest';
+import { parseManifest, previewCounts, type ImportPlan } from '../importManifest';
+import { ArchiveDamagedError } from '../zipReader';
 import { ImportStoreError, type ImportStore, type Rows } from '../importStore';
 
 const USER = '99999999-0000-4000-8000-000000000001';
@@ -43,6 +44,11 @@ class FakeStore implements ImportStore {
   findOutfits(ids: readonly string[]): Promise<{ id: string; source_id: string | null }[]> {
     this.tick();
     return Promise.resolve([...this.outfits.values()].filter((row) => ids.includes(row.id) || (row.source_id !== null && ids.includes(row.source_id))));
+  }
+
+  findWears(outfitIds: readonly string[]): Promise<{ outfit_id: string; worn_on: string }[]> {
+    this.tick();
+    return Promise.resolve([...this.wears.values()].filter((row) => outfitIds.includes(row.outfit_id)));
   }
 
   tripKeys(): Promise<{ city: string; start_on: string; end_on: string }[]> {
@@ -163,6 +169,9 @@ function deps(store: FakeStore, saved: { state: ImportState | null } = { state: 
     saveState: (state) => {
       saved.state = JSON.parse(JSON.stringify(state)) as ImportState;
     },
+    clearState: () => {
+      saved.state = null;
+    },
     queued,
   };
 }
@@ -175,7 +184,7 @@ describe('runImport', () => {
 
     const result = await runImport(plan(), FILE, deps(store));
 
-    expect(result).toEqual({ ok: true, report: { added: { garments: 3, outfits: 3, wears: 2, plans: 1, trips: 1, wishlist: 1 }, alreadyThere: 0, skipped: 0 } });
+    expect(result).toEqual({ ok: true, report: { added: { garments: 3, outfits: 1, wears: 2, plans: 1, trips: 1, wishlist: 1 }, alreadyThere: 0, skipped: 0 } });
     const rows = [...store.garments.values()];
     expect(rows.map((row) => row.source_id)).toEqual([id(1), id(2), id(3)]);
     for (const row of rows) {
@@ -307,7 +316,8 @@ describe('runImport', () => {
     expect(result.ok).toBe(true);
     expect([...store.garments.values()].map((row) => row.source_id).sort()).toEqual([id(1), id(2), id(3)].sort());
     expect([...store.outfits.values()].map((row) => row.source_id).sort()).toEqual([id(101), id(102), id(103)].sort());
-    expect(result.ok && result.report).toMatchObject({ added: { garments: 2, outfits: 2 }, alreadyThere: 2 });
+    // The saved outfit was the one already there; the two worn ones went in with the diary.
+    expect(result.ok && result.report).toMatchObject({ added: { garments: 2, outfits: 0 }, alreadyThere: 2 });
   });
 
   test('the same file again, with the saved state gone, adds nothing', async () => {
@@ -317,7 +327,7 @@ describe('runImport', () => {
 
     const result = await runImport(plan(), FILE, again);
 
-    expect(result).toEqual({ ok: true, report: { added: { garments: 0, outfits: 0, wears: 0, plans: 0, trips: 0, wishlist: 0 }, alreadyThere: 11, skipped: 0 } });
+    expect(result).toEqual({ ok: true, report: { added: { garments: 0, outfits: 0, wears: 0, plans: 0, trips: 0, wishlist: 0 }, alreadyThere: 9, skipped: 0 } });
     expect(store.garments.size).toBe(3);
     expect(store.wears.size).toBe(2);
     expect(store.trips.size).toBe(1);
@@ -329,12 +339,14 @@ describe('runImport', () => {
     const store = new FakeStore();
     for (const n of [1, 2, 3]) store.garments.set(id(n), { id: id(n), source_id: null } as Garment);
     for (const n of [101, 102, 103]) store.outfits.set(id(n), { id: id(n), source_id: null } as Rows['outfit']);
+    store.wears.set(id(201), { id: id(201), outfit_id: id(102), worn_on: '2026-11-03' } as Rows['wear']);
+    store.wears.set(id(202), { id: id(202), outfit_id: id(103), worn_on: '2026-11-04' } as Rows['wear']);
 
     await runImport(plan(), FILE, deps(store));
 
     expect(store.garments.size).toBe(3);
     expect(store.outfits.size).toBe(3);
-    expect(store.wears.size).toBe(0);
+    expect(store.wears.size).toBe(2);
     expect(store.plans.get([...store.plans.keys()][0] ?? '')?.garment_ids).toEqual([id(1), id(2)]);
   });
 
@@ -364,13 +376,110 @@ describe('runImport', () => {
   test("another file's saved state is ignored", async () => {
     const store = new FakeStore();
     const saved: { state: ImportState | null } = { state: null };
+    // Each run stops after the lookups, so its state stays behind.
+    store.failAfter = 2;
     await runImport(plan(), 'other-file', deps(store, saved));
     const stale = saved.state;
+    store.calls = 0;
 
     await runImport(plan(), FILE, deps(store, saved));
 
+    expect(stale?.file).toBe('other-file');
     expect(saved.state?.file).toBe(FILE);
-    expect(saved.state).not.toEqual(stale);
+    expect(saved.state?.ids.garments).not.toEqual(stale?.ids.garments);
+  });
+
+  test('a photo that cannot be read stops the run unrecorded, and the next run queues it', async () => {
+    const store = new FakeStore();
+    const saved: { state: ImportState | null } = { state: null };
+    const first = deps(store, saved);
+    // The archive was closed under the run (the screen left), so reading fails.
+    first.readPhoto = (entry) => (entry.includes(id(2)) ? Promise.reject(new Error('closed')) : Promise.resolve(photoBytes(entry)));
+
+    expect(await runImport(plan(), FILE, first)).toEqual({ ok: false, error: 'unknown' });
+    expect(saved.state?.queued).not.toContain(id(2));
+    expect(saved.state?.done.map(([name]) => name)).not.toContain('garmentPhotos');
+    const second = deps(store, saved);
+    expect((await runImport(plan(), FILE, second)).ok).toBe(true);
+
+    expect(second.queued.map(([garmentId]) => garmentId)).toEqual([newIdOf(store, id(2))]);
+  });
+
+  test('a damaged photo entry is skipped and counted, and the run goes on', async () => {
+    const store = new FakeStore();
+    const run = deps(store);
+    run.readPhoto = (entry) => (entry.includes(id(2)) ? Promise.reject(new ArchiveDamagedError()) : Promise.resolve(photoBytes(entry)));
+
+    const result = await runImport(plan(), FILE, run);
+
+    expect(result.ok && result.report.skipped).toBe(1);
+    expect(run.queued.map(([garmentId]) => garmentId)).toEqual([newIdOf(store, id(1))]);
+  });
+
+  test('the same file imported again after it finished reports nothing added, from a cleared state', async () => {
+    const store = new FakeStore();
+    const saved: { state: ImportState | null } = { state: null };
+    await runImport(plan(), FILE, deps(store, saved));
+    expect(saved.state).toBeNull();
+
+    const again = await runImport(plan(), FILE, deps(store, saved));
+
+    expect(again).toEqual({ ok: true, report: { added: { garments: 0, outfits: 0, wears: 0, plans: 0, trips: 0, wishlist: 0 }, alreadyThere: 9, skipped: 0 } });
+  });
+
+  test('rows deleted after an import come back when the same file is imported again', async () => {
+    const store = new FakeStore();
+    const saved: { state: ImportState | null } = { state: null };
+    await runImport(plan(), FILE, deps(store, saved));
+    for (const table of [store.garments, store.outfits, store.wears, store.plans, store.trips, store.wishlist]) table.clear();
+    store.items.clear();
+
+    const again = await runImport(plan(), FILE, deps(store, saved));
+
+    expect(again.ok && again.report.added).toEqual({ garments: 3, outfits: 1, wears: 2, plans: 1, trips: 1, wishlist: 1 });
+    expect(store.garments.size).toBe(3);
+  });
+
+  test("a newer export's wears of an outfit already in the account go in; the ones already there don't", async () => {
+    const store = new FakeStore();
+    await runImport(plan(), FILE, deps(store));
+    const newer = plan();
+    newer.wears.push({ id: id(203), outfitId: id(102), wornOn: '2026-11-05', occasion: null, score: null, createdAt: '2026-11-05T08:00:00+00:00', photo: { full: false, thumb: false } });
+
+    const result = await runImport(newer, 'newer-file', deps(store));
+
+    expect(result.ok && result.report).toMatchObject({ added: { wears: 1, garments: 0 }, alreadyThere: 9 });
+    const outfit102 = [...store.outfits.values()].find((row) => row.source_id === id(102))?.id;
+    expect([...store.wears.values()].filter((row) => row.outfit_id === outfit102).map((row) => row.worn_on).sort()).toEqual(['2026-11-03', '2026-11-05']);
+  });
+
+  test('a file from an account that imported this one maps back to the original rows (a round trip)', async () => {
+    const store = new FakeStore();
+    // This account's own rows, which the other account imported under ids of its own.
+    for (const n of [1, 2, 3]) store.garments.set(id(n), { id: id(n), source_id: null } as Garment);
+    for (const n of [101, 102, 103]) store.outfits.set(id(n), { id: id(n), source_id: null } as Rows['outfit']);
+    const back = plan();
+    const theirs = (n: number): string => `bbbbbbbb-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
+    const rename = (old: string): string => theirs(parseInt(old.slice(-12), 16));
+    back.garments = back.garments.map((garment) => ({ ...garment, id: rename(garment.id), sourceId: garment.id }));
+    back.outfits = back.outfits.map((outfit) => ({ ...outfit, id: rename(outfit.id), sourceId: outfit.id, garmentIds: outfit.garmentIds.map(rename) }));
+    back.wears = back.wears.map((wear) => ({ ...wear, outfitId: rename(wear.outfitId) }));
+
+    const result = await runImport(back, FILE, deps(store));
+
+    expect(result.ok && result.report.added).toMatchObject({ garments: 0, outfits: 0 });
+    expect(store.garments.size).toBe(3);
+    expect(store.outfits.size).toBe(3);
+  });
+
+  test('the report counts saved outfits, as the preview does, and its skipped count includes what the file could not use', async () => {
+    const store = new FakeStore();
+    const withInvalid = { ...plan(), invalid: 2 };
+
+    const result = await runImport(withInvalid, FILE, deps(store));
+
+    expect(result.ok && result.report.added.outfits).toBe(previewCounts(withInvalid).outfits);
+    expect(result.ok && result.report.skipped).toBe(2);
   });
 
   test('reports progress up to every row', async () => {

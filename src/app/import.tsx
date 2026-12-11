@@ -1,12 +1,13 @@
 // "Import a closet", pushed from Profile: choose an export's ZIP, see what it holds, import it into this
 // account (docs/app.md#account-privacy-srcaccount).
-import { router } from 'expo-router';
+import { router, usePreventRemove } from 'expo-router';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import type { ImportReport } from '../account/closetImport';
 import type { PreviewCounts } from '../account/importManifest';
 import { useClosetImport, type ImportPhase } from '../account/useClosetImport';
 import { pluralKey, useI18n, type PluralBase } from '../i18n';
+import { announceForAccessibility } from '../ui/a11y';
 import type { AnchoredCta } from '../ui/AnchoredCta';
 import { BackChevron } from '../ui/BackChevron';
 import { Screen } from '../ui/Screen';
@@ -71,6 +72,11 @@ export default function ImportScreen(): React.JSX.Element {
   const flow = useClosetImport();
   const { phase } = flow;
   const cta = ctaFor(phase, flow, t);
+  const importing = phase.kind === 'importing';
+  // Leaving mid-run would close the file under it, so the back gesture and hardware back wait too.
+  usePreventRemove(importing, () => {
+    announceForAccessibility(t('import.wait'));
+  });
 
   let content: React.ReactNode;
   switch (phase.kind) {
@@ -141,7 +147,7 @@ export default function ImportScreen(): React.JSX.Element {
   }
 
   return (
-    <Screen title={t('import.title')} chrome="none" headerAccessory={<BackChevron label={t('import.back')} onPress={leave} />} {...(cta === undefined ? {} : { cta })}>
+    <Screen title={t('import.title')} chrome="none" headerAccessory={<BackChevron label={t('import.back')} onPress={leave} disabled={importing} />} {...(cta === undefined ? {} : { cta })}>
       <View style={styles.content}>{content}</View>
     </Screen>
   );

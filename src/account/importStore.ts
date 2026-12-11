@@ -88,6 +88,8 @@ export type ImportStore = {
   /** This account's garments whose id or source id is one of `ids`. */
   findGarments(ids: readonly string[]): Promise<{ id: string; source_id: string | null }[]>;
   findOutfits(ids: readonly string[]): Promise<{ id: string; source_id: string | null }[]>;
+  /** This account's wears of these outfits, by day. */
+  findWears(outfitIds: readonly string[]): Promise<{ outfit_id: string; worn_on: string }[]>;
   tripKeys(): Promise<{ city: string; start_on: string; end_on: string }[]>;
   wishlistItems(): Promise<Pick<Rows['wishlistItem'], 'category' | 'colors' | 'pattern' | 'material' | 'brand' | 'note' | 'price' | 'currency'>[]>;
   insertGarments(rows: readonly Rows['garment'][]): Promise<void>;
@@ -148,6 +150,14 @@ export function supabaseImportStore(client: Client, userId: string): ImportStore
   return {
     findGarments: (ids) => find('garments', ids),
     findOutfits: (ids) => find('outfits', ids),
+    findWears: async (outfitIds) => {
+      const found: { outfit_id: string; worn_on: string }[] = [];
+      for (let at = 0; at < outfitIds.length; at += LOOKUP * 2) {
+        const { data } = await run(() => client.from('wears').select('outfit_id, worn_on').in('outfit_id', outfitIds.slice(at, at + LOOKUP * 2)));
+        found.push(...(data ?? []));
+      }
+      return found;
+    },
     tripKeys: async () => (await run(() => client.from('saved_trips').select('city, start_on, end_on'))).data ?? [],
     wishlistItems: async () =>
       (await run(() => client.from('wishlist_items').select('category, colors, pattern, material, brand, note, price, currency'))).data ?? [],

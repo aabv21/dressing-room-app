@@ -150,6 +150,9 @@ function depsFor(user: User, saved: { state: ImportState | null }, client: Clien
     saveState: (state) => {
       saved.state = JSON.parse(JSON.stringify(state)) as ImportState;
     },
+    clearState: () => {
+      saved.state = null;
+    },
   };
 }
 
@@ -206,7 +209,8 @@ describe('closet import', () => {
   test('rebuilds the closet under new ids, with source ids and no reading asked', async () => {
     const result = await runImport(plan, 'file-1', depsFor(target, saved));
 
-    expect(result).toEqual({ ok: true, report: { added: { garments: 3, outfits: 2, wears: 1, plans: 1, trips: 1, wishlist: 1 }, alreadyThere: 0, skipped: 0 } });
+    expect(result).toEqual({ ok: true, report: { added: { garments: 3, outfits: 1, wears: 1, plans: 1, trips: 1, wishlist: 1 }, alreadyThere: 0, skipped: 0 } });
+    expect(saved.state).toBeNull();
     expect(await counts(target.client)).toEqual(EXPECTED_COUNTS);
     const { data: garments } = await target.client.from('garments').select('id, source_id, extraction_status, category, wear_count, status, sold, brand, size');
     expect(garments?.map((row) => row.source_id).sort()).toEqual([...garmentIds].sort());
@@ -240,15 +244,51 @@ describe('closet import', () => {
     expect(dismissed?.[0]?.outfit_key.split(',').every((id) => newIds.has(id))).toBe(true);
   });
 
-  test('the same file again, with the kv state lost, adds nothing', async () => {
+  test('the same file again adds nothing', async () => {
     const result = await runImport(plan, 'file-1', depsFor(target, { state: null }));
 
-    expect(result).toEqual({ ok: true, report: { added: { garments: 0, outfits: 0, wears: 0, plans: 0, trips: 0, wishlist: 0 }, alreadyThere: 9, skipped: 0 } });
+    expect(result).toEqual({ ok: true, report: { added: { garments: 0, outfits: 0, wears: 0, plans: 0, trips: 0, wishlist: 0 }, alreadyThere: 8, skipped: 0 } });
     expect(await counts(target.client)).toEqual(EXPECTED_COUNTS);
   });
 
-  test('leaves the source account as it was', async () => {
-    expect(await counts(source.client)).toEqual({ ...EXPECTED_COUNTS, outfit_items: 4 });
+  test("a newer export's wear of an outfit already here goes in once, beside the one already there", async () => {
+    const wear = plan.wears[0];
+    if (wear === undefined) throw new Error('no wear');
+    const newer = { ...plan, wears: [...plan.wears, { ...wear, id: randomUUID(), wornOn: utcDay(-2), photo: { full: false, thumb: false } }] };
+
+    const result = await runImport(newer, 'file-2', depsFor(target, { state: null }));
+    const again = await runImport(newer, 'file-2', depsFor(target, { state: null }));
+
+    expect(result.ok && result.report.added.wears).toBe(1);
+    expect(again.ok && again.report.added.wears).toBe(0);
+    const { data } = await target.client.from('wears').select('worn_on').order('worn_on');
+    expect(data?.map((row) => row.worn_on)).toEqual([utcDay(-3), utcDay(-2)]);
+    const { data: garments } = await target.client.from('garments').select('wear_count').eq('source_id', garmentIds[0] ?? '');
+    expect(garments?.[0]?.wear_count).toBe(2);
+  });
+
+  test("the importing account's own export, imported back, maps to the original rows (a round trip)", async () => {
+    const back = await exportData(target.client);
+    if (!back.ok) throw new Error(back.error);
+    const zip = await zipOf(target, back.result);
+    const opened = await openArchive({ size: zip.length, read: (offset, length) => Promise.resolve(zip.slice(offset, offset + length)) });
+    if (!opened.ok) throw new Error(opened.error);
+    const manifest = JSON.parse(new TextDecoder().decode((await opened.archive.read(MANIFEST_NAME)) ?? new Uint8Array())) as unknown;
+    const parsed = parseManifest(manifest, new Set(opened.archive.entries.keys()));
+    if (!parsed.ok) throw new Error(parsed.error);
+    const run = { ...depsFor(source, { state: null }), readPhoto: async (entry: string) => {
+      const bytes = await opened.archive.read(entry);
+      return bytes === null ? null : new Uint8Array(bytes);
+    } };
+
+    const result = await runImport(parsed.plan, 'file-3', run);
+
+    expect(result.ok && result.report.added).toMatchObject({ garments: 0, outfits: 0 });
+    expect(await counts(source.client)).toMatchObject({ garments: 3, outfits: 2, outfit_items: 4 });
+  });
+
+  test('leaves the source account as it was, but for the newer wear the round trip brought back', async () => {
+    expect(await counts(source.client)).toEqual({ ...EXPECTED_COUNTS, wears: 2 });
   });
 });
 

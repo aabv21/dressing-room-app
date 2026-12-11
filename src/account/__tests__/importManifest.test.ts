@@ -44,6 +44,7 @@ describe('parseManifest', () => {
     ]);
     expect(plan.garments[1]).toEqual({
       id: id(2),
+      sourceId: null,
       attributes: {
         category: 'jeans',
         colors: ['navy', 'blue'],
@@ -72,6 +73,7 @@ describe('parseManifest', () => {
     expect(plan.outfits.map((outfit) => outfit.id)).toEqual([id(101), id(102), id(103)]);
     expect(plan.outfits[0]).toEqual({
       id: id(101),
+      sourceId: null,
       savedAt: '2026-11-02T08:00:00+00:00',
       createdAt: '2026-11-02T08:00:00+00:00',
       score: 82,
@@ -286,6 +288,24 @@ describe('parseManifest', () => {
       { full: true, thumb: false },
       { full: false, thumb: false },
     ]);
+  });
+
+  test("carries a garment's and an outfit's own source id, so a round trip finds the original rows", () => {
+    const { manifest, entries } = valid();
+    manifest.garments[0] = { ...manifest.garments[0], source_id: id(901) };
+    manifest.outfits[0] = { ...manifest.outfits[0], source_id: id(902) };
+
+    const plan = parsed(manifest, entries);
+
+    expect(plan.garments.map((garment) => garment.sourceId)).toEqual([id(901), null, null]);
+    expect(plan.outfits[0]?.sourceId).toBe(id(902));
+  });
+
+  test('drops a garment whose source id is not a uuid', () => {
+    const { manifest, entries } = valid();
+    manifest.garments.push(garmentRow(9, { source_id: 'x' }));
+
+    expect(parsed(manifest, entries).invalid).toBe(1);
   });
 
   test('ignores fields an export never writes, and never copies them', () => {

@@ -359,22 +359,29 @@ init`, the OAuth clients and the store records.
 - **Pending (after merge).** Wave 10a (the export as a ZIP with its photos, and "Import a closet"): a migration,
   `export-data` and a native module. **From this merge on, no EAS Update reaches the 1.3.0 APK:** `expo-document-picker`
   changes the native fingerprint on purpose, so 10a's app side, and every JavaScript change merged after it, ships in APK
-  1.4.0 at the end of the third pass. The database goes first, then the function; the 1.3.0 app works with both.
-  1. From a checkout of 10a's merge commit, `pnpm exec supabase db push --remote --dry-run`, which must list
+  1.4.0 at the end of the third pass. The database goes out after the merge; the function waits for the APK.
+  1. After the merge, from a checkout of 10a's merge commit, `pnpm exec supabase db push --remote --dry-run`, which must list
      `20261215120000_closet_import.sql` alone, then `pnpm exec supabase db push --remote`: `source_id` on `garments`
      and `outfits` with their per-user unique indexes, the garments insert grant on `source_id`, `size`, `status`,
      `sold`, `suggest`, `reviewed_at` and `created_at`, and the `garments_imported_extraction` trigger (an imported
      garment never asks for a reading).
-  2. `pnpm exec supabase functions deploy export-data --remote`: photo links are signed for one hour instead of 7 days.
-     No new secret, and no other function changes.
+  2. **Not now:** `pnpm exec supabase functions deploy export-data --remote` (photo links signed for one hour instead of
+     7 days) goes out the same day as the APK 1.4.0 rollout and the policy republish (step 4). Before that, the 1.3.0
+     app's JSON export would get one-hour links while the published policy still says 7 days. The 1.4.0 app works with
+     the old function too: it downloads the photos at once. No new secret.
   3. No EAS Update for 10a: the ZIP export and the import arrive with APK 1.4.0 ([section 4](#4-eas-project-and-builds)).
      Check on the phone then: export a closet with photos, import it into a test account (the counts, the photos, the
      diary's wear counts, and Review only for pieces the original never had read), and import it again (nothing added).
   4. The privacy policies changed ("Your choices: export and deletion": photo files in the export, the import). Publish
-     both once with the rest of the third pass ([section 8](#8-privacy-policy-and-store-forms)), not now.
+     both once with the rest of the third pass ([section 8](#8-privacy-policy-and-store-forms)), not now, and deploy
+     `export-data` with them.
+  5. No rush: `buy-check` bundles `_shared/savedAttributes.ts`, whose text changed (the import reads a garment's
+     attributes through it) with the same behavior. It goes out with the next functions deploy; no other function
+     bundles that file.
 
   Incompatible combinations:
-  - The 1.3.0 app with the new function: its JSON export works, and its photo links now expire after one hour.
+  - The 1.3.0 app with the new function: its JSON export works, but its photo links expire after one hour, which the
+    published policy only says from the republish on. Hence the function with the APK and the policy.
   - A 1.4.0 app on the old schema: the import's first garment insert fails (no `source_id`, no grant) and the import
     says it couldn't finish; the export works. Hence the database first.
   - An older app on the new schema works as before: the new columns are null for everything it writes.
@@ -830,6 +837,7 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
   the outfits you logged in the list of what the phone keeps.
 - **Pending (near the end of the third pass).** Republish both files once for the third pass's policy changes, starting
   with wave 10a: the export as a ZIP with photo files (one-hour links when photos can't be saved) and "Import a closet".
+  Deploy `export-data` (wave 10a, [section 2](#2-hosted-project)) the same day.
 - **Pending.** Store privacy forms: App Store Connect's privacy policy URL and App Privacy answers,
   and Play Console's Data safety form and policy URL (declare crash logs: collected, not shared,
   not for tracking).

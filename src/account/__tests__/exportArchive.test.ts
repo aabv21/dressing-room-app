@@ -1,3 +1,6 @@
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
+
 import { exportFixture, id } from '../../test/exportFixture';
 import { buildManifest, FORMAT_VERSION, garmentPhotoEntry, MANIFEST_NAME, wearPhotoEntry, wishlistPhotoEntry } from '../archiveManifest';
 import { writeExportArchive } from '../exportArchive';
@@ -126,8 +129,9 @@ describe('writeExportArchive', () => {
     expect(progress.at(-1)).toEqual([7, 7]);
   });
 
-  test('a download that fails on the third photo rejects, waits for the others and never finishes the file', async () => {
+  test('a third photo that fails twice rejects, waits for the others and never finishes the file', async () => {
     const zip = memoryWriter();
+    const third = buildManifest(exportFixture()).downloads[2]?.url;
     let calls = 0;
     let settled = 0;
     const download = async (url: string): Promise<Uint8Array> => {
@@ -135,7 +139,7 @@ describe('writeExportArchive', () => {
       const call = calls;
       await new Promise((resolve) => setTimeout(resolve, call));
       settled += 1;
-      if (call === 3) throw new Error('UnableToDownload 403');
+      if (url === third) throw new Error('UnableToDownload 403');
       return bytesFor(url);
     };
 
@@ -143,6 +147,54 @@ describe('writeExportArchive', () => {
 
     expect(zip.finished()).toBe(false);
     expect(settled).toBe(calls);
+  });
+
+  test('a photo whose download fails once is tried again, and goes in', async () => {
+    const zip = memoryWriter();
+    const third = buildManifest(exportFixture()).downloads[2]?.url;
+    const tries = new Map<string, number>();
+    const download = (url: string): Promise<Uint8Array> => {
+      tries.set(url, (tries.get(url) ?? 0) + 1);
+      return url === third && tries.get(url) === 1 ? Promise.reject(new Error('Network request failed')) : Promise.resolve(bytesFor(url));
+    };
+
+    await writeExportArchive(exportFixture(), { writer: zip.writer, download });
+
+    expect(zip.finished()).toBe(true);
+    expect(tries.get(third ?? '')).toBe(2);
+    const opened = await openArchive(zip.source());
+    expect(opened.ok && opened.archive.entries.size).toBe(8);
+  });
+
+  test('holds no photo it already appended: at most the downloads in flight and the one being written', async () => {
+    setFlagsFromString('--expose-gc');
+    const collect = runInNewContext('gc') as () => void;
+    const size = 64 * 1024;
+    const held: WeakRef<Uint8Array>[] = [];
+    let most = 0;
+    const writer = new ZipWriter(
+      {
+        write: async (bytes) => {
+          if (bytes.length !== size) return;
+          // A new task, so nothing is kept alive just for the current one, then a full collection.
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          collect();
+          most = Math.max(most, held.filter((ref) => ref.deref() !== undefined).length);
+        },
+      },
+      MODIFIED,
+    );
+    const photos = Array.from({ length: 20 }, (_, n) => ({ garmentId: id(600 + n), full: `https://example.test/${String(n)}`, thumb: null }));
+    const download = (): Promise<Uint8Array> => {
+      const bytes = new Uint8Array(size);
+      held.push(new WeakRef(bytes));
+      return Promise.resolve(bytes);
+    };
+
+    await writeExportArchive({ ...exportFixture(), photos, wearPhotos: [], wishlistPhotos: [] }, { writer, download });
+
+    expect(held).toHaveLength(20);
+    expect(most).toBeLessThanOrEqual(5);
   });
 
   test('refuses a photo larger than an import takes', async () => {

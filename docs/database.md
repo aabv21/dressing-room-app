@@ -1217,6 +1217,8 @@ rebuilds a closet from that file in the signed-in account ([`app.md`](app.md#acc
 
 - **Every row gets a new id**, which the app generates. Garments and outfits also store the id they had
   in the export as `source_id`, so a second import of the same file finds them and skips them. The
+  lookup also matches a row whose own id is a file row's `source_id`, so a closet imported from A into B
+  and exported back to A maps to A's original rows. The
   partial unique indexes `garments_user_id_source_id_key` and `outfits_user_id_source_id_key` on
   `(user_id, source_id) where source_id is not null` hold that to once per account (`23505`), and serve
   the import's lookup; a `23505` from a row another phone imported since the lookup maps to that row.

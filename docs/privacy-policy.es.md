@@ -202,8 +202,9 @@ Cada proveedor de arriba aplica sus propias reglas de conservación a lo que rec
 - **Importar.** Perfil → Privacidad → "Importar un clóset" agrega a la cuenta con la que iniciaste sesión las prendas,
   outfits, usos, planes, viajes guardados, lista de deseos, combinaciones y fotos de un archivo así, como filas nuevas
   tuyas. Tu perfil y tus preferencias de avisos no cambian. El archivo se lee en tu teléfono; solo se envía lo que agrega,
-  al mismo servidor que todo lo demás que guardas, y ninguna parte va a un proveedor de IA. El teléfono borra su copia del
-  archivo cuando termina la importación.
+  al mismo servidor que todo lo demás que guardas, y ninguna parte va a un proveedor de IA. La app borra su copia del
+  archivo cuando la importación termina o falla; en un iPhone el sistema también guarda una copia temporal, que
+  iOS borra por su cuenta.
 - **Eliminar tu cuenta.** Perfil → Privacidad → "Eliminar cuenta", confirmado dos veces, borra tus
   fotos, revoca Iniciar sesión con Apple si lo usaste, y elimina tu cuenta y cada fila que le
   pertenece. Después la app borra su copia de tus datos en ese teléfono y cierra tu sesión.

@@ -189,8 +189,8 @@ Each processor above applies its own retention rules to what it receives from th
 - **Import.** Profile → Privacy → "Import a closet" adds the garments, outfits, wears, plans, saved trips, wishlist,
   combinations and photos from such a file to the account you're signed in to, as your own new rows. Your profile and
   notification choices aren't changed. The file is read on your phone; only what it adds is sent, to the same server as
-  anything else you save, and no part of it goes to an AI provider. The phone deletes its copy of the file when the
-  import ends.
+  anything else you save, and no part of it goes to an AI provider. The app deletes its copy of the file when the
+  import ends or fails; on an iPhone the system also keeps a temporary copy, which iOS clears by itself.
 - **Delete your account.** Profile → Privacy → "Delete account", confirmed twice, removes your
   photos, revokes Sign in with Apple if you used it, and deletes your account and every row that
   belongs to it. The app then clears its copy of your data on that phone and signs you out.

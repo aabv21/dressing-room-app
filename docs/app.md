@@ -1020,7 +1020,7 @@ the card could show, and never change Stats' stored history.
 - The export file ([`architecture.md`](architecture.md#exporting-and-importing-a-closet)):
   `zipWriter.ts` (`crc32` and `ZipWriter`, stored entries appended as they come), `zipReader.ts`
   (`openArchive`, the import's strict reader, with `ARCHIVE_LIMITS`), `archiveManifest.ts` (format
-  version 2, the entry names, `buildManifest`), `exportArchive.ts` (`writeExportArchive`: the manifest,
+  version 2, the entry names, `buildManifest`), `exportArchive.ts` (`writeExportArchive`: each download tried twice, a photo let go once appended; the manifest,
   then each photo, four downloads in flight) and `archiveFiles.ts` (the expo-file-system side:
   `writeExportFile` through a `FileHandle`, each photo downloaded to `export-photos/` and deleted once
   appended, nothing left behind on a failure; `openPickedArchive` reads a picked file by range).
@@ -1041,13 +1041,17 @@ the card could show, and never change Stats' stored history.
   plus expo-image's caches).
 - The import ([`architecture.md`](architecture.md#exporting-and-importing-a-closet)): `importManifest.ts`
   (`parseManifest`, the manifest read row by row against the columns' rules, and `previewCounts`),
-  `closetImport.ts` (`runImport`: new ids, the lookup by `source_id`, the steps in order, each recorded
-  done, and a report of what was added, already there or skipped), `importStore.ts` (the `ImportStore`
-  interface and `supabaseImportStore`, the user's own client; each write ignores a row already there),
-  `importState.ts` (the id map in kv `closetImport.<id>`, keyed to the file, so account deletion clears it)
-  and `useClosetImport.ts` (the screen's flow: `expo-document-picker` with a cache copy, the reader, the
-  preview, the run with the upload queue's `enqueuePrepared`, the report; the copy is deleted when it ends
-  or the screen closes, and a failed run keeps the file for Import again).
+  `closetImport.ts` (`runImport`: new ids, the lookup by `source_id`, own id or the file row's source id
+  (a round trip), the steps in order, each recorded done, a wear of an outfit already here matched by
+  day, a photo it can't read stopping the run, and a report counting what the preview counts: added,
+  already there or skipped, saved outfits only), `importStore.ts` (the `ImportStore` interface and
+  `supabaseImportStore`, the user's own client; each write ignores a row already there),
+  `importState.ts` (the id map in kv `closetImport.<id>`, keyed to the file and cleared when a run
+  finishes, so account deletion clears it too) and `useClosetImport.ts` (the screen's flow:
+  `expo-document-picker` with a cache copy, the reader, the preview, the run with the upload queue's
+  `enqueuePrepared`, the report; one run at a time across screens; the copy is deleted when it ends,
+  fails or the screen closes, and a failed run keeps the file for Import again). The `import` screen
+  blocks leaving (`usePreventRemove`, its back chevron disabled) while a run goes.
 - `usePrivacyActions.ts`: one flow at a time. Export checks the share sheet, replaces earlier exports,
   writes the ZIP with the photos (showing "Saving photos (n of N)") and shares it as
   `public.zip-archive`; when any photo fails it writes the function's JSON instead, shares it as

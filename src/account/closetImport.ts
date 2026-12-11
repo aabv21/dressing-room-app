@@ -5,6 +5,7 @@ import type { TripResponse } from '../trips/tripResponse';
 import { garmentPhotoEntry, type PhotoKind, wearPhotoEntry, wishlistPhotoEntry } from './archiveManifest';
 import type { ImportGarment, ImportPhoto, ImportPlan } from './importManifest';
 import { ImportStoreError, type ImportStore, type PhotoFolder, type Rows } from './importStore';
+import { ArchiveDamagedError } from './zipReader';
 
 export type ImportTable = 'garments' | 'outfits' | 'wears' | 'plans' | 'trips' | 'wishlist';
 type ImportStep = 'lookup' | 'garments' | 'garmentPhotos' | 'outfits' | 'items' | 'wears' | 'plans' | 'trips' | 'wishlist' | 'dismissed';
@@ -38,6 +39,8 @@ export type ImportDeps = {
   queueGarmentPhoto(garmentId: string, photos: { full: Uint8Array<ArrayBuffer>; thumb: Uint8Array<ArrayBuffer> }): Promise<void>;
   loadState(): ImportState | null;
   saveState(state: ImportState): void;
+  /** After a finished run: the same file imported again starts over and finds its rows already here. */
+  clearState(): void;
   newId(): string;
   /** The UTC day, for the planner's window. */
   today: string;
@@ -207,7 +210,11 @@ export async function runImport(plan: ImportPlan, file: string, deps: ImportDeps
     advance(rows);
   };
 
-  /** Both kinds of a photo, one standing in for a missing other; null without either (or when unreadable). */
+  /**
+   * Both kinds of a photo, one standing in for a missing other; null without either, or for a damaged
+   * entry (retrying can't mend it). Any other read failure (the file closed under the run) throws, so
+   * the run stops unrecorded and the next one reads it again.
+   */
   const photoPair = async (
     photo: ImportPhoto,
     entryOf: (kind: PhotoKind) => string,
@@ -219,10 +226,15 @@ export async function runImport(plan: ImportPlan, file: string, deps: ImportDeps
       const thumb = await read('thumb', photo.thumb);
       const either = full ?? thumb;
       return either === null ? null : { full: full ?? either, thumb: thumb ?? either };
-    } catch {
-      return null;
+    } catch (error) {
+      if (error instanceof ArchiveDamagedError) return null;
+      throw error;
     }
   };
+
+  // Counts follow the preview: a worn outfit comes with its diary entry, so only saved ones count.
+  const savedOutfits = new Set(plan.outfits.flatMap((outfit) => (outfit.savedAt === null ? [] : [outfit.id])));
+  const counted = (table: 'garments' | 'outfits', oldId: string): boolean => table === 'garments' || savedOutfits.has(oldId);
 
   /** Uploads a row's photos; false when there are none, or the upload was refused (the row goes in without them). */
   const uploadPair = async (folder: PhotoFolder, rowId: string, photos: { full: Uint8Array<ArrayBuffer>; thumb: Uint8Array<ArrayBuffer> } | null): Promise<boolean> => {
@@ -251,23 +263,28 @@ export async function runImport(plan: ImportPlan, file: string, deps: ImportDeps
     }
     save();
 
-    // Rows a re-import (or this same account) already holds, found by source id or by their own id.
-    await step('lookup', 0, async (counts) => {
-      for (const [table, found] of [
-        ['garments', await store.findGarments(plan.garments.map((row) => row.id))],
-        ['outfits', await store.findOutfits(plan.outfits.map((row) => row.id))],
-      ] as const) {
-        const map = ledger.map(table);
-        const existing = table === 'garments' ? ledger.existing.garments : ledger.existing.outfits;
-        for (const row of found) {
-          const oldId = row.source_id !== null && map.has(row.source_id) ? row.source_id : map.has(row.id) ? row.id : null;
-          if (oldId === null || existing.has(oldId) || map.get(oldId) === row.id) continue;
-          map.set(oldId, row.id);
-          existing.add(oldId);
-          if (table === 'garments') ledger.queued.add(oldId);
-          counts.alreadyThere += 1;
-        }
+    /**
+     * Rows this account already holds: a re-import (their source id is the file's id), the account the
+     * file came from (their own id is), or a round trip (their own id is the file row's source id).
+     */
+    const matchExisting = (table: 'garments' | 'outfits', fileRows: readonly { id: string; sourceId: string | null }[], found: readonly { id: string; source_id: string | null }[], counts: Counts): void => {
+      const map = ledger.map(table);
+      const existing = table === 'garments' ? ledger.existing.garments : ledger.existing.outfits;
+      const bySource = new Map(fileRows.flatMap((row) => (row.sourceId === null ? [] : [[row.sourceId, row.id] as const])));
+      for (const row of found) {
+        const oldId = row.source_id !== null && map.has(row.source_id) ? row.source_id : map.has(row.id) ? row.id : (bySource.get(row.id) ?? null);
+        if (oldId === null || existing.has(oldId) || map.get(oldId) === row.id) continue;
+        map.set(oldId, row.id);
+        existing.add(oldId);
+        if (table === 'garments') ledger.queued.add(oldId);
+        if (counted(table, oldId)) counts.alreadyThere += 1;
       }
+    };
+    const idsToFind = (rows: readonly { id: string; sourceId: string | null }[]): string[] => [...new Set(rows.flatMap((row) => (row.sourceId === null ? [row.id] : [row.id, row.sourceId])))];
+
+    await step('lookup', 0, async (counts) => {
+      matchExisting('garments', plan.garments, await store.findGarments(idsToFind(plan.garments)), counts);
+      matchExisting('outfits', plan.outfits, await store.findOutfits(idsToFind(plan.outfits)), counts);
     });
 
     /**
@@ -294,7 +311,7 @@ export async function runImport(plan: ImportPlan, file: string, deps: ImportDeps
         ledger.map(table).set(row.source_id, row.id);
         existing.add(row.source_id);
         if (table === 'garments') ledger.queued.add(row.source_id);
-        counts.alreadyThere += 1;
+        if (counted(table, row.source_id)) counts.alreadyThere += 1;
       }
       const rest = batch.filter((row) => !existing.has(row.source_id ?? ''));
       if (rest.length > 0) await insert(rest);
@@ -333,25 +350,23 @@ export async function runImport(plan: ImportPlan, file: string, deps: ImportDeps
         if (ledger.existing.outfits.has(outfit.id)) continue;
         if (!outfit.garmentIds.some((garmentId) => ledger.garment(garmentId) !== undefined)) {
           ledger.dropped.outfits.add(outfit.id);
-          counts.skipped += 1;
+          if (counted('outfits', outfit.id)) counts.skipped += 1;
           continue;
         }
         const { savedAt, createdAt, score, name, occasion } = outfit;
         rows.push({ id: ledger.newId('outfits', outfit.id), user_id: userId, source_id: outfit.id, saved_at: savedAt, created_at: createdAt, score, name, occasion });
       }
-      let refused = 0;
-      const alreadyThere = counts.alreadyThere;
       await insertEach(
         rows,
         BATCH,
         (batch) => insertMapping('outfits', batch, (part) => store.insertOutfits(part), counts),
         (row) => {
           ledger.dropped.outfits.add(row.source_id ?? '');
-          refused += 1;
+          if (counted('outfits', row.source_id ?? '')) counts.skipped += 1;
         },
       );
-      counts.skipped += refused;
-      counts.added = rows.length - refused - (counts.alreadyThere - alreadyThere);
+      const inserted = (row: Rows['outfit']): boolean => !ledger.dropped.outfits.has(row.source_id ?? '') && !ledger.existing.outfits.has(row.source_id ?? '');
+      counts.added = rows.filter((row) => row.saved_at !== null && inserted(row)).length;
     });
 
     await step('items', 0, async () => {
@@ -367,10 +382,24 @@ export async function runImport(plan: ImportPlan, file: string, deps: ImportDeps
     });
 
     await step('wears', plan.wears.length, async (counts) => {
+      // An outfit already here (a newer export, a re-import) keeps the wears it has, matched by day; the rest go in.
+      const dayKey = (outfitId: string, day: string): string => JSON.stringify([outfitId, day]);
+      const kept = [...new Set(plan.wears.filter((wear) => ledger.existing.outfits.has(wear.outfitId)).map((wear) => ledger.newId('outfits', wear.outfitId)))];
+      const there = new Map<string, number>();
+      for (const row of kept.length === 0 ? [] : await store.findWears(kept)) {
+        const key = dayKey(row.outfit_id, row.worn_on);
+        there.set(key, (there.get(key) ?? 0) + 1);
+      }
       const wears = plan.wears.filter((wear) => {
-        if (ledger.existing.outfits.has(wear.outfitId)) counts.alreadyThere += 1;
-        else if (ledger.dropped.outfits.has(wear.outfitId)) counts.skipped += 1;
-        else return true;
+        if (ledger.dropped.outfits.has(wear.outfitId)) {
+          counts.skipped += 1;
+          return false;
+        }
+        const key = dayKey(ledger.newId('outfits', wear.outfitId), wear.wornOn);
+        const left = there.get(key) ?? 0;
+        if (left === 0) return true;
+        there.set(key, left - 1);
+        counts.alreadyThere += 1;
         return false;
       });
       let refused = 0;
@@ -486,6 +515,7 @@ export async function runImport(plan: ImportPlan, file: string, deps: ImportDeps
     save();
     return { ok: false, error: isKind(error, 'network') ? 'network' : 'unknown' };
   }
+  deps.clearState();
 
   const added = new Map<ImportTable, number>(TABLES.map((table) => [table, 0]));
   const stepTable = new Map<ImportStep, ImportTable>([
@@ -497,7 +527,8 @@ export async function runImport(plan: ImportPlan, file: string, deps: ImportDeps
     ['wishlist', 'wishlist'],
   ]);
   let alreadyThere = 0;
-  let skipped = 0;
+  // The rows the file held but couldn't be used: the preview listed them as skipped.
+  let skipped = plan.invalid;
   for (const [name, counts] of ledger.done) {
     const table = stepTable.get(name);
     if (table !== undefined) added.set(table, (added.get(table) ?? 0) + counts.added);
