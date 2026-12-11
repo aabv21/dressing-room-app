@@ -6,17 +6,18 @@
 //   jest.mock('../outfits/outfitRepository', () => require('../test/outfitClientsMock'));
 //   jest.mock('../outfits/suggestionFeedback', () => require('../test/outfitClientsMock'));
 //
-// The AI calls never settle, so Today stays on its loading card; the writes succeed.
+// The AI calls never settle, so Today stays on its loading card; the writes succeed, into `fakeBackend`.
+import { fakeBackend } from './fakeBackend';
 
 const never = <T>(): Promise<T> => new Promise<T>(() => undefined);
 
 export const fetchLuckyList = jest.fn(never);
 export const rateOutfit = jest.fn(never);
-export const logWear = jest.fn(() => Promise.resolve({ ok: true as const }));
-export const saveOutfit = jest.fn(() => Promise.resolve({ ok: true as const }));
-export const dismissOutfit = jest.fn(() => Promise.resolve({ ok: true as const }));
-export const stopSuggesting = jest.fn(() => Promise.resolve({ ok: true as const }));
-export const undismissOutfit = jest.fn(() => Promise.resolve({ ok: true as const }));
-export const resumeSuggesting = jest.fn(() => Promise.resolve({ ok: true as const }));
-export const countDismissed = jest.fn(() => Promise.resolve(0));
-export const restoreDismissed = jest.fn(() => Promise.resolve({ ok: true as const }));
+export const logWear = jest.fn(fakeBackend.outfits.logWear);
+export const saveOutfit = jest.fn(fakeBackend.outfits.saveOutfit);
+export const dismissOutfit = jest.fn(fakeBackend.feedback.dismissOutfit);
+export const stopSuggesting = jest.fn(fakeBackend.feedback.stopSuggesting);
+export const undismissOutfit = jest.fn(fakeBackend.feedback.undismissOutfit);
+export const resumeSuggesting = jest.fn(fakeBackend.feedback.resumeSuggesting);
+export const countDismissed = jest.fn(fakeBackend.feedback.countDismissed);
+export const restoreDismissed = jest.fn(fakeBackend.feedback.restoreDismissed);

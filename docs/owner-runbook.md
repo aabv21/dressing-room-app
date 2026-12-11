@@ -65,7 +65,7 @@ init`, the OAuth clients and the store records.
 
 ## 2. Hosted project
 
-**Status (2026-12-10): Done through wave 8c (2026-12-10). The live checks in section 5 are pending.**
+**Status (2026-12-11): Done through wave 9 (2026-12-11); Pending: wave 10c, after merge. The live checks in section 5 are pending.**
 
 - **Done.** Create the project, then `pnpm exec supabase login`,
   `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
@@ -332,15 +332,26 @@ init`, the OAuth clients and the store records.
      database and functions are live: the same bundle carries 8b's screens. If both are merged by then, one update ships both.
   2. Check it on the phone ([section 5](#5-live-checks-on-the-phone)).
   3. Republish both privacy policies ([section 8](#8-privacy-policy-and-store-forms)); once for 8b and 8c if they ship together.
-- **Pending (after merge).** Wave 9 (small fixes): no migration, secret or native change. The functions and the app
+- **Done (2026-12-11).** Wave 9 (small fixes): no migration, secret or native change. The functions and the app
   don't depend on each other's version, so either may go first.
-  1. `pnpm exec supabase functions deploy lucky-list rate-outfit stylist for-you` from the merge commit: their
+  1. `pnpm exec supabase functions deploy lucky-list rate-outfit stylist for-you --remote` from the merge commit: their
      shared `userContext.ts` now reuses a typed city's coordinates from its newest cached weather hour instead of
      geocoding it every hour (the weather) or every request (For you's season). The other functions bundle the
      file but use nothing that changed.
   2. The EAS Update to the 1.3.0 APK ([Shipping a JS-only fix](#shipping-a-js-only-fix)): the Diary keeps its
      offline year, the rating's "Missing something?" skips owned pieces, and sign-up says "Too many emails sent"
      past the hourly cap. No privacy-policy change: nothing new leaves the phone.
+- **Pending (after merge).** Wave 10c (refactor and theme plumbing): no migration, secret or native change, and
+  nothing the app or the functions do changes, so either may go first.
+  1. `pnpm exec supabase functions deploy apple-token buy-check delete-account export-data extract-attributes for-you
+     import-link lucky-list push-claim push-unregister rate-outfit resale-draft stylist trip-plan weekly-summary --remote`
+     from the merge commit. Every function's bundle changed: `_shared/userContext.ts` was split into `rest.ts`,
+     `closetData.ts`, `quota.ts`, `resultCache.ts` and `providers.ts`, and the rest of it moved into `weather.ts`,
+     `rating.ts`, `guards.ts` and `http.ts`. The deployed functions behave the same either way. Deploy before the next
+     wave's function changes, so that wave's deploy carries only its own change.
+  2. The EAS Update to the 1.3.0 APK ([Shipping a JS-only fix](#shipping-a-js-only-fix)). The stylesheets now go through
+     the theme hooks and Today's parts moved to `src/outfits/today/`, with nothing visible changed. On the phone, check
+     that Today, the closet grid, the Diary calendar and a bottom sheet look as before. No privacy-policy change.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub

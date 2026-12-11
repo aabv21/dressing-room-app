@@ -4,10 +4,9 @@
 //
 //   jest.mock('../planner/plannedOutfits', () => require('../test/plannerClientsMock'));
 //
-// The read never settles, so the stored plans stay as they are; the writes succeed.
+// The read never settles, so the stored plans stay as they are; the writes succeed, into `fakeBackend`.
+import { fakeBackend } from './fakeBackend';
 
 export const listPlans = jest.fn(() => new Promise<never>(() => undefined));
-export const planOutfit = jest.fn((input: { day: string; garmentIds: readonly string[]; occasion: string | null }) =>
-  Promise.resolve({ ok: true as const, plan: { id: 'plan-1', ...input, garmentIds: [...input.garmentIds] } }),
-);
-export const removePlan = jest.fn(() => Promise.resolve({ ok: true as const }));
+export const planOutfit = jest.fn(fakeBackend.plans.planOutfit);
+export const removePlan = jest.fn(fakeBackend.plans.removePlan);
