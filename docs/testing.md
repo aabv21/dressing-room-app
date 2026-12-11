@@ -347,7 +347,9 @@ Accounts, onboarding and the profile:
   hourly cap and any other `over_email_send_rate_limit` wording answer `tooManyCodes`) and its confirmation, against a fake client. `errors.test.ts` maps Auth and native errors to
   message keys, `nonce.test.ts` checks the Apple nonce and its SHA-256, and
   `signOutOffline.test.ts` signs out offline with an expired session and clears only the session's
-  storage keys. `useSignOut.test.tsx`: an explicit sign-out drops the display caches but keeps the
+  storage keys. `emailCap.test.ts` runs sign-up and the reset request on a real supabase-js client
+  whose fetch answers GoTrue's 429 bodies: the hourly cap says `tooManyEmails` and `tooManyCodes`, the
+  resend window `rateLimited` and sent. `useSignOut.test.tsx`: an explicit sign-out drops the display caches but keeps the
   upload and wear queues, and a failed one keeps everything.
 - `src/__tests__/auth-keyboard.test.tsx` — Welcome, Sign in and Forgot password avoid the keyboard
   once on Android: only `Screen` sets a `KeyboardAvoidingView` behavior (`padding`).
@@ -512,7 +514,7 @@ Outfits, Stats and Diary:
   none; `savePlan` and `deletePlan` touching the store only after the server; `usePlans` following
   every write; account deletion and an explicit sign-out clearing the key.
 - `src/__tests__/rate.test.tsx` — the rating screen: the score, label, confidence and reasons,
-  the confidence line only when low or estimated, the success haptic, the swap (hidden when its target is out of suggestions), Save through its sheet with its score, the trimmed name (40 at most, kept after a failed save) and the occasion, Cancel, and its link to the Closet's Saved segment (for an outfit adjusted from a saved one: "Save changes" with the keep-name hint or "Save as new", a saved outfit gone meanwhile, a malformed saved id offering a plain Save), "Edit in Build", "I'll wear it" and its Undo, the quota (opening Build) and error states, the staged loading copy, and the ring named in Spanish too. Share: the card with the pieces, score and footer, the captured PNG shared, a failed capture shown in the sheet, no Share while loading, and the Spanish copy.
+  the confidence line only when low or estimated, the success haptic, the swap (hidden when its target is out of suggestions), Save through its sheet with its score, the trimmed name (40 at most, kept after a failed save) and the occasion, Cancel, and its link to the Closet's Saved segment (for an outfit adjusted from a saved one: "Save changes" with the keep-name hint or "Save as new", a saved outfit gone meanwhile, a malformed saved id offering a plain Save), "Edit in Build", "I'll wear it" and its Undo, the quota (opening Build) and error states, the staged loading copy, and the ring named in Spanish too. "Missing something?": shown under 70 without a swap, naming the stored For you idea for the weakest slot (never one the closet now owns), only in the app's language. Share: the card with the pieces, score and footer, the captured PNG shared, a failed capture shown in the sheet, no Share while loading, and the Spanish copy.
 - `src/__tests__/for-you.test.tsx` — For you's cards, the stored ideas per language (one bought
   since hidden; a donated pair, another first color or another category not counting), the too-small,
   quota and offline states, one request at a time, and "Search in stores": the region's stores in a
@@ -601,8 +603,9 @@ Outfits, Stats and Diary:
   it fails), and attaching (both sizes, then the server's time; after a failure, the files kept only
   where the entry points at them) and removing a wear's photo) and
   `storedWears.test.ts` (the stored year round-trips, with and without photos, a malformed value reads as null, `wearsInRange` refuses a range before
-  the stored one, and a fetched month merges into the stored range) and `useWears.test.tsx` (a
-  range with its queued wears, replaced or merged into the stored record, the stored fallback
+  the stored one, a fetched month merges into the stored range, and `mergeFetchFrom` reaches back to the day after it, never for nothing stored, a touching
+  month or a copy over a year old) and `useWears.test.tsx` (a
+  range with its queued wears, replaced or merged into the stored record (a month past the record's last day fetched from the day after it, shown alone, the year kept), the stored fallback
   for each, a read that never writes the record, a lookback the stored copy may lack, a new range never showing the previous one's wears, reload and a local delete).
   `recap.test.ts` — the recap's periods across month, leap and year ends, and each figure with the cases that leave
   it out: the closet share with pieces added, donated or sold partway and local days near midnight; the
@@ -818,7 +821,8 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   0000), `mapLimit`, the profile and garments read with the user's token (enums checked, non-uuid
   ids refused before any request), `loadDismissed` reading every page (also under a smaller server
   cap; a failed page throws), and the cached weather with `failed` (a geocoder or forecast error or
-  timeout, never an unknown or unset city).
+  timeout, never an unknown or unset city); a typed city reuses the coordinates of its newest cached
+  hour without calling the geocoder, and one without readable coordinates, or whose read fails, is geocoded.
 - `supabase/functions/_shared/__tests__/env.test.ts` — `readEnv`: only the asked capabilities'
   variables, a throw naming a missing one, the real API hosts as fallbacks for unset or empty base
   URLs, trailing slashes trimmed, and `appleEnvFrom`'s trimmed base URL.
@@ -946,8 +950,9 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   doesn't know stays for the day.
 - `supabase/functions/for-you/__tests__/handler.test.ts` — too small, the 3–5 ideas in gain × fit
   order with Claude lines and store queries (Spanish too), what Jev and Claude see, each model
-  failing (template lines or gain-only order, cached degraded), laundry or donated garments, and
-  an unsuggested garment changing the key while still owning its archetype.
+  failing (template lines or gain-only order, cached degraded), laundry or donated garments,
+  an unsuggested garment changing the key while still owning its archetype, and a typed city geocoded,
+  or taking its newest cached weather hour's coordinates with a failing geocoder and the same season.
 - `supabase/functions/apple-token/__tests__/handler.test.ts` — the code exchange stored with the
   service role and never returned, an identity mismatch, no Apple env (`skipped`), 401 and 405.
 - `supabase/functions/weekly-summary/__tests__/handler.test.ts` — 401 (wrong, last-character, missing

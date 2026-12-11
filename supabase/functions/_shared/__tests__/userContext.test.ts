@@ -445,6 +445,64 @@ describe('getLocalWeather', () => {
     );
   });
 
+  test('a typed city resolved in an earlier hour reuses its coordinates and never calls the geocoder', async () => {
+    const { fetch, calls } = fakeFetch((call) => {
+      if (call.url.pathname === '/rest/v1/weather_cache' && call.method === 'GET') {
+        // The current hour's entry is missing; the newest earlier one holds the city's coordinates.
+        return json(200, call.url.searchParams.has('hour') ? [] : [{ payload: { weather: RAINY_COLD, lat: -12.05, lon: -77.04 } }]);
+      }
+      if (call.url.pathname === '/rest/v1/weather_cache') return new Response(null, { status: 201 });
+      if (call.url.pathname === '/v1/search') return Promise.reject(new TypeError('timed out'));
+      if (call.url.pathname === '/v1/forecast') return json(200, FORECAST);
+      throw new Error(`unexpected ${call.url.href}`);
+    });
+    const located = await getLocalWeather(ENV, fetch, { city_name: 'Lima', city_lat: null, city_lon: null }, NOW);
+    expect(located).toEqual({ weather: RAINY_COLD, lat: -12.05, failed: false });
+    expect(calls.some((call) => call.url.pathname === '/v1/search')).toBe(false);
+    const forecast = calls.find((call) => call.url.pathname === '/v1/forecast');
+    expect(forecast?.url.searchParams.get('latitude')).toBe('-12.05');
+    expect(forecast?.url.searchParams.get('longitude')).toBe('-77.04');
+    const earlier = calls.find((call) => call.method === 'GET' && !call.url.searchParams.has('hour'));
+    expect(earlier?.url.searchParams.get('location_key')).toBe('eq.city:lima');
+    expect(earlier?.url.searchParams.get('order')).toBe('hour.desc');
+    expect(earlier?.url.searchParams.get('limit')).toBe('1');
+    expect(earlier?.headers.get('authorization')).toBe(`Bearer ${ENV.serviceRoleKey}`);
+  });
+
+  test('an earlier entry without readable coordinates falls back to the geocoder', async () => {
+    const { fetch, calls } = fakeFetch((call) => {
+      if (call.url.pathname === '/rest/v1/weather_cache' && call.method === 'GET') {
+        return json(200, call.url.searchParams.has('hour') ? [] : [{ payload: { weather: RAINY_COLD, lat: 'x', lon: -77.04 } }]);
+      }
+      if (call.url.pathname === '/rest/v1/weather_cache') return new Response(null, { status: 201 });
+      if (call.url.pathname === '/v1/search') return json(200, { results: [{ latitude: -12.04, longitude: -77.03 }] });
+      if (call.url.pathname === '/v1/forecast') return json(200, FORECAST);
+      throw new Error(`unexpected ${call.url.href}`);
+    });
+    const located = await getLocalWeather(ENV, fetch, { city_name: 'Lima', city_lat: null, city_lon: null }, NOW);
+    expect(located).toEqual({ weather: RAINY_COLD, lat: -12.04, failed: false });
+    expect(calls.some((call) => call.url.pathname === '/v1/search')).toBe(true);
+  });
+
+  test.each([
+    ['answers 500', () => json(500, { message: 'boom' })],
+    ['is unreachable', () => Promise.reject(new TypeError('fetch failed'))],
+    ['answers something other than rows', () => json(200, {})],
+  ])('a typed city whose earlier-hour read %s is geocoded as before', async (_label, earlier) => {
+    const { fetch, calls } = fakeFetch((call) => {
+      if (call.url.pathname === '/rest/v1/weather_cache' && call.method === 'GET') {
+        return call.url.searchParams.has('hour') ? json(200, []) : earlier();
+      }
+      if (call.url.pathname === '/rest/v1/weather_cache') return new Response(null, { status: 201 });
+      if (call.url.pathname === '/v1/search') return json(200, { results: [{ latitude: -12.04, longitude: -77.03 }] });
+      if (call.url.pathname === '/v1/forecast') return json(200, FORECAST);
+      throw new Error(`unexpected ${call.url.href}`);
+    });
+    const located = await getLocalWeather(ENV, fetch, { city_name: 'Lima', city_lat: null, city_lon: null }, NOW);
+    expect(located).toEqual({ weather: RAINY_COLD, lat: -12.04, failed: false });
+    expect(calls.filter((call) => call.url.pathname === '/v1/search')).toHaveLength(1);
+  });
+
   test('a geocode miss gives null without throwing and fetches no forecast', async () => {
     const { fetch, calls } = fakeFetch((call) => {
       if (call.url.pathname === '/rest/v1/weather_cache') return json(200, []);

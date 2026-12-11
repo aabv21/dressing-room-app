@@ -274,6 +274,8 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   resend window (GoTrue's "you can only request this after N seconds"), and
   `auth.error.tooManyCodes` ("Too many codes sent. Try again in a while.") for any other
   `over_email_send_rate_limit`, such as the project's hourly email cap, when no code goes out.
+  `signUpWithEmail` reads the same cap as `auth.error.tooManyEmails` ("Too many emails sent. Try
+  again in a while.": the confirmation is a link, not a code) and the window as `rateLimited`.
 - `emailAuth.ts`'s `signOutLocally` is the sign-out after an account deletion: local scope, never
   failing, clearing the stored session directly when supabase-js can't finish;
   `storedSessionUserId` (no request) lets the deletion check it is still that user's session.
@@ -463,9 +465,10 @@ and the review screen's extraction note says the time from `resets_at`.
   `outfitIdentity.ts` is the shared outfit key.
 - `useForYou.ts` and `storedForYou.ts`: For you's ideas in the app's language, fetched on focus one
   request at a time, with the last good answer per language in kv `forYou.ideas.<userId>`. An idea
-  the closet now owns is hidden with the function's own rule (`ownsArchetype`: a garment that isn't
+  the closet now owns is hidden with the function's own rule (`unownedIdeas`, through `ownsArchetype`: a garment that isn't
   donated, of the same category and first color), so a stored answer shown offline or after the
-  day's quota never offers what was just bought.
+  day's quota never offers what was just bought; the rating's "Missing something? Try: …" reads the
+  stored answer through the same filter.
 - `noOutfitCause.ts`: why Today's list is empty, from the closet with lucky-list's slot rules
   (`isCompleteOutfit`), donated and uncategorized garments never counting. The first that applies:
   no shoes (Today offers "Add a garment", the camera); no shoe available and in suggestions ("See
@@ -929,11 +932,13 @@ ranges and the Monday-first month grid), `statsModel.ts` (the KPIs, most worn, c
 balance, the unused list, `costPerWearByCurrency` and the diary by day), `wearsRepository.ts` (`listWears` in pages of 1000,
 at most 20, with each wear's photo time; `deleteWear`, its outfit photo first, the trigger then lowering
 the counts; and `attachWearPhoto` and `removeWearPhoto`), `storedWears.ts` (the last fetched
-wears in kv `wears.v1.<userId>` with the range they cover, read when a fetch fails) and
+wears in kv `wears.v1.<userId>` with the one unbroken range they cover, read when a fetch fails) and
 `useWears.ts` (a range's wears for Stats' year and Diary's month, fetched on focus with the queued
-ones added, stored, and served from the stored copy offline; the recap reads with `record: 'none'`, which
-never writes the copy, and `neededFrom` lets a range that looks back be served by a copy without the
-days before it).
+ones added, stored, and served from the stored copy offline; a Diary month that starts more than a day
+after the copy's last day is fetched from the day after it (`mergeFetchFrom`), so the merge keeps the
+copy's year instead of replacing it with the month, unless the copy ended over a year ago; the recap
+reads with `record: 'none'`, which never writes the copy, and `neededFrom` lets a range that looks back
+be served by a copy without the days before it).
 
 Stats' "Cost per wear" card (`costPerWearByCurrency`) groups the active priced garments by
 currency, the groups with the most priced pieces first, and shows each group's best value (the

@@ -1,5 +1,5 @@
 import { kvGet, kvSet } from '../../lib/kv';
-import { mergeStoredWears, readStoredWears, storedWearsKey, storeWears, wearsInRange } from '../storedWears';
+import { mergeFetchFrom, mergeStoredWears, readStoredWears, storedWearsKey, storeWears, wearsInRange } from '../storedWears';
 import type { WearWithItems } from '../wearsRepository';
 
 const USER = 'user-1';
@@ -82,5 +82,28 @@ describe('mergeStoredWears', () => {
 
     mergeStoredWears('user-2', '2026-10-01', '2026-10-31', [wear('o1', '2026-10-20')]);
     expect(readStoredWears('user-2')).toEqual({ from: '2026-10-01', to: '2026-10-31', wears: [wear('o1', '2026-10-20')] });
+  });
+});
+
+describe('mergeFetchFrom', () => {
+  const TODAY = '2026-11-08';
+  const stored = { from: '2025-11-08', to: '2026-09-20', wears: [wear('s1', '2026-09-10')] };
+
+  test('with nothing stored, the month is fetched as it is', () => {
+    expect(mergeFetchFrom(null, '2026-11-01', TODAY)).toBe('2026-11-01');
+  });
+
+  test('a month inside the stored range or starting the day after it is fetched as it is', () => {
+    expect(mergeFetchFrom(stored, '2026-09-01', TODAY)).toBe('2026-09-01');
+    expect(mergeFetchFrom(stored, '2026-09-21', TODAY)).toBe('2026-09-21');
+  });
+
+  test('a month starting later reaches back to the day after the stored range, so the merge touches it', () => {
+    expect(mergeFetchFrom(stored, '2026-11-01', TODAY)).toBe('2026-09-21');
+  });
+
+  test('a stored range that ended over a year before today is not bridged', () => {
+    expect(mergeFetchFrom({ ...stored, from: '2024-01-01', to: '2025-11-07' }, '2026-11-01', TODAY)).toBe('2026-11-01');
+    expect(mergeFetchFrom({ ...stored, from: '2024-01-01', to: '2025-11-08' }, '2026-11-01', TODAY)).toBe('2025-11-09');
   });
 });

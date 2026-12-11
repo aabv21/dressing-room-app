@@ -2,7 +2,7 @@
 import { isRecord } from '../../supabase/functions/_shared/guards.ts';
 import { OCCASIONS } from '../closet/catalog';
 import { kvGetJson, kvSet } from '../lib/kv';
-import { addDays } from './periods';
+import { addDays, STREAK_HISTORY_DAYS } from './periods';
 import type { WearWithItems } from './wearsRepository';
 
 /** The record's kv key; its `<name>.<id>` shape lets the account cleanup clear it. */
@@ -57,8 +57,20 @@ export function wearsInRange(stored: StoredWears, from: string, to: string): Wea
 }
 
 /**
- * Folds a fetched range (Diary's month) in: inside or touching the stored range, its days replace the
- * stored ones and the range grows; a disjoint range replaces the record only when newer.
+ * Where Diary's fetch for a month starts: past the stored range's last day it reaches back to the
+ * day after it, so the merge touches the record and keeps its year without a gap of unknown days.
+ * A record that ended over a year before `today` holds nothing Stats' year needs, so it isn't bridged.
+ */
+export function mergeFetchFrom(stored: StoredWears | null, from: string, today: string): string {
+  if (stored === null) return from;
+  const next = addDays(stored.to, 1);
+  return from > next && stored.to >= addDays(today, -STREAK_HISTORY_DAYS) ? next : from;
+}
+
+/**
+ * Folds a fetched range in: inside or touching the stored range, its days replace the stored ones
+ * and the range grows; a disjoint range (`mergeFetchFrom` declined to bridge) replaces the record
+ * only when newer.
  */
 export function mergeStoredWears(userId: string, from: string, to: string, wears: readonly WearWithItems[]): void {
   const stored = readStoredWears(userId);

@@ -125,7 +125,8 @@ optional occasion:
 2. **Read with the user's token.** The garments and the profile are read through PostgREST with the
    caller's JWT, so RLS applies to the function too.
 3. **Weather.** With the profile's coordinates, or a geocoded city name, the forecast for the hour
-   comes from `weather_cache` or Open-Meteo (5 s each). With no city, the weather is unknown and
+   comes from `weather_cache` or Open-Meteo (5 s each). A typed city reuses the coordinates of its
+   newest cached hour, so the geocoder is called only when none is left. With no city, the weather is unknown and
    rates as neutral.
 4. **Cache and quota.** The cache key hashes each garment's rating-relevant columns, the profile's
    rating-relevant fields (`profileIdentity()`, not its `updated_at`), the occasion, the season, the
@@ -248,7 +249,7 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | Jev fails, times out (10 s) or answers something that doesn't parse | `rate-outfit` falls back to Claude ("estimated", no swap); `lucky-list` keeps the pre-score order for unrated outfits; `for-you` ranks that idea at the fit floor of 0.3. Each such result is cached for an hour only. | Automatic; the next call after the hour recomputes. |
 | Both Jev and Claude fail a rating | 503 `rating_unavailable`, nothing cached. | The user taps again. |
 | The stylist's Claude call fails, refuses, or the 25 s run out | 503 `analysis_unavailable`, the quota spent; the app keeps the user's message and offers "Try again". | The user retries (another of the day's 20 messages). |
-| Open-Meteo fails or the city can't be geocoded | The weather is unknown: weather fit is neutral and the unsafe-for-weather check is ignored. A failed or slow geocode or forecast keeps that lucky list degraded (an hour) until the weather is back; a city the geocoder doesn't know keeps it for the day. | Automatic: the first visit with the weather, 15 minutes or more after, ranks it again. |
+| Open-Meteo fails or the city can't be geocoded | The weather is unknown: weather fit is neutral and the unsafe-for-weather check is ignored. A failed or slow geocode or forecast keeps that lucky list degraded (an hour) until the weather is back (a typed city read within the last 2 days reuses the coordinates of its first geocode, so only a slow forecast does); a city the geocoder doesn't know keeps it for the day. | Automatic: the first visit with the weather, 15 minutes or more after, ranks it again. |
 | A daily quota is used up | Rating and lucky answer 429, and the app says so; For you serves its last entry first. | The user's next local day. |
 | The network fails on Today or For you | The app shows the last good answer with an offline note. | The next focus or reconnect refetches. |
 | "I'll wear it" without a connection (Today or the rating) | The wear goes to an on-device queue, the outfit shows Logged ✓ with "Logged — it syncs when you're back online.", and Stats and Diary count it. The queue is sent on the next launch, foreground or reconnect; the client wear id makes a resend harmless. A wear the server refuses (a garment deleted meanwhile) is dropped. | Automatic. Every other write (saving an outfit, garment edits and status changes, Donate, the "Suggest tomorrow" pin, a Diary delete of a sent wear) needs the connection and shows its error instead: the owner's 2026-11-11 decision, so no edit can conflict with a later one. |

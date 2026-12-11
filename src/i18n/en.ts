@@ -392,6 +392,7 @@ export const en = {
   'auth.error.invalidCodeFormat': 'Enter the 6-digit code.',
   'auth.error.rateLimited': 'Too many attempts. Try again in a moment.',
   'auth.error.tooManyCodes': 'Too many codes sent. Try again in a while.',
+  'auth.error.tooManyEmails': 'Too many emails sent. Try again in a while.',
   'auth.error.network': "Couldn't connect. Check your internet and try again.",
   'auth.error.cancelled': 'Sign-in was cancelled.',
   'auth.error.unknown': 'Something went wrong. Try again.',

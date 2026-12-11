@@ -399,6 +399,19 @@ describe('the "Missing something?" link', () => {
     expect(await screen.findByRole('link', { name: 'Missing something? Try: Boots · Camel → For you' })).toBeOnTheScreen();
   });
 
+  test("a stored idea the closet now owns isn't named: the generic copy shows", async () => {
+    storeForYou('user-1', 'en', { kind: 'ok', ideas: [BOOTS_IDEA] });
+    mockCloset.garments = [
+      ...CLOSET,
+      garment({ id: 'bought-boots', category: 'boots', colors: ['camel', 'black'], extraction_status: 'done' }),
+    ];
+    mockedRate.mockReturnValue(ok(LOW_SHOES));
+    await render(<RateScreen />);
+
+    expect(await screen.findByRole('link', { name: LINK })).toBeOnTheScreen();
+    expect(screen.queryByRole('link', { name: 'Missing something? Try: Boots · Camel → For you' })).toBeNull();
+  });
+
   test('without one, the generic copy shows', async () => {
     storeForYou('user-1', 'en', { kind: 'ok', ideas: [{ ...BOOTS_IDEA, id: 'bag', category: 'bag' }] });
     mockedRate.mockReturnValue(ok(LOW_SHOES));

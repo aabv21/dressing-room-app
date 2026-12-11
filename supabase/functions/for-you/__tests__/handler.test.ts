@@ -92,7 +92,7 @@ const PROFILE: Row = {
 };
 
 type RouteName = 'closet' | 'profile' | 'quota' | 'cacheGet' | 'cacheNewest' | 'cachePut' | 'cachePrune' | 'jev' | 'claude'
-  | 'geocode';
+  | 'geocode' | 'weatherCache';
 type Call = { route: RouteName; url: URL; body: string | undefined };
 type FitState = { user: Row; outfit: { category: string; colors: string[] }[] };
 
@@ -103,6 +103,7 @@ function routeOf(method: string, url: URL): RouteName {
   if (url.pathname === '/rest/v1/profiles' && method === 'GET') return 'profile';
   if (url.pathname === '/rest/v1/rpc/consume_quota' && method === 'POST') return 'quota';
   if (url.origin === ENV.geocodingUrl && url.pathname === '/v1/search' && method === 'GET') return 'geocode';
+  if (url.pathname === '/rest/v1/weather_cache' && method === 'GET') return 'weatherCache';
   if (url.pathname === '/rest/v1/for_you_cache') {
     if (method === 'GET') return url.searchParams.has('cache_key') ? 'cacheGet' : 'cacheNewest';
     return method === 'DELETE' ? 'cachePrune' : 'cachePut';
@@ -170,6 +171,8 @@ type World = {
   /** Routes that never answer: their calls end only when the caller aborts them. */
   hang?: readonly RouteName[];
   fail?: Partial<Record<RouteName, Response>>;
+  /** The newest `weather_cache` rows lucky-list and the rating left, as a read answers them. */
+  weatherCache?: unknown[];
 };
 
 function world(overrides: Partial<World> = {}): World {
@@ -216,6 +219,8 @@ function fakeFetch(w: World) {
         return json(200, w.quota);
       case 'geocode':
         return json(200, { results: [{ latitude: 40.4168, longitude: -3.7038 }] });
+      case 'weatherCache':
+        return json(200, w.weatherCache ?? []);
       case 'cacheGet': {
         const key = (url.searchParams.get('cache_key') ?? '').replace(/^eq\./, '');
         const row = w.cache.get(key);
@@ -281,6 +286,20 @@ describe('a city typed without coordinates', () => {
     const { body, calls } = await forYou(world({ profile: typed }));
     expect(count(calls, 'geocode')).toBe(1);
     expect(body).toMatchObject({ kind: 'ok' });
+  });
+
+  test("reuses its newest cached weather hour's coordinates, so a failing geocoder keeps the season", async () => {
+    const geocoded = await forYou(world({ profile: typed }));
+    const cached = [{ payload: { weather: { tempC: 14, condition: 'clear', band: 'mild', rain: false }, lat: 40.4168, lon: -3.7038 } }];
+    const reused = await forYou(world({ profile: typed, weatherCache: cached, fail: { geocode: json(504, {}) } }));
+
+    expect(count(reused.calls, 'geocode')).toBe(0);
+    const read = reused.calls.find((call) => call.route === 'weatherCache');
+    expect(read?.url.searchParams.get('location_key')).toBe('eq.city:madrid');
+    // The same season (Madrid's autumn) as the geocoded run gives the same cache key.
+    const keyOf = (calls: Call[]) => calls.find((call) => call.route === 'cacheGet')?.url.searchParams.get('cache_key');
+    expect(keyOf(reused.calls)).toBe(keyOf(geocoded.calls));
+    expect(reused.body).toMatchObject({ kind: 'ok' });
   });
 
   test('a profile with coordinates is not geocoded', async () => {
