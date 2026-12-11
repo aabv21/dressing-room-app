@@ -42,13 +42,16 @@ dismissed outfits and quotas) behind the client modules' own signatures, typed a
 signature change there fails the typecheck. Every write succeeds and changes the rows it finds; a
 test that needs a failure stubs the call with `jest.mocked(…)`, and no database trigger runs.
 `garmentRepositoryMock.ts`, `outfitClientsMock.ts`, `savedClientsMock.ts`, `statsClientsMock.ts` and
-`plannerClientsMock.ts` send their writes to it. Their reads still never settle, since the screen
-suites rely on the loading states. A suite moves to the fake's reads, with `fakeBackend.reset(seed)`
-in `beforeEach`, when a wave touches it. The other `src/test/` mocks stand in for providers, account
-state or libraries the store doesn't hold. `src/test/__tests__/fakeBackend.test.ts` pins it: an empty
-store answers what the old mocks did (`{ ok: true }`, every id done, `plan-1` first), writes change
-the store, `log_wear` stays idempotent per wear id, a day's plan is replaced, and wears and plans are
-filtered by day in the server's order.
+`plannerClientsMock.ts` send their writes to it, and `outfitClientsMock.ts`'s `countDismissed` answers
+from it. Their list reads (`listSavedOutfits`, `listWears`, `listPlans`) and the AI calls still never
+settle, since the screen suites rely on the loading states. `jest.setupAfterEnv.ts` empties the store
+before every test of this project, so a write never leaks into the next test. A suite moves to the
+fake's reads, seeding it with `fakeBackend.reset(seed)` in its own `beforeEach`, when a wave touches
+it. The other `src/test/` mocks stand in for providers, account state or libraries the store doesn't
+hold. `src/test/__tests__/fakeBackend.test.ts` pins it: an empty store answers what the old mocks did
+(`{ ok: true }`, every id done, `plan-1` first), writes change the store, `log_wear` stays idempotent
+per wear id, a day's plan is replaced, and wears and plans are filtered by day in the server's order.
+`fakeBackendReset.test.ts` writes through the mocks in one test and finds an empty store in the next.
 
 The closet suites (Plan 3) render each screen directly, with the closet, upload queue, repository
 and profile seams mocked by `jest.mock`, and build garment rows with `src/test/garmentFixture.ts`:
@@ -635,10 +638,13 @@ Shared UI, the app shell and helpers:
   (`useBottomChrome` and `useLargeText`), `theme.test.ts` (text contrast, including the selected label), `themeUsage.test.ts` (no component
   hard-codes a font size; no color literal, a hex or an `rgb(a)`/`hsl(a)` call in any string or JSX text, outside `theme.ts`,
   parsed with the TypeScript compiler so comments and doc anchors never match; no `colors.` read inside a
-  `StyleSheet.create`, so every themed sheet goes through `makeStyles`; and the type scale stays at 11 pt or more),
-  `useTheme.test.tsx` (`useTheme` answers the light palette, `null` and an unknown scheme read as light,
-  `makeStyles` hands the factory the palette, builds one sheet per scheme shared by every caller, and a dark scheme
-  gets its own sheet, with the light values for now), `useWaitStage.test.tsx`
+  `StyleSheet.create`, so every themed sheet goes through `makeStyles`; no file outside the frozen
+  `STATIC_COLOR_READERS` list imports the value `colors` (by name or alias, the whole module, a re-export or a
+  `require`; a type-only import doesn't count), and a listed file that stopped reading it fails until it leaves the
+  list, so the list only shrinks; and the type scale stays at 11 pt or more),
+  `useTheme.test.tsx` (`useTheme` answers the light palette, also for a dark scheme for now, `null` and an unknown
+  scheme read as light, `makeStyles` hands the factory the palette, builds one sheet per scheme shared by every
+  caller, and a dark scheme gets its own sheet), `useWaitStage.test.tsx`
   (the wait's stages at 6 and 20 s, starting over for each wait, its timers cleared on unmount), `Screen.test.tsx`
   (the status-bar scrim above scrolled content, the CTA backdrop with no chrome, the upper-cased
   title read in mixed case) and

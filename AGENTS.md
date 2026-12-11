@@ -80,7 +80,10 @@ Docs for agents: `https://docs.expo.dev/llms.txt`
 - Navigation is Expo Router: routes in `src/app/`, `Link`, `router` and `useLocalSearchParams` from `expo-router` (`https://docs.expo.dev/router/introduction.md`).
 - App identity: display name "Dressing Room", slug `dressing-room-app`, scheme `dressingroom`, bundle id and package `com.aabv21.dressingroom`.
 - Light-only appearance (`userInterfaceStyle: "light"`). The icon and splash are provisional: `assets/images/icon.svg` is the source of the five PNGs in `assets/images/`.
-- Styles that read a color go through `makeStyles((c) => StyleSheet.create(…))` or `useTheme()` (`src/ui/useTheme.ts`), and no color literal lives outside `src/ui/theme.ts`; `src/ui/__tests__/themeUsage.test.ts` enforces both.
+- Colors (`src/ui/__tests__/themeUsage.test.ts` enforces each rule):
+  - A stylesheet that reads a color goes through `makeStyles((c) => StyleSheet.create(…))` (`src/ui/useTheme.ts`).
+  - A new file reads colors only through `useTheme()` or `makeStyles`, never by importing `colors`. The files in the test's `STATIC_COLOR_READERS` still read the static light palette inline or at module scope until the dark palette; the list only shrinks.
+  - No color literal in `src/` outside `src/ui/theme.ts`. The garment palette's hex in `supabase/functions/_shared/catalog.ts` is data, not theme.
 - Wear counts are spelled out ("never worn" / "1 wear" / "N wears"; es: "sin usar" / "1 uso" / "N usos"), never "N×".
 - CTAs are anchored pill buttons, 48 pt tall minimum, with 44 pt hit targets everywhere.
 - Comments:

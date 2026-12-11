@@ -2,7 +2,7 @@ import { render, renderHook } from '@testing-library/react-native';
 import { StyleSheet, Text } from 'react-native';
 
 import { colors } from '../theme';
-import { makeStyles, paletteFor, schemeOf, useTheme, type Palette } from '../useTheme';
+import { makeStyles, schemeOf, useTheme, type Palette } from '../useTheme';
 
 const mockScheme = jest.fn<'light' | 'dark' | null, []>(() => 'light');
 jest.mock('react-native/Libraries/Utilities/useColorScheme', () => ({
@@ -77,5 +77,12 @@ test('a dark scheme builds its own sheet, with the light values for now', async 
   expect(dark.result.current).not.toBe(light.result.current);
   expect(dark.result.current.text.color).toBe(colors.ink);
   expect(lightAgain.result.current).toBe(light.result.current);
-  expect(paletteFor('dark')).toEqual(colors);
+});
+
+test('a dark scheme answers the light palette for now', async () => {
+  mockScheme.mockReturnValue('dark');
+
+  const { result } = await renderHook(() => useTheme());
+
+  expect(result.current).toEqual(colors);
 });

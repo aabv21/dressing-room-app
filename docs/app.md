@@ -39,14 +39,17 @@ Components not tied to one route: `Screen` (the scrolling screen with its anchor
 handling; `ScreenTitle` shows the title upper-cased but gives screen readers the words as written), `AnchoredCta`, `ChipGroup`, `GlassTabBar`, `OptionCard`, `TextField`, `layout.ts`
 (`useBottomChrome`, `useLargeText`), `BottomSheet` (React Native's `Modal` sliding up, or fading in with Reduce Motion on, with a title over a `scrim`, at most 90% of the screen tall; a tap outside or the back button closes it; on iOS it rises above the keyboard for a sheet with a field; For you's stores, the share sheet, Rate's save sheet and Saved's Rename use it), `SheetChoice` (a sheet's full-width 48 pt choice), `MiniButton` (a row's small action with a 44 pt target: Stats' pieces and the wishlist), `LinkText` (a 44 pt text link, or with `role="button"` a text action), `ActionNotice` and `UndoNotice` (an action's error, queued note or Undo button above the
 anchored buttons), `a11y.ts` (iOS screen-reader announcements; Android hears the live regions) and
-`theme.ts`: the color tokens (no color literal lives anywhere else, so a dark palette can follow;
-`OTHER_SWATCH` is Stats' "other" colors swatch, a data color like the garment palette), the
+`theme.ts`: the color tokens (no color literal lives anywhere else in `src/`, so a dark palette can follow;
+`OTHER_SWATCH` is Stats' "other" colors swatch, a data color like the garment palette's hex in
+`supabase/functions/_shared/catalog.ts`), the
 `fontSizes` type scale (11 pt at the smallest, 15 pt body) and the shadows. `useTheme.ts` holds `useTheme()`, the
 palette for the phone's color scheme (React Native's `useColorScheme`; `null` reads as light), and
 `makeStyles((c) => StyleSheet.create(…))`, a hook that builds a stylesheet once per scheme and shares it with every
 caller: every stylesheet that reads a color goes through it, so none is frozen at import. Both schemes answer the
-light palette until the dark one exists, and `app.json` stays light-only. The shadows, the selection ring, the
-gradients and the colors read inline at render (icon colors, for one) still come straight from `theme.ts`. `ErrorScreen` (the
+light palette until the dark one exists, and `app.json` stays light-only. Only reads through these two follow a scheme
+change. New code reads colors only through them; the files that still import `colors` (inline reads at render, such
+as icon colors, and a few module-scope values) are listed in `themeUsage.test.ts`, stay on the static light palette
+until the dark one, and the list only shrinks. The shadows, the selection ring and the gradients are static tokens too. `ErrorScreen` (the
 root `ErrorBoundary`'s "Something went wrong" with Try again), `UpdateBanner` ("An update is ready."
 with Restart and Later) and `UpdateRequired` (the blocking "Update Dressing Room") belong to the root
 layout. `useWaitStage` times an

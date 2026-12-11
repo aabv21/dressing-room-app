@@ -3,11 +3,8 @@ import { fakeBackend } from '../fakeBackend';
 import { garment } from '../garmentFixture';
 import { quotaStatus } from '../quotaFixture';
 
+// The app project's setup (jest.setupAfterEnv.ts) empties the store before each test.
 const { garments, outfits, feedback, saved, wears, plans, profile, quota } = fakeBackend;
-
-beforeEach(() => {
-  fakeBackend.reset();
-});
 
 test('reset seeds the store and clears what a test wrote', async () => {
   fakeBackend.reset({ garments: [garment({ id: 'g-1' })] });

@@ -1,5 +1,5 @@
-// The palette for the phone's color scheme, read at render so a scheme change restyles the app;
-// `makeStyles` builds each scheme's stylesheet once (docs/app.md#shared-ui-srcui).
+// The palette for the phone's color scheme, read at render; `makeStyles` builds each scheme's stylesheet
+// once. Only reads through these two follow a scheme change (docs/app.md#shared-ui-srcui).
 import { useColorScheme } from 'react-native';
 
 import { colors } from './theme';
@@ -16,7 +16,8 @@ export function schemeOf(name: string | null | undefined): ColorScheme {
   return name === 'dark' ? 'dark' : 'light';
 }
 
-export function paletteFor(scheme: ColorScheme): Palette {
+// Not exported: a module-scope call would freeze a palette, the way an import of `colors` does.
+function paletteFor(scheme: ColorScheme): Palette {
   switch (scheme) {
     case 'light':
     // NOTE: dark answers the light palette (ceiling: light only); upgrade: its own palette here; trigger: dark mode.
