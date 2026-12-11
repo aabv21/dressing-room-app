@@ -314,6 +314,27 @@ async function readWeatherCache(
   }
 }
 
+/**
+ * The coordinates the newest cached hour for `key` was fetched with (rows live 2 days), or null
+ * when there is none, it's unreadable or the read fails.
+ */
+async function readCachedCoords(env: ServiceEnv, fetchFn: FetchFn, key: string): Promise<{ lat: number; lon: number } | null> {
+  try {
+    const rows = await restRows(
+      fetchFn,
+      `${env.supabaseUrl}/rest/v1/weather_cache?select=payload&location_key=eq.${encodeURIComponent(key)}&order=hour.desc&limit=1`,
+      serviceHeaders(env),
+    );
+    const [row] = rows;
+    if (!isRecord(row) || !isRecord(row.payload)) return null;
+    const lat = numberOrNull(row.payload.lat);
+    const lon = numberOrNull(row.payload.lon);
+    return lat === null || lon === null ? null : { lat, lon };
+  } catch {
+    return null;
+  }
+}
+
 /** Null on a non-2xx answer, a network error or the timeout. */
 async function fetchJson(fetchFn: FetchFn, url: string, init: RequestInit, timeoutMs: number): Promise<unknown> {
   try {
@@ -325,8 +346,14 @@ async function fetchJson(fetchFn: FetchFn, url: string, init: RequestInit, timeo
   }
 }
 
-/** A typed city's latitude from Open-Meteo's geocoding, or null when it can't be found or the call fails. */
-export async function geocodedLatitude(env: GeocodingEnv, fetchFn: FetchFn, cityName: string): Promise<number | null> {
+/**
+ * A typed city's latitude: from its newest cached weather hour when that holds the coordinates, so a
+ * slow geocoder can't drop the season, else Open-Meteo's geocoding; null when neither answers.
+ */
+export async function geocodedLatitude(env: ServiceEnv & GeocodingEnv, fetchFn: FetchFn, cityName: string): Promise<number | null> {
+  const key = locationKey({ name: cityName, lat: null, lon: null });
+  const cached = key === null ? null : await readCachedCoords(env, fetchFn, key);
+  if (cached !== null) return cached.lat;
   try {
     const body = await fetchJson(fetchFn, geocodeUrl(`${env.geocodingUrl}/v1/search`, cityName.trim()), {}, WEATHER_TIMEOUT_MS);
     return parseGeocode(body)?.lat ?? null;
@@ -373,6 +400,8 @@ export async function getLocalWeather(
     if (cached !== null) return { weather: cached.weather, lat: lat ?? cached.lat, failed: false };
 
     let coords = profile.city_lat !== null && profile.city_lon !== null ? { lat: profile.city_lat, lon: profile.city_lon } : null;
+    // A typed city's coordinates don't move: an earlier hour's entry spares the geocoder and its timeout.
+    if (coords === null && profile.city_name !== null) coords = await readCachedCoords(env, fetchFn, key);
     if (coords === null && profile.city_name !== null) {
       const body = await fetchJson(
         fetchFn,

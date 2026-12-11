@@ -29,7 +29,7 @@ import { saveOutfit, updateSavedOutfit } from '../outfits/outfitRepository';
 import { outfitName, SAVED_NAME_MAX } from '../outfits/savedList';
 import { OutfitStack } from '../outfits/OutfitStack';
 import { missingPieceIdea, pieceLabel } from '../outfits/outfitDisplay';
-import { readStoredForYou } from '../outfits/storedForYou';
+import { readStoredForYou, unownedIdeas } from '../outfits/storedForYou';
 import { ScoreRing, ScoreRingPlaceholder } from '../outfits/ScoreRing';
 import { ShareOutfitSheet } from '../outfits/ShareOutfitSheet';
 import type { RatingReason, RatingResult } from '../outfits/types';
@@ -188,9 +188,10 @@ function SwapCard({
 function ForYouLink({ weakestSlot }: { weakestSlot: Slot | null }): React.JSX.Element {
   const { t, locale } = useI18n();
   const { userId } = useAuth();
+  const { garments } = useCloset();
   // The piece comes from the last stored For you answer in this language (no model call), else generic.
   const stored = userId === null ? null : readStoredForYou(userId, locale);
-  const idea = stored?.kind === 'ok' ? missingPieceIdea(stored.ideas, weakestSlot) : null;
+  const idea = missingPieceIdea(unownedIdeas(stored, garments), weakestSlot);
   const question = idea === null ? t('rate.forYou') : t('rate.forYou.named', { piece: pieceLabel(idea, t) });
   const label = `${question} ${t('rate.forYou.link')}`;
   return (

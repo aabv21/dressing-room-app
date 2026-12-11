@@ -16,9 +16,13 @@ export type SignUpResult = { ok: true; needsConfirmation: boolean } | { ok: fals
 
 export type Client = SupabaseClient<Database>;
 
+/** GoTrue's wording when the address asked again within `[auth.email].max_frequency`. */
+export const RESEND_WINDOW = /only request this after/i;
+
 /**
  * No Apple/Google imports (unlike `socialAuth.ts`), so this module loads under plain Node in the
  * `integration` Jest project. `client` defaults to the `supabase` singleton; tests pass their own.
+ * The hourly email cap sends no confirmation and lasts a while; the resend window passes in seconds.
  */
 export async function signUpWithEmail(
   email: string,
@@ -27,6 +31,9 @@ export async function signUpWithEmail(
 ): Promise<SignUpResult> {
   const { data, error } = await client.auth.signUp({ email, password });
   if (error !== null) {
+    if (error.code === 'over_email_send_rate_limit' && !RESEND_WINDOW.test(error.message)) {
+      return { ok: false, error: 'auth.error.tooManyEmails' };
+    }
     return { ok: false, error: toAuthErrorKey(error) };
   }
   return { ok: true, needsConfirmation: data.session === null };
@@ -39,9 +46,6 @@ export async function signInWithEmail(email: string, password: string, client: C
   }
   return { ok: true };
 }
-
-/** GoTrue's wording when the address asked again within `[auth.email].max_frequency`. */
-export const RESEND_WINDOW = /only request this after/i;
 
 /**
  * `{ ok: true }` for an unknown email (Supabase never reveals one) and inside the address's resend

@@ -307,7 +307,7 @@ below. Each limit carries a margin, since the functions write `created_at` with 
 | Table | Served for (code) | Deleted when |
 |---|---|---|
 | `rating_cache`, `lucky_cache` | A `degraded: true` result for 1 hour (`DEGRADED_TTL_MS`); any other result has no age limit | Degraded and over 2 hours old, or any row over 30 days old |
-| `weather_cache` | Only the current UTC hour | `hour` over 2 days old |
+| `weather_cache` | The current UTC hour's weather; a typed city's newest row (any hour) also gives its coordinates, which each new hour's row carries on | `hour` over 2 days old |
 | `for_you_cache` | 7 days (`FOR_YOU_TTL_MS`), degraded for 1 hour; on a spent quota the same key's expired entry, else the user's newest entry under any key | Over 8 days old and not the user's newest row (each user's newest row stays, whatever its age; an older row for a key that comes back after 8 days is gone, so a spent quota then gets the newest row instead, as `cachePrune` already does) |
 | `trip_cache` | 6 hours (`TRIP_TTL_MS`), degraded for 1 hour | Over 7 hours old (`20261122120000_planner_trips.sql`) |
 | `planned_outfits` (not a cache) | Today's plan and the 13 days after it | `planned_on` over 30 days before the UTC date, as the privacy policies say |

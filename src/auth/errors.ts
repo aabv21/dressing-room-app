@@ -10,6 +10,7 @@ export type AuthErrorKey =
   | 'auth.error.invalidCode'
   | 'auth.error.rateLimited'
   | 'auth.error.tooManyCodes'
+  | 'auth.error.tooManyEmails'
   | 'auth.error.network'
   | 'auth.error.cancelled'
   | 'auth.error.unknown';

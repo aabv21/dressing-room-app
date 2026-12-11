@@ -91,7 +91,7 @@ trigger with no client day, counts the UTC day. The app reads what's left with `
 | `buy-check` | 5 (`buy_check`), a saved item checked again included | none |
 | `resale-draft` | 10 (`resale_draft`) | none |
 | `stylist` | 20 messages (`stylist`), one per request whatever its tool rounds | none |
-| any weather read | none | `weather_cache`, shared by place and UTC hour |
+| any weather read | none | `weather_cache`, shared by place and UTC hour; a typed city's newest entry (any hour) also lends its coordinates, which each new hour's entry carries on, so the geocoder is called again only after 2 days without a read |
 
 A daily `pg_cron` job prunes the caches ([Server-started work](#server-started-work)).
 
@@ -270,8 +270,9 @@ couldn't delete, with or without a session.
 
 - Request: `POST { "language": "en" | "es", "date"?: "YYYY-MM-DD" }`. `date` is optional: the app's
   local day picks the season and the quota day; an older app that sends none (or an invalid one)
-  gets the UTC day. With no stored coordinates, a typed city is geocoded for its latitude
-  (`geocodedLatitude`, 5 s); without one there is no season rule.
+  gets the UTC day. With no stored coordinates, a typed city takes its latitude from
+  its newest `weather_cache` hour, else from the geocoder (`geocodedLatitude`, 5 s); without one there
+  is no season rule.
 - Response: `ForYouResponse` (`for-you/handler.ts`): `{ kind: 'too_small' }` or
   `{ kind: 'ok', ideas: ForYouCard[] }`, each card `{ id, category, colors, newOutfits,
   combinesWith, line, lineKey, lineParams, searchQuery }`. A garment with `suggest = false` still
@@ -558,7 +559,7 @@ All through supabase-js against `/auth/v1/`; the session is stored in SQLite (`s
 
 | Call | Module | Notes |
 | --- | --- | --- |
-| `signUp({ email, password })` | `emailAuth.ts` | 8 characters minimum on the server too; email confirmation is off locally and a hosted decision ([`owner-runbook.md`](owner-runbook.md)) |
+| `signUp({ email, password })` | `emailAuth.ts` | 8 characters minimum on the server too; email confirmation is off locally and a hosted decision ([`owner-runbook.md`](owner-runbook.md)). With it on, `over_email_send_rate_limit` inside the address's resend window is `auth.error.rateLimited`, any other (the hourly cap, no email sent) `auth.error.tooManyEmails` |
 | `signInWithPassword` | `emailAuth.ts` | |
 | `resetPasswordForEmail(email)` | `emailAuth.ts` | Sends the 6-digit recovery code (`supabase/templates/recovery.html`); `over_email_send_rate_limit` inside the address's resend window is reported as sent, any other (the hourly cap) as `auth.error.tooManyCodes`. Mailpit catches it locally (`http://127.0.0.1:54424`); hosted, Brevo sends it from `hello.aabv21@gmail.com` |
 | `verifyOtp({ email, token, type: 'recovery' })`, then `updateUser({ password })` | `emailAuth.ts` | The reset's second step; a failed update signs out locally |

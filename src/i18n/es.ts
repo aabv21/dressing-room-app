@@ -394,6 +394,7 @@ export const es: Record<MessageKey, string> = {
   'auth.error.invalidCodeFormat': 'Ingresa el código de 6 dígitos.',
   'auth.error.rateLimited': 'Demasiados intentos. Intenta de nuevo en un momento.',
   'auth.error.tooManyCodes': 'Se enviaron demasiados códigos. Intenta de nuevo más tarde.',
+  'auth.error.tooManyEmails': 'Se enviaron demasiados correos. Intenta de nuevo más tarde.',
   'auth.error.network': 'No se pudo conectar. Revisa tu internet e intenta de nuevo.',
   'auth.error.cancelled': 'Se canceló el inicio de sesión.',
   'auth.error.unknown': 'Algo salió mal. Intenta de nuevo.',

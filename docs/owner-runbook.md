@@ -332,6 +332,15 @@ init`, the OAuth clients and the store records.
      database and functions are live: the same bundle carries 8b's screens. If both are merged by then, one update ships both.
   2. Check it on the phone ([section 5](#5-live-checks-on-the-phone)).
   3. Republish both privacy policies ([section 8](#8-privacy-policy-and-store-forms)); once for 8b and 8c if they ship together.
+- **Pending (after merge).** Wave 9 (small fixes): no migration, secret or native change. The functions and the app
+  don't depend on each other's version, so either may go first.
+  1. `pnpm exec supabase functions deploy lucky-list rate-outfit stylist for-you` from the merge commit: their
+     shared `userContext.ts` now reuses a typed city's coordinates from its newest cached weather hour instead of
+     geocoding it every hour (the weather) or every request (For you's season). The other functions bundle the
+     file but use nothing that changed.
+  2. The EAS Update to the 1.3.0 APK ([Shipping a JS-only fix](#shipping-a-js-only-fix)): the Diary keeps its
+     offline year, the rating's "Missing something?" skips owned pieces, and sign-up says "Too many emails sent"
+     past the hourly cap. No privacy-policy change: nothing new leaves the phone.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub

@@ -378,8 +378,8 @@ it already rated; the result is degraded either way, since the unrated ones migh
 (`rating_cache.created_at`; `cachePut` rewrites `created_at` on every upsert), then treats it as a
 miss, so the next call recomputes and counts against the quota. Any other entry never expires.
 
-**Latency budget.** Worst case about 40 s: the weather cache miss (geocoding and forecast, 5 s
-each), Jev 10 s, then the Claude fallback 20 s. No swap rating starts once 15 s have passed since
+**Latency budget.** Worst case about 40 s: the weather cache miss (geocoding, skipped when a cached
+hour of the same typed city holds its coordinates, and forecast, 5 s each), Jev 10 s, then the Claude fallback 20 s. No swap rating starts once 15 s have passed since
 the request arrived; a search cut short that way answers `swap: null, noBetterSwap: false` and is
 degraded. The app gives function calls a longer deadline than its 12 s default: `FUNCTION_TIMEOUT_MS`, 45 s,
 in `src/lib/fetchWithTimeout.ts`.
@@ -1017,7 +1017,7 @@ Spanish ("blazer camel"), then the audience word ("women"/"mujer", "men"/"hombre
 The request (the language and an optional local `date`), the response and every status are in
 [`api.md`](api.md#for-you). Garments and the profile are read with the user's JWT, so RLS
 applies; the quota and `for_you_cache` use the service role. No
-weather is read: the season comes from that date (the UTC date without one) and the profile's latitude (a typed city is geocoded); within
+weather is read: the season comes from that date (the UTC date without one) and the profile's latitude (a typed city's comes from its newest cached weather hour, else the geocoder); within
 23.44° of the equator, or without a latitude, there is no season rule.
 
 1. Load the garments and the profile.
@@ -1072,8 +1072,9 @@ cache write, inside the app's 45 s function deadline. Each database read gives u
 the function to its wall clock. `extract-attributes` makes its own PostgREST calls, which have no
 timeout of their own.
 
-A city typed without coordinates is geocoded (`geocodedLatitude`, Open-Meteo, 5 s) for its
-latitude; when that fails, there is no season rule for that request.
+A city typed without coordinates takes its latitude from its newest cached weather hour (any
+function that read its weather in the last 2 days left one), else is geocoded (`geocodedLatitude`,
+Open-Meteo, 5 s); when that fails too, there is no season rule for that request.
 
 ### On the device
 
@@ -1086,7 +1087,7 @@ Claude's, or its template key (`forYou.line.*`) rendered through i18n; "Search i
 sheet of the region's stores, each searching for the encoded `searchQuery` in the system browser. The
 rating screen links to For you ("Missing something?") when the score is under 70 and no swap is
 shown. When the last For you answer stored on the device in the app's language has an idea for the
-rating's `weakestSlot`, the line names it ("Missing something? Try: Boots · Camel"), as mockup 01
+rating's `weakestSlot` that the closet doesn't own yet (`unownedIdeas`, For you's own rule), the line names it ("Missing something? Try: Boots · Camel"), as mockup 01
 screen 3 does; it costs no model call, and without such an idea the line stays generic.
 
 ### Cost

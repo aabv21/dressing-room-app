@@ -59,7 +59,8 @@ function directory is only found at start: until `pnpm db:stop && pnpm db:start`
 - GoTrue answers `over_email_send_rate_limit` both inside an address's resend window and at the
   project-wide hourly cap (`[auth.rate_limit].email_sent`, 2 locally; 30 an hour hosted,
   [`owner-runbook.md`](owner-runbook.md#3-secrets-keys-and-spend-caps)); `requestPasswordReset`
-  reads the window as sent and the cap as "Too many codes sent". Locally the cap never applies:
+  reads the window as sent and the cap as "Too many codes sent", and sign-up reads the cap as "Too
+  many emails sent". Locally the cap never applies:
   GoTrue skips it while email confirmations are off.
 
 ## Function secrets
