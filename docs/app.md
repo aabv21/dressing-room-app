@@ -1011,7 +1011,15 @@ the card could show, and never change Stats' stored history.
 ## Account privacy (`src/account/`)
 
 - `accountClient.ts`: `deleteAccount`, `verifyAccount` (Auth's view of the session token; no
-  function call) and `exportData`, plus `exportFileName` (`dressing-room-export-YYYY-MM-DD.json`).
+  function call) and `exportData`, plus `exportFileName` (`dressing-room-export-YYYY-MM-DD.zip`, or
+  `.json` for the export without photos).
+- The export file ([`architecture.md`](architecture.md#exporting-and-importing-a-closet)):
+  `zipWriter.ts` (`crc32` and `ZipWriter`, stored entries appended as they come), `zipReader.ts`
+  (`openArchive`, the import's strict reader, with `ARCHIVE_LIMITS`), `archiveManifest.ts` (format
+  version 2, the entry names, `buildManifest`), `exportArchive.ts` (`writeExportArchive`: the manifest,
+  then each photo, four downloads in flight) and `archiveFiles.ts` (the expo-file-system side:
+  `writeExportFile` through a `FileHandle`, each photo downloaded to `export-photos/` and deleted once
+  appended, nothing left behind on a failure; `openPickedArchive` reads a picked file by range).
 - `deletionMarker.ts`: the kv marker `account.deleting.<id>` (`deleting:<ms>` or `reauth:<ms>`) and
   `forgetInterruptedDeletions`.
 - `deletionFlow.ts`: `runDeletion` (only from the user's tap) and `confirmPendingDeletion` (the
@@ -1024,10 +1032,14 @@ the card could show, and never change Stats' stored history.
   `push.pendingUnregister`, `push.pendingClaim` and `errorReports.pending` have no user id in the
   key, so they stay (each queued crash report names its account, and a flush drops another
   account's instead of sending it).
-- `deviceFiles.ts`: `removeExports` and `forgetDeviceFiles` (the exports plus expo-image's caches).
-- `usePrivacyActions.ts`: one flow at a time. Export checks the share sheet, replaces earlier exports
-  and shares as `public.json`; delete asks twice, then runs `runDeletion`. Profile's Sign out stays
-  disabled while either runs.
+- `deviceFiles.ts`: `removeExports` (the JSON and ZIP exports and the export's photo folder),
+  `removeImportCopies` (expo-document-picker's `DocumentPicker/` copies) and `forgetDeviceFiles` (both,
+  plus expo-image's caches).
+- `usePrivacyActions.ts`: one flow at a time. Export checks the share sheet, replaces earlier exports,
+  writes the ZIP with the photos (showing "Saving photos (n of N)") and shares it as
+  `public.zip-archive`; when any photo fails it writes the function's JSON instead, shares it as
+  `public.json` and says the photo links work for one hour. Delete asks twice, then runs
+  `runDeletion`. Profile's Sign out stays disabled while either runs.
 
 ### Account deletion on the device
 

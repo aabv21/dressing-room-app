@@ -591,6 +591,10 @@ export const en = {
   'profile.privacy.note': 'Your body data is visible only to you. The AI only receives ranges, like "medium height", never exact measurements.',
   'profile.privacy.export': 'Export my data',
   'profile.privacy.exporting': 'Preparing your data…',
+  'profile.privacy.exportNote':
+    'The file is a ZIP with your closet, outfits, diary, plans, trips and wishlist, their photos, and your profile, body measurements included. Keep it somewhere private.',
+  'profile.privacy.exportingPhotos': 'Saving photos ({done} of {total})…',
+  'profile.privacy.exportNoPhotos': "Your photos couldn't be saved, so this file has your data with photo links that work for one hour.",
   'profile.privacy.exportError': "Couldn't export your data. Check your internet and try again.",
   'profile.privacy.shareUnavailable': "Sharing isn't available on this device, so the export can't be saved.",
   'profile.privacy.delete': 'Delete account',

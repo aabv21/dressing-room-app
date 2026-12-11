@@ -162,7 +162,35 @@ The Profile tab's Privacy section (data export and account deletion):
   Auth error or a user who still exists; Auth unreachable is `network`. `verifyAccount` calls no
   function: `user_not_found` for the session token is `gone`, the same user is `exists`, and
   another user, Auth unreachable, an expired token, a lost session or no session is `unknown`.
-  `exportData`'s document and failures, and `exportFileName`'s local-day name.
+  `exportData`'s document and failures (a document without its wishlist, or a photo pair of another
+  shape, included), and `exportFileName`'s local-day name, `.json` or `.zip`.
+- `src/account/__tests__/zipWriter.test.ts` — `crc32` against the standard check value and Node's
+  `zlib.crc32` (a megabyte of random bytes, and a running value over two chunks); the writer's local
+  headers, central directory and end record, stored with no comment; each `add` writes only its own
+  entry; the export time in DOS form; `unzip -t` and `unzip -p` read the archive back; a duplicate
+  name, a non-ASCII name and an `add` after `finish` throw.
+- `src/account/__tests__/zipReader.test.ts` — the import's trust boundary ([`red-team.md`](red-team.md#closet-import)):
+  a round trip; a JSON export, a short file and a ZIP without `manifest.json` are `notExport`; a
+  comment after the end record is refused; a deflated or encrypted entry, a data descriptor, an extra
+  field, an entry comment and differing sizes are `unsupported`; `..` segments, absolute and drive
+  paths, backslashes and a NUL are `unsafeName`; `__MACOSX/`, `.DS_Store`, a JPEG, an uppercase or
+  malformed uuid and any other name are `unsupported`; more entries than the limit is `tooLarge` after
+  reading only the end record; a photo or manifest over its limit, and a file over 2 GiB read not at
+  all, are `tooLarge`; sizes past the file, two entries over the same bytes (an overlapping zip bomb)
+  and a name listed twice are `damaged`; a changed byte or a local header that disagrees with the
+  directory fails the read; a read touches only its own entry.
+- `src/account/__tests__/exportArchive.test.ts` — `buildManifest` names each photo by its entry, keeps
+  null and every other section, and leaves out an id an import would refuse; `writeExportArchive`
+  writes the manifest first and every photo under its name, keeps at most four downloads in flight
+  and reports progress to the end; a download failing on the third photo rejects only after the
+  others settled and never finishes the file; a photo over 2 MiB is refused.
+- `src/account/__tests__/archiveFiles.test.ts` — over `src/test/memoryFileSystem.ts`, an in-memory
+  expo-file-system: `writeExportFile` writes the day's ZIP with every photo, replaces that day's earlier
+  one, and leaves no downloaded photo or open handle; a failed download leaves no partial ZIP, no
+  photo and no open handle; `openPickedArchive` reads each range from its own offset, one at a time.
+- `src/account/__tests__/deviceFiles.test.ts` — `removeExports` deletes the JSON and ZIP exports and
+  the export's photo folder and nothing else; `forgetDeviceFiles` also deletes the picked copies of
+  imported files and clears the image caches, also when a folder is already gone.
 - `src/account/__tests__/deletionMarker.test.ts` — the `account.deleting.<id>` marker's states, and
   `forgetInterruptedDeletions` dropping a `deleting` account's data and marker while keeping a
   `reauth` one's and the active user's own, and recording a `queue.purge.<id>` request only for the
@@ -196,9 +224,10 @@ The Profile tab's Privacy section (data export and account deletion):
   refused (`refresh_token_not_found`), and offline with an expired token (the stored session is
   cleared directly) all end in SIGNED_OUT with nothing left in storage; `storedSessionUserId`.
 - `src/__tests__/profile-privacy.test.tsx` — through the real route tree: the section's note and
-  buttons; Export replaces earlier exports in the cache directory and opens the share sheet as
-  `public.json`, no share sheet on the device has its own message, and a failed export, file write
-  or share shows the export message; a second Delete or an Export while the delete confirms are
+  buttons and what the export file holds; Export replaces earlier exports (JSON and ZIP) in the cache
+  directory and shares the ZIP as `public.zip-archive`, shows the photos' progress, and when the
+  photos can't be saved shares the JSON as `public.json` with a notice; no share sheet on the device
+  has its own message, and a failed export, file write or share shows the export message; a second Delete or an Export while the delete confirms are
   open does nothing, and two "Delete forever" presses delete once; Delete's two confirms (cancel at
   either does nothing), the upload queue paused before the function and cleared only after a
   deletion, then the local sign-out, the kv cleanup, the exports and image caches removed and the

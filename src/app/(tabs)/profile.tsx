@@ -83,7 +83,13 @@ function AccountSection({ privacyBusy }: { privacyBusy: boolean }): React.JSX.El
   );
 }
 
-/** Export (a JSON file via the share sheet) and Delete account (two confirms); both disabled while either runs. */
+function exportLabel(exporting: ReturnType<typeof usePrivacyActions>['exporting'], t: ReturnType<typeof useI18n>['t']): string {
+  if (!exporting.busy) return t('profile.privacy.export');
+  const { progress } = exporting;
+  return progress === null || progress.total === 0 ? t('profile.privacy.exporting') : t('profile.privacy.exportingPhotos', { ...progress });
+}
+
+/** Export (a ZIP via the share sheet) and Delete account (two confirms); both disabled while either runs. */
 function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyActions>): React.JSX.Element {
   const styles = useStyles();
   const { t } = useI18n();
@@ -93,6 +99,7 @@ function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyAct
       <SectionHeading>{t('profile.section.privacy')}</SectionHeading>
       <View style={styles.card}>
         <Text style={styles.privacyNote}>{t('profile.privacy.note')}</Text>
+        <Text style={styles.privacyNote}>{t('profile.privacy.exportNote')}</Text>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('profile.privacy.export')}
@@ -102,7 +109,7 @@ function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyAct
           style={[styles.signOut, busy ? styles.disabled : null]}
         >
           {exporting.busy ? <ActivityIndicator size="small" color={colors.ink} /> : <Download size={16} color={colors.ink} />}
-          <Text style={styles.signOutLabel}>{exporting.busy ? t('profile.privacy.exporting') : t('profile.privacy.export')}</Text>
+          <Text style={styles.signOutLabel}>{exportLabel(exporting, t)}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -117,6 +124,11 @@ function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyAct
             {deleting.busy ? t('profile.privacy.deleting') : t('profile.privacy.delete')}
           </Text>
         </Pressable>
+        {exporting.notice === undefined ? null : (
+          <Text style={styles.notice} accessibilityLiveRegion="polite">
+            {t(exporting.notice)}
+          </Text>
+        )}
         {[exporting.error, deleting.error].map((error) =>
           error !== undefined ? (
             <Text key={error} style={styles.error} accessibilityLiveRegion="polite">
@@ -631,6 +643,12 @@ const useStyles = makeStyles((c) =>
       color: c.error,
       fontSize: fontSizes.bodySmall,
       fontWeight: '600',
+      paddingBottom: 6,
+    },
+    notice: {
+      color: c.ink,
+      fontSize: fontSizes.bodySmall,
+      lineHeight: 18,
       paddingBottom: 6,
     },
   }),

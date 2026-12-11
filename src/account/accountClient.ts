@@ -112,14 +112,16 @@ export async function verifyAccount(userId: string, client: Client = supabase): 
 
 const isRows = (value: unknown): boolean => Array.isArray(value) && value.every(isRecord);
 
-function isPhoto(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    typeof value.garmentId === 'string' &&
-    (value.full === null || typeof value.full === 'string') &&
-    (value.thumb === null || typeof value.thumb === 'string')
+/** Photo pairs, each named by `idOf` (its garment, wear or item id) with each link a string or null. */
+const isPhotos = (value: unknown, idOf: (photo: Record<string, unknown>) => unknown): boolean =>
+  Array.isArray(value) &&
+  value.every(
+    (photo: unknown) =>
+      isRecord(photo) &&
+      typeof idOf(photo) === 'string' &&
+      (photo.full === null || typeof photo.full === 'string') &&
+      (photo.thumb === null || typeof photo.thumb === 'string'),
   );
-}
 
 /** The export document's shape; anything else (a newer function's answer) is never written to a file. */
 function isDataExport(value: unknown): value is DataExport {
@@ -134,9 +136,10 @@ function isDataExport(value: unknown): value is DataExport {
     isRows(value.plannedOutfits) &&
     isRows(value.savedTrips) &&
     isRows(value.pushPreferences) &&
-    Array.isArray(value.photos) &&
-    value.photos.every(isPhoto) &&
-    Array.isArray(value.wearPhotos)
+    isRows(value.wishlistItems) &&
+    isPhotos(value.photos, (photo) => photo.garmentId) &&
+    isPhotos(value.wearPhotos, (photo) => photo.wearId) &&
+    isPhotos(value.wishlistPhotos, (photo) => photo.itemId)
   );
 }
 
@@ -151,7 +154,7 @@ export async function exportData(client: Client = supabase): Promise<{ ok: true;
   }
 }
 
-/** `dressing-room-export-YYYY-MM-DD.json`, named after the device's local day. */
-export function exportFileName(now: Date = new Date()): string {
-  return `dressing-room-export-${localDate(now)}.json`;
+/** `dressing-room-export-YYYY-MM-DD.zip` (or `.json` without photos), named after the device's local day. */
+export function exportFileName(now: Date = new Date(), extension: 'zip' | 'json' = 'json'): string {
+  return `dressing-room-export-${localDate(now)}.${extension}`;
 }

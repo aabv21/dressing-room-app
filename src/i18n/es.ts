@@ -593,6 +593,10 @@ export const es: Record<MessageKey, string> = {
   'profile.privacy.note': 'Tus datos corporales solo los ves tú. La IA solo recibe rangos, como «estatura media», nunca medidas exactas.',
   'profile.privacy.export': 'Exportar mis datos',
   'profile.privacy.exporting': 'Preparando tus datos…',
+  'profile.privacy.exportNote':
+    'El archivo es un ZIP con tu clóset, tus outfits, tu diario, tus planes, tus viajes y tu lista de deseos, sus fotos y tu perfil, con tus medidas. Guárdalo en un lugar privado.',
+  'profile.privacy.exportingPhotos': 'Guardando fotos ({done} de {total})…',
+  'profile.privacy.exportNoPhotos': 'No se pudieron guardar tus fotos, así que este archivo tiene tus datos con enlaces a las fotos que funcionan durante una hora.',
   'profile.privacy.exportError': 'No se pudieron exportar tus datos. Revisa tu conexión e inténtalo de nuevo.',
   'profile.privacy.shareUnavailable': 'Compartir no está disponible en este dispositivo, así que no se puede guardar la exportación.',
   'profile.privacy.delete': 'Eliminar cuenta',

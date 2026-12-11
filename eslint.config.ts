@@ -45,4 +45,9 @@ export default defineConfig(
     files: ['supabase/functions/_shared/__tests__/productPage.test.ts'],
     rules: { 'security/detect-non-literal-fs-filename': 'off' },
   },
+  {
+    // Writes the archive under test into its own `mkdtemp` folder for `unzip` to check.
+    files: ['src/account/__tests__/zipWriter.test.ts'],
+    rules: { 'security/detect-non-literal-fs-filename': 'off' },
+  },
 );
