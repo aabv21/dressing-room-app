@@ -5,6 +5,7 @@ import { Pressable, StyleSheet } from 'react-native';
 
 import { useI18n } from '../i18n';
 import { colors, layout, radii, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { useSpeaker } from './speech';
 
 export function ListenButton({
@@ -16,6 +17,7 @@ export function ListenButton({
   size?: number;
   autoPlay?: boolean;
 }): React.JSX.Element | null {
+  const styles = useStyles();
   const { t } = useI18n();
   const speaker = useSpeaker(text, { autoPlay });
   if (speaker.hidden) return null;
@@ -36,17 +38,19 @@ export function ListenButton({
   );
 }
 
-const styles = StyleSheet.create({
-  button: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    borderRadius: radii.pill,
-  },
-  speaking: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accent,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    button: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.accentBorder,
+      borderRadius: radii.pill,
+    },
+    speaking: {
+      backgroundColor: c.accent,
+      borderColor: c.accent,
+    },
+  }),
+);

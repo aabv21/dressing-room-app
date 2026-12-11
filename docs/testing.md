@@ -389,7 +389,7 @@ Outfits, Stats and Diary:
   "Yes" storing the answer before the permission prompt and turning the reminder on at the stored
   time, a denial with Profile's message and "Open settings" until closed, a scheduling failure, "Not
   now" asking nothing and never again, hidden with the reminder on, and one flag per account.
-- `src/__tests__/today.test.tsx` — Today's lucky list ("More ideas" after the outfit card, its four
+- `src/__tests__/today.test.tsx` — Today's route and its parts in `src/outfits/today/`: the lucky list ("More ideas" after the outfit card, its four
   buttons opening the stylist, the buy check, the planner and trip packing): the occasion chips, debounced refetches on
   closet changes (a piece taken out of suggestions too), one fetch at a time, "I'll wear it" with a
   reused wear id and its Undo, "Not for me" (the combination dismissed or one piece turned off, the
@@ -620,7 +620,12 @@ Shared UI, the app shell and helpers:
   label's cap), `ActionNotice.test.tsx` (an error is an alert, both notes are live regions, Undo is a named button), `GlassTabBar.test.tsx` (48 pt tabs) and `SegmentTabs.test.tsx` (tablists, selection, the
   large content viewer and the violet selected style, shared with the chips), `OptionCard.test.tsx` (the emoji's cap), `layout.test.ts`
   (`useBottomChrome` and `useLargeText`), `theme.test.ts` (text contrast, including the selected label), `themeUsage.test.ts` (no component
-  hard-codes a font size or a color, and the type scale stays at 11 pt or more), `useWaitStage.test.tsx`
+  hard-codes a font size; no color literal, a hex or an `rgb(a)`/`hsl(a)` call in any string or JSX text, outside `theme.ts`,
+  parsed with the TypeScript compiler so comments and doc anchors never match; no `colors.` read inside a
+  `StyleSheet.create`, so every themed sheet goes through `makeStyles`; and the type scale stays at 11 pt or more),
+  `useTheme.test.tsx` (`useTheme` answers the light palette, `null` and an unknown scheme read as light,
+  `makeStyles` hands the factory the palette, builds one sheet per scheme shared by every caller, and a dark scheme
+  gets its own sheet, with the light values for now), `useWaitStage.test.tsx`
   (the wait's stages at 6 and 20 s, starting over for each wait, its timers cleared on unmount), `Screen.test.tsx`
   (the status-bar scrim above scrolled content, the CTA backdrop with no chrome, the upper-cased
   title read in mixed case) and

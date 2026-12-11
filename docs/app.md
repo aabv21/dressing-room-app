@@ -10,7 +10,7 @@ code (components, hooks, utils) stays outside `src/app/`.
 
 - `(auth)/`: Welcome, Sign in and Forgot password. `(onboarding)/`: the clothing, body and style
   steps.
-- `(tabs)/`: the five tabs. `index.tsx` is Today, `closet.tsx` the Closet, `build.tsx` Build,
+- `(tabs)/`: the five tabs. `index.tsx` is Today (it composes [`src/outfits/today/`](#outfits-srcoutfits)), `closet.tsx` the Closet, `build.tsx` Build,
   `for-you.tsx` For you and `profile.tsx` the Profile.
 - The root Stack in `_layout.tsx` registers, inside the signed-in guard and without the tab bar:
   `camera`, `review`, `garment/[id]`, `rate` (pushed from Today and Build as
@@ -39,8 +39,14 @@ Components not tied to one route: `Screen` (the scrolling screen with its anchor
 handling; `ScreenTitle` shows the title upper-cased but gives screen readers the words as written), `AnchoredCta`, `ChipGroup`, `GlassTabBar`, `OptionCard`, `TextField`, `layout.ts`
 (`useBottomChrome`, `useLargeText`), `BottomSheet` (React Native's `Modal` sliding up, or fading in with Reduce Motion on, with a title over a `scrim`, at most 90% of the screen tall; a tap outside or the back button closes it; on iOS it rises above the keyboard for a sheet with a field; For you's stores, the share sheet, Rate's save sheet and Saved's Rename use it), `SheetChoice` (a sheet's full-width 48 pt choice), `MiniButton` (a row's small action with a 44 pt target: Stats' pieces and the wishlist), `LinkText` (a 44 pt text link, or with `role="button"` a text action), `ActionNotice` and `UndoNotice` (an action's error, queued note or Undo button above the
 anchored buttons), `a11y.ts` (iOS screen-reader announcements; Android hears the live regions) and
-`theme.ts`: the color tokens (components hard-code no color, so a dark palette can follow), the
-`fontSizes` type scale (11 pt at the smallest, 15 pt body) and the shadows. `ErrorScreen` (the
+`theme.ts`: the color tokens (no color literal lives anywhere else, so a dark palette can follow;
+`OTHER_SWATCH` is Stats' "other" colors swatch, a data color like the garment palette), the
+`fontSizes` type scale (11 pt at the smallest, 15 pt body) and the shadows. `useTheme.ts` holds `useTheme()`, the
+palette for the phone's color scheme (React Native's `useColorScheme`; `null` reads as light), and
+`makeStyles((c) => StyleSheet.create(…))`, a hook that builds a stylesheet once per scheme and shares it with every
+caller: every stylesheet that reads a color goes through it, so none is frozen at import. Both schemes answer the
+light palette until the dark one exists, and `app.json` stays light-only. The shadows, the selection ring, the
+gradients and the colors read inline at render (icon colors, for one) still come straight from `theme.ts`. `ErrorScreen` (the
 root `ErrorBoundary`'s "Something went wrong" with Try again), `UpdateBanner` ("An update is ready."
 with Restart and Later) and `UpdateRequired` (the blocking "Update Dressing Room") belong to the root
 layout. `useWaitStage` times an
@@ -414,6 +420,10 @@ and the review screen's extraction note says the time from `resets_at`.
   `removeLocal`/`replaceLocal` after a delete or a rename.
 - `outfitDisplay.ts`: the pieces' display order, `pieceLabel` ("Blusa · Negro") and Today's weather
   line.
+- `today/`: Today's parts, which `src/app/(tabs)/index.tsx` composes around its state: `WeatherLine` (with
+  `useProfileCity`), `CardHeader`, `LoadingCard`, `OfflineNote`, `Message`, `NotForMePanel` and `MoreIdeas`;
+  `todayCopy.ts`'s `errorAction` (an error's way out) and `noOutfitCopy` (an empty list's sentence and action);
+  and `todayStyles.ts`, the card, muted text and "Not for me" link styles the route shares with them.
 - `buildSelection.ts`: Build's selection: one garment per slot, a one-piece and top/bottom exclude
   each other, one bag, hat or accessory, so a built outfit has at most five pieces against
   `rate-outfit`'s six; `canRate`, `selectionIds` and `retainSelection`. On the Build tab a pick in a

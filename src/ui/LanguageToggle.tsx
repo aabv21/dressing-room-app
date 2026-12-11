@@ -3,7 +3,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalePreference } from '../i18n/I18nProvider';
 import type { Locale } from '../i18n';
 import { useI18n } from '../i18n';
-import { colors, fontSizes, layout, radii } from './theme';
+import { fontSizes, layout, radii } from './theme';
+import { makeStyles } from './useTheme';
 
 const SEGMENTS: readonly Locale[] = ['es', 'en'];
 
@@ -14,6 +15,7 @@ const MIN_HIT_TARGET = layout.minHitTarget;
  * `onChange` fires only when the preference actually changes, e.g. so Profile can save it.
  */
 export function LanguageToggle(props: { onChange?: (locale: Locale) => void } = {}): React.JSX.Element {
+  const styles = useStyles();
   const { onChange } = props;
   const { locale, t } = useI18n();
   const { preference, setPreference } = useLocalePreference();
@@ -48,32 +50,34 @@ export function LanguageToggle(props: { onChange?: (locale: Locale) => void } = 
   );
 }
 
-const styles = StyleSheet.create({
-  track: {
-    flexDirection: 'row',
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: radii.pill,
-    padding: 2,
-  },
-  segment: {
-    paddingHorizontal: 12,
-    minHeight: MIN_HIT_TARGET - 4, // the 2px track padding on top/bottom brings the tap area to 44
-    minWidth: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-  },
-  segmentOn: {
-    backgroundColor: colors.commit,
-  },
-  label: {
-    fontSize: fontSizes.micro,
-    fontWeight: '700',
-    color: colors.muted,
-  },
-  labelOn: {
-    color: colors.onFill,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    track: {
+      flexDirection: 'row',
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      borderRadius: radii.pill,
+      padding: 2,
+    },
+    segment: {
+      paddingHorizontal: 12,
+      minHeight: MIN_HIT_TARGET - 4, // the 2px track padding on top/bottom brings the tap area to 44
+      minWidth: 40,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: radii.pill,
+    },
+    segmentOn: {
+      backgroundColor: c.commit,
+    },
+    label: {
+      fontSize: fontSizes.micro,
+      fontWeight: '700',
+      color: c.muted,
+    },
+    labelOn: {
+      color: c.onFill,
+    },
+  }),
+);

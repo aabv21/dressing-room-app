@@ -4,7 +4,8 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-n
 
 import { useI18n } from '../i18n';
 import { androidRipple, pressedStyle, tapHaptic } from '../ui/feedback';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { formatPlanDay } from './planCache';
 
 export function PlanDayStrip({
@@ -21,6 +22,7 @@ export function PlanDayStrip({
   /** The group's name for screen readers; the planner's by default. */
   label?: string;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   return (
     <ScrollView
@@ -61,53 +63,55 @@ export function PlanDayStrip({
   );
 }
 
-const styles = StyleSheet.create({
-  // Bleeds to the screen edges so the days scroll out under them, like Today's occasion chips.
-  scroller: {
-    marginHorizontal: -spacing.md,
-    flexGrow: 0,
-  },
-  content: {
-    gap: 6,
-    paddingHorizontal: spacing.md,
-  },
-  day: {
-    minWidth: layout.minHitTarget + 4,
-    minHeight: 64,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.cell,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.surface,
-  },
-  selected: {
-    backgroundColor: colors.selected,
-    borderColor: colors.selected,
-  },
-  weekday: {
-    color: colors.muted,
-    fontSize: fontSizes.caption,
-  },
-  number: {
-    color: colors.ink,
-    fontSize: fontSizes.title,
-    fontWeight: '700',
-  },
-  onSelected: {
-    color: colors.onFill,
-  },
-  dot: {
-    width: 5,
-    height: 5,
-    borderRadius: 3,
-  },
-  dotOn: {
-    backgroundColor: colors.accent,
-  },
-  dotOnSelected: {
-    backgroundColor: colors.onFill,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    // Bleeds to the screen edges so the days scroll out under them, like Today's occasion chips.
+    scroller: {
+      marginHorizontal: -spacing.md,
+      flexGrow: 0,
+    },
+    content: {
+      gap: 6,
+      paddingHorizontal: spacing.md,
+    },
+    day: {
+      minWidth: layout.minHitTarget + 4,
+      minHeight: 64,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 2,
+      paddingHorizontal: spacing.sm,
+      borderRadius: radii.cell,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      backgroundColor: c.surface,
+    },
+    selected: {
+      backgroundColor: c.selected,
+      borderColor: c.selected,
+    },
+    weekday: {
+      color: c.muted,
+      fontSize: fontSizes.caption,
+    },
+    number: {
+      color: c.ink,
+      fontSize: fontSizes.title,
+      fontWeight: '700',
+    },
+    onSelected: {
+      color: c.onFill,
+    },
+    dot: {
+      width: 5,
+      height: 5,
+      borderRadius: 3,
+    },
+    dotOn: {
+      backgroundColor: c.accent,
+    },
+    dotOnSelected: {
+      backgroundColor: c.onFill,
+    },
+  }),
+);

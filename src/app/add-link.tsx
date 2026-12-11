@@ -20,6 +20,7 @@ import { BackChevron } from '../ui/BackChevron';
 import { Screen } from '../ui/Screen';
 import { TextField } from '../ui/TextField';
 import { colors, fontSizes, radii, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 
 type Cta = ComponentProps<typeof AnchoredCta>;
 
@@ -44,6 +45,7 @@ const NEW_LINK: ReadonlySet<LinkProblem> = new Set<LinkProblem>(['invalid', 'noL
 const PHOTO_SIZE = 220;
 
 function ProductCard({ product, photoUri }: { product: LinkProduct; photoUri: string }): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const name = product.name ?? t('addLink.unnamed');
   return (
@@ -61,6 +63,7 @@ function ProductCard({ product, photoUri }: { product: LinkProduct; photoUri: st
 }
 
 export default function AddLinkScreen(): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const { state, find, add, reset, fallbackDetails } = useLinkImport();
   const { pickScreenshot } = useGalleryImport();
@@ -199,57 +202,59 @@ export default function AddLinkScreen(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  intro: {
-    color: colors.inkSoft,
-    fontSize: fontSizes.body,
-    lineHeight: 20,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm - 2,
-  },
-  muted: {
-    flexShrink: 1,
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  card: {
-    alignItems: 'center',
-    backgroundColor: colors.glass[75],
-    borderWidth: 1,
-    borderColor: colors.glass[95],
-    borderRadius: radii.card,
-    padding: spacing.md,
-    gap: spacing.sm - 2,
-  },
-  photo: {
-    width: PHOTO_SIZE,
-    height: PHOTO_SIZE,
-    borderRadius: radii.cell,
-    backgroundColor: colors.surface,
-  },
-  name: {
-    color: colors.ink,
-    fontSize: fontSizes.title,
-    fontWeight: '800',
-    lineHeight: 24,
-    textAlign: 'center',
-  },
-  detail: {
-    color: colors.inkSoft,
-    fontSize: fontSizes.body,
-  },
-  price: {
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  message: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '600',
-    lineHeight: 22,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    intro: {
+      color: c.inkSoft,
+      fontSize: fontSizes.body,
+      lineHeight: 20,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm - 2,
+    },
+    muted: {
+      flexShrink: 1,
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    card: {
+      alignItems: 'center',
+      backgroundColor: c.glass[75],
+      borderWidth: 1,
+      borderColor: c.glass[95],
+      borderRadius: radii.card,
+      padding: spacing.md,
+      gap: spacing.sm - 2,
+    },
+    photo: {
+      width: PHOTO_SIZE,
+      height: PHOTO_SIZE,
+      borderRadius: radii.cell,
+      backgroundColor: c.surface,
+    },
+    name: {
+      color: c.ink,
+      fontSize: fontSizes.title,
+      fontWeight: '800',
+      lineHeight: 24,
+      textAlign: 'center',
+    },
+    detail: {
+      color: c.inkSoft,
+      fontSize: fontSizes.body,
+    },
+    price: {
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    message: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '600',
+      lineHeight: 22,
+    },
+  }),
+);

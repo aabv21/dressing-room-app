@@ -6,6 +6,7 @@ import { androidRipple, pressedStyle, tapHaptic } from './feedback';
 import { useBottomChrome } from './layout';
 import type { ScreenChrome } from './layout';
 import { colors, fontSizes, gradients, layout, radii, textScale } from './theme';
+import { makeStyles } from './useTheme';
 
 export type CtaTone = 'ai' | 'commit' | 'ghost';
 
@@ -18,6 +19,7 @@ export type CtaAction = {
 };
 
 function ActionButton({ action, flexBasisPercent }: { action: CtaAction; flexBasisPercent?: number }) {
+  const styles = useStyles();
   const { label, tone, icon: Icon, disabled = false } = action;
   const onPress = (): void => {
     tapHaptic(tone === 'ghost' ? 'selection' : 'commit');
@@ -88,6 +90,7 @@ export function AnchoredCta(props: {
   /** Shown just above the buttons, inside the anchored zone, so it's always on screen (e.g. a save error). */
   notice?: React.ReactNode;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { primary, secondary, chrome = 'tabs', surface = 'light', notice } = props;
   const { ctaBottom } = useBottomChrome(chrome);
 
@@ -117,76 +120,78 @@ export function AnchoredCta(props: {
   );
 }
 
-const styles = StyleSheet.create({
-  zone: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    paddingHorizontal: 14,
-    paddingTop: layout.ctaZoneTopPadding,
-    paddingBottom: layout.ctaZoneBottomPadding,
-  },
-  touchGuard: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-  },
-  notice: {
-    marginBottom: 8,
-  },
-  row: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  flexFill: {
-    flex: 1,
-  },
-  button: {
-    minHeight: layout.ctaHeight,
-    borderRadius: radii.pill,
-    overflow: 'hidden',
-  },
-  fill: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-  },
-  commitFill: {
-    backgroundColor: colors.commit,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-  },
-  ghostFill: {
-    backgroundColor: colors.glass[75],
-    borderWidth: 1,
-    borderColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-  },
-  disabled: {
-    opacity: 0.5,
-  },
-  contentRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-  },
-  icon: {
-    flexShrink: 0,
-  },
-  labelLight: {
-    color: colors.onFill,
-    fontWeight: '700',
-    fontSize: fontSizes.body,
-  },
-  labelDark: {
-    color: colors.ink,
-    fontWeight: '700',
-    fontSize: fontSizes.body,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    zone: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      paddingHorizontal: 14,
+      paddingTop: layout.ctaZoneTopPadding,
+      paddingBottom: layout.ctaZoneBottomPadding,
+    },
+    touchGuard: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+    },
+    notice: {
+      marginBottom: 8,
+    },
+    row: {
+      flexDirection: 'row',
+      gap: 8,
+    },
+    flexFill: {
+      flex: 1,
+    },
+    button: {
+      minHeight: layout.ctaHeight,
+      borderRadius: radii.pill,
+      overflow: 'hidden',
+    },
+    fill: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 12,
+    },
+    commitFill: {
+      backgroundColor: c.commit,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 12,
+    },
+    ghostFill: {
+      backgroundColor: c.glass[75],
+      borderWidth: 1,
+      borderColor: c.surface,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 12,
+    },
+    disabled: {
+      opacity: 0.5,
+    },
+    contentRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 7,
+    },
+    icon: {
+      flexShrink: 0,
+    },
+    labelLight: {
+      color: c.onFill,
+      fontWeight: '700',
+      fontSize: fontSizes.body,
+    },
+    labelDark: {
+      color: c.ink,
+      fontWeight: '700',
+      fontSize: fontSizes.body,
+    },
+  }),
+);

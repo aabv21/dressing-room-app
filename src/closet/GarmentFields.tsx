@@ -2,7 +2,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n, type MessageKey } from '../i18n';
 import { ChipGroup, type ChipOption } from '../ui/ChipGroup';
-import { colors, fontSizes, layout } from '../ui/theme';
+import { fontSizes, layout } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import {
   categoriesFor,
   GARMENT_CATEGORIES,
@@ -314,6 +315,7 @@ export function FieldEditor(props: {
 
 /** A field the AI was sure of: "Label · Value ✓", tap to edit. */
 export function ConfirmedRow(props: { field: GarmentField; values: FieldValues; onEdit: () => void }): React.JSX.Element {
+  const styles = useStyles();
   const { field, values, onEdit } = props;
   const { t } = useI18n();
   const label = t(`garment.field.${field}`);
@@ -338,40 +340,42 @@ export function ConfirmedRow(props: { field: GarmentField; values: FieldValues; 
   );
 }
 
-const styles = StyleSheet.create({
-  row: {
-    minHeight: layout.minHitTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingHorizontal: 2,
-    borderBottomWidth: StyleSheet.hairlineWidth * 2,
-    borderBottomColor: colors.divider,
-  },
-  rowLabel: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-  },
-  rowValue: {
-    flexShrink: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  value: {
-    flexShrink: 1,
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  unset: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-  },
-  check: {
-    color: colors.positiveText,
-    fontSize: fontSizes.body,
-    fontWeight: '800',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    row: {
+      minHeight: layout.minHitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      paddingHorizontal: 2,
+      borderBottomWidth: StyleSheet.hairlineWidth * 2,
+      borderBottomColor: c.divider,
+    },
+    rowLabel: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+    },
+    rowValue: {
+      flexShrink: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    value: {
+      flexShrink: 1,
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    unset: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+    },
+    check: {
+      color: c.positiveText,
+      fontSize: fontSizes.body,
+      fontWeight: '800',
+    },
+  }),
+);

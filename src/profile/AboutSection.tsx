@@ -7,12 +7,14 @@ import { useI18n } from '../i18n';
 import { installedVersion, runningUpdate } from '../lib/appVersion';
 import { CONTACT_EMAIL, privacyPolicyUrl } from '../lib/links';
 import { colors, fontSizes, layout, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 
 function open(url: string): void {
   Linking.openURL(url).catch(() => undefined);
 }
 
 export function AboutSection(): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const version = installedVersion();
   const { updateId, channel, embedded } = runningUpdate();
@@ -64,36 +66,38 @@ export function AboutSection(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: layout.minHitTarget,
-    paddingVertical: spacing.sm,
-  },
-  text: {
-    flex: 1,
-    gap: 2,
-  },
-  label: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  muted: {
-    color: colors.muted,
-    fontSize: fontSizes.caption,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.hairline,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    card: {
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 6,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      minHeight: layout.minHitTarget,
+      paddingVertical: spacing.sm,
+    },
+    text: {
+      flex: 1,
+      gap: 2,
+    },
+    label: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    muted: {
+      color: c.muted,
+      fontSize: fontSizes.caption,
+    },
+    divider: {
+      height: 1,
+      backgroundColor: c.hairline,
+    },
+  }),
+);

@@ -15,10 +15,12 @@ import { pluralKey, useI18n } from '../i18n';
 import { AnchoredCta } from '../ui/AnchoredCta';
 import { tapHaptic } from '../ui/feedback';
 import { colors, fontSizes, layout } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 
 const JPEG_QUALITY = 0.8;
 
 function PermissionGate({ children }: { children: React.ReactNode }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
@@ -78,6 +80,7 @@ function PermissionGate({ children }: { children: React.ReactNode }): React.JSX.
 }
 
 function BurstCamera(): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const { enqueue } = useUploadQueue();
@@ -222,6 +225,7 @@ function BurstCamera(): React.JSX.Element {
 }
 
 export default function CameraScreen(): React.JSX.Element {
+  const styles = useStyles();
   return (
     <View style={styles.screen}>
       {/* The camera is dark: light icons while it's open. */}
@@ -233,178 +237,180 @@ export default function CameraScreen(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: colors.night,
-  },
-  fill: {
-    flex: 1,
-    paddingHorizontal: 14,
-    gap: 9,
-  },
-  centered: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 16,
-    paddingHorizontal: 24,
-  },
-  deniedText: {
-    color: colors.onFill,
-    fontSize: fontSizes.body,
-    textAlign: 'center',
-  },
-  settingsButton: {
-    minHeight: layout.ctaHeight,
-    minWidth: 160,
-    paddingHorizontal: 20,
-    borderRadius: 999,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  settingsLabel: {
-    color: colors.night,
-    fontWeight: '700',
-    fontSize: fontSizes.body,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  deniedClose: {
-    position: 'absolute',
-    left: 20,
-    marginLeft: 0,
-  },
-  galleryButton: {
-    minHeight: layout.minHitTarget,
-    marginTop: 12,
-    paddingHorizontal: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  galleryLabel: {
-    color: colors.onFill,
-    fontWeight: '700',
-    fontSize: fontSizes.body,
-  },
-  flash: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: colors.surface,
-  },
-  closeButton: {
-    width: layout.minHitTarget,
-    height: layout.minHitTarget,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: -10,
-  },
-  title: {
-    color: colors.onFill,
-    fontWeight: '900',
-    fontSize: fontSizes.title,
-    letterSpacing: 1,
-  },
-  viewfinder: {
-    height: 330,
-    borderRadius: 22,
-    backgroundColor: colors.viewfinder,
-    overflow: 'hidden',
-  },
-  cameraFill: {
-    flex: 1,
-  },
-  corner: {
-    position: 'absolute',
-    width: 26,
-    height: 26,
-    borderColor: colors.onFill,
-    borderWidth: 3,
-  },
-  cornerTopLeft: {
-    top: 16,
-    left: 16,
-    borderRightWidth: 0,
-    borderBottomWidth: 0,
-    borderTopLeftRadius: 8,
-  },
-  cornerTopRight: {
-    top: 16,
-    right: 16,
-    borderLeftWidth: 0,
-    borderBottomWidth: 0,
-    borderTopRightRadius: 8,
-  },
-  cornerBottomLeft: {
-    bottom: 16,
-    left: 16,
-    borderRightWidth: 0,
-    borderTopWidth: 0,
-    borderBottomLeftRadius: 8,
-  },
-  cornerBottomRight: {
-    bottom: 16,
-    right: 16,
-    borderLeftWidth: 0,
-    borderTopWidth: 0,
-    borderBottomRightRadius: 8,
-  },
-  hint: {
-    position: 'absolute',
-    top: 12,
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-    zIndex: 1,
-  },
-  hintText: {
-    backgroundColor: colors.scrimDark,
-    color: colors.onFill,
-    fontSize: fontSizes.caption,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    overflow: 'hidden',
-  },
-  shotsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    paddingVertical: 4,
-    paddingHorizontal: 2,
-  },
-  shutterRing: {
-    width: 66,
-    height: 66,
-    borderRadius: 33,
-    borderWidth: 4,
-    borderColor: colors.onFill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  shutterDisc: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: colors.onFill,
-  },
-  countPill: {
-    backgroundColor: colors.accentBright,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  countText: {
-    color: colors.onFill,
-    fontWeight: '800',
-    fontSize: fontSizes.caption,
-  },
-  caption: {
-    color: colors.mutedOnDark,
-    fontSize: fontSizes.bodySmall,
-    textAlign: 'center',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: c.night,
+    },
+    fill: {
+      flex: 1,
+      paddingHorizontal: 14,
+      gap: 9,
+    },
+    centered: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 16,
+      paddingHorizontal: 24,
+    },
+    deniedText: {
+      color: c.onFill,
+      fontSize: fontSizes.body,
+      textAlign: 'center',
+    },
+    settingsButton: {
+      minHeight: layout.ctaHeight,
+      minWidth: 160,
+      paddingHorizontal: 20,
+      borderRadius: 999,
+      backgroundColor: c.surface,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    settingsLabel: {
+      color: c.night,
+      fontWeight: '700',
+      fontSize: fontSizes.body,
+    },
+    titleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    deniedClose: {
+      position: 'absolute',
+      left: 20,
+      marginLeft: 0,
+    },
+    galleryButton: {
+      minHeight: layout.minHitTarget,
+      marginTop: 12,
+      paddingHorizontal: 20,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    galleryLabel: {
+      color: c.onFill,
+      fontWeight: '700',
+      fontSize: fontSizes.body,
+    },
+    flash: {
+      ...StyleSheet.absoluteFill,
+      backgroundColor: c.surface,
+    },
+    closeButton: {
+      width: layout.minHitTarget,
+      height: layout.minHitTarget,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginLeft: -10,
+    },
+    title: {
+      color: c.onFill,
+      fontWeight: '900',
+      fontSize: fontSizes.title,
+      letterSpacing: 1,
+    },
+    viewfinder: {
+      height: 330,
+      borderRadius: 22,
+      backgroundColor: c.viewfinder,
+      overflow: 'hidden',
+    },
+    cameraFill: {
+      flex: 1,
+    },
+    corner: {
+      position: 'absolute',
+      width: 26,
+      height: 26,
+      borderColor: c.onFill,
+      borderWidth: 3,
+    },
+    cornerTopLeft: {
+      top: 16,
+      left: 16,
+      borderRightWidth: 0,
+      borderBottomWidth: 0,
+      borderTopLeftRadius: 8,
+    },
+    cornerTopRight: {
+      top: 16,
+      right: 16,
+      borderLeftWidth: 0,
+      borderBottomWidth: 0,
+      borderTopRightRadius: 8,
+    },
+    cornerBottomLeft: {
+      bottom: 16,
+      left: 16,
+      borderRightWidth: 0,
+      borderTopWidth: 0,
+      borderBottomLeftRadius: 8,
+    },
+    cornerBottomRight: {
+      bottom: 16,
+      right: 16,
+      borderLeftWidth: 0,
+      borderTopWidth: 0,
+      borderBottomRightRadius: 8,
+    },
+    hint: {
+      position: 'absolute',
+      top: 12,
+      left: 0,
+      right: 0,
+      alignItems: 'center',
+      zIndex: 1,
+    },
+    hintText: {
+      backgroundColor: c.scrimDark,
+      color: c.onFill,
+      fontSize: fontSizes.caption,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 999,
+      overflow: 'hidden',
+    },
+    shotsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      paddingVertical: 4,
+      paddingHorizontal: 2,
+    },
+    shutterRing: {
+      width: 66,
+      height: 66,
+      borderRadius: 33,
+      borderWidth: 4,
+      borderColor: c.onFill,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    shutterDisc: {
+      width: 52,
+      height: 52,
+      borderRadius: 26,
+      backgroundColor: c.onFill,
+    },
+    countPill: {
+      backgroundColor: c.accentBright,
+      borderRadius: 999,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+    },
+    countText: {
+      color: c.onFill,
+      fontWeight: '800',
+      fontSize: fontSizes.caption,
+    },
+    caption: {
+      color: c.mutedOnDark,
+      fontSize: fontSizes.bodySmall,
+      textAlign: 'center',
+    },
+  }),
+);

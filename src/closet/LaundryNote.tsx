@@ -9,12 +9,14 @@ import { pieceLabel } from '../outfits/outfitDisplay';
 import { announceForAccessibility } from '../ui/a11y';
 import { useLargeText } from '../ui/layout';
 import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { bulkOutcomeText } from './bulkOutcome';
 import { useCloset } from './ClosetProvider';
 import { updateGarments } from './garmentRepository';
 import { useLaundryNote } from './laundryNoteFlag';
 
 export function LaundryNote(): React.JSX.Element | null {
+  const styles = useStyles();
   const { t } = useI18n();
   const { userId } = useAuth();
   const { garments, patchLocal, refresh } = useCloset();
@@ -81,61 +83,63 @@ export function LaundryNote(): React.JSX.Element | null {
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    gap: spacing.sm,
-    padding: 14,
-    borderRadius: radii.cell,
-    borderWidth: 1,
-    borderColor: colors.tintBorder,
-    backgroundColor: colors.tint,
-  },
-  head: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-  },
-  body: {
-    flex: 1,
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  error: {
-    color: colors.error,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-  },
-  buttons: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'flex-end',
-    gap: spacing.sm,
-  },
-  // Above the large-text scale each button takes a full row, so neither is pushed off the card.
-  stacked: {
-    flexDirection: 'column',
-    alignItems: 'stretch',
-  },
-  button: {
-    minHeight: layout.minHitTarget,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.surface,
-  },
-  buttonText: {
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  primary: {
-    borderColor: colors.commit,
-    backgroundColor: colors.commit,
-  },
-  primaryText: {
-    color: colors.onFill,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    card: {
+      gap: spacing.sm,
+      padding: 14,
+      borderRadius: radii.cell,
+      borderWidth: 1,
+      borderColor: c.tintBorder,
+      backgroundColor: c.tint,
+    },
+    head: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.sm,
+    },
+    body: {
+      flex: 1,
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    error: {
+      color: c.error,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+    },
+    buttons: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'flex-end',
+      gap: spacing.sm,
+    },
+    // Above the large-text scale each button takes a full row, so neither is pushed off the card.
+    stacked: {
+      flexDirection: 'column',
+      alignItems: 'stretch',
+    },
+    button: {
+      minHeight: layout.minHitTarget,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 16,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.accentBorder,
+      backgroundColor: c.surface,
+    },
+    buttonText: {
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    primary: {
+      borderColor: c.commit,
+      backgroundColor: c.commit,
+    },
+    primaryText: {
+      color: c.onFill,
+    },
+  }),
+);

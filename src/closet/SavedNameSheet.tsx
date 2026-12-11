@@ -10,7 +10,8 @@ import { BottomSheet } from '../ui/BottomSheet';
 import { ChipGroup } from '../ui/ChipGroup';
 import { SheetChoice } from '../ui/SheetChoice';
 import { TextField } from '../ui/TextField';
-import { colors, fontSizes } from '../ui/theme';
+import { fontSizes } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { OCCASIONS, type Occasion } from './catalog';
 
 /** Mount it per outfit (keyed by id): the fields start from that outfit. */
@@ -23,6 +24,7 @@ export function SavedNameSheet({
   onClose: () => void;
   onSaved: (outfit: SavedOutfit) => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const [name, setName] = useState(outfit.name ?? '');
   const [occasion, setOccasion] = useState<Occasion | null>(outfit.occasion);
@@ -82,14 +84,16 @@ export function SavedNameSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  label: {
-    color: colors.ink,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  error: {
-    color: colors.error,
-    fontSize: fontSizes.bodySmall,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    label: {
+      color: c.ink,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    error: {
+      color: c.error,
+      fontSize: fontSizes.bodySmall,
+    },
+  }),
+);

@@ -4,7 +4,8 @@ import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, Vie
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { colors, fontSizes, radii, spacing } from './theme';
+import { fontSizes, radii, spacing } from './theme';
+import { makeStyles } from './useTheme';
 
 export function BottomSheet({
   visible,
@@ -21,6 +22,7 @@ export function BottomSheet({
   testID?: string;
   children: React.ReactNode;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { bottom } = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
   return (
@@ -52,33 +54,35 @@ export function BottomSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  fill: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  scrim: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: colors.scrim,
-  },
-  // A tall sheet stops short of the status bar; its content scrolls instead (ShareImageSheet).
-  sheet: {
-    maxHeight: '90%',
-    gap: spacing.sm,
-    paddingTop: spacing.md + 4,
-    paddingHorizontal: spacing.md,
-    borderTopLeftRadius: radii.card,
-    borderTopRightRadius: radii.card,
-    backgroundColor: colors.surface,
-  },
-  title: {
-    color: colors.ink,
-    fontSize: fontSizes.title,
-    fontWeight: '800',
-  },
-  subtitle: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    marginTop: -spacing.xs,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    fill: {
+      flex: 1,
+      justifyContent: 'flex-end',
+    },
+    scrim: {
+      ...StyleSheet.absoluteFill,
+      backgroundColor: c.scrim,
+    },
+    // A tall sheet stops short of the status bar; its content scrolls instead (ShareImageSheet).
+    sheet: {
+      maxHeight: '90%',
+      gap: spacing.sm,
+      paddingTop: spacing.md + 4,
+      paddingHorizontal: spacing.md,
+      borderTopLeftRadius: radii.card,
+      borderTopRightRadius: radii.card,
+      backgroundColor: c.surface,
+    },
+    title: {
+      color: c.ink,
+      fontSize: fontSizes.title,
+      fontWeight: '800',
+    },
+    subtitle: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      marginTop: -spacing.xs,
+    },
+  }),
+);

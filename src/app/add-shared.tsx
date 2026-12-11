@@ -14,7 +14,8 @@ import { takeHeldImage } from '../share/heldShare';
 import type { AnchoredCta } from '../ui/AnchoredCta';
 import { BackChevron } from '../ui/BackChevron';
 import { Screen } from '../ui/Screen';
-import { colors, fontSizes, radii } from '../ui/theme';
+import { fontSizes, radii } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 
 const PHOTO_SIZE = 260;
 
@@ -43,6 +44,7 @@ function useSharedPhoto(): { uri: string | null; add: () => void } {
 }
 
 export default function AddSharedScreen(): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const { uri, add } = useSharedPhoto();
 
@@ -78,17 +80,19 @@ export default function AddSharedScreen(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  intro: {
-    color: colors.inkSoft,
-    fontSize: fontSizes.body,
-    lineHeight: 20,
-  },
-  photo: {
-    alignSelf: 'center',
-    width: PHOTO_SIZE,
-    height: PHOTO_SIZE,
-    borderRadius: radii.cell,
-    backgroundColor: colors.surface,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    intro: {
+      color: c.inkSoft,
+      fontSize: fontSizes.body,
+      lineHeight: 20,
+    },
+    photo: {
+      alignSelf: 'center',
+      width: PHOTO_SIZE,
+      height: PHOTO_SIZE,
+      borderRadius: radii.cell,
+      backgroundColor: c.surface,
+    },
+  }),
+);

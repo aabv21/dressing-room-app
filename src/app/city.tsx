@@ -17,6 +17,7 @@ import { OpenSettingsLink } from '../ui/OpenSettingsLink';
 import { ScreenTitle, useScreenContentInsets } from '../ui/Screen';
 import { TextField } from '../ui/TextField';
 import { colors, fontSizes, gradients, layout, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { useDictation, type DictationProblem } from '../voice/dictation';
 import { MicButton } from '../voice/MicButton';
 
@@ -48,6 +49,7 @@ function samePatch(a: CityPatch, b: CityPatch): boolean {
 }
 
 export default function CityScreen(): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const { userId, profile, profileStatus, refreshProfile, replaceProfileLocal } = useAuth();
   const insets = useScreenContentInsets('none');
@@ -255,56 +257,58 @@ export default function CityScreen(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  fill: {
-    flex: 1,
-  },
-  content: {
-    paddingHorizontal: spacing.md,
-    gap: spacing.sm + 2,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  closeButton: {
-    width: layout.minHitTarget,
-    height: layout.minHitTarget,
-    alignItems: 'flex-end',
-    justifyContent: 'center',
-  },
-  intro: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-  },
-  text: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  spinner: {
-    marginVertical: spacing.lg,
-  },
-  trailing: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  locationButton: {
-    minHeight: layout.minHitTarget,
-    justifyContent: 'center',
-  },
-  locationLabel: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  message: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  error: {
-    color: colors.error,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    fill: {
+      flex: 1,
+    },
+    content: {
+      paddingHorizontal: spacing.md,
+      gap: spacing.sm + 2,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    closeButton: {
+      width: layout.minHitTarget,
+      height: layout.minHitTarget,
+      alignItems: 'flex-end',
+      justifyContent: 'center',
+    },
+    intro: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+    },
+    text: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    spinner: {
+      marginVertical: spacing.lg,
+    },
+    trailing: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    locationButton: {
+      minHeight: layout.minHitTarget,
+      justifyContent: 'center',
+    },
+    locationLabel: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    message: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    error: {
+      color: c.error,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+    },
+  }),
+);

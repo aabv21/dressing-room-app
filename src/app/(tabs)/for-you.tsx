@@ -21,6 +21,7 @@ import { useWaitStage } from '../../ui/useWaitStage';
 import { ListenButton } from '../../voice/ListenButton';
 import { ideaSpeech } from '../../voice/speechText';
 import { colors, fontSizes, layout, radii, shadows, spacing } from '../../ui/theme';
+import { makeStyles } from '../../ui/useTheme';
 
 type Translate = ReturnType<typeof useI18n>['t'];
 
@@ -40,6 +41,7 @@ function errorCopy(error: AiError): 'over_quota' | 'network' | 'unavailable' | '
 }
 
 function IdeaCard({ idea }: { idea: ForYouCard }): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const name = pieceLabel(idea, t);
   const line = lineText(idea, t);
@@ -97,6 +99,7 @@ function IdeaCard({ idea }: { idea: ForYouCard }): React.JSX.Element {
 }
 
 function LoadingCards(): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const stage = useWaitStage(true);
   const label = stage === 'start' ? t('forYou.loading') : t(`wait.${stage}`);
@@ -119,6 +122,7 @@ function LoadingCards(): React.JSX.Element {
 
 /** Shown when the cards are the last good ones because the latest fetch failed. */
 function Note({ error }: { error: AiError }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   let Icon = TriangleAlert;
   let text = t('forYou.note.failed');
@@ -139,6 +143,7 @@ function Note({ error }: { error: AiError }): React.JSX.Element {
 
 /** "Ask your stylist" and "Should I buy it?": reachable whatever state the ideas are in. */
 function HeaderEntries(): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   return (
     <View style={styles.headerRow}>
@@ -169,6 +174,7 @@ function HeaderEntries(): React.JSX.Element {
 }
 
 function Message({ children }: { children: string }): React.JSX.Element {
+  const styles = useStyles();
   return (
     <Text style={styles.message} accessibilityRole="alert">
       {children}
@@ -177,6 +183,7 @@ function Message({ children }: { children: string }): React.JSX.Element {
 }
 
 export default function ForYouScreen(): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const forYou = useForYou();
 
@@ -223,135 +230,137 @@ export default function ForYouScreen(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  waitText: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  intro: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    lineHeight: 18,
-    marginTop: -2,
-  },
-  cards: {
-    gap: spacing.sm + 2,
-  },
-  card: {
-    backgroundColor: colors.glass[85],
-    borderWidth: 1,
-    borderColor: colors.surface,
-    borderRadius: radii.cell + 4,
-    padding: spacing.sm + 4,
-    gap: spacing.sm - 2,
-    boxShadow: shadows.card,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm + 2,
-  },
-  swatch: {
-    width: 30,
-    height: 30,
-    borderRadius: 9,
-    borderWidth: 1,
-    borderColor: colors.swatchEdgeSoft,
-    backgroundColor: colors.surface,
-  },
-  name: {
-    flex: 1,
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '800',
-  },
-  combines: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    lineHeight: 18,
-  },
-  gain: {
-    color: colors.accentText,
-    fontWeight: '700',
-  },
-  line: {
-    color: colors.inkSoft,
-    fontSize: fontSizes.body,
-    lineHeight: 19,
-  },
-  search: {
-    minHeight: SEARCH_HEIGHT,
-    marginTop: 2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.surface,
-  },
-  pressed: {
-    backgroundColor: colors.tint,
-  },
-  headerRow: {
-    flex: 1,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'flex-end',
-    gap: spacing.sm,
-  },
-  entry: {
-    minHeight: layout.minHitTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: spacing.sm + 4,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.surface,
-  },
-  searchLabel: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  note: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 2,
-  },
-  noteText: {
-    flex: 1,
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  message: {
-    color: colors.ink,
-    fontSize: fontSizes.title,
-    fontWeight: '600',
-    lineHeight: 22,
-    textAlign: 'center',
-    paddingTop: spacing.lg,
-    paddingHorizontal: spacing.sm,
-  },
-  placeholderSwatch: {
-    backgroundColor: colors.tint,
-    borderColor: colors.tint,
-  },
-  placeholderBar: {
-    height: 10,
-    width: '45%',
-    borderRadius: 5,
-    backgroundColor: colors.track,
-  },
-  placeholderWide: {
-    width: '50%',
-    height: 12,
-  },
-  placeholderFull: {
-    width: '90%',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    waitText: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    intro: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      lineHeight: 18,
+      marginTop: -2,
+    },
+    cards: {
+      gap: spacing.sm + 2,
+    },
+    card: {
+      backgroundColor: c.glass[85],
+      borderWidth: 1,
+      borderColor: c.surface,
+      borderRadius: radii.cell + 4,
+      padding: spacing.sm + 4,
+      gap: spacing.sm - 2,
+      boxShadow: shadows.card,
+    },
+    cardHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm + 2,
+    },
+    swatch: {
+      width: 30,
+      height: 30,
+      borderRadius: 9,
+      borderWidth: 1,
+      borderColor: c.swatchEdgeSoft,
+      backgroundColor: c.surface,
+    },
+    name: {
+      flex: 1,
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '800',
+    },
+    combines: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      lineHeight: 18,
+    },
+    gain: {
+      color: c.accentText,
+      fontWeight: '700',
+    },
+    line: {
+      color: c.inkSoft,
+      fontSize: fontSizes.body,
+      lineHeight: 19,
+    },
+    search: {
+      minHeight: SEARCH_HEIGHT,
+      marginTop: 2,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.accentBorder,
+      backgroundColor: c.surface,
+    },
+    pressed: {
+      backgroundColor: c.tint,
+    },
+    headerRow: {
+      flex: 1,
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'flex-end',
+      gap: spacing.sm,
+    },
+    entry: {
+      minHeight: layout.minHitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: spacing.sm + 4,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.accentBorder,
+      backgroundColor: c.surface,
+    },
+    searchLabel: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    note: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 2,
+    },
+    noteText: {
+      flex: 1,
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    message: {
+      color: c.ink,
+      fontSize: fontSizes.title,
+      fontWeight: '600',
+      lineHeight: 22,
+      textAlign: 'center',
+      paddingTop: spacing.lg,
+      paddingHorizontal: spacing.sm,
+    },
+    placeholderSwatch: {
+      backgroundColor: c.tint,
+      borderColor: c.tint,
+    },
+    placeholderBar: {
+      height: 10,
+      width: '45%',
+      borderRadius: 5,
+      backgroundColor: c.track,
+    },
+    placeholderWide: {
+      width: '50%',
+      height: 12,
+    },
+    placeholderFull: {
+      width: '90%',
+    },
+  }),
+);

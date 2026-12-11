@@ -2,9 +2,11 @@
 import { Linking, Pressable, StyleSheet, Text } from 'react-native';
 
 import { useI18n } from '../i18n';
-import { colors, fontSizes, layout } from './theme';
+import { fontSizes, layout } from './theme';
+import { makeStyles } from './useTheme';
 
 export function OpenSettingsLink(): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const label = t('settings.open');
   return (
@@ -21,15 +23,17 @@ export function OpenSettingsLink(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  link: {
-    alignSelf: 'flex-start',
-    minHeight: layout.minHitTarget,
-    justifyContent: 'center',
-  },
-  label: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    link: {
+      alignSelf: 'flex-start',
+      minHeight: layout.minHitTarget,
+      justifyContent: 'center',
+    },
+    label: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+  }),
+);

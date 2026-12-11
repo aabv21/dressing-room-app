@@ -6,6 +6,7 @@ import Svg, { Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 
 import { useI18n } from '../i18n';
 import { colors, fontSizes, gradients, textScale } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 
 const SIZE = 112;
 const STROKE = 10;
@@ -82,6 +83,7 @@ function AiGradient(): React.JSX.Element {
  * sits outside it so it's read as its own text.
  */
 export function ScoreRing({ score, caption }: { score: number; caption: string }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const g = useGeometry();
   const value = Math.min(100, Math.max(0, Math.round(score)));
@@ -148,6 +150,7 @@ export function ScoreRing({ score, caption }: { score: number; caption: string }
 
 /** The ring while the rating is on its way: the whole track in the ai gradient, faded, with a spinner. */
 export function ScoreRingPlaceholder(): React.JSX.Element {
+  const styles = useStyles();
   const g = useGeometry();
   return (
     <View style={[styles.box, { width: g.size, height: g.size }]} testID="score-ring-placeholder">
@@ -169,27 +172,29 @@ export function ScoreRingPlaceholder(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  box: {
-    alignSelf: 'center',
-  },
-  centered: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  number: {
-    color: colors.ink,
-    fontSize: fontSizes.display,
-    fontWeight: '900',
-    lineHeight: NUMBER_LINE,
-  },
-  caption: {
-    color: colors.muted,
-    fontSize: fontSizes.caption,
-    lineHeight: CAPTION_LINE,
-    textAlign: 'center',
-  },
-  faded: {
-    opacity: 0.35,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    box: {
+      alignSelf: 'center',
+    },
+    centered: {
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    number: {
+      color: c.ink,
+      fontSize: fontSizes.display,
+      fontWeight: '900',
+      lineHeight: NUMBER_LINE,
+    },
+    caption: {
+      color: c.muted,
+      fontSize: fontSizes.caption,
+      lineHeight: CAPTION_LINE,
+      textAlign: 'center',
+    },
+    faded: {
+      opacity: 0.35,
+    },
+  }),
+);

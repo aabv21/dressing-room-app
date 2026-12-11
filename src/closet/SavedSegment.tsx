@@ -18,6 +18,7 @@ import { wearableToday } from '../outfits/wornToday';
 import { isCompleteOutfit } from '../../supabase/functions/_shared/outfitRules.ts';
 import { ChipGroup } from '../ui/ChipGroup';
 import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { type Occasion, slotOf } from './catalog';
 import { useCloset } from './ClosetProvider';
 import { formatSavedDate } from './dayLabels';
@@ -38,6 +39,7 @@ function MiniButton({
   disabled?: boolean;
   tone?: 'plain' | 'accent' | 'danger';
 }): React.JSX.Element {
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -74,6 +76,7 @@ function SavedCard({
   onDelete: (outfit: SavedOutfit) => void;
   onRename: (outfit: SavedOutfit) => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const pieces = useMemo(() => outfit.garmentIds.flatMap((id) => byId.get(id) ?? []), [outfit.garmentIds, byId]);
   // A deleted piece leaves the outfit (its item cascades) or isn't in the closet yet: rate what's there.
@@ -171,6 +174,7 @@ function SavedCard({
 
 /** The Saved segment's body, rendered under the Closet title and segment tabs. */
 export function SavedSegment(): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const { garments, thumbUrls } = useCloset();
   const focused = useIsFocused();
@@ -282,110 +286,112 @@ export function SavedSegment(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  body: {
-    gap: spacing.sm + 2,
-  },
-  card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: radii.cell + 2,
-    padding: spacing.sm + 4,
-    gap: spacing.sm,
-  },
-  // Wraps the score under the date when a large text size leaves no room for both.
-  header: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    columnGap: spacing.sm,
-  },
-  titleBlock: {
-    flexShrink: 1,
-    flexGrow: 1,
-    gap: 2,
-  },
-  title: {
-    fontSize: fontSizes.body,
-    fontWeight: '800',
-    color: colors.ink,
-  },
-  rename: {
-    width: MINI_HEIGHT,
-    height: MINI_HEIGHT,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-  },
-  footer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: spacing.sm,
-  },
-  muted: {
-    fontSize: fontSizes.caption,
-    color: colors.muted,
-  },
-  error: {
-    flexShrink: 1,
-    fontSize: fontSizes.bodySmall,
-    color: colors.error,
-  },
-  offline: {
-    fontSize: fontSizes.bodySmall,
-    color: colors.muted,
-  },
-  loading: {
-    paddingVertical: spacing.md,
-  },
-  empty: {
-    textAlign: 'center',
-    fontSize: fontSizes.bodySmall,
-    color: colors.muted,
-    paddingVertical: spacing.sm,
-  },
-  failed: {
-    gap: spacing.sm,
-    alignItems: 'flex-start',
-  },
-  retry: {
-    minHeight: layout.minHitTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  retryLabel: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  mini: {
-    minHeight: MINI_HEIGHT,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.sm + 4,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.surface,
-  },
-  miniText: {
-    fontSize: fontSizes.caption,
-    fontWeight: '700',
-    color: colors.ink,
-  },
-  miniAccent: {
-    color: colors.accentText,
-  },
-  miniDanger: {
-    color: colors.error,
-  },
-  dimmed: {
-    opacity: 0.4,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    body: {
+      gap: spacing.sm + 2,
+    },
+    card: {
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      borderRadius: radii.cell + 2,
+      padding: spacing.sm + 4,
+      gap: spacing.sm,
+    },
+    // Wraps the score under the date when a large text size leaves no room for both.
+    header: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      columnGap: spacing.sm,
+    },
+    titleBlock: {
+      flexShrink: 1,
+      flexGrow: 1,
+      gap: 2,
+    },
+    title: {
+      fontSize: fontSizes.body,
+      fontWeight: '800',
+      color: c.ink,
+    },
+    rename: {
+      width: MINI_HEIGHT,
+      height: MINI_HEIGHT,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.hairline,
+    },
+    footer: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      justifyContent: 'flex-end',
+      gap: spacing.sm,
+    },
+    muted: {
+      fontSize: fontSizes.caption,
+      color: c.muted,
+    },
+    error: {
+      flexShrink: 1,
+      fontSize: fontSizes.bodySmall,
+      color: c.error,
+    },
+    offline: {
+      fontSize: fontSizes.bodySmall,
+      color: c.muted,
+    },
+    loading: {
+      paddingVertical: spacing.md,
+    },
+    empty: {
+      textAlign: 'center',
+      fontSize: fontSizes.bodySmall,
+      color: c.muted,
+      paddingVertical: spacing.sm,
+    },
+    failed: {
+      gap: spacing.sm,
+      alignItems: 'flex-start',
+    },
+    retry: {
+      minHeight: layout.minHitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    retryLabel: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    mini: {
+      minHeight: MINI_HEIGHT,
+      justifyContent: 'center',
+      paddingHorizontal: spacing.sm + 4,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      backgroundColor: c.surface,
+    },
+    miniText: {
+      fontSize: fontSizes.caption,
+      fontWeight: '700',
+      color: c.ink,
+    },
+    miniAccent: {
+      color: c.accentText,
+    },
+    miniDanger: {
+      color: c.error,
+    },
+    dimmed: {
+      opacity: 0.4,
+    },
+  }),
+);

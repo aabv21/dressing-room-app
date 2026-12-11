@@ -1,12 +1,14 @@
 import { StyleSheet, View } from 'react-native';
 
 import { useI18n } from '../i18n';
-import { colors, radii } from './theme';
+import { radii } from './theme';
+import { makeStyles } from './useTheme';
 
 const TOTAL_STEPS = 3;
 const STEPS = [1, 2, 3] as const;
 
 export function StepBar({ step }: { step: 1 | 2 | 3 }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   return (
     <View
@@ -28,20 +30,22 @@ export function StepBar({ step }: { step: 1 | 2 | 3 }): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  row: {
-    flex: 1,
-    flexDirection: 'row',
-    gap: 4,
-    paddingVertical: 4,
-  },
-  segment: {
-    flex: 1,
-    height: 5,
-    borderRadius: radii.pill,
-    backgroundColor: colors.track,
-  },
-  segmentOn: {
-    backgroundColor: colors.accent,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    row: {
+      flex: 1,
+      flexDirection: 'row',
+      gap: 4,
+      paddingVertical: 4,
+    },
+    segment: {
+      flex: 1,
+      height: 5,
+      borderRadius: radii.pill,
+      backgroundColor: c.track,
+    },
+    segmentOn: {
+      backgroundColor: c.accent,
+    },
+  }),
+);

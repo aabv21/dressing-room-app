@@ -12,6 +12,7 @@ import { announceForAccessibility } from '../../ui/a11y';
 import { LinkText } from '../../ui/LinkText';
 import { Screen } from '../../ui/Screen';
 import { colors, fontSizes } from '../../ui/theme';
+import { makeStyles } from '../../ui/useTheme';
 import { TextField } from '../../ui/TextField';
 
 const CODE_LENGTH = 6;
@@ -19,6 +20,7 @@ const CODE_LENGTH = 6;
 type Step = 'email' | 'code';
 
 export default function ForgotPasswordScreen() {
+  const styles = useStyles();
   const { t } = useI18n();
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
@@ -310,33 +312,35 @@ export default function ForgotPasswordScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-  },
-  backButton: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: 'flex-start',
-    justifyContent: 'center',
-  },
-  subtitle: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  link: {
-    color: colors.accent,
-    fontWeight: '700',
-    fontSize: fontSizes.bodySmall,
-  },
-  footerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  codeSent: {
-    color: colors.accent,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    flex: {
+      flex: 1,
+    },
+    backButton: {
+      minWidth: 44,
+      minHeight: 44,
+      alignItems: 'flex-start',
+      justifyContent: 'center',
+    },
+    subtitle: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    link: {
+      color: c.accent,
+      fontWeight: '700',
+      fontSize: fontSizes.bodySmall,
+    },
+    footerRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+    },
+    codeSent: {
+      color: c.accent,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+    },
+  }),
+);

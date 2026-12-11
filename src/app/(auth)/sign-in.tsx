@@ -11,9 +11,11 @@ import { announceForAccessibility } from '../../ui/a11y';
 import { LinkText } from '../../ui/LinkText';
 import { Screen } from '../../ui/Screen';
 import { colors, fontSizes } from '../../ui/theme';
+import { makeStyles } from '../../ui/useTheme';
 import { TextField } from '../../ui/TextField';
 
 export default function SignInScreen() {
+  const styles = useStyles();
   const { t } = useI18n();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -145,33 +147,35 @@ export default function SignInScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-  },
-  backButton: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: 'flex-start',
-    justifyContent: 'center',
-  },
-  subtitle: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  footerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    minHeight: 44,
-  },
-  link: {
-    color: colors.accent,
-    fontWeight: '700',
-    fontSize: fontSizes.bodySmall,
-  },
-  muted: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    flex: {
+      flex: 1,
+    },
+    backButton: {
+      minWidth: 44,
+      minHeight: 44,
+      alignItems: 'flex-start',
+      justifyContent: 'center',
+    },
+    subtitle: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    footerRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      minHeight: 44,
+    },
+    link: {
+      color: c.accent,
+      fontWeight: '700',
+      fontSize: fontSizes.bodySmall,
+    },
+    muted: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+  }),
+);

@@ -20,6 +20,7 @@ import { BackChevron } from '../ui/BackChevron';
 import { CtaBackdrop } from '../ui/CtaBackdrop';
 import { ScreenTitle, useScreenContentInsets } from '../ui/Screen';
 import { colors, fontSizes, gradients, layout, radii, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 
 const THUMB_SIZE = 40;
 
@@ -36,6 +37,7 @@ function LaundryRow({
   disabled: boolean;
   onChange: (washed: boolean) => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const label = pieceLabel(garment, t);
   return (
@@ -63,6 +65,7 @@ function LaundryRow({
 }
 
 export default function LaundryScreen(): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const insets = useScreenContentInsets('none');
   const { garments, thumbUrls, patchLocal, refresh } = useCloset();
@@ -170,52 +173,54 @@ export default function LaundryScreen(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  fill: {
-    flex: 1,
-  },
-  content: {
-    paddingHorizontal: spacing.md,
-    gap: spacing.sm + 2,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  body: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-  },
-  card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: radii.card,
-    paddingHorizontal: 14,
-  },
-  row: {
-    minHeight: layout.minHitTarget + 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm + 2,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.divider,
-  },
-  thumb: {
-    width: THUMB_SIZE,
-    height: THUMB_SIZE,
-    borderRadius: radii.cell,
-    backgroundColor: colors.thumbFill,
-    overflow: 'hidden',
-  },
-  thumbImage: {
-    width: '100%',
-    height: '100%',
-  },
-  rowLabel: {
-    flex: 1,
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    fill: {
+      flex: 1,
+    },
+    content: {
+      paddingHorizontal: spacing.md,
+      gap: spacing.sm + 2,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
+    body: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+    },
+    card: {
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      borderRadius: radii.card,
+      paddingHorizontal: 14,
+    },
+    row: {
+      minHeight: layout.minHitTarget + 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm + 2,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: c.divider,
+    },
+    thumb: {
+      width: THUMB_SIZE,
+      height: THUMB_SIZE,
+      borderRadius: radii.cell,
+      backgroundColor: c.thumbFill,
+      overflow: 'hidden',
+    },
+    thumbImage: {
+      width: '100%',
+      height: '100%',
+    },
+    rowLabel: {
+      flex: 1,
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+  }),
+);

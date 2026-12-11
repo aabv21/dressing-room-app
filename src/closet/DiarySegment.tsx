@@ -21,6 +21,7 @@ import { useWears } from '../stats/useWears';
 import { deleteWear, type WearWithItems } from '../stats/wearsRepository';
 import { useLargeText } from '../ui/layout';
 import { colors, fontSizes, layout, radii, selectionRing, spacing, textScale } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { slotOf } from './catalog';
 import { useCloset } from './ClosetProvider';
 import { dateFormat, formatDayTitle, formatMonthDay, formatMonthTitle, utcDate } from './dayLabels';
@@ -35,10 +36,6 @@ const NAV_SIZE = 32;
 const NAV_SLOP = (layout.minHitTarget - NAV_SIZE) / 2;
 const MINI_HEIGHT = 28;
 const MINI_SLOP = (layout.minHitTarget - MINI_HEIGHT) / 2;
-// Calendar greys and a worn day's darker number; the muted ink is the lightest keeping 4.5:1 on the cells.
-const DAY_MUTED = colors.muted;
-const DAY_INK = colors.inkSoft;
-
 function monthOf(day: string): Month {
   return { year: Number(day.slice(0, 4)), month: Number(day.slice(5, 7)) };
 }
@@ -87,6 +84,7 @@ function DayCell({
   label: string;
   onPress: ((day: string) => void) | undefined;
 }): React.JSX.Element {
+  const styles = useStyles();
   const worn = onPress !== undefined;
   const largeText = useLargeText();
   const style = [
@@ -179,6 +177,7 @@ function WearCard({
   photo: CardPhoto;
   onDelete: (wear: WearWithItems) => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const pieces = useMemo(() => wear.garmentIds.flatMap((id) => byId.get(id) ?? []), [wear.garmentIds, byId]);
   const meta = [
@@ -285,6 +284,7 @@ export function DiarySegment({
   openDay?: string | null;
   onDayOpened?: () => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const { userId } = useAuth();
   const { garments, thumbUrls, refresh } = useCloset();
@@ -551,201 +551,204 @@ export function DiarySegment({
   );
 }
 
-const styles = StyleSheet.create({
-  body: {
-    gap: spacing.sm + 2,
-  },
-  // At a large text size the month title wraps between its arrows and the count goes under it,
-  // so the next arrow never leaves the screen.
-  monthRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  monthNav: {
-    flexShrink: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  navButton: {
-    width: NAV_SIZE,
-    height: NAV_SIZE,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-  },
-  monthTitle: {
-    flexShrink: 1,
-    fontSize: fontSizes.title,
-    fontWeight: '800',
-    color: colors.ink,
-  },
-  calendar: {
-    gap: spacing.xs,
-  },
-  week: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-  },
-  weekday: {
-    flex: 1,
-    textAlign: 'center',
-    fontSize: fontSizes.micro,
-    fontWeight: '700',
-    color: DAY_MUTED,
-  },
-  cell: {
-    flex: 1,
-    aspectRatio: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    backgroundColor: colors.glass[60],
-    overflow: 'hidden',
-  },
-  cellWorn: {
-    backgroundColor: colors.surface,
-    borderColor: colors.hairline,
-  },
-  cellToday: {
-    borderColor: colors.accent,
-  },
-  cellSelected: {
-    borderWidth: 2,
-    borderColor: colors.accent,
-    boxShadow: selectionRing,
-  },
-  cellOut: {
-    opacity: 0.35,
-  },
-  cellNumber: {
-    fontSize: fontSizes.micro,
-    lineHeight: 13,
-    color: DAY_MUTED,
-  },
-  cellNumberWorn: {
-    color: DAY_INK,
-    fontWeight: '600',
-  },
-  cellNumberToday: {
-    color: colors.accentText,
-    fontWeight: '800',
-  },
-  cellThumb: {
-    width: '58%',
-    aspectRatio: 1,
-    borderRadius: 6,
-  },
-  // Leaves room for the enlarged day number in the square cell.
-  cellThumbLarge: {
-    width: '46%',
-  },
-  loading: {
-    paddingVertical: spacing.md,
-  },
-  empty: {
-    textAlign: 'center',
-    fontSize: fontSizes.bodySmall,
-    color: colors.muted,
-    paddingVertical: spacing.sm,
-  },
-  wear: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: radii.cell + 2,
-    padding: spacing.sm + 4,
-    gap: spacing.sm,
-  },
-  // Wraps the occasion and score under the day when a large text size leaves no room for both.
-  wearHeader: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    columnGap: spacing.sm,
-  },
-  wearTitle: {
-    flexShrink: 1,
-    fontSize: fontSizes.body,
-    fontWeight: '800',
-    color: colors.ink,
-  },
-  wearBody: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-  },
-  wearPieces: {
-    flex: 1,
-  },
-  photo: {
-    width: 72,
-    aspectRatio: 3 / 4,
-    borderRadius: radii.cell,
-    overflow: 'hidden',
-    backgroundColor: colors.glass[60],
-  },
-  photoImage: {
-    flex: 1,
-  },
-  addDay: {
-    alignSelf: 'flex-start',
-    minHeight: layout.minHitTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  addDayText: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  // Wraps at a large text size; the gap keeps the buttons' hit areas apart.
-  wearFooter: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 2 * MINI_SLOP,
-  },
-  muted: {
-    fontSize: fontSizes.caption,
-    color: colors.muted,
-  },
-  error: {
-    flexShrink: 1,
-    fontSize: fontSizes.bodySmall,
-    color: colors.error,
-  },
-  offline: {
-    fontSize: fontSizes.bodySmall,
-    color: colors.muted,
-  },
-  mini: {
-    minHeight: MINI_HEIGHT,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.sm + 4,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.surface,
-  },
-  miniText: {
-    fontSize: fontSizes.caption,
-    fontWeight: '700',
-    color: colors.error,
-  },
-  miniAccent: {
-    color: colors.accentText,
-  },
-  dimmed: {
-    opacity: 0.4,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    body: {
+      gap: spacing.sm + 2,
+    },
+    // At a large text size the month title wraps between its arrows and the count goes under it,
+    // so the next arrow never leaves the screen.
+    monthRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+    },
+    monthNav: {
+      flexShrink: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
+    navButton: {
+      width: NAV_SIZE,
+      height: NAV_SIZE,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: radii.pill,
+    },
+    monthTitle: {
+      flexShrink: 1,
+      fontSize: fontSizes.title,
+      fontWeight: '800',
+      color: c.ink,
+    },
+    calendar: {
+      gap: spacing.xs,
+    },
+    week: {
+      flexDirection: 'row',
+      gap: spacing.xs,
+    },
+    weekday: {
+      flex: 1,
+      textAlign: 'center',
+      fontSize: fontSizes.micro,
+      fontWeight: '700',
+      // Calendar greys and a worn day's darker number; the muted ink is the lightest keeping 4.5:1 on the cells.
+      color: c.muted,
+    },
+    cell: {
+      flex: 1,
+      aspectRatio: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 2,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: 'transparent',
+      backgroundColor: c.glass[60],
+      overflow: 'hidden',
+    },
+    cellWorn: {
+      backgroundColor: c.surface,
+      borderColor: c.hairline,
+    },
+    cellToday: {
+      borderColor: c.accent,
+    },
+    cellSelected: {
+      borderWidth: 2,
+      borderColor: c.accent,
+      boxShadow: selectionRing,
+    },
+    cellOut: {
+      opacity: 0.35,
+    },
+    cellNumber: {
+      fontSize: fontSizes.micro,
+      lineHeight: 13,
+      color: c.muted,
+    },
+    cellNumberWorn: {
+      color: c.inkSoft,
+      fontWeight: '600',
+    },
+    cellNumberToday: {
+      color: c.accentText,
+      fontWeight: '800',
+    },
+    cellThumb: {
+      width: '58%',
+      aspectRatio: 1,
+      borderRadius: 6,
+    },
+    // Leaves room for the enlarged day number in the square cell.
+    cellThumbLarge: {
+      width: '46%',
+    },
+    loading: {
+      paddingVertical: spacing.md,
+    },
+    empty: {
+      textAlign: 'center',
+      fontSize: fontSizes.bodySmall,
+      color: c.muted,
+      paddingVertical: spacing.sm,
+    },
+    wear: {
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      borderRadius: radii.cell + 2,
+      padding: spacing.sm + 4,
+      gap: spacing.sm,
+    },
+    // Wraps the occasion and score under the day when a large text size leaves no room for both.
+    wearHeader: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      columnGap: spacing.sm,
+    },
+    wearTitle: {
+      flexShrink: 1,
+      fontSize: fontSizes.body,
+      fontWeight: '800',
+      color: c.ink,
+    },
+    wearBody: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.sm,
+    },
+    wearPieces: {
+      flex: 1,
+    },
+    photo: {
+      width: 72,
+      aspectRatio: 3 / 4,
+      borderRadius: radii.cell,
+      overflow: 'hidden',
+      backgroundColor: c.glass[60],
+    },
+    photoImage: {
+      flex: 1,
+    },
+    addDay: {
+      alignSelf: 'flex-start',
+      minHeight: layout.minHitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    addDayText: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    // Wraps at a large text size; the gap keeps the buttons' hit areas apart.
+    wearFooter: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      justifyContent: 'flex-end',
+      gap: 2 * MINI_SLOP,
+    },
+    muted: {
+      fontSize: fontSizes.caption,
+      color: c.muted,
+    },
+    error: {
+      flexShrink: 1,
+      fontSize: fontSizes.bodySmall,
+      color: c.error,
+    },
+    offline: {
+      fontSize: fontSizes.bodySmall,
+      color: c.muted,
+    },
+    mini: {
+      minHeight: MINI_HEIGHT,
+      justifyContent: 'center',
+      paddingHorizontal: spacing.sm + 4,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      backgroundColor: c.surface,
+    },
+    miniText: {
+      fontSize: fontSizes.caption,
+      fontWeight: '700',
+      color: c.error,
+    },
+    miniAccent: {
+      color: c.accentText,
+    },
+    dimmed: {
+      opacity: 0.4,
+    },
+  }),
+);

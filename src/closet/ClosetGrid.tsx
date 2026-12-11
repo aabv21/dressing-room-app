@@ -5,7 +5,8 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { formatWearCount, useI18n, type Locale } from '../i18n';
 import { androidRipple, pressedStyle, tapHaptic } from '../ui/feedback';
-import { colors, fontSizes, radii, selectionRing, spacing, textScale } from '../ui/theme';
+import { fontSizes, radii, selectionRing, spacing, textScale } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 
 export type GridItem = {
   id: string;
@@ -49,6 +50,7 @@ const GridCell = memo(function GridCell({
   /** Undefined when the grid has no selection (the closet); otherwise whether this cell is chosen. */
   selected?: boolean | undefined;
 }): React.JSX.Element {
+  const styles = useStyles();
   // Keyed on the URI rather than a plain boolean: FlashList recycles this component instance for
   // other items, and a `failed` flag would otherwise hide every later item's image in this cell.
   const [failedUri, setFailedUri] = useState<string | null>(null);
@@ -115,6 +117,7 @@ const GridCell = memo(function GridCell({
 });
 
 function LeadingCell({ tile }: { tile: LeadingTile }): React.JSX.Element {
+  const styles = useStyles();
   const error = tile.tone === 'error';
   return (
     <View style={styles.cell} testID="grid-leading-tile">
@@ -148,6 +151,7 @@ export function ClosetGrid(props: {
   /** The text shown when there are no cells; defaults to the closet's "add your favorites". */
   emptyText?: string;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { items, header, contentInset, onPressItem, onLongPressItem, onScrollActiveChange, leadingTile, selectedIds, emptyText } =
     props;
   const { t, locale } = useI18n();
@@ -207,7 +211,7 @@ export function ClosetGrid(props: {
         <Text style={styles.emptyText}>{emptyText ?? t('grid.empty')}</Text>
       </View>
     ),
-    [emptyText, t],
+    [emptyText, t, styles],
   );
 
   // One FlashList whether or not cells remain, so the header (the closet's search field) never
@@ -236,84 +240,86 @@ export function ClosetGrid(props: {
   );
 }
 
-const styles = StyleSheet.create({
-  header: {
-    paddingHorizontal: CELL_INSET,
-    paddingBottom: spacing.sm - CELL_INSET,
-  },
-  cell: {
-    flex: 1,
-    padding: CELL_INSET,
-  },
-  cellInner: {
-    aspectRatio: 1,
-    backgroundColor: colors.surface,
-    borderRadius: radii.cell,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  // A 2 pt violet border with a soft halo.
-  cellSelected: {
-    borderWidth: 2,
-    borderColor: colors.accent,
-    boxShadow: selectionRing,
-  },
-  // A cut-out is cropped to the garment, so it gets a margin inside the cell.
-  image: {
-    width: '84%',
-    height: '84%',
-  },
-  badge: {
-    position: 'absolute',
-    top: 4,
-    left: 4,
-    maxWidth: '90%',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: radii.pill,
-    overflow: 'hidden',
-    backgroundColor: colors.tint,
-    color: colors.accentText,
-    fontSize: fontSizes.micro,
-    fontWeight: '700',
-  },
-  leading: {
-    backgroundColor: colors.tint,
-    padding: spacing.sm,
-  },
-  leadingError: {
-    backgroundColor: colors.errorTint,
-  },
-  leadingText: {
-    color: colors.accentText,
-    fontSize: fontSizes.micro,
-    fontWeight: '700',
-    lineHeight: 13,
-    textAlign: 'center',
-  },
-  leadingTextError: {
-    color: colors.error,
-  },
-  // Over the garment's edge: a translucent backing keeps it readable.
-  wearCount: {
-    position: 'absolute',
-    bottom: 3,
-    right: 4,
-    paddingHorizontal: 4,
-    borderRadius: 6,
-    backgroundColor: colors.glass[85],
-    overflow: 'hidden',
-    fontSize: fontSizes.micro,
-    color: colors.muted,
-  },
-  empty: {
-    padding: spacing.lg,
-    alignItems: 'center',
-  },
-  emptyText: {
-    color: colors.muted,
-    textAlign: 'center',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    header: {
+      paddingHorizontal: CELL_INSET,
+      paddingBottom: spacing.sm - CELL_INSET,
+    },
+    cell: {
+      flex: 1,
+      padding: CELL_INSET,
+    },
+    cellInner: {
+      aspectRatio: 1,
+      backgroundColor: c.surface,
+      borderRadius: radii.cell,
+      alignItems: 'center',
+      justifyContent: 'center',
+      overflow: 'hidden',
+      position: 'relative',
+    },
+    // A 2 pt violet border with a soft halo.
+    cellSelected: {
+      borderWidth: 2,
+      borderColor: c.accent,
+      boxShadow: selectionRing,
+    },
+    // A cut-out is cropped to the garment, so it gets a margin inside the cell.
+    image: {
+      width: '84%',
+      height: '84%',
+    },
+    badge: {
+      position: 'absolute',
+      top: 4,
+      left: 4,
+      maxWidth: '90%',
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: radii.pill,
+      overflow: 'hidden',
+      backgroundColor: c.tint,
+      color: c.accentText,
+      fontSize: fontSizes.micro,
+      fontWeight: '700',
+    },
+    leading: {
+      backgroundColor: c.tint,
+      padding: spacing.sm,
+    },
+    leadingError: {
+      backgroundColor: c.errorTint,
+    },
+    leadingText: {
+      color: c.accentText,
+      fontSize: fontSizes.micro,
+      fontWeight: '700',
+      lineHeight: 13,
+      textAlign: 'center',
+    },
+    leadingTextError: {
+      color: c.error,
+    },
+    // Over the garment's edge: a translucent backing keeps it readable.
+    wearCount: {
+      position: 'absolute',
+      bottom: 3,
+      right: 4,
+      paddingHorizontal: 4,
+      borderRadius: 6,
+      backgroundColor: c.glass[85],
+      overflow: 'hidden',
+      fontSize: fontSizes.micro,
+      color: c.muted,
+    },
+    empty: {
+      padding: spacing.lg,
+      alignItems: 'center',
+    },
+    emptyText: {
+      color: c.muted,
+      textAlign: 'center',
+    },
+  }),
+);

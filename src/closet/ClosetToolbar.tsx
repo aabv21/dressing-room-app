@@ -7,9 +7,11 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { BottomSheet } from '../ui/BottomSheet';
 import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { CLOSET_SORTS, type ClosetSort } from './closetSort';
 
 export function ClosetSearchField({ value, onChange }: { value: string; onChange: (next: string) => void }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   return (
     <View style={styles.search}>
@@ -44,6 +46,7 @@ export function ClosetSearchField({ value, onChange }: { value: string; onChange
 
 /** The pill naming the current order; its sheet lists the orders as radio rows. */
 export function SortControl({ value, onChange }: { value: ClosetSort; onChange: (next: ClosetSort) => void }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const label = t('closet.sort.current', { sort: t(`closet.sort.${value}`) });
@@ -95,72 +98,74 @@ export function SortControl({ value, onChange }: { value: ClosetSort; onChange: 
   );
 }
 
-const styles = StyleSheet.create({
-  search: {
-    minHeight: layout.minHitTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingLeft: 14,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.surface,
-  },
-  searchInput: {
-    flex: 1,
-    minHeight: layout.minHitTarget,
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  clear: {
-    minWidth: layout.minHitTarget,
-    minHeight: layout.minHitTarget,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pill: {
-    flexShrink: 1,
-    minHeight: layout.minHitTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.tintBorder,
-    backgroundColor: colors.tint,
-  },
-  pillText: {
-    flexShrink: 1,
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  row: {
-    minHeight: layout.minHitTarget + 4,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.divider,
-  },
-  rowText: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  rowChecked: {
-    color: colors.accentText,
-    fontWeight: '700',
-  },
-  cancel: {
-    minHeight: layout.minHitTarget,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cancelText: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    search: {
+      minHeight: layout.minHitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingLeft: 14,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      backgroundColor: c.surface,
+    },
+    searchInput: {
+      flex: 1,
+      minHeight: layout.minHitTarget,
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    clear: {
+      minWidth: layout.minHitTarget,
+      minHeight: layout.minHitTarget,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    pill: {
+      flexShrink: 1,
+      minHeight: layout.minHitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 12,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.tintBorder,
+      backgroundColor: c.tint,
+    },
+    pillText: {
+      flexShrink: 1,
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    row: {
+      minHeight: layout.minHitTarget + 4,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: c.divider,
+    },
+    rowText: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    rowChecked: {
+      color: c.accentText,
+      fontWeight: '700',
+    },
+    cancel: {
+      minHeight: layout.minHitTarget,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    cancelText: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+  }),
+);

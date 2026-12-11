@@ -20,6 +20,7 @@ import { announceForAccessibility } from '../../ui/a11y';
 import { ActionNotice } from '../../ui/ActionNotice';
 import { Screen } from '../../ui/Screen';
 import { colors, fontSizes, layout, radii, spacing } from '../../ui/theme';
+import { makeStyles } from '../../ui/useTheme';
 import { LanguageToggle } from '../../ui/LanguageToggle';
 import type { RequestError } from '../../lib/requestResult';
 import { clearDismissed } from '../../outfits/storedDismissed';
@@ -35,6 +36,7 @@ import { ReminderSection } from '../../reminder/ReminderSection';
 export const SAVED_NOTE_MS = 2000;
 
 function SectionHeading({ children }: { children: string }): React.JSX.Element {
+  const styles = useStyles();
   return (
     <Text style={styles.heading} accessibilityRole="header" accessibilityLabel={children}>
       {children.toUpperCase()}
@@ -44,6 +46,7 @@ function SectionHeading({ children }: { children: string }): React.JSX.Element {
 
 /** Sign out waits while an export or deletion runs, so a late answer can't land on the next account. */
 function AccountSection({ privacyBusy }: { privacyBusy: boolean }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const { email } = useAuth();
   const signOut = useSignOut();
@@ -82,6 +85,7 @@ function AccountSection({ privacyBusy }: { privacyBusy: boolean }): React.JSX.El
 
 /** Export (a JSON file via the share sheet) and Delete account (two confirms); both disabled while either runs. */
 function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyActions>): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const busy = exporting.busy || deleting.busy;
   return (
@@ -127,6 +131,7 @@ function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyAct
 
 /** Today's "Not for me" combinations, counted on focus and restored all at once after a confirm. */
 function HiddenSuggestionsSection(): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const { userId } = useAuth();
   const focused = useIsFocused();
@@ -204,6 +209,7 @@ function HiddenSuggestionsSection(): React.JSX.Element {
 
 /** A preview of a later feature: one row, not a control. */
 function HouseholdSection(): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const title = t('profile.household.title');
   const soon = t('profile.household.soon');
@@ -244,6 +250,7 @@ function AccountAndPrivacy(): React.JSX.Element {
  * `AuthProvider` applies `profile.language` on sign-in and retries a failed save there.
  */
 function LanguageSection({ onSave }: { onSave: (language: 'en' | 'es' | null) => Promise<MessageKey | undefined> }) {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const { preference, setPreference } = useLocalePreference();
   const [error, setError] = useState<MessageKey | undefined>(undefined);
@@ -292,6 +299,7 @@ function LanguageSection({ onSave }: { onSave: (language: 'en' | 'es' | null) =>
 }
 
 function ProfileEditor({ userId, initial }: { userId: string; initial: ProfilePatch }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const { replaceProfileLocal } = useAuth();
   const [saved, setSaved] = useState<ProfilePatch>(initial);
@@ -443,6 +451,7 @@ function ProfileEditor({ userId, initial }: { userId: string; initial: ProfilePa
 }
 
 export default function ProfileScreen() {
+  const styles = useStyles();
   const { t } = useI18n();
   const { userId, profile, profileStatus, refreshProfile } = useAuth();
 
@@ -481,146 +490,148 @@ export default function ProfileScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  form: {
-    gap: spacing.sm,
-  },
-  heading: {
-    marginTop: spacing.md,
-    color: colors.ink,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '900',
-    letterSpacing: 1,
-  },
-  card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    minHeight: layout.minHitTarget + 8,
-  },
-  rowLabel: {
-    flex: 1,
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.hairline,
-  },
-  checkbox: {
-    width: 22,
-    height: 22,
-    borderRadius: 7,
-    borderWidth: 2,
-    borderColor: colors.dashed,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkboxOn: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accent,
-  },
-  account: {
-    paddingTop: 8,
-    paddingBottom: 4,
-    gap: 2,
-  },
-  muted: {
-    color: colors.muted,
-    fontSize: fontSizes.caption,
-  },
-  hiddenCount: {
-    textAlign: 'center',
-    paddingBottom: 6,
-  },
-  household: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-    paddingVertical: spacing.sm + 2,
-  },
-  householdText: {
-    flex: 1,
-    gap: 2,
-  },
-  householdHead: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  soon: {
-    overflow: 'hidden',
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 2,
-    borderRadius: radii.pill,
-    backgroundColor: colors.tint,
-    color: colors.accentText,
-    fontSize: fontSizes.caption,
-    fontWeight: '700',
-  },
-  noticeRoom: {
-    height: 56,
-  },
-  email: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  signOut: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    minHeight: layout.minHitTarget,
-    marginVertical: 8,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.surface,
-  },
-  signOutLabel: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  disabled: {
-    opacity: 0.5,
-  },
-  privacyNote: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    lineHeight: 18,
-    paddingTop: 8,
-  },
-  danger: {
-    marginTop: 0,
-    borderColor: colors.errorTint,
-    backgroundColor: colors.errorTint,
-  },
-  dangerLabel: {
-    color: colors.error,
-  },
-  message: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  spinner: {
-    marginVertical: spacing.lg,
-  },
-  error: {
-    color: colors.error,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-    paddingBottom: 6,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    form: {
+      gap: spacing.sm,
+    },
+    heading: {
+      marginTop: spacing.md,
+      color: c.ink,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '900',
+      letterSpacing: 1,
+    },
+    card: {
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 6,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+      minHeight: layout.minHitTarget + 8,
+    },
+    rowLabel: {
+      flex: 1,
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    divider: {
+      height: 1,
+      backgroundColor: c.hairline,
+    },
+    checkbox: {
+      width: 22,
+      height: 22,
+      borderRadius: 7,
+      borderWidth: 2,
+      borderColor: c.dashed,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    checkboxOn: {
+      backgroundColor: c.accent,
+      borderColor: c.accent,
+    },
+    account: {
+      paddingTop: 8,
+      paddingBottom: 4,
+      gap: 2,
+    },
+    muted: {
+      color: c.muted,
+      fontSize: fontSizes.caption,
+    },
+    hiddenCount: {
+      textAlign: 'center',
+      paddingBottom: 6,
+    },
+    household: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.sm,
+      paddingVertical: spacing.sm + 2,
+    },
+    householdText: {
+      flex: 1,
+      gap: 2,
+    },
+    householdHead: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    soon: {
+      overflow: 'hidden',
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 2,
+      borderRadius: radii.pill,
+      backgroundColor: c.tint,
+      color: c.accentText,
+      fontSize: fontSizes.caption,
+      fontWeight: '700',
+    },
+    noticeRoom: {
+      height: 56,
+    },
+    email: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    signOut: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      minHeight: layout.minHitTarget,
+      marginVertical: 8,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      backgroundColor: c.surface,
+    },
+    signOutLabel: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    disabled: {
+      opacity: 0.5,
+    },
+    privacyNote: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      lineHeight: 18,
+      paddingTop: 8,
+    },
+    danger: {
+      marginTop: 0,
+      borderColor: c.errorTint,
+      backgroundColor: c.errorTint,
+    },
+    dangerLabel: {
+      color: c.error,
+    },
+    message: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    spinner: {
+      marginVertical: spacing.lg,
+    },
+    error: {
+      color: c.error,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+      paddingBottom: 6,
+    },
+  }),
+);

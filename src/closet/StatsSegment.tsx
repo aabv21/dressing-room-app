@@ -32,6 +32,7 @@ import { ChipGroup } from '../ui/ChipGroup';
 import { useLargeText } from '../ui/layout';
 import { MiniButton } from '../ui/MiniButton';
 import { colors, fontSizes, layout, radii, shadows, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import type { GarmentColor } from './catalog';
 import { useCloset } from './ClosetProvider';
 import { formatMonthDay } from './dayLabels';
@@ -88,6 +89,7 @@ function otherColors(garments: readonly Garment[], shown: ReadonlySet<string>): 
 }
 
 function Card({ title, aside, children }: { title: string; aside?: string; children: React.ReactNode }) {
+  const styles = useStyles();
   return (
     <View style={styles.card}>
       <View style={styles.cardHeader}>
@@ -102,6 +104,7 @@ function Card({ title, aside, children }: { title: string; aside?: string; child
 }
 
 function GarmentLink({ garmentId, text }: { garmentId: string; text: string }): React.JSX.Element {
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="link"
@@ -118,6 +121,7 @@ function GarmentLink({ garmentId, text }: { garmentId: string; text: string }): 
 
 /** One currency's best value and forgotten piece; the code heads it only when there are several. */
 function CurrencyBlock({ value, labeled }: { value: CurrencyValue; labeled: boolean }): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const { best, forgotten, currency } = value;
   return (
@@ -157,6 +161,7 @@ function PieceRow({
   kind: 'unused' | 'donated';
   children: React.ReactNode;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   // The buttons always go under the label: beside it, three of them leave it no width on a 360 pt phone.
   const largeText = useLargeText();
@@ -202,6 +207,7 @@ function UnusedRow({
   onWear: (g: Garment) => void;
   onDonate: (g: Garment) => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const label = pieceLabel(garment, t);
   const away = garment.status === 'laundry' || garment.status === 'lent' ? garment.status : null;
@@ -257,6 +263,7 @@ function DonatedRow({
   onRestore: (g: Garment) => void;
   onDelete: (g: Garment) => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const label = pieceLabel(garment, t);
   return (
@@ -284,6 +291,7 @@ function DonatedRow({
 
 /** A color tap hands `onColorSelect` the colors to filter Items by ("Other": every color not shown). */
 export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorFilter) => void }): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const { garments, thumbUrls, replaceLocal, removeLocal } = useCloset();
   const { userId } = useAuth();
@@ -740,197 +748,199 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
   );
 }
 
-const styles = StyleSheet.create({
-  body: {
-    gap: spacing.sm + 2,
-  },
-  chipRow: {
-    marginHorizontal: -spacing.md,
-    marginVertical: -CHIP_SLOP,
-  },
-  chipRowContent: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: CHIP_SLOP,
-  },
-  loading: {
-    paddingVertical: spacing.lg,
-  },
-  kpis: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm - 2,
-  },
-  card: {
-    backgroundColor: colors.glass[85],
-    borderWidth: 1,
-    borderColor: colors.surface,
-    borderRadius: radii.cell + 4,
-    padding: spacing.sm + 4,
-    gap: spacing.sm,
-    boxShadow: shadows.card,
-  },
-  // Wraps the aside under the title when a large text size leaves no room for both.
-  cardHeader: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    columnGap: spacing.sm,
-  },
-  cardTitle: {
-    flexShrink: 1,
-    fontSize: fontSizes.body,
-    fontWeight: '800',
-    color: colors.ink,
-  },
-  cardAside: {
-    fontSize: fontSizes.caption,
-    fontWeight: '600',
-    color: colors.muted,
-  },
-  muted: {
-    fontSize: fontSizes.caption,
-    color: colors.muted,
-  },
-  error: {
-    fontSize: fontSizes.bodySmall,
-    color: colors.error,
-  },
-  failed: {
-    alignItems: 'flex-start',
-    gap: spacing.xs,
-  },
-  retry: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs + 2,
-    minHeight: layout.minHitTarget,
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.surface,
-  },
-  retryLabel: {
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-    color: colors.accentText,
-  },
-  offline: {
-    fontSize: fontSizes.bodySmall,
-    color: colors.muted,
-  },
-  recap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: layout.minHitTarget,
-    paddingHorizontal: spacing.sm + 4,
-    paddingVertical: spacing.sm,
-    borderRadius: radii.cell + 4,
-    borderWidth: 1,
-    borderColor: colors.tintBorder,
-    backgroundColor: colors.tint,
-  },
-  recapLabel: {
-    flex: 1,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-    color: colors.accentText,
-  },
-  insight: {
-    minHeight: layout.minHitTarget,
-    justifyContent: 'center',
-    backgroundColor: colors.tint,
-    borderWidth: 1,
-    borderColor: colors.tintBorder,
-    borderRadius: radii.cell,
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: spacing.sm,
-  },
-  insightText: {
-    fontSize: fontSizes.bodySmall,
-    lineHeight: 18,
-    color: colors.ink,
-  },
-  bold: {
-    fontWeight: '800',
-  },
-  link: {
-    fontWeight: '700',
-    color: colors.accentText,
-  },
-  costBlock: {
-    gap: 2,
-  },
-  costCurrency: {
-    fontSize: fontSizes.caption,
-    fontWeight: '700',
-    color: colors.muted,
-  },
-  costRow: {
-    minHeight: layout.minHitTarget,
-    justifyContent: 'center',
-  },
-  costText: {
-    fontSize: fontSizes.bodySmall,
-    lineHeight: 18,
-    color: colors.ink,
-  },
-  unusedRow: {
-    flexDirection: 'column',
-    gap: spacing.sm,
-    paddingVertical: spacing.xs,
-  },
-  unusedHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  thumb: {
-    width: THUMB_SIZE,
-    height: THUMB_SIZE,
-    borderRadius: 9,
-    overflow: 'hidden',
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.divider,
-  },
-  thumbImage: {
-    width: '100%',
-    height: '100%',
-  },
-  unusedLabel: {
-    flex: 1,
-    fontSize: fontSizes.bodySmall,
-    color: colors.ink,
-  },
-  minis: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    columnGap: spacing.xs + 2,
-    flexWrap: 'wrap',
-    rowGap: spacing.sm,
-  },
-  pinned: {
-    flexShrink: 1,
-    fontSize: fontSizes.caption,
-    fontWeight: '700',
-    color: colors.positiveText,
-  },
-  statusNote: {
-    flexShrink: 1,
-    fontSize: fontSizes.caption,
-    fontWeight: '600',
-    color: colors.muted,
-  },
-  undoRow: {
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  undoText: {
-    fontSize: fontSizes.bodySmall,
-    color: colors.ink,
-    textAlign: 'center',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    body: {
+      gap: spacing.sm + 2,
+    },
+    chipRow: {
+      marginHorizontal: -spacing.md,
+      marginVertical: -CHIP_SLOP,
+    },
+    chipRowContent: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: CHIP_SLOP,
+    },
+    loading: {
+      paddingVertical: spacing.lg,
+    },
+    kpis: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.sm - 2,
+    },
+    card: {
+      backgroundColor: c.glass[85],
+      borderWidth: 1,
+      borderColor: c.surface,
+      borderRadius: radii.cell + 4,
+      padding: spacing.sm + 4,
+      gap: spacing.sm,
+      boxShadow: shadows.card,
+    },
+    // Wraps the aside under the title when a large text size leaves no room for both.
+    cardHeader: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      columnGap: spacing.sm,
+    },
+    cardTitle: {
+      flexShrink: 1,
+      fontSize: fontSizes.body,
+      fontWeight: '800',
+      color: c.ink,
+    },
+    cardAside: {
+      fontSize: fontSizes.caption,
+      fontWeight: '600',
+      color: c.muted,
+    },
+    muted: {
+      fontSize: fontSizes.caption,
+      color: c.muted,
+    },
+    error: {
+      fontSize: fontSizes.bodySmall,
+      color: c.error,
+    },
+    failed: {
+      alignItems: 'flex-start',
+      gap: spacing.xs,
+    },
+    retry: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs + 2,
+      minHeight: layout.minHitTarget,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.accentBorder,
+      backgroundColor: c.surface,
+    },
+    retryLabel: {
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+      color: c.accentText,
+    },
+    offline: {
+      fontSize: fontSizes.bodySmall,
+      color: c.muted,
+    },
+    recap: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      minHeight: layout.minHitTarget,
+      paddingHorizontal: spacing.sm + 4,
+      paddingVertical: spacing.sm,
+      borderRadius: radii.cell + 4,
+      borderWidth: 1,
+      borderColor: c.tintBorder,
+      backgroundColor: c.tint,
+    },
+    recapLabel: {
+      flex: 1,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+      color: c.accentText,
+    },
+    insight: {
+      minHeight: layout.minHitTarget,
+      justifyContent: 'center',
+      backgroundColor: c.tint,
+      borderWidth: 1,
+      borderColor: c.tintBorder,
+      borderRadius: radii.cell,
+      paddingHorizontal: spacing.sm + 2,
+      paddingVertical: spacing.sm,
+    },
+    insightText: {
+      fontSize: fontSizes.bodySmall,
+      lineHeight: 18,
+      color: c.ink,
+    },
+    bold: {
+      fontWeight: '800',
+    },
+    link: {
+      fontWeight: '700',
+      color: c.accentText,
+    },
+    costBlock: {
+      gap: 2,
+    },
+    costCurrency: {
+      fontSize: fontSizes.caption,
+      fontWeight: '700',
+      color: c.muted,
+    },
+    costRow: {
+      minHeight: layout.minHitTarget,
+      justifyContent: 'center',
+    },
+    costText: {
+      fontSize: fontSizes.bodySmall,
+      lineHeight: 18,
+      color: c.ink,
+    },
+    unusedRow: {
+      flexDirection: 'column',
+      gap: spacing.sm,
+      paddingVertical: spacing.xs,
+    },
+    unusedHead: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    thumb: {
+      width: THUMB_SIZE,
+      height: THUMB_SIZE,
+      borderRadius: 9,
+      overflow: 'hidden',
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.divider,
+    },
+    thumbImage: {
+      width: '100%',
+      height: '100%',
+    },
+    unusedLabel: {
+      flex: 1,
+      fontSize: fontSizes.bodySmall,
+      color: c.ink,
+    },
+    minis: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      columnGap: spacing.xs + 2,
+      flexWrap: 'wrap',
+      rowGap: spacing.sm,
+    },
+    pinned: {
+      flexShrink: 1,
+      fontSize: fontSizes.caption,
+      fontWeight: '700',
+      color: c.positiveText,
+    },
+    statusNote: {
+      flexShrink: 1,
+      fontSize: fontSizes.caption,
+      fontWeight: '600',
+      color: c.muted,
+    },
+    undoRow: {
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
+    undoText: {
+      fontSize: fontSizes.bodySmall,
+      color: c.ink,
+      textAlign: 'center',
+    },
+  }),
+);

@@ -10,6 +10,7 @@ import { pluralKey, useI18n, type MessageKey } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { BottomSheet } from '../ui/BottomSheet';
 import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { saveProfile, type ProfilePatch } from './profileRepository';
 
 /** The profile's CHECK allows 1–30 wears; null is "never". */
@@ -70,6 +71,7 @@ function WashAfterSheet({
   onDone: (draft: Thresholds) => void;
   onClose: () => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const [draft, setDraft] = useState(stored);
   const step = (slot: Slot, next: WashAfter): void => {
@@ -144,6 +146,7 @@ function WashAfterSheet({
 }
 
 export function LaundrySection({ userId }: { userId: string }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const { profile, replaceProfileLocal } = useAuth();
   const stored = profile ?? {};
@@ -224,85 +227,87 @@ export function LaundrySection({ userId }: { userId: string }): React.JSX.Elemen
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    minHeight: layout.minHitTarget + 8,
-  },
-  switchText: {
-    flex: 1,
-    gap: 2,
-    paddingVertical: spacing.sm,
-  },
-  rowLabel: {
-    flexShrink: 1,
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  hint: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.hairline,
-  },
-  error: {
-    color: colors.error,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-    paddingBottom: 6,
-  },
-  stepRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: layout.minHitTarget + 4,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.divider,
-  },
-  stepText: {
-    flex: 1,
-  },
-  stepValue: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  stepButton: {
-    width: layout.minHitTarget,
-    height: layout.minHitTarget,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-  },
-  dimmed: {
-    opacity: 0.4,
-  },
-  done: {
-    minHeight: layout.ctaHeight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-    backgroundColor: colors.commit,
-    marginTop: spacing.sm,
-  },
-  doneLabel: {
-    color: colors.onFill,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    card: {
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 6,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+      minHeight: layout.minHitTarget + 8,
+    },
+    switchText: {
+      flex: 1,
+      gap: 2,
+      paddingVertical: spacing.sm,
+    },
+    rowLabel: {
+      flexShrink: 1,
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    hint: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    divider: {
+      height: 1,
+      backgroundColor: c.hairline,
+    },
+    error: {
+      color: c.error,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+      paddingBottom: 6,
+    },
+    stepRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      minHeight: layout.minHitTarget + 4,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: c.divider,
+    },
+    stepText: {
+      flex: 1,
+    },
+    stepValue: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    stepButton: {
+      width: layout.minHitTarget,
+      height: layout.minHitTarget,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.hairline,
+    },
+    dimmed: {
+      opacity: 0.4,
+    },
+    done: {
+      minHeight: layout.ctaHeight,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: radii.pill,
+      backgroundColor: c.commit,
+      marginTop: spacing.sm,
+    },
+    doneLabel: {
+      color: c.onFill,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+  }),
+);

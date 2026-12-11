@@ -1,7 +1,8 @@
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { androidRipple, pressedStyle, tapHaptic } from '../ui/feedback';
-import { colors, fontSizes, layout, radii, textScale } from '../ui/theme';
+import { fontSizes, layout, radii, textScale } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 
 const SEGMENT_HEIGHT = 34;
 const PADDING = 3;
@@ -17,6 +18,7 @@ export function SegmentTabs<T extends string>(props: {
   onChange: (next: T) => void;
   accessibilityLabel: string;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { options, value, onChange, accessibilityLabel } = props;
   return (
     <View style={styles.track} accessibilityRole="tablist" accessibilityLabel={accessibilityLabel}>
@@ -55,31 +57,33 @@ export function SegmentTabs<T extends string>(props: {
   );
 }
 
-const styles = StyleSheet.create({
-  track: {
-    flexDirection: 'row',
-    padding: PADDING,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.surface,
-    backgroundColor: colors.glass[70],
-  },
-  segment: {
-    flex: 1,
-    minHeight: SEGMENT_HEIGHT,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-  },
-  segmentOn: {
-    backgroundColor: colors.selected,
-  },
-  label: {
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-    color: colors.muted,
-  },
-  labelOn: {
-    color: colors.onFill,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    track: {
+      flexDirection: 'row',
+      padding: PADDING,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.surface,
+      backgroundColor: c.glass[70],
+    },
+    segment: {
+      flex: 1,
+      minHeight: SEGMENT_HEIGHT,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: radii.pill,
+    },
+    segmentOn: {
+      backgroundColor: c.selected,
+    },
+    label: {
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+      color: c.muted,
+    },
+    labelOn: {
+      color: c.onFill,
+    },
+  }),
+);

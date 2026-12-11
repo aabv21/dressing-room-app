@@ -6,9 +6,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useI18n } from '../i18n';
 import { useUpdateReady } from '../lib/appUpdates';
-import { colors, fontSizes, layout, radii, shadows, spacing } from './theme';
+import { fontSizes, layout, radii, shadows, spacing } from './theme';
+import { makeStyles } from './useTheme';
 
 export function UpdateBanner({ enabled }: { enabled?: boolean }): React.JSX.Element | null {
+  const styles = useStyles();
   const { t } = useI18n();
   const { top } = useSafeAreaInsets();
   const { ready, restart } = useUpdateReady(enabled === undefined ? {} : { enabled });
@@ -41,53 +43,55 @@ export function UpdateBanner({ enabled }: { enabled?: boolean }): React.JSX.Elem
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: {
-    position: 'absolute',
-    left: spacing.md,
-    right: spacing.md,
-  },
-  banner: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.card,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.surface,
-    boxShadow: shadows.card,
-  },
-  message: {
-    flexShrink: 1,
-    color: colors.ink,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-  },
-  actions: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-  },
-  action: {
-    minHeight: layout.minHitTarget,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.pill,
-  },
-  restart: {
-    backgroundColor: colors.accent,
-  },
-  later: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  restartLabel: {
-    color: colors.onFill,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    wrap: {
+      position: 'absolute',
+      left: spacing.md,
+      right: spacing.md,
+    },
+    banner: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+      paddingVertical: spacing.sm,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.card,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      backgroundColor: c.surface,
+      boxShadow: shadows.card,
+    },
+    message: {
+      flexShrink: 1,
+      color: c.ink,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+    },
+    actions: {
+      flexDirection: 'row',
+      gap: spacing.xs,
+    },
+    action: {
+      minHeight: layout.minHitTarget,
+      justifyContent: 'center',
+      paddingHorizontal: spacing.sm,
+      borderRadius: radii.pill,
+    },
+    restart: {
+      backgroundColor: c.accent,
+    },
+    later: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    restartLabel: {
+      color: c.onFill,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+  }),
+);

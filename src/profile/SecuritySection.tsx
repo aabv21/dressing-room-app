@@ -8,8 +8,10 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { fetchEmailChangeEnabled, loadSecurityState, type SecurityState } from '../auth/accountSecurity';
 import { useI18n } from '../i18n';
 import { colors, fontSizes, layout, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 
 function Row({ label, icon: Icon, onPress }: { label: string; icon: typeof Mail; onPress: () => void }): React.JSX.Element {
+  const styles = useStyles();
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.row}>
       <Icon size={18} color={colors.ink} />
@@ -20,6 +22,7 @@ function Row({ label, icon: Icon, onPress }: { label: string; icon: typeof Mail;
 }
 
 export function SecuritySection(): React.JSX.Element | null {
+  const styles = useStyles();
   const { t } = useI18n();
   const focused = useIsFocused();
   const [state, setState] = useState<SecurityState | null>(null);
@@ -90,37 +93,39 @@ export function SecuritySection(): React.JSX.Element | null {
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: layout.minHitTarget + 4,
-    paddingVertical: spacing.xs,
-  },
-  label: {
-    flex: 1,
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  muted: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    lineHeight: 18,
-  },
-  line: {
-    paddingVertical: spacing.sm,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.hairline,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    card: {
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 6,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      minHeight: layout.minHitTarget + 4,
+      paddingVertical: spacing.xs,
+    },
+    label: {
+      flex: 1,
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    muted: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      lineHeight: 18,
+    },
+    line: {
+      paddingVertical: spacing.sm,
+    },
+    divider: {
+      height: 1,
+      backgroundColor: c.hairline,
+    },
+  }),
+);

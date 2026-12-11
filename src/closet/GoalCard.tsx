@@ -2,13 +2,15 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { useI18n, type MessageKey } from '../i18n';
-import { colors, fontSizes, gradients, radii, shadows, spacing } from '../ui/theme';
+import { fontSizes, gradients, radii, shadows, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import type { FirstOutfitProgress } from './closetSelectors';
 
 const STEPS = 3;
 
 /** The empty closet's goal: the first outfit (top, bottom and shoes, or a one-piece and shoes), with a three-step bar. */
 export function GoalCard({ progress }: { progress: FirstOutfitProgress }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const bodyDone = progress.onePiece || (progress.top && progress.bottom);
   const topDone = progress.top || progress.onePiece;
@@ -56,58 +58,60 @@ export function GoalCard({ progress }: { progress: FirstOutfitProgress }): React
   );
 }
 
-const styles = StyleSheet.create({
-  steps: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'baseline',
-    columnGap: spacing.sm,
-    rowGap: spacing.xs,
-  },
-  step: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-  },
-  stepDone: {
-    color: colors.accentText,
-    fontWeight: '700',
-  },
-  card: {
-    backgroundColor: colors.glass[80],
-    borderWidth: 1,
-    borderColor: colors.surface,
-    borderRadius: 18,
-    padding: 14,
-    gap: 9,
-    boxShadow: shadows.goal,
-  },
-  // Wraps the progress under the title when a large text size leaves no room for both.
-  row: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-    columnGap: spacing.sm,
-  },
-  title: {
-    flexShrink: 1,
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  muted: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    lineHeight: 18,
-  },
-  track: {
-    height: 8,
-    borderRadius: radii.pill,
-    backgroundColor: colors.track,
-    overflow: 'hidden',
-  },
-  fill: {
-    height: '100%',
-    borderRadius: radii.pill,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    steps: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'baseline',
+      columnGap: spacing.sm,
+      rowGap: spacing.xs,
+    },
+    step: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+    },
+    stepDone: {
+      color: c.accentText,
+      fontWeight: '700',
+    },
+    card: {
+      backgroundColor: c.glass[80],
+      borderWidth: 1,
+      borderColor: c.surface,
+      borderRadius: 18,
+      padding: 14,
+      gap: 9,
+      boxShadow: shadows.goal,
+    },
+    // Wraps the progress under the title when a large text size leaves no room for both.
+    row: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'space-between',
+      alignItems: 'baseline',
+      columnGap: spacing.sm,
+    },
+    title: {
+      flexShrink: 1,
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    muted: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      lineHeight: 18,
+    },
+    track: {
+      height: 8,
+      borderRadius: radii.pill,
+      backgroundColor: c.track,
+      overflow: 'hidden',
+    },
+    fill: {
+      height: '100%',
+      borderRadius: radii.pill,
+    },
+  }),
+);

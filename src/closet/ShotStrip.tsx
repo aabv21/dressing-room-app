@@ -4,7 +4,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 
 import { tapHaptic } from '../ui/feedback';
-import { colors, fontSizes, layout } from '../ui/theme';
+import { fontSizes, layout } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 
 const TILE_SIZE = 34;
 const OVERLAP = -10;
@@ -15,6 +16,7 @@ const VISIBLE_SHOTS = 5;
  * Only the last 5 show, since the strip doesn't scroll; older shots still count toward the total.
  */
 export function ShotStrip({ uris, onRemoveLast }: { uris: readonly string[]; onRemoveLast?: () => void }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const firstVisibleIndex = Math.max(0, uris.length - VISIBLE_SHOTS);
   const visible = uris.slice(firstVisibleIndex);
@@ -64,49 +66,51 @@ export function ShotStrip({ uris, onRemoveLast }: { uris: readonly string[]; onR
   );
 }
 
-const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-  },
-  tile: {
-    width: TILE_SIZE,
-    height: TILE_SIZE,
-    borderRadius: 9,
-    borderWidth: 2,
-    borderColor: colors.night,
-    marginLeft: OVERLAP,
-    overflow: 'hidden',
-    backgroundColor: colors.commit,
-  },
-  firstTile: {
-    marginLeft: 0,
-  },
-  removeLast: {
-    position: 'absolute',
-    right: 0,
-    top: 0,
-    width: TILE_SIZE,
-    height: TILE_SIZE,
-  },
-  removeBadge: {
-    position: 'absolute',
-    top: -6,
-    right: -6,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  removeBadgeText: {
-    color: colors.night,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '800',
-    lineHeight: 15,
-  },
-  image: {
-    width: '100%',
-    height: '100%',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    row: {
+      flexDirection: 'row',
+    },
+    tile: {
+      width: TILE_SIZE,
+      height: TILE_SIZE,
+      borderRadius: 9,
+      borderWidth: 2,
+      borderColor: c.night,
+      marginLeft: OVERLAP,
+      overflow: 'hidden',
+      backgroundColor: c.commit,
+    },
+    firstTile: {
+      marginLeft: 0,
+    },
+    removeLast: {
+      position: 'absolute',
+      right: 0,
+      top: 0,
+      width: TILE_SIZE,
+      height: TILE_SIZE,
+    },
+    removeBadge: {
+      position: 'absolute',
+      top: -6,
+      right: -6,
+      width: 18,
+      height: 18,
+      borderRadius: 9,
+      backgroundColor: c.surface,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    removeBadgeText: {
+      color: c.night,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '800',
+      lineHeight: 15,
+    },
+    image: {
+      width: '100%',
+      height: '100%',
+    },
+  }),
+);
