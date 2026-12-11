@@ -2,25 +2,22 @@
 // with no model call: docs/ai.md#trip-packing. Logs carry only an outcome word.
 
 import { OCCASIONS, type Occasion, SLOTS, type Slot } from '../_shared/catalog.ts';
+import { loadDismissed, loadGarments } from '../_shared/closetData.ts';
 import type { SupabaseEnv, WeatherEnv } from '../_shared/env.ts';
-import { isRecord } from '../_shared/guards.ts';
+import { isIsoDate, isRecord } from '../_shared/guards.ts';
 import { callerOf, fetchWithDeadline, readJson, reply } from '../_shared/http.ts';
 import { garmentFingerprint, missingSlots, type RuleGarment } from '../_shared/outfitRules.ts';
+import { consumeQuota } from '../_shared/quota.ts';
+import { cacheFresh, cachePut, cacheRead, sha256Hex } from '../_shared/resultCache.ts';
 import { type PackingGroup, planTrip, type TripDay, tripDates } from '../_shared/tripPlan.ts';
 import {
-  cacheFresh,
-  cachePut,
-  cacheRead,
-  consumeQuota,
+  dailyForecastUrl,
   geocodePlace,
-  isIsoDate,
-  loadDismissed,
-  loadGarments,
-  sha256Hex,
+  parseDailyForecast,
   WEATHER_TIMEOUT_MS,
+  type WeatherSummary,
   weatherSummaryFrom,
-} from '../_shared/userContext.ts';
-import { dailyForecastUrl, parseDailyForecast, type WeatherSummary } from '../_shared/weather.ts';
+} from '../_shared/weather.ts';
 
 export type TripEnv = SupabaseEnv & WeatherEnv;
 

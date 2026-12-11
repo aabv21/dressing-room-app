@@ -8,9 +8,11 @@ import { buildExtractionRequest, EXTRACTION_CLAUDE_TIMEOUT_MS, parseExtraction }
 import { isRecord, UUID } from '../_shared/guards.ts';
 import { json, readJson, secretMatches } from '../_shared/http.ts';
 import { downloadObject, photoPath } from '../_shared/photoStore.ts';
+import { runClaude } from '../_shared/providers.ts';
 import { deleteTokens, sendPushes } from '../_shared/push.ts';
 import { pushLanguageOf, reviewReadyCopy } from '../_shared/pushCopy.ts';
-import { consumeQuota, restJson, restRows, runClaude, serviceHeaders, UpstreamError } from '../_shared/userContext.ts';
+import { consumeQuota } from '../_shared/quota.ts';
+import { restJson, restRows, serviceHeaders, UpstreamError } from '../_shared/rest.ts';
 
 export type ExtractEnv = ServiceEnv & ClaudeEnv & WebhookEnv & PushEnv;
 

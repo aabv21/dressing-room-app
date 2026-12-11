@@ -2,6 +2,7 @@
 // (docs/ai.md#should-i-buy-it), or a saved item is compared again. The photo is never stored here; logs: outcome words.
 
 import { compareWithCloset, type Comparison, type Verdict } from '../_shared/buyCheck.ts';
+import { loadGarments, loadProfile } from '../_shared/closetData.ts';
 import type { ClaudeEnv, SupabaseEnv } from '../_shared/env.ts';
 import {
   buildExtractionRequest,
@@ -11,20 +12,12 @@ import {
   type GarmentAttributes,
   parseExtraction,
 } from '../_shared/extraction.ts';
-import { isRecord, UUID } from '../_shared/guards.ts';
+import { isIsoDate, isRecord, UUID } from '../_shared/guards.ts';
 import { callerOf, fetchWithDeadline, reply } from '../_shared/http.ts';
+import { runClaude } from '../_shared/providers.ts';
+import { consumeQuota } from '../_shared/quota.ts';
+import { POSTGREST_TIMEOUT_MS, restRows, UpstreamError, userHeaders } from '../_shared/rest.ts';
 import { ATTRIBUTE_COLUMNS, type SavedAttributes, savedAttributesFrom } from '../_shared/savedAttributes.ts';
-import {
-  consumeQuota,
-  isIsoDate,
-  loadGarments,
-  loadProfile,
-  POSTGREST_TIMEOUT_MS,
-  restRows,
-  runClaude,
-  UpstreamError,
-  userHeaders,
-} from '../_shared/userContext.ts';
 
 export type BuyCheckEnv = SupabaseEnv & ClaudeEnv;
 

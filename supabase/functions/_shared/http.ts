@@ -1,5 +1,5 @@
 // What every function does over HTTP: JSON replies with a logged outcome word, the body and the
-// caller, and outbound calls with a deadline.
+// caller, and outbound calls with a deadline and a cap on how many run at once.
 
 import { isRecord, UUID } from './guards.ts';
 
@@ -83,4 +83,27 @@ export async function fetchWithDeadline(fetchFn: typeof fetch, url: string, init
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** A call's JSON answer, or null on a non-2xx answer, a network error or the timeout. */
+export async function fetchJson(fetchFn: typeof fetch, url: string, init: RequestInit, timeoutMs: number): Promise<unknown> {
+  try {
+    const response = await fetchWithDeadline(fetchFn, url, init, timeoutMs);
+    if (!response.ok) return null;
+    return (await response.json()) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/** Maps `items` through `fn` with at most `limit` calls in flight, keeping the input order. */
+export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+  const results = new Map<number, R>();
+  // One iterator shared by every worker: each `for…of` step takes the next unclaimed item.
+  const queue = items.entries();
+  const worker = async (): Promise<void> => {
+    for (const [index, item] of queue) results.set(index, await fn(item));
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, worker));
+  return items.map((_, index) => results.get(index)) as R[];
 }

@@ -4,7 +4,7 @@
 import type { PushEnv, ServiceEnv } from './env.ts';
 import { isRecord } from './guards.ts';
 import { fetchWithDeadline } from './http.ts';
-import { restJson, serviceHeaders } from './userContext.ts';
+import { restJson, serviceHeaders } from './rest.ts';
 
 /** The Android channel the app creates when a notice is turned on. */
 export const PUSH_CHANNEL_ID = 'app-notices';

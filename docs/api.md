@@ -61,11 +61,11 @@ insert is `on conflict do nothing`.
 | App: any Supabase request | 12 s | `REQUEST_TIMEOUT_MS`, `src/lib/fetchWithTimeout.ts` |
 | App: a `POST` to `/functions/v1/` | 45 s | `FUNCTION_TIMEOUT_MS` |
 | App: a Storage upload | 60 s | `UPLOAD_TIMEOUT_MS` (signing and listing keep 12 s) |
-| Functions: each PostgREST call | 8 s | `POSTGREST_TIMEOUT_MS`, `_shared/userContext.ts` |
+| Functions: each PostgREST call | 8 s | `POSTGREST_TIMEOUT_MS`, `_shared/rest.ts` |
 | Functions: each Storage call | 10 s | `STORAGE_TIMEOUT_MS`, `_shared/photoStore.ts` |
 | Functions: each Auth call in `delete-account` | 10 s | `AUTH_TIMEOUT_MS`, `delete-account/handler.ts` |
 | Claude: extraction | 30 s | `CLAUDE_TIMEOUT_MS`, `extract-attributes/handler.ts` |
-| Claude: rating fallback and For you lines | 20 s | `CLAUDE_TIMEOUT_MS`, `userContext.ts` (For you's lines also stop 38 s after the request arrived) |
+| Claude: rating fallback and For you lines | 20 s | `CLAUDE_TIMEOUT_MS`, `_shared/providers.ts` (For you's lines also stop 38 s after the request arrived) |
 | Claude: the stylist's calls | what's left of 25 s from the request's arrival; none starts with under 3 s left | `STYLIST_DEADLINE_MS`, `MIN_CALL_MS`, `stylist/handler.ts` |
 | Jev | 10 s | `JEV_TIMEOUT_MS` |
 | Open-Meteo forecast and geocoding | 5 s each | `WEATHER_TIMEOUT_MS` |

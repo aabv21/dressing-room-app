@@ -6,10 +6,18 @@ import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import {
+  GARMENT_COLUMNS,
+  garmentFrom,
+  PROFILE_COLUMNS,
+  profileFrom,
+} from '../supabase/functions/_shared/closetData.ts';
+import { mapLimit } from '../supabase/functions/_shared/http.ts';
 import { isCompleteOutfit, seasonOf } from '../supabase/functions/_shared/outfitRules.ts';
 import { type GarmentCategory, SLOTS, slotOf } from '../supabase/functions/_shared/catalog.ts';
 import { readEnv } from '../supabase/functions/_shared/env.ts';
 import { isRecord, UUID } from '../supabase/functions/_shared/guards.ts';
+import { MAX_CONCURRENT_JEV, runJev } from '../supabase/functions/_shared/providers.ts';
 import {
   buildJevRequest,
   parseJevAnswers,
@@ -19,19 +27,9 @@ import {
   type RatingAnswers,
   type RatingConfig,
   type RatingState,
-} from '../supabase/functions/_shared/rating.ts';
-import {
-  GARMENT_COLUMNS,
-  garmentFrom,
-  mapLimit,
-  MAX_CONCURRENT_JEV,
-  PROFILE_COLUMNS,
-  profileFrom,
   ratingState,
-  restRows,
-  runJev,
-  serviceHeaders,
-} from '../supabase/functions/_shared/userContext.ts';
+} from '../supabase/functions/_shared/rating.ts';
+import { restRows, serviceHeaders } from '../supabase/functions/_shared/rest.ts';
 import {
   type CalibrationReport,
   type Confusion,

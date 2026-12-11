@@ -12,7 +12,7 @@ export const UPLOAD_TIMEOUT_MS = 60_000;
 
 /**
  * `rate-outfit` and `lucky-list` can take ~40 s when all is slow (weather 10 s + Jev 10 s + the Claude
- * fallback 20 s; `_shared/userContext.ts`, `rate-outfit/handler.ts`'s `SWAP_BUDGET_MS`).
+ * fallback 20 s; `_shared/providers.ts`, `rate-outfit/handler.ts`'s `SWAP_BUDGET_MS`).
  */
 export const FUNCTION_TIMEOUT_MS = 45_000;
 

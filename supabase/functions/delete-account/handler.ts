@@ -6,7 +6,7 @@ import type { AppleEnv, SupabaseEnv } from '../_shared/env.ts';
 import { isRecord } from '../_shared/guards.ts';
 import { callerOf, fetchWithDeadline, reply } from '../_shared/http.ts';
 import { listUserObjects, removeObjects } from '../_shared/photoStore.ts';
-import { restRows, serviceHeaders, UpstreamError, userHeaders } from '../_shared/userContext.ts';
+import { restRows, serviceHeaders, UpstreamError, userHeaders } from '../_shared/rest.ts';
 
 export type DeleteAccountDeps = { env: SupabaseEnv; apple: AppleEnv | null; fetch: typeof fetch; now?: () => number };
 

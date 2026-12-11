@@ -5,7 +5,7 @@ import { type AppleTokens, exchangeCode, revokeToken } from '../_shared/apple.ts
 import type { AppleEnv, SupabaseEnv } from '../_shared/env.ts';
 import { isRecord } from '../_shared/guards.ts';
 import { callerOf, readJson, reply } from '../_shared/http.ts';
-import { restJson, serviceHeaders, upsert } from '../_shared/userContext.ts';
+import { restJson, serviceHeaders, upsert } from '../_shared/rest.ts';
 
 export type AppleTokenDeps = { env: SupabaseEnv; apple: AppleEnv | null; fetch: typeof fetch; now?: () => number };
 

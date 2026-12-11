@@ -1,6 +1,7 @@
 /** @jest-environment node */
 // supabase/functions/_shared/__tests__/http.test.ts
-import { callerOf, fetchWithDeadline, readJson, reply, secretMatches } from '../http.ts';
+import { callerOf, fetchWithDeadline, mapLimit, readJson, reply, secretMatches, userIdFromJwt } from '../http.ts';
+import { AUTH, base64url } from './fakeRest.ts';
 
 const { jest } = import.meta;
 
@@ -135,5 +136,47 @@ describe('secretMatches', () => {
 
   test('an unset expected secret matches nothing, not even an empty header', () => {
     expect(secretMatches('', '')).toBe(false);
+  });
+});
+
+describe('userIdFromJwt', () => {
+  test('reads the sub of a crafted token, lowercased', () => {
+    expect(userIdFromJwt(AUTH)).toBe(USER_ID);
+    expect(userIdFromJwt(`bearer ${token({ sub: USER_ID.toUpperCase() })}`)).toBe(USER_ID);
+  });
+
+  test.each([
+    ['no header', null],
+    ['garbage', 'garbage'],
+    ['a token without the Bearer scheme', token({ sub: USER_ID })],
+    ['a payload that is not JSON', `Bearer aGVhZGVy.${base64url('not json')}.sig`],
+    ['a payload that is not base64', 'Bearer a.%%%.b'],
+    ['a sub that is not a uuid', `Bearer ${token({ sub: 'service_role' })}`],
+    ['no sub (the anon key)', `Bearer ${token({ role: 'anon' })}`],
+    ['a payload that is an array', `Bearer ${token([USER_ID])}`],
+  ])('%s → null', (_label, header) => {
+    expect(userIdFromJwt(header)).toBeNull();
+  });
+});
+
+describe('mapLimit', () => {
+  test('never has more than the limit in flight and keeps the input order', async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const items = Array.from({ length: 13 }, (_, index) => index);
+    const results = await mapLimit(items, 5, async (item) => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, (item * 7) % 5));
+      inFlight -= 1;
+      return item * 2;
+    });
+    expect(peak).toBe(5);
+    expect(results).toEqual(items.map((item) => item * 2));
+  });
+
+  test('handles fewer items than the limit, and none', async () => {
+    expect(await mapLimit([1, 2], 5, (item) => Promise.resolve(item + 1))).toEqual([2, 3]);
+    expect(await mapLimit([], 5, (item: number) => Promise.resolve(item))).toEqual([]);
   });
 });

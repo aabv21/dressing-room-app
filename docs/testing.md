@@ -816,19 +816,26 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   out-of-enum input, answer parsing (text, tool rounds, refusals, a cut-off call, a `max_tokens`
   reply), `completeSentences`, the reply sanitizer and `ownOutfit`.
 - `supabase/functions/_shared/__tests__/weather.test.ts` — the Open-Meteo URLs (the daily forecast's included), the daily forecast's and the place's parsing, weather bands and
-  conditions, and the forecast and geocoding parsers.
-- `supabase/functions/_shared/__tests__/userContext.test.ts` — the JWT's `sub`, `isIsoDate` (no year
-  0000), `mapLimit`, the profile and garments read with the user's token (enums checked, non-uuid
-  ids refused before any request), `loadDismissed` reading every page (also under a smaller server
-  cap; a failed page throws), and the cached weather with `failed` (a geocoder or forecast error or
+  conditions, the forecast and geocoding parsers, and `getLocalWeather`: the cached weather with `failed` (a geocoder or forecast error or
   timeout, never an unknown or unset city); a typed city reuses the coordinates of its newest cached
   hour without calling the geocoder, and one without readable coordinates, or whose read fails, is geocoded.
+- `supabase/functions/_shared/__tests__/closetData.test.ts` — the profile and garments read with the user's token (enums checked, non-uuid
+  ids refused before any request), `loadDismissed` reading every page (also under a smaller server
+  cap; a failed page throws), and the columns the AI's reads never ask for (brand, size, notes, the time zone).
+- `supabase/functions/_shared/__tests__/rest.test.ts` — a PostgREST call that never answers rejects after `POSTGREST_TIMEOUT_MS`.
+- `supabase/functions/_shared/__tests__/guards.test.ts` — `isIsoDate` (a real calendar date, no year 0000).
+- `supabase/functions/_shared/__tests__/quota.test.ts` — `consumeQuota`: the RPC with the service role, only a literal `true` allowed, a throw when the RPC fails.
+- `supabase/functions/_shared/__tests__/resultCache.test.ts` — `sha256Hex`, and the result caches: a hit, a miss or an error, the degraded hour, For you's
+  max age, `cacheRead` with the row's age, and `cachePut`'s upsert (with `created_at`) reporting failure instead of throwing.
+- `supabase/functions/_shared/__tests__/providers.test.ts` — `runJev` and `runClaude`: the URL and keys, null on a non-2xx answer or a network error,
+  and the 10 s and 20 s timeouts (or a shorter one given).
+- `supabase/functions/_shared/__tests__/fakeRest.ts` — not a suite: the env, JSON replies, recording `fetch` and never-answering call those suites share.
 - `supabase/functions/_shared/__tests__/env.test.ts` — `readEnv`: only the asked capabilities'
   variables, a throw naming a missing one, the real API hosts as fallbacks for unset or empty base
   URLs, trailing slashes trimmed, and `appleEnvFrom`'s trimmed base URL.
 - `supabase/functions/_shared/__tests__/http.test.ts` — `fetchWithDeadline` (an abort once the
   deadline passes, the body read inside it, the response passed through intact, a body-less answer),
-  `callerOf`, `readJson` and `reply` (it logs only the outcome word).
+  `callerOf`, `readJson`, `reply` (it logs only the outcome word), the JWT's `sub` (`userIdFromJwt`) and `mapLimit`.
 - `supabase/functions/_shared/__tests__/apple.test.ts` — `appleEnvFrom` (from `env.ts`), the ES256
   client secret (a PEM with literal `\n`s too), the id_token's Apple user, and the token exchange
   and revoke calls.

@@ -7,7 +7,7 @@ import type { SupabaseEnv } from '../_shared/env.ts';
 import { isRecord, UUID } from '../_shared/guards.ts';
 import { callerOf, reply } from '../_shared/http.ts';
 import { PHOTO_KINDS, photoPath, signedUrls, wearPhotoPath, wishlistPhotoPath } from '../_shared/photoStore.ts';
-import { restRows, userHeaders } from '../_shared/userContext.ts';
+import { restRows, userHeaders } from '../_shared/rest.ts';
 
 export type ExportDataDeps = { env: SupabaseEnv; fetch: typeof fetch; now?: () => number };
 

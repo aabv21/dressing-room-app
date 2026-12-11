@@ -10,11 +10,13 @@ import {
   SEASONS,
 } from '../_shared/catalog.ts';
 import type { ClaudeEnv, SupabaseEnv } from '../_shared/env.ts';
-import { isRecord, UUID } from '../_shared/guards.ts';
+import { isIsoDate, isRecord, UUID } from '../_shared/guards.ts';
 import { callerOf, readJson, reply } from '../_shared/http.ts';
+import { runClaude } from '../_shared/providers.ts';
+import { consumeQuota } from '../_shared/quota.ts';
 import { buildResaleRequest, parseDraft, RESALE_CLAUDE_TIMEOUT_MS, type ResaleDraft, type ResalePiece } from '../_shared/resale.ts';
+import { restRows, userHeaders } from '../_shared/rest.ts';
 import type { Language } from '../_shared/searchTerms.ts';
-import { consumeQuota, isIsoDate, restRows, runClaude, userHeaders } from '../_shared/userContext.ts';
 
 export type ResaleDraftDeps = { env: SupabaseEnv & ClaudeEnv; fetch: typeof fetch };
 

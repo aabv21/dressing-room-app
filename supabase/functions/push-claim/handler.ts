@@ -5,7 +5,7 @@ import type { PushEnv, ServiceEnv } from '../_shared/env.ts';
 import { isRecord } from '../_shared/guards.ts';
 import { callerOf, reply, secretMatches } from '../_shared/http.ts';
 import { sendPushes } from '../_shared/push.ts';
-import { restJson, serviceHeaders } from '../_shared/userContext.ts';
+import { restJson, serviceHeaders } from '../_shared/rest.ts';
 
 export type PushClaimEnv = ServiceEnv & PushEnv;
 

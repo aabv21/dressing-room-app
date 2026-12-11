@@ -3,8 +3,8 @@
 
 import type { ServiceEnv } from './env.ts';
 import { isRecord, UUID } from './guards.ts';
-import { fetchWithDeadline } from './http.ts';
-import { mapLimit, restJson, serviceHeaders, UpstreamError } from './userContext.ts';
+import { fetchWithDeadline, mapLimit } from './http.ts';
+import { restJson, serviceHeaders, UpstreamError } from './rest.ts';
 
 export type StorageEnv = ServiceEnv;
 
