@@ -1,15 +1,19 @@
+import { getLinkingURL } from 'expo-linking';
 import { LogBox, Platform, Settings } from 'react-native';
 
 /**
- * Maestro's `launchApp` passes `-e2e 1`, which iOS puts in the user defaults (`Settings`); dev builds only.
- * NOTE: iOS only (Android flows rely on no warnings being logged); upgrade: an intent extra read natively.
+ * Whether Maestro launched the app (docs/testing.md#how-the-flows-drive-the-app). iOS: `launchApp` passes
+ * `-e2e 1`, which lands in the user defaults (`Settings`). Android: the flows open `dressingroom://?e2e=1`,
+ * since `launchApp`'s arguments arrive there as intent extras, which only native code can read.
  */
 export function isE2eLaunch(): boolean {
-  if (Platform.OS !== 'ios') return false;
   try {
-    return String(Settings.get('e2e')) === '1';
+    if (Platform.OS === 'ios') return String(Settings.get('e2e')) === '1';
+    if (Platform.OS !== 'android') return false;
+    const url = getLinkingURL();
+    return url !== null && new URL(url).searchParams.get('e2e') === '1';
   } catch {
-    // No native settings module (e.g. under Jest): not a Maestro launch.
+    // No native settings or linking module (e.g. under Jest), or an unparsable link: not a Maestro launch.
     return false;
   }
 }

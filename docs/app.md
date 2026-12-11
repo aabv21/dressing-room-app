@@ -396,8 +396,8 @@ and the review screen's extraction note says the time from `resets_at`.
   that account signs in again.
 - `useOnResume.ts`: runs a callback on returning to the foreground and when the network comes back;
   the closet, the upload queue and the wear queue catch up through it.
-- `e2eLaunch.ts`: `quietDevToastsForE2e` hides LogBox's toasts in a dev build Maestro launched with
-  `-e2e 1`.
+- `e2eLaunch.ts`: `quietDevToastsForE2e` hides LogBox's toasts in a dev build Maestro launched: with
+  `-e2e 1` on iOS, or from the `dressingroom://?e2e=1` link on Android.
 - `errorReport.ts`, `appVersion.ts`, `appUpdates.ts`, `minVersion.ts`: crash reports, the build's
   version, over-the-air updates and the minimum-version check (the two sections below). `links.ts`:
   the privacy policy per language, the contact address and the update page.

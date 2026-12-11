@@ -2,7 +2,8 @@
 
 Four Jest projects, one pgTAP suite and three Maestro end-to-end flows. `pnpm test` runs the
 three Jest projects that need no Docker; `pnpm test:int` and `pnpm db:test` need a running local
-Supabase stack (see [`local-stack.md`](local-stack.md)), and `pnpm e2e` also needs an iOS simulator.
+Supabase stack (see [`local-stack.md`](local-stack.md)), and `pnpm e2e` also needs a simulator or
+emulator.
 
 ## Jest projects (`jest.config.ts`)
 
@@ -282,9 +283,10 @@ The Profile tab's Privacy section (data export and account deletion):
   Office and stores it, "fiesta" picks Salidas in Spanish with es-MX, unrelated words say they
   weren't caught, a denied microphone offers "Open settings", dictating stops Listen first, and a
   late `onStopped` from an earlier utterance doesn't reset the current one).
-- `src/lib/__tests__/e2eLaunch.test.ts` — the Maestro launch check: `-e2e 1` in the user defaults
-  is an end-to-end launch (anything else, or no native settings module, isn't), and only then are
-  LogBox's toasts hidden.
+- `src/lib/__tests__/e2eLaunch.test.ts` — the Maestro launch check: on iOS `-e2e 1` in the user
+  defaults, on Android a launch from a link with `e2e=1` (not `e2e=0`, another link, no link, an
+  unparsable one, or the iOS default) is an end-to-end launch; no native settings or linking module
+  means it isn't, and only an end-to-end launch hides LogBox's toasts.
 
 Accounts, onboarding and the profile:
 
@@ -781,7 +783,8 @@ installs lazy globals (`fetch`, `structuredClone`, …) that conflict with a `sc
   `simctl addmedia` arguments, an `addmedia` timeout reported apart from a non-zero exit, the
   booted simulators read from `simctl list -j` and the one picked (the only booted one, or
   `E2E_SIMULATOR` by UDID or name; several booted with none named is an error), the stack check
-  (`supabase status -o json` failed, unreadable or without an API URL, and `.env.local` pointing the app elsewhere), and
+  (`supabase status -o json` failed, unreadable or without an API URL, and `.env.local` pointing the app elsewhere),
+  Metro's port (`RCT_METRO_PORT` when it names a port from 1 to 65535, else 8081), and
   `integration/mockServices.ts`'s weak-piece Jev mode (its `--serve` options refuse `--level`
   together with `--weak`).
 
@@ -1320,7 +1323,7 @@ They share one account, created by the first and deleted by the last, so `.maest
 runs them in that order and stops at the first failure. Each run signs up as
 `e2e-<epoch ms>@example.com`, so a run that failed halfway (and left its user behind) never
 collides with the next. Flows wait on visible text with `extendedWaitUntil`, never a fixed sleep.
-The text is English, so the device's language must be English: `launchApp`'s `clearState` drops
+The text is English, so the device's language must be English: the first flow's `clearState` drops
 the in-app language choice, and the app follows the device.
 
 ### Prerequisites
@@ -1339,7 +1342,9 @@ the in-app language choice, and the app follows the device.
 
 - **A booted iOS simulator with the dev build** (`pnpm ios` once; rebuild after native changes)
   **and Metro running** on `:8081`. With several simulators booted, name one:
-  `E2E_SIMULATOR=<udid or name> pnpm e2e`.
+  `E2E_SIMULATOR=<udid or name> pnpm e2e`. When another project holds 8081, set `RCT_METRO_PORT` to
+  a free port for all three commands (`pnpm ios` or `pnpm android`, `pnpm start` and `pnpm e2e`):
+  the dev build compiles its Metro port in, and the script checks and maps that port.
 - **For Android, a running emulator with the dev build** (`pnpm android` once, with
   `JAVA_HOME` at Java 17: the Gradle build fails on Android Studio's bundled Java 25). `adb` comes
   from `ANDROID_HOME`, else Android Studio's default `~/Library/Android/sdk`. The emulator needs a
@@ -1356,7 +1361,7 @@ the in-app language choice, and the app follows the device.
 
 1. Checks Java, Maestro, the simulator or emulator and the installed app, Metro, and the local
    stack, failing with what to run instead of timing out in a flow. On Android it also maps the
-   emulator's ports 8081 (Metro) and the Supabase API's port to the Mac's with `adb reverse`,
+   emulator's Metro port and the Supabase API's port to the Mac's with `adb reverse`,
    since the app's `127.0.0.1` is the emulator itself.
 2. Starts `node integration/mockServices.ts --serve --weak t_shirt` and
    `node integration/mockAnthropic.ts --serve ok`, and waits for each to print that it's listening.
@@ -1379,18 +1384,27 @@ the in-app language choice, and the app follows the device.
   keeps the first as jeans and turns the others into a T-shirt, a shirt and sneakers through each
   card's Category row (`.maestro/subflows/recategorize.yaml`). Which photo gets which category
   depends on upload order, so a thumbnail may not match its label; the mock never looks at it.
-  There's no cut-out on the simulator (no Vision), so each garment keeps its original photo.
+  There's no cut-out on the simulator (no Vision), and on an emulator ML Kit's model may be
+  missing, so `cutOut` resolves `null` and the garment keeps its original photo; no flow checks for
+  a cut-out.
 - **The swap.** `--weak t_shirt` makes the mock Jev score any outfit holding the T-shirt at 40 and
   name the top as its weakest piece; every other outfit scores at the best level. A rating of the
   T-shirt outfit then offers the shirt, and the swapped outfit "Looks great".
 - **Sign-up.** Email confirmation is off locally (`[auth.email].enable_confirmations = false`), so
   "Create account" signs in at once and no Mailpit step is needed. The password field is switched
-  to plain text before typing, since typing into a secure field can drop characters.
-- **Dev warnings.** Every `launchApp` passes `-e2e 1`. iOS puts it in the app's user defaults, and
-  in a dev build `src/lib/e2eLaunch.ts` then hides LogBox's warning toasts. They sit over the
-  anchored CTAs, so a tap there would open the debugger instead of pressing the button. Android
-  has no such channel, so there the flows rely on the app logging no warnings: a new warning shows
-  a toast over the tab bar, and fixing the warning is the cure (`adb logcat | grep ReactNativeJS`).
+  to plain text before typing, since typing into a secure field can drop characters. On Android
+  the keyboard then covers the anchored "Create account" (and "Sign in"), so the flows hide it
+  first.
+- **Dev warnings.** Every flow (re)starts the app through `.maestro/subflows/launch.yaml`, and in a
+  dev build `src/lib/e2eLaunch.ts` then hides LogBox's warning toasts. They sit over the anchored
+  CTAs, so a tap there would open the debugger instead of pressing the button. On iOS the subflow's
+  `launchApp` passes `-e2e 1`, which iOS puts in the app's user defaults. On Android, `launchApp`'s
+  arguments arrive as intent extras, which JavaScript can't read without a native module, so the
+  subflow grants the permissions `launchApp` would (`setPermissions`), stops the app and opens it
+  from `dressingroom://?e2e=1` instead; `expo-linking`'s `getLinkingURL()` returns that link
+  synchronously, before the root layout renders. The first flow runs `clearState` (and
+  `clearKeychain` on iOS) before it, for a fresh install's state. Errors and warnings still reach
+  Metro's log and `adb logcat | grep ReactNativeJS`.
 - **The photo picker.** The gallery step is a subflow per platform
   (`.maestro/subflows/pick-photos-ios.yaml` and `pick-photos-android.yaml`, chosen with `when:
   platform`). Android's system photo picker labels each photo "Photo taken on <date>"; the subflow
