@@ -823,6 +823,10 @@ the build's page in the EAS dashboard): the update reaches only builds with the 
 (`runtimeVersion` policy `fingerprint`), so on a mismatch it would be published and silently never
 arrive. Then build a new APK instead (section 4).
 
+The fingerprint also covers `package.json`'s scripts, so editing any script changes it as well. For
+this reason `db:types` keeps `--local`, as the 1.3.0 APK was built with it: CLI 3 still accepts the flag
+and only warns that v4 removes it. Drop it together with the next APK build.
+
 `--environment preview` is required on SDK 55 and later, and it decides which `EXPO_PUBLIC_*` values
 the update's bundle carries: the bundle is built on this Mac, and without the EAS environment it may
 pick up `.env.local` and point the family's phones at the local stack. Use
