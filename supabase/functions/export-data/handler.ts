@@ -42,7 +42,9 @@ export type DataExport = {
   wishlistPhotos: ExportWishlistPhoto[];
 };
 
-export const SIGNED_URL_TTL_S = 7 * 24 * 60 * 60;
+// The app downloads every photo into its export file at once, so a link only has to outlive that;
+// one leaked from a JSON-only export dies within the hour.
+export const SIGNED_URL_TTL_S = 60 * 60;
 // Every push_tokens column but the token, which is a delivery address, not the user's data.
 const PUSH_PREFERENCE_COLUMNS = 'user_id,platform,review_ready,weekly,last_review_push_at,updated_at';
 

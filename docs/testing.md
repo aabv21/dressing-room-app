@@ -1268,6 +1268,12 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
 - `wishlist_resale.test.sql` — `wishlist_items`: own rows only, anon nothing, the attributes never updated, the
   checks, 200 items per user, the cascade; the `resale_draft` limit of 10; `sold` only on a donated garment and
   cleared by a Restore; a garment inserted with its attributes `done` with no extraction request.
+- `closet_import.test.sql` — `source_id` on `garments` and `outfits` (uuid, nullable, unique per user:
+  a second import of one source row refused, another account allowed); the import's insert grant on
+  garments (`source_id`, `size`, `status`, `sold`, `suggest`, `reviewed_at`, `created_at`) and the
+  server-only columns still outside it; an imported garment `done` with a category and `failed` without
+  one, with no extraction request either way, while a garment from a photo still queues one; another
+  account's `user_id` refused; the trigger function not executable by clients.
 - `push_tokens.test.sql` — `push_tokens`: no client insert or update, the hash unreadable, own rows
   only, anon nothing; `register_push_token` (format, platform and secret checks; another device's
   secret refused; the same secret taking over; the SHA-256 kept); `claim_review_push` (no push while a

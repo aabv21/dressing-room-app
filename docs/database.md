@@ -89,6 +89,7 @@ desc)` backs the closet grid's per-user, newest-first query.
 | `currency`                    | `text`                     | nullable; CHECK `~ '^[A-Z]{3}$'` (an ISO 4217 code); client-writable; set exactly when `price` is (CHECK `(price is null) = (currency is null)`) |
 | `brand`, `size`, `notes`      | `text`                     | nullable; CHECK 1–60, 1–20 and 1–500 characters; client-writable; the user's own words, null when empty, never sent to an AI provider; a store link prefills `brand` and puts the product's name in `notes` (garments have no name column), and never stores the link |
 | `sold`                        | `boolean`                  | `not null default false`; client-writable; CHECK `not sold or status = 'donated'`; the user marked it sold ([below](#a-sold-garment)) |
+| `source_id`                   | `uuid`                     | nullable; the garment's id in the export it was imported from, unique per user, no foreign key ([Importing a closet](#importing-a-closet)) |
 | `created_at`, `updated_at`   | `timestamptz`              | `not null default now()`; kept/set by the same triggers as `profiles` |
 
 Enums added here (exact values):
@@ -147,7 +148,9 @@ saved (null for a worn outfit, or one an older build saved). `name` and `occasio
 (`20261212130000_saved_outfit_names.sql`) are a saved outfit's optional name (the app trims it and
 sends null for a blank one; the check refuses `''`, a name of spaces and one padded with spaces, tabs
 or line breaks) and the occasion picked in Build or on Rate when it was
-saved; both null otherwise. `public.outfit_items (outfit_id uuid references public.outfits on delete
+saved; both null otherwise. `source_id uuid` (`20261215120000_closet_import.sql`) is an imported outfit's
+id in its export, unique per user ([Importing a closet](#importing-a-closet)); null for one made here.
+`public.outfit_items (outfit_id uuid references public.outfits on delete
 cascade, garment_id uuid references public.garments on delete cascade, primary key (outfit_id,
 garment_id))` is the join table between an outfit and its garments; it has no `user_id` of its own,
 so its policies check the referenced outfit/garment instead. `public.wears (id uuid primary key
@@ -486,8 +489,10 @@ privileges), the client gets back only:
   added from a store link carries what the page said in the same insert (a retried commit stays a
   no-op), under the columns' own checks; and `grant insert (category, colors, pattern, material,
   formality, seasons, warmth, fit, occasions)` (`20261214120100_wishlist_resale.sql`), so a bought wishlist
-  item arrives with what its check read ([Extraction trigger](#extraction-trigger)). `size`, `sold` and
-  `extraction_status` stay out. Every other
+  item arrives with what its check read ([Extraction trigger](#extraction-trigger)); and
+  `grant insert (source_id, size, status, sold, suggest, reviewed_at, created_at)`
+  (`20261215120000_closet_import.sql`), so an imported garment arrives as its export had it
+  ([Importing a closet](#importing-a-closet)). `extraction_status` stays out. Every other
   column takes its own default (`status = 'available'`, `extraction_status = 'pending'`, empty
   arrays, `photo_version = 1`, `wear_count = 0`, …). The app always states the owner it queued the
   photo for, so `garments_insert_own`'s `with check (user_id = (select auth.uid()))` rejects
@@ -725,7 +730,9 @@ from `public`, `anon` and `authenticated`. It reads two secrets from `vault.decr
 The trigger fires only `when (new.extraction_status = 'pending')` (`20261214120100_wishlist_resale.sql`): a
 garment inserted with a category (a bought wishlist item) is marked `done` by the
 `garments_prefilled_extraction` trigger before the insert, so it asks for no reading, and it still goes to
-review.
+review. An imported garment (`source_id` set) is never pending either: `garments_imported_extraction`
+(`20261215120000_closet_import.sql`, before insert) marks it `done` with a category and `failed` without
+one, so it goes to review instead of asking for a reading ([Importing a closet](#importing-a-closet)).
 
 With both present it calls `net.http_post` (the `pg_net` extension, created `with schema
 extensions`; its functions live in the `net` schema) with body `{"garment_id": <id>}` and a 5 s
@@ -1185,7 +1192,8 @@ inside them, never in `src/`.
   the token and its secret's hash) with the caller's own token, so RLS applies, in pages (at most 1000 rows each, the
   `max_rows` cap) until a page comes back empty, and drops any row whose `user_id` isn't the
   caller's. Each page starts after the rows already received, so a lower hosted `max_rows` still
-  reads every row. Photo URLs are signed with the service role for 7 days, only for
+  reads every row. Photo URLs are signed with the service role for one hour (the app downloads them
+into its export file at once: [Importing a closet](#importing-a-closet)), only for
   `{uid}/{garmentId}/{full,thumb}.webp` paths built from the caller's own garments and
   `{uid}/wears/{wearId}/{full,thumb}.webp` paths of the caller's own wears whose `photo_updated_at` is
   set, and `{uid}/wishlist/{itemId}/{full,thumb}.webp` of the caller's own wishlist items (a missing variant is
@@ -1199,6 +1207,34 @@ NOTE: locally the signed export URLs start with the Edge Runtime's internal `SUP
 (`http://kong:8000`), so they only open after swapping in `http://127.0.0.1:54421`; hosted, it's the
 public project URL. Upgrade path: a public-URL function secret, if a local export ever needs to
 open on a device.
+
+### Importing a closet
+
+The app writes "Export my data" as a ZIP that holds the export and its photos, and "Import a closet"
+rebuilds a closet from that file in the signed-in account ([`app.md`](app.md#account-privacy-srcaccount),
+[`architecture.md`](architecture.md#exporting-and-importing-a-closet)). The database side
+(`20261215120000_closet_import.sql`, pinned by `closet_import.test.sql`):
+
+- **Every row gets a new id**, which the app generates. Garments and outfits also store the id they had
+  in the export as `source_id`, so a second import of the same file finds them and skips them. The
+  partial unique indexes `garments_user_id_source_id_key` and `outfits_user_id_source_id_key` on
+  `(user_id, source_id) where source_id is not null` hold that to once per account (`23505`), and serve
+  the import's lookup. Another account may import the same file.
+- **The import writes through the user's own token**, like any other client write: RLS pins `user_id`,
+  and the column grants and checks apply. Garments gained the insert grant on `source_id`, `size`,
+  `status`, `sold`, `suggest`, `reviewed_at` and `created_at`. All but `source_id` and `created_at`
+  were already updatable, so a client could set them one statement later anyway; `created_at` keeps
+  an imported garment's place in the closet, the recap's "added" month and the stale-reading rule on
+  its real date. `outfits`, `outfit_items`, `wears`, `planned_outfits`, `saved_trips` and
+  `dismissed_outfits` already took inserts on every column; `wishlist_items` takes its usual columns,
+  so its times are the import's.
+- **No AI reading.** `garments_imported_extraction` sets an imported garment's `extraction_status`
+  before the insert (above), so `garments_request_extraction` never fires for it.
+- **The triggers still run.** A wear inserted for an imported outfit raises its garments'
+  `wear_count` and `last_worn_at` like a logged wear, so the counts come back from the wears. Its
+  laundry count starts from the garment's `counted_since`, the import's day, so past wears don't send
+  pieces to the laundry. The 50-trip and 200-item limits refuse the rest (`23514`), and the planner's
+  policy refuses a plan outside yesterday to 14 days ahead; the app skips and counts those rows.
 
 ## New table checklist
 

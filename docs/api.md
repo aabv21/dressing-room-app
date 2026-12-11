@@ -476,8 +476,9 @@ never waits for it.
   thumb }] }` (`wearPhotos` are the diary's outfit photos).
   The app refuses a document without `dismissedOutfits`, `plannedOutfits`, `savedTrips`, `pushPreferences` or `wearPhotos`
   (`isDataExport`), so the function ships before or with an app that reads it. Rows are read with
-  the caller's token in pages of 1000 (`PAGE`); photo URLs are signed for 7 days
-  (`SIGNED_URL_TTL_S`).
+  the caller's token in pages of 1000 (`PAGE`); photo URLs are signed for one hour
+  (`SIGNED_URL_TTL_S`), since the app downloads them into its ZIP right away
+  ([`app.md`](app.md#account-privacy-srcaccount)).
 - 405 and 401 as above; 500 `{ error: 'internal' }` when a read or the signing fails.
 
 ## RPCs
@@ -550,7 +551,7 @@ Bucket `garments`: private, 2 MiB per object, `image/webp`, `image/png` or `imag
 | Upload (upsert) | Upload queue, `uploadGarmentPhotoBytes`; the Diary, `attachWearPhoto` (not queued: offline it fails) | User JWT | Folder policy: the first path segment must be the caller's id. 60 s app timeout. A 4xx other than 401, 403, 408 and 429 is a `PermanentUploadError`, which retrying can't fix |
 | Sign (`createSignedUrls`) | `signedPhotoUrls` (used by `ClosetProvider`, `GarmentPhoto.tsx`, `useWearPhotos` and `WearPhotoSheet`) | User JWT | 1 hour |
 | Remove | `deleteGarment` and `deleteWear` (photos before the row), `removeWearPhoto`; `queueSteps.ts` for a replacement whose garment was deleted meanwhile | User JWT | A missing object isn't an error |
-| List, remove, sign, download | Functions, only through `_shared/photoStore.ts` | Service role | Download for extraction; 7-day signing for the export; list and remove for deletion |
+| List, remove, sign, download | Functions, only through `_shared/photoStore.ts` | Service role | Download for extraction; 1-hour signing for the export; list and remove for deletion |
 | List and download | `scripts/backup.ts` | Service role | Every object, into the nightly backup |
 
 ## Auth calls the app makes

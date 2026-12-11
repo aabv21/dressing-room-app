@@ -140,7 +140,7 @@ function isDataExport(value: unknown): value is DataExport {
   );
 }
 
-/** The signed-in account's data as one JSON document (signed photo URLs valid for 7 days). */
+/** The signed-in account's data as one JSON document (signed photo URLs valid for one hour). */
 export async function exportData(client: Client = supabase): Promise<{ ok: true; result: DataExport } | AccountFailure> {
   try {
     const response = await client.functions.invoke<unknown>('export-data', { body: {} });
