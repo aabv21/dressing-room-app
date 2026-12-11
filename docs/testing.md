@@ -2,7 +2,8 @@
 
 Four Jest projects, one pgTAP suite and three Maestro end-to-end flows. `pnpm test` runs the
 three Jest projects that need no Docker; `pnpm test:int` and `pnpm db:test` need a running local
-Supabase stack (see [`local-stack.md`](local-stack.md)), and `pnpm e2e` also needs an iOS simulator.
+Supabase stack (see [`local-stack.md`](local-stack.md)), and `pnpm e2e` also needs a simulator or
+emulator.
 
 ## Jest projects (`jest.config.ts`)
 
@@ -282,9 +283,11 @@ The Profile tab's Privacy section (data export and account deletion):
   Office and stores it, "fiesta" picks Salidas in Spanish with es-MX, unrelated words say they
   weren't caught, a denied microphone offers "Open settings", dictating stops Listen first, and a
   late `onStopped` from an earlier utterance doesn't reset the current one).
-- `src/lib/__tests__/e2eLaunch.test.ts` — the Maestro launch check: `-e2e 1` in the user defaults
-  is an end-to-end launch (anything else, or no native settings module, isn't), and only then are
-  LogBox's toasts hidden.
+- `src/lib/__tests__/e2eLaunch.test.ts` — the Maestro launch check: on iOS `-e2e 1` in the user
+  defaults, on Android a launch from a link with `e2e=1` (not `e2e=0`, another link, no link, an
+  unparsable one, or the iOS default) is an end-to-end launch; no native settings or linking module
+  means it isn't, a release build never is (and keeps its toasts), and only an end-to-end launch
+  hides LogBox's toasts.
 
 Accounts, onboarding and the profile:
 
@@ -720,8 +723,8 @@ installs lazy globals (`fetch`, `structuredClone`, …) that conflict with a `sc
   anything but `content://` refused; a launch from Recents not read as a share; a launch share's
   identity per task and content (never holding the content), a consumed one not read again, and a newer
   share winning over the launch share in the pending slot. Run it with
-  `JAVA_HOME=<Java 17> ./gradlew :share-intent:testDebugUnitTest` in a prebuilt `android/`; CI builds no
-  Android.
+  `JAVA_HOME=<Java 17> ./gradlew :share-intent:testDebugUnitTest` in a prebuilt `android/`. CI's
+  end-to-end job builds the debug app but doesn't run these ([What CI runs](#what-ci-runs)).
 - `scripts/__tests__/usage-strings.test.ts` — the camera and photo-library usage strings name both
   uses (the closet and comparing a piece with it) in English and Spanish, and `app.json`'s plugin
   strings match `locales/en.json`.
@@ -781,7 +784,8 @@ installs lazy globals (`fetch`, `structuredClone`, …) that conflict with a `sc
   `simctl addmedia` arguments, an `addmedia` timeout reported apart from a non-zero exit, the
   booted simulators read from `simctl list -j` and the one picked (the only booted one, or
   `E2E_SIMULATOR` by UDID or name; several booted with none named is an error), the stack check
-  (`supabase status -o json` failed, unreadable or without an API URL, and `.env.local` pointing the app elsewhere), and
+  (`supabase status -o json` failed, unreadable or without an API URL, and `.env.local` pointing the app elsewhere),
+  Metro's port (`RCT_METRO_PORT` when it names a port from 1 to 65535, else 8081), and
   `integration/mockServices.ts`'s weak-piece Jev mode (its `--serve` options refuse `--level`
   together with `--weak`).
 
@@ -1308,7 +1312,7 @@ JWT.
 
 `pnpm e2e` (`scripts/e2e.ts`) runs the three Maestro flows in `.maestro/flows/` on an iOS
 simulator, or with `E2E_PLATFORM=android pnpm e2e` on an Android emulator, against the local stack
-and the mocks, as a fresh user:
+and the mocks, as a fresh user. CI runs the Android flows ([What CI runs](#what-ci-runs)):
 
 1. `onboarding-closet-lucky.yaml` — sign up, onboarding, four garments from the gallery, review,
    "I'll wear it" on Today's "feeling lucky" outfit, and the wear in Stats ("1 outfit logged").
@@ -1320,7 +1324,7 @@ They share one account, created by the first and deleted by the last, so `.maest
 runs them in that order and stops at the first failure. Each run signs up as
 `e2e-<epoch ms>@example.com`, so a run that failed halfway (and left its user behind) never
 collides with the next. Flows wait on visible text with `extendedWaitUntil`, never a fixed sleep.
-The text is English, so the device's language must be English: `launchApp`'s `clearState` drops
+The text is English, so the device's language must be English: the first flow's `clearState` drops
 the in-app language choice, and the app follows the device.
 
 ### Prerequisites
@@ -1339,7 +1343,9 @@ the in-app language choice, and the app follows the device.
 
 - **A booted iOS simulator with the dev build** (`pnpm ios` once; rebuild after native changes)
   **and Metro running** on `:8081`. With several simulators booted, name one:
-  `E2E_SIMULATOR=<udid or name> pnpm e2e`.
+  `E2E_SIMULATOR=<udid or name> pnpm e2e`. When another project holds 8081, set `RCT_METRO_PORT` to
+  a free port for all three commands (`pnpm ios` or `pnpm android`, `pnpm start` and `pnpm e2e`):
+  the dev build compiles its Metro port in, and the script checks and maps that port.
 - **For Android, a running emulator with the dev build** (`pnpm android` once, with
   `JAVA_HOME` at Java 17: the Gradle build fails on Android Studio's bundled Java 25). `adb` comes
   from `ANDROID_HOME`, else Android Studio's default `~/Library/Android/sdk`. The emulator needs a
@@ -1356,7 +1362,7 @@ the in-app language choice, and the app follows the device.
 
 1. Checks Java, Maestro, the simulator or emulator and the installed app, Metro, and the local
    stack, failing with what to run instead of timing out in a flow. On Android it also maps the
-   emulator's ports 8081 (Metro) and the Supabase API's port to the Mac's with `adb reverse`,
+   emulator's Metro port and the Supabase API's port to the Mac's with `adb reverse`,
    since the app's `127.0.0.1` is the emulator itself.
 2. Starts `node integration/mockServices.ts --serve --weak t_shirt` and
    `node integration/mockAnthropic.ts --serve ok`, and waits for each to print that it's listening.
@@ -1379,18 +1385,27 @@ the in-app language choice, and the app follows the device.
   keeps the first as jeans and turns the others into a T-shirt, a shirt and sneakers through each
   card's Category row (`.maestro/subflows/recategorize.yaml`). Which photo gets which category
   depends on upload order, so a thumbnail may not match its label; the mock never looks at it.
-  There's no cut-out on the simulator (no Vision), so each garment keeps its original photo.
+  There's no cut-out on the simulator (no Vision), and on an emulator ML Kit's model may be
+  missing, so `cutOut` resolves `null` and the garment keeps its original photo; no flow checks for
+  a cut-out.
 - **The swap.** `--weak t_shirt` makes the mock Jev score any outfit holding the T-shirt at 40 and
   name the top as its weakest piece; every other outfit scores at the best level. A rating of the
   T-shirt outfit then offers the shirt, and the swapped outfit "Looks great".
 - **Sign-up.** Email confirmation is off locally (`[auth.email].enable_confirmations = false`), so
   "Create account" signs in at once and no Mailpit step is needed. The password field is switched
-  to plain text before typing, since typing into a secure field can drop characters.
-- **Dev warnings.** Every `launchApp` passes `-e2e 1`. iOS puts it in the app's user defaults, and
-  in a dev build `src/lib/e2eLaunch.ts` then hides LogBox's warning toasts. They sit over the
-  anchored CTAs, so a tap there would open the debugger instead of pressing the button. Android
-  has no such channel, so there the flows rely on the app logging no warnings: a new warning shows
-  a toast over the tab bar, and fixing the warning is the cure (`adb logcat | grep ReactNativeJS`).
+  to plain text before typing, since typing into a secure field can drop characters. On Android
+  the keyboard then covers the anchored "Create account" (and "Sign in"), so the flows hide it
+  first.
+- **Dev warnings.** Every flow (re)starts the app through `.maestro/subflows/launch.yaml`, and in a
+  dev build `src/lib/e2eLaunch.ts` then hides LogBox's warning toasts. They sit over the anchored
+  CTAs, so a tap there would open the debugger instead of pressing the button. On iOS the subflow's
+  `launchApp` passes `-e2e 1`, which iOS puts in the app's user defaults. On Android, `launchApp`'s
+  arguments arrive as intent extras, which JavaScript can't read without a native module, so the
+  subflow grants the permissions `launchApp` would (`setPermissions`), stops the app and opens it
+  from `dressingroom://?e2e=1` instead; `expo-linking`'s `getLinkingURL()` returns that link
+  synchronously, before the root layout renders. The first flow runs `clearState` (and
+  `clearKeychain` on iOS) before it, for a fresh install's state. Errors and warnings still reach
+  Metro's log and `adb logcat | grep ReactNativeJS`.
 - **The photo picker.** The gallery step is a subflow per platform
   (`.maestro/subflows/pick-photos-ios.yaml` and `pick-photos-android.yaml`, chosen with `when:
   platform`). Android's system photo picker labels each photo "Photo taken on <date>"; the subflow
@@ -1404,12 +1419,50 @@ the in-app language choice, and the app follows the device.
   `scripts/perf-fixtures.ts`'s garment shapes on a plain background. They're fictional, never
   real photos.
 
-### Why CI doesn't run it
+### What CI runs
 
-There's no reliable simulator or emulator job yet: a macOS runner with a simulator, a dev build
-and the local stack in Docker is slow and flaky, and the Linux runner has no iOS simulator. So
-`pnpm e2e` runs locally before a release and after changes to the flows it covers, on both
-platforms.
+`.github/workflows/e2e.yml` runs the three flows on an Android emulator, the way
+`E2E_PLATFORM=android pnpm e2e` runs them locally. iOS stays local: Linux runners have no iOS
+simulator, and a macOS runner with a simulator and the stack in Docker is slow and flaky.
+
+- **When.** Every pull request into `main` (the release pull requests), by hand (Actions → E2E →
+  Run workflow), and pull requests into `develop` that touch what the flows depend on: `.maestro/`,
+  `e2e.yml`, `src/lib/e2eLaunch.ts`, `src/i18n/en.ts` (every selector matches its copy), the scripts
+  the job runs (`scripts/e2e.ts`, `db-start.ts`, `env-local.ts`), the mocks' e2e modes
+  (`integration/mockServices.ts`, `mockAnthropic.ts`), or `package.json`, `pnpm-lock.yaml` and
+  `app.json` (an SDK upgrade).
+  A `Scope` job decides from the pull request's changed files, because a `paths` filter would apply
+  to `main` too; on other `develop` pull requests the `Android flows` job is skipped, which counts as
+  passed. It isn't a required check: the owner can make it one after five green runs in a row
+  ([`owner-runbook.md`](owner-runbook.md#9-end-to-end-flows)).
+- **How.** On `ubuntu-latest` with KVM, the job starts the lean stack (`pnpm db:start:ci`,
+  `pnpm env:local`), installs Maestro (a pinned release checked against its sha256), generates
+  `android/` with `expo prebuild` (CI only; it stays gitignored) and builds the debug app for x86_64
+  with Java 17. It then starts Metro on 8081 and builds the bundle once, so the first launch doesn't
+  wait on it inside a flow's timeout. It boots an `android-36` `google_apis` x86_64 Pixel 6 emulator
+  with `reactivecircus/android-emulator-runner`, installs the app and runs
+  `E2E_PLATFORM=android pnpm e2e`, which maps the ports, starts the mocks and pushes the photos as it
+  does locally. There's no
+  Play Store on that image, so ML Kit's cut-out model may never arrive: `cutOut` then resolves `null`
+  and keeps the original photo, and no flow checks for a cut-out.
+- **Caches.** Every run restores the Gradle caches and the emulator's snapshot; only a manual run
+  saves them. A cache saved by a pull request run is scoped to that pull request, so no other run
+  could read it, and it would still count against the repository's 10 GB, where it could evict
+  `ci.yml`'s pnpm caches on `develop`. A cache saved on `main` is readable by every pull request, so
+  the owner seeds it there by hand ([`owner-runbook.md`](owner-runbook.md#9-end-to-end-flows)).
+  Until then, or after a miss, a run is cold: about 30 minutes, 9 of them the Gradle build.
+- **A failed run.** The flows step stops after 40 minutes, so a hang fails instead of eating the
+  job's 75. On a failure, a timeout or a cancel, the job uploads an `e2e-android-attempt-<n>`
+  artifact (kept 14 days; the run's Summary page → Artifacts):
+  - `maestro/<time>/<flow>/`: `commands.json` (every step, its status, duration and error),
+    `screenshots/` (the screen at the failing step), `screen-hierarchy/` (what Maestro could see
+    there: compare its text and ids with the flow) and `logs/` (Maestro's log and the device's
+    logcat for that flow).
+  - `metro.log` (bundling errors, and the app's own `console` output) and `logcat.txt` (the whole
+    run's device log: `grep ReactNativeJS` for JavaScript errors).
+
+  Start from the failing step's screenshot: a missing element is usually a copy change
+  (`src/i18n/en.ts`), a keyboard or a system dialog over it, or a timeout on a slow step.
 
 ## Which tests need Docker
 

@@ -3,12 +3,14 @@
 # jeans, so review renames three of them: a T-shirt, a shirt and sneakers.
 appId: com.aabv21.dressingroom
 ---
-# `-e2e 1` hides the dev build's warning toasts, which cover the anchored buttons.
-- launchApp:
-    clearState: true
-    clearKeychain: true
-    arguments:
-      "-e2e": "1"
+# A fresh install's state: no session, no language choice.
+- clearState
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - clearKeychain
+- runFlow: ../subflows/launch.yaml
 - extendedWaitUntil:
     visible: "Create account"
     timeout: 60000
@@ -21,6 +23,12 @@ appId: com.aabv21.dressingroom
     id: "welcome-password"
 - inputText: ${PASSWORD}
 - assertVisible: ${PASSWORD}
+# Android's keyboard covers the anchored button.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
 - tapOn: "Create account"
 
 # Onboarding: every category, no body data, no style.
@@ -50,7 +58,8 @@ appId: com.aabv21.dressingroom
     visible: "Add from…"
     timeout: 30000
 - tapOn: "Add from…"
-- tapOn: "Photos from your gallery"
+# iOS reads the row as one label, its title then "Up to 30 at once".
+- tapOn: "Photos from your gallery.*"
 - runFlow:
     when:
       platform: iOS

@@ -2,10 +2,7 @@
 # is gone: signing in with it fails. Runs last, signed in as the user the first flow created.
 appId: com.aabv21.dressingroom
 ---
-- launchApp:
-    stopApp: true
-    arguments:
-      "-e2e": "1"
+- runFlow: ../subflows/launch.yaml
 - extendedWaitUntil:
     visible: "Profile"
     timeout: 60000
@@ -45,6 +42,12 @@ appId: com.aabv21.dressingroom
     id: "sign-in-password"
 - inputText: ${PASSWORD}
 - assertVisible: ${PASSWORD}
+# Android's keyboard covers the anchored button.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
 - tapOn: "Sign in"
 - extendedWaitUntil:
     visible: "That email or password doesn't match."

@@ -19,6 +19,10 @@ Releases are pull requests from `develop` into `main` titled `release: vX.Y.Z` a
   model. This repo uses a Pixel 9 AVD on the `android-36` `google_apis_playstore` arm64 image,
   started with `-gpu host`.
 
+CI's end-to-end job (`.github/workflows/e2e.yml`) builds the same debug app on Linux with Java 17,
+installs NDK 27.1.12297006 and CMake 3.22.1 with `sdkmanager` (the runner image ships other
+versions), and runs it on an `android-36` `google_apis` x86_64 emulator.
+
 ## Supply-chain hardening
 
 pnpm is pinned in `package.json`'s `packageManager` to an exact `11.x` version. `pnpm-workspace.yaml`
@@ -67,7 +71,7 @@ other check is a gate. Some call Expo's servers; if a network error ever makes t
 ## Bumping pinned CI tools and zizmor by hand
 
 Dependabot bumps the `uses:` actions (pinned by commit SHA with a version comment) and npm packages,
-both against `develop`. Three CI tools sit outside its reach and are bumped by hand:
+both against `develop`. Four CI tools sit outside its reach and are bumped by hand:
 
 - **gitleaks** (`.github/workflows/ci.yml`'s security job) and **actionlint** (the actions job) run
   as Docker images pinned by tag and digest, `zricethezav/gitleaks:<tag>@sha256:<digest>` and
@@ -79,6 +83,11 @@ both against `develop`. Three CI tools sit outside its reach and are bumped by h
   (`https://pypi.org/pypi/zizmor/<version>/json`, each `urls[].digests.sha256`: every platform
   wheel and the sdist) and replace the `--hash` lines with them. zizmor declares no runtime
   dependencies, so it is the only entry.
+- **Maestro** (`.github/workflows/e2e.yml`'s Install Maestro step) downloads the `maestro.zip` of a
+  `cli-<version>` release and checks it with `sha256sum -c`. To bump it, pick a release at least two
+  weeks old, then set `MAESTRO_VERSION` and `MAESTRO_SHA256`; the hash is in the release's
+  `checksums_sha256.txt` and in `gh release view cli-<version> -R mobile-dev-inc/maestro --json assets`
+  (the asset's `digest`). Keep a local `brew upgrade maestro` in step, so `pnpm e2e` runs what CI runs.
 
 Then open a `chore:` pull request; CI's actions job runs the new zizmor and actionlint against the
-workflows.
+workflows, and a pull request that changes `e2e.yml` runs the end-to-end job too.

@@ -1,0 +1,214 @@
+name: E2E
+
+# The Maestro flows on an Android emulator against the lean local stack and the mocks, the way
+# `E2E_PLATFORM=android pnpm e2e` runs them locally (docs/testing.md#what-ci-runs). Not a required check.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scope:
+    name: Scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      # Not a `paths` filter: it would apply to main too and skip release pull requests. A job skipped
+      # here reports success, so making the check required never blocks an unrelated pull request.
+      - name: Release PRs, manual runs, and PRs into develop that touch what the flows depend on
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          run=true
+          if [ "$EVENT" = pull_request ] && [ "$BASE" = develop ]; then
+            # HEAD is the pull request's merge commit; its first parent is develop's tip. A git error
+            # (exit 128) sets run=true too, so a broken check runs the flows rather than skipping them.
+            run=false
+            git diff --quiet HEAD^1 HEAD -- .maestro .github/workflows/e2e.yml src/lib/e2eLaunch.ts \
+              src/i18n/en.ts scripts/e2e.ts scripts/db-start.ts scripts/env-local.ts \
+              integration/mockServices.ts integration/mockAnthropic.ts package.json pnpm-lock.yaml app.json ||
+              run=true
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  android:
+    name: Android flows
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      E2E_LOGS: /tmp/e2e-logs
+      AVD_API_LEVEL: '36'
+      AVD_TARGET: google_apis
+      AVD_ARCH: x86_64
+      AVD_PROFILE: pixel_6
+      # No usage analytics or upsell notices from Maestro on CI.
+      MAESTRO_CLI_NO_ANALYTICS: '1'
+      MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The system image, the AVD, Gradle, the stack's images and Maestro together need more than the
+      # image leaves free; these toolchains aren't used here.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          df -h /
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # As in ci.yml's database job: the stack's and the mocks' ports sit inside Linux's ephemeral range.
+      - name: Reserve the stack and mock ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54420-54499
+      # ubuntu-latest defaults to Java 25, which the Gradle build rejects (CONTRIBUTING.md#android-toolchain).
+      - name: Use Java 17
+        run: |
+          : "${JAVA_HOME_17_X64:?the runner image has no Java 17}"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:start:ci
+      - run: pnpm env:local
+      # A pinned release checked against its sha256; bumped by hand (CONTRIBUTING.md#bumping-pinned-ci-tools-and-zizmor-by-hand).
+      - name: Install Maestro
+        env:
+          MAESTRO_VERSION: 2.12.1
+          MAESTRO_SHA256: 54dbb0716425626604973cbb374c585ca30272375d9ce15177a1152765ddd9d7
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
+          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      - name: Restore the Gradle cache
+        id: gradle-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'app.json') }}
+          restore-keys: gradle-${{ runner.os }}-
+      # React Native's build pins these; the image ships other versions.
+      - name: Install the NDK and CMake the build needs
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.1.12297006" "cmake;3.22.1"
+      # android/ is generated here only; it stays gitignored.
+      - name: Generate the native project
+        run: pnpm exec expo prebuild --platform android --no-install
+      - name: Build the debug app
+        working-directory: android
+        run: ./gradlew assembleDebug -PreactNativeArchitectures=x86_64 --no-daemon
+      # Only a manual run saves: a pull request's cache is readable by that pull request alone, yet
+      # counts against the repo's 10 GB (docs/testing.md#what-ci-runs). The owner seeds main by hand.
+      - name: Save the Gradle cache
+        if: github.event_name != 'pull_request' && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+      # Metro reads .env.local's EXPO_PUBLIC_* at start. The first bundle is built here, so the app's
+      # first launch doesn't wait on it inside a flow's timeout.
+      - name: Start Metro and build the bundle
+        run: |
+          mkdir -p "$E2E_LOGS"
+          nohup pnpm start > "$E2E_LOGS/metro.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -fs --max-time 2 http://127.0.0.1:8081/status | grep -q packager-status:running && break
+            sleep 2
+          done
+          curl -fsS --max-time 900 -o /dev/null 'http://127.0.0.1:8081/.expo/.virtual-metro-entry.bundle?platform=android&dev=true&lazy=true&minify=false&app=com.aabv21.dressingroom&modulesOnly=false&runModule=true&excludeSource=true&sourcePaths=url-server'
+      - name: Restore the emulator snapshot
+        id: avd-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-${{ env.AVD_API_LEVEL }}-${{ env.AVD_TARGET }}-${{ env.AVD_ARCH }}-${{ env.AVD_PROFILE }}-v1
+      - name: Create the emulator and its snapshot
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ env.AVD_API_LEVEL }}
+          target: ${{ env.AVD_TARGET }}
+          arch: ${{ env.AVD_ARCH }}
+          profile: ${{ env.AVD_PROFILE }}
+          cores: 3
+          ram-size: 4096M
+          disk-size: 6000M
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: echo "Created the emulator snapshot."
+      - name: Save the emulator snapshot
+        if: github.event_name != 'pull_request' && steps.avd-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: ${{ steps.avd-cache.outputs.cache-primary-key }}
+      # The action runs each script line in its own `sh -c`. A hang times out as a failure, so the
+      # artifact steps below still run (a cold run's flows took 13.5 minutes).
+      - name: Run the flows
+        timeout-minutes: 40
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ env.AVD_API_LEVEL }}
+          target: ${{ env.AVD_TARGET }}
+          arch: ${{ env.AVD_ARCH }}
+          profile: ${{ env.AVD_PROFILE }}
+          cores: 3
+          ram-size: 4096M
+          disk-size: 6000M
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb logcat -v time > "$E2E_LOGS/logcat.txt" 2>&1 &
+            E2E_PLATFORM=android pnpm e2e
+      # Maestro keeps each run's commands, screenshots, hierarchy and logs under ~/.maestro/tests.
+      - name: Collect the flows' screenshots and logs
+        if: failure() || cancelled()
+        run: |
+          mkdir -p "$E2E_LOGS"
+          if [ -d ~/.maestro/tests ]; then cp -R ~/.maestro/tests "$E2E_LOGS/maestro"; fi
+      - name: Upload the flows' screenshots and logs
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-android-attempt-${{ github.run_attempt }}
+          path: ${{ env.E2E_LOGS }}
+          if-no-files-found: ignore
+          retention-days: 14
+      - run: pnpm db:stop
+        if: always()

@@ -18,6 +18,8 @@ import {
   HOMEBREW_JAVA_HOME,
   javaEnvironment,
   maestroArgs,
+  metroPort,
+  metroStatusUrl,
   missingPhotos,
   pickSimulator,
   stackProblem,
@@ -277,5 +279,19 @@ describe('Android target', () => {
     expect(apiPort('http://127.0.0.1:54421')).toBe('54421');
     expect(apiPort('https://example.supabase.co')).toBe('443');
     expect(androidPhotoPath('jeans.jpg')).toBe('/sdcard/Pictures/jeans.jpg');
+  });
+});
+
+describe('Metro port', () => {
+  test('is RCT_METRO_PORT when it names a port, as for `expo start`, else 8081', () => {
+    expect(metroPort({})).toBe('8081');
+    expect(metroPort({ RCT_METRO_PORT: '8083' })).toBe('8083');
+    for (const junk of ['', 'abc', '0', '70000', '80 81', '8083x']) {
+      expect(metroPort({ RCT_METRO_PORT: junk })).toBe('8081');
+    }
+  });
+
+  test('is where the script asks whether Metro is up', () => {
+    expect(metroStatusUrl('8083')).toBe('http://127.0.0.1:8083/status');
   });
 });

@@ -14,7 +14,14 @@ import { fixtureSvg, type FixtureSpec } from './perf-fixtures.ts';
 export const APP_ID = 'com.aabv21.dressingroom';
 /** Where Homebrew's keg-only `openjdk@17` lives on Apple silicon; used when `JAVA_HOME` is unset. */
 export const HOMEBREW_JAVA_HOME = '/opt/homebrew/opt/openjdk@17';
-export const METRO_STATUS_URL = 'http://127.0.0.1:8081/status';
+/** Metro's port: `RCT_METRO_PORT` when it names one (as for `expo start` and `expo run:*`), else 8081. */
+export function metroPort(env: Env): string {
+  const port = env.RCT_METRO_PORT ?? '';
+  return /^\d{1,5}$/.test(port) && Number(port) >= 1 && Number(port) <= 65_535 ? port : '8081';
+}
+export function metroStatusUrl(port: string): string {
+  return `http://127.0.0.1:${port}/status`;
+}
 /** The mocked Jev scores this category low and names it weakest, so `build-rate-swap.yaml`'s outfit offers a swap. */
 export const WEAK_CATEGORY = 't_shirt';
 /** A fresh password per run (16 URL-safe characters; the local stack wants 8 or more), so none is committed. */
@@ -323,9 +330,9 @@ async function addFixtures(device: Device, env: Env): Promise<void> {
   }
 }
 
-async function metroRunning(): Promise<boolean> {
+async function metroRunning(port: string): Promise<boolean> {
   try {
-    const response = await fetch(METRO_STATUS_URL, { signal: AbortSignal.timeout(3000) });
+    const response = await fetch(metroStatusUrl(port), { signal: AbortSignal.timeout(3000) });
     return (await response.text()).includes('packager-status:running');
   } catch {
     return false;
@@ -358,7 +365,11 @@ async function checkPrerequisites(env: Env, platform: E2ePlatform): Promise<Devi
       throw new CheckFailed(`The dev build (${APP_ID}) isn't installed on ${device.name}: run \`pnpm ios\`.`);
     }
   }
-  if (!(await metroRunning())) throw new CheckFailed('Metro is not running on :8081: start it with `pnpm start`.');
+  const metro = metroPort(env);
+  if (!(await metroRunning(metro))) {
+    const start = metro === '8081' ? 'pnpm start' : `RCT_METRO_PORT=${metro} pnpm start`;
+    throw new CheckFailed(`Metro is not running on :${metro}: start it with \`${start}\`.`);
+  }
   const status = run('pnpm', ['exec', 'supabase', 'status', '-o', 'json'], env);
   const envFile = join(repoRoot(), '.env.local');
   const envText = existsSync(envFile) ? readFileSync(envFile, 'utf8') : undefined;
@@ -366,7 +377,7 @@ async function checkPrerequisites(env: Env, platform: E2ePlatform): Promise<Devi
   const problem = stackProblem(status.ok ? status.stdout : undefined, appUrl);
   if (problem !== null) throw new CheckFailed(problem);
   if (device.platform === 'android' && appUrl !== undefined) {
-    for (const port of ['8081', apiPort(appUrl)]) {
+    for (const port of [metro, apiPort(appUrl)]) {
       const mapped = run(device.adb, ['-s', device.udid, 'reverse', `tcp:${port}`, `tcp:${port}`], env);
       if (!mapped.ok) throw new CheckFailed(`adb couldn't map port ${port} into ${device.name}: ${mapped.stderr.trim()}`);
     }
