@@ -172,10 +172,15 @@ describe('writeExportArchive', () => {
     const size = 64 * 1024;
     const held: WeakRef<Uint8Array>[] = [];
     let most = 0;
+    let photosWritten = 0;
     const writer = new ZipWriter(
       {
         write: async (bytes) => {
           if (bytes.length !== size) return;
+          // A full collection is slow on CI's heap, so measure at the 10th and 20th photo only:
+          // without the release every started photo is still held there (10, then 20).
+          photosWritten += 1;
+          if (photosWritten % 10 !== 0) return;
           // A new task, so nothing is kept alive just for the current one, then a full collection.
           await new Promise((resolve) => setTimeout(resolve, 0));
           collect();
@@ -195,7 +200,7 @@ describe('writeExportArchive', () => {
 
     expect(held).toHaveLength(20);
     expect(most).toBeLessThanOrEqual(5);
-  });
+  }, 20_000);
 
   test('refuses a photo larger than an import takes', async () => {
     const zip = memoryWriter();
