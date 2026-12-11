@@ -4,8 +4,9 @@
 //
 //   jest.mock('../outfits/savedOutfits', () => require('../test/savedClientsMock'));
 //
-// The list read never settles, so Saved stays on its loading state; deletes and renames succeed.
+// The list read never settles, so Saved stays on its loading state; deletes and renames succeed, in `fakeBackend`.
+import { fakeBackend } from './fakeBackend';
 
 export const listSavedOutfits = jest.fn(() => new Promise<never>(() => undefined));
-export const deleteSavedOutfit = jest.fn(() => Promise.resolve({ ok: true as const }));
-export const renameSavedOutfit = jest.fn(() => Promise.resolve({ ok: true as const }));
+export const deleteSavedOutfit = jest.fn(fakeBackend.saved.deleteSavedOutfit);
+export const renameSavedOutfit = jest.fn(fakeBackend.saved.renameSavedOutfit);

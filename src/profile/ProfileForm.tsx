@@ -13,6 +13,7 @@ import { useLargeText } from '../ui/layout';
 import { Silhouette } from '../ui/Silhouette';
 import { TextField } from '../ui/TextField';
 import { colors, fontSizes, layout, selectionRing, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { silhouettesFor, suggestBodyType } from './bodyType';
 import type { BodyAnswers, ClothingType } from './bodyType';
 import { defaultHeightFor, withClothingType } from './profileDraft';
@@ -39,6 +40,7 @@ const CLOTHING_OPTIONS: readonly { value: ClothingType; emoji: string; title: Me
 ];
 
 export function ClothingSection({ value, onChange }: SectionProps): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   return (
     <View style={styles.options} accessibilityRole="radiogroup">
@@ -109,6 +111,7 @@ export function BodySection({
   /** An unsaved height reads as the default (onboarding: Next saves it) or "not set" (Profile: saves nothing). */
   unsetHeight?: 'default' | 'notSet';
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   // At the largest text sizes each body type takes a full row, so no label breaks mid-word.
   const largeText = useLargeText();
@@ -419,6 +422,7 @@ export function BodySection({
 // Style ---------------------------------------------------------------------------------------
 
 export function StyleSection({ value, onChange }: SectionProps): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const { request: requestCity } = useCurrentCity();
   const [locating, setLocating] = useState(false);
@@ -520,142 +524,144 @@ export function StyleSection({ value, onChange }: SectionProps): React.JSX.Eleme
   );
 }
 
-const styles = StyleSheet.create({
-  section: {
-    gap: spacing.sm,
-  },
-  options: {
-    gap: 10,
-    marginTop: spacing.xs,
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  cell: {
-    flexBasis: '30%',
-    flexGrow: 1,
-    minHeight: 96,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    paddingHorizontal: 4,
-    paddingTop: 8,
-    paddingBottom: 7,
-    backgroundColor: colors.surface,
-    borderWidth: 2,
-    borderColor: colors.hairline,
-    borderRadius: 14,
-  },
-  cellFullRow: {
-    flexBasis: '100%',
-  },
-  cellOn: {
-    borderColor: colors.accent,
-    boxShadow: selectionRing,
-  },
-  cellLabel: {
-    color: colors.ink,
-    fontSize: fontSizes.caption,
-    fontWeight: '600',
-    lineHeight: 14,
-    textAlign: 'center',
-  },
-  cellLabelOn: {
-    color: colors.accentText,
-  },
-  helperLabel: {
-    color: colors.accentText,
-    fontSize: fontSizes.caption,
-    fontWeight: '700',
-    lineHeight: 15,
-    textAlign: 'center',
-  },
-  card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: spacing.sm,
-  },
-  question: {
-    color: colors.ink,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '800',
-  },
-  spaced: {
-    marginTop: spacing.sm,
-  },
-  suggestion: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  // Wraps the value under the label when a large text size leaves no room for both.
-  heightRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    columnGap: spacing.sm,
-  },
-  muted: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  heightValue: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '800',
-  },
-  heightNotSet: {
-    color: colors.muted,
-  },
-  slider: {
-    height: layout.minHitTarget,
-  },
-  note: {
-    color: colors.muted,
-    fontSize: fontSizes.caption,
-  },
-  accordion: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: layout.minHitTarget,
-    paddingHorizontal: 14,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: colors.dashed,
-    borderRadius: 14,
-  },
-  accordionLabel: {
-    flex: 1,
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  fieldRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  field: {
-    flex: 1,
-  },
-  locationButton: {
-    minHeight: layout.minHitTarget,
-    justifyContent: 'center',
-  },
-  locationLabel: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  error: {
-    color: colors.error,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    section: {
+      gap: spacing.sm,
+    },
+    options: {
+      gap: 10,
+      marginTop: spacing.xs,
+    },
+    grid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+    cell: {
+      flexBasis: '30%',
+      flexGrow: 1,
+      minHeight: 96,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+      paddingHorizontal: 4,
+      paddingTop: 8,
+      paddingBottom: 7,
+      backgroundColor: c.surface,
+      borderWidth: 2,
+      borderColor: c.hairline,
+      borderRadius: 14,
+    },
+    cellFullRow: {
+      flexBasis: '100%',
+    },
+    cellOn: {
+      borderColor: c.accent,
+      boxShadow: selectionRing,
+    },
+    cellLabel: {
+      color: c.ink,
+      fontSize: fontSizes.caption,
+      fontWeight: '600',
+      lineHeight: 14,
+      textAlign: 'center',
+    },
+    cellLabelOn: {
+      color: c.accentText,
+    },
+    helperLabel: {
+      color: c.accentText,
+      fontSize: fontSizes.caption,
+      fontWeight: '700',
+      lineHeight: 15,
+      textAlign: 'center',
+    },
+    card: {
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      gap: spacing.sm,
+    },
+    question: {
+      color: c.ink,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '800',
+    },
+    spaced: {
+      marginTop: spacing.sm,
+    },
+    suggestion: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    // Wraps the value under the label when a large text size leaves no room for both.
+    heightRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      columnGap: spacing.sm,
+    },
+    muted: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    heightValue: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '800',
+    },
+    heightNotSet: {
+      color: c.muted,
+    },
+    slider: {
+      height: layout.minHitTarget,
+    },
+    note: {
+      color: c.muted,
+      fontSize: fontSizes.caption,
+    },
+    accordion: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      minHeight: layout.minHitTarget,
+      paddingHorizontal: 14,
+      borderWidth: 1,
+      borderStyle: 'dashed',
+      borderColor: c.dashed,
+      borderRadius: 14,
+    },
+    accordionLabel: {
+      flex: 1,
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    fieldRow: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+    },
+    field: {
+      flex: 1,
+    },
+    locationButton: {
+      minHeight: layout.minHitTarget,
+      justifyContent: 'center',
+    },
+    locationLabel: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    error: {
+      color: c.error,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+    },
+  }),
+);

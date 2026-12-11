@@ -5,12 +5,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { OpenSettingsLink } from '../ui/OpenSettingsLink';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { turnOnReminder } from './dailyReminder';
 import { markReminderPromptAsked, useReminderPromptDue } from './reminderPrompt';
 import { formatReminderTime, useReminderSettings } from './reminderStore';
 
 export function ReminderPromptCard({ userId }: { userId: string }): React.JSX.Element | null {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const due = useReminderPromptDue(userId);
   const [busy, setBusy] = useState(false);
@@ -87,64 +89,66 @@ export function ReminderPromptCard({ userId }: { userId: string }): React.JSX.El
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    gap: spacing.sm,
-    padding: spacing.sm + 4,
-    borderRadius: radii.cell,
-    borderWidth: 1,
-    borderColor: colors.tintBorder,
-    backgroundColor: colors.tint,
-  },
-  title: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '800',
-  },
-  body: {
-    color: colors.ink,
-    fontSize: fontSizes.bodySmall,
-    lineHeight: 18,
-  },
-  error: {
-    color: colors.error,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-  },
-  // Wraps the two buttons onto two lines at a large text size instead of squeezing them.
-  buttons: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'flex-end',
-    gap: spacing.sm,
-  },
-  button: {
-    minHeight: layout.minHitTarget,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.pill,
-  },
-  primary: {
-    backgroundColor: colors.commit,
-  },
-  primaryLabel: {
-    color: colors.onFill,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  secondary: {
-    alignSelf: 'flex-end',
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.surface,
-  },
-  secondaryLabel: {
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  dimmed: {
-    opacity: 0.5,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    card: {
+      gap: spacing.sm,
+      padding: spacing.sm + 4,
+      borderRadius: radii.cell,
+      borderWidth: 1,
+      borderColor: c.tintBorder,
+      backgroundColor: c.tint,
+    },
+    title: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '800',
+    },
+    body: {
+      color: c.ink,
+      fontSize: fontSizes.bodySmall,
+      lineHeight: 18,
+    },
+    error: {
+      color: c.error,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+    },
+    // Wraps the two buttons onto two lines at a large text size instead of squeezing them.
+    buttons: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'flex-end',
+      gap: spacing.sm,
+    },
+    button: {
+      minHeight: layout.minHitTarget,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.pill,
+    },
+    primary: {
+      backgroundColor: c.commit,
+    },
+    primaryLabel: {
+      color: c.onFill,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    secondary: {
+      alignSelf: 'flex-end',
+      borderWidth: 1,
+      borderColor: c.accentBorder,
+      backgroundColor: c.surface,
+    },
+    secondaryLabel: {
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    dimmed: {
+      opacity: 0.5,
+    },
+  }),
+);

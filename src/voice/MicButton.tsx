@@ -4,6 +4,7 @@ import { Pressable, StyleSheet } from 'react-native';
 
 import { useI18n } from '../i18n';
 import { colors, layout, radii } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import type { useDictation } from './dictation';
 
 export function MicButton({
@@ -15,6 +16,7 @@ export function MicButton({
   label: string;
   size?: number;
 }): React.JSX.Element | null {
+  const styles = useStyles();
   const { t } = useI18n();
   if (!dictation.available) return null;
   const slop = Math.max(0, (layout.minHitTarget - size) / 2);
@@ -33,17 +35,19 @@ export function MicButton({
   );
 }
 
-const styles = StyleSheet.create({
-  button: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    borderRadius: radii.pill,
-  },
-  listening: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accent,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    button: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.accentBorder,
+      borderRadius: radii.pill,
+    },
+    listening: {
+      backgroundColor: c.accent,
+      borderColor: c.accent,
+    },
+  }),
+);

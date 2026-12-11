@@ -3,7 +3,8 @@ import { router, useIsFocused } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n } from '../i18n';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { loggedDays, RECAP_MIN_DAYS, recapPeriod } from './recap';
 import { markRecapSeen, useRecapSeen } from './recapCardFlag';
 import { monthName } from './recapText';
@@ -14,6 +15,7 @@ const LAST_DAY = 7;
 
 /** `day`: Today's local day. Last month's outfits are read only while the card could show. */
 export function RecapReadyCard({ userId, day }: { userId: string; day: string }): React.JSX.Element | null {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const focused = useIsFocused();
   const { from, to } = recapPeriod('lastMonth', day);
@@ -52,50 +54,52 @@ export function RecapReadyCard({ userId, day }: { userId: string; day: string })
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    gap: spacing.sm,
-    padding: spacing.sm + 4,
-    borderRadius: radii.cell,
-    borderWidth: 1,
-    borderColor: colors.tintBorder,
-    backgroundColor: colors.tint,
-  },
-  title: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '800',
-  },
-  // Wraps the two buttons onto two lines at a large text size instead of squeezing them.
-  buttons: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'flex-end',
-    gap: spacing.sm,
-  },
-  button: {
-    minHeight: layout.minHitTarget,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.pill,
-  },
-  primary: {
-    backgroundColor: colors.commit,
-  },
-  primaryLabel: {
-    color: colors.onFill,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  secondary: {
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.surface,
-  },
-  secondaryLabel: {
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    card: {
+      gap: spacing.sm,
+      padding: spacing.sm + 4,
+      borderRadius: radii.cell,
+      borderWidth: 1,
+      borderColor: c.tintBorder,
+      backgroundColor: c.tint,
+    },
+    title: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '800',
+    },
+    // Wraps the two buttons onto two lines at a large text size instead of squeezing them.
+    buttons: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'flex-end',
+      gap: spacing.sm,
+    },
+    button: {
+      minHeight: layout.minHitTarget,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.pill,
+    },
+    primary: {
+      backgroundColor: c.commit,
+    },
+    primaryLabel: {
+      color: c.onFill,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    secondary: {
+      borderWidth: 1,
+      borderColor: c.accentBorder,
+      backgroundColor: c.surface,
+    },
+    secondaryLabel: {
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+  }),
+);

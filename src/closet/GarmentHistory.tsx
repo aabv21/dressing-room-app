@@ -12,6 +12,7 @@ import { capitalize } from '../outfits/outfitDisplay';
 import { useSavedOutfits } from '../outfits/useSavedOutfits';
 import { formatPlanDay, usePlans } from '../planner/planCache';
 import { colors, fontSizes, layout, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { formatDiaryDay, formatMonthDay, formatSavedDate } from './dayLabels';
 import { garmentWearSummary, type GarmentWearSummary } from './garmentWears';
 import { garmentOutfits, lastWornParts } from './garmentOutfits';
@@ -26,6 +27,7 @@ function relativeDay(days: number, t: Translate): string {
 }
 
 function Row({ label, hint, onPress }: { label: string; hint?: string; onPress: () => void }): React.JSX.Element {
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -64,6 +66,7 @@ function useWearSummary(garmentId: string, wearCount: number, monthStart: string
 }
 
 export function GarmentHistory({ garment }: { garment: Garment }): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const { userId } = useAuth();
   const focused = useIsFocused();
@@ -136,40 +139,42 @@ export function GarmentHistory({ garment }: { garment: Garment }): React.JSX.Ele
   );
 }
 
-const styles = StyleSheet.create({
-  section: {
-    gap: spacing.xs,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth * 2,
-    borderBottomColor: colors.divider,
-  },
-  label: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-  },
-  value: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '600',
-  },
-  muted: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  loading: {
-    alignSelf: 'flex-start',
-  },
-  row: {
-    minHeight: layout.minHitTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  rowText: {
-    flexShrink: 1,
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '600',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    section: {
+      gap: spacing.xs,
+      paddingVertical: spacing.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth * 2,
+      borderBottomColor: c.divider,
+    },
+    label: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+    },
+    value: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '600',
+    },
+    muted: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    loading: {
+      alignSelf: 'flex-start',
+    },
+    row: {
+      minHeight: layout.minHitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+    },
+    rowText: {
+      flexShrink: 1,
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '600',
+    },
+  }),
+);

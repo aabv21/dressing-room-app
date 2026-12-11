@@ -9,7 +9,8 @@ import { BottomSheet } from '../ui/BottomSheet';
 import { ChipGroup } from '../ui/ChipGroup';
 import { SheetChoice } from '../ui/SheetChoice';
 import { TextField } from '../ui/TextField';
-import { colors, fontSizes, spacing } from '../ui/theme';
+import { fontSizes, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { NOTE_MAX, type SaveError, type WishlistExtras } from './wishlistRepository';
 
 const textOrNull = (text: string): string | null => (text.trim() === '' ? null : text.trim());
@@ -25,6 +26,7 @@ export function SaveWishlistSheet({
   onSave: (extras: WishlistExtras) => void;
   onClose: () => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const device = useMemo(() => deviceCurrency(), []);
   const [price, setPrice] = useState('');
@@ -84,12 +86,14 @@ export function SaveWishlistSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  fields: {
-    gap: spacing.sm,
-  },
-  error: {
-    color: colors.error,
-    fontSize: fontSizes.bodySmall,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    fields: {
+      gap: spacing.sm,
+    },
+    error: {
+      color: c.error,
+      fontSize: fontSizes.bodySmall,
+    },
+  }),
+);

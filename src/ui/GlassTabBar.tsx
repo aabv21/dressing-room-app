@@ -8,12 +8,14 @@ import { useI18n } from '../i18n';
 import { tapHaptic } from './feedback';
 import { TABS, useBottomChrome } from './layout';
 import { colors, fontSizes, shadows, textScale } from './theme';
+import { makeStyles } from './useTheme';
 
 // NOTE: expo-blur blurs only on iOS, so Android gets a near-opaque frosted fill; upgrade path: wrap the
 // tab navigator's scenes in a BlurTargetView and pass it as `blurTarget`.
 const blurAvailable = Platform.OS === 'ios';
 
 function Material(): React.JSX.Element {
+  const styles = useStyles();
   if (isLiquidGlassAvailable()) {
     return <GlassView glassEffectStyle="regular" style={StyleSheet.absoluteFill} />;
   }
@@ -31,6 +33,7 @@ function Material(): React.JSX.Element {
 }
 
 export function GlassTabBar(props: BottomTabBarProps): React.JSX.Element {
+  const styles = useStyles();
   const { state, emitter, navigateToTab } = props;
   const { t } = useI18n();
   const { tabBarBottom } = useBottomChrome();
@@ -111,62 +114,64 @@ export function GlassTabBar(props: BottomTabBarProps): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  shadowFrame: {
-    position: 'absolute',
-    left: 10,
-    right: 10,
-    height: 56,
-    borderRadius: 30,
-    boxShadow: shadows.tabBar,
-  },
-  capsule: {
-    flex: 1,
-    borderRadius: 30,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: colors.glass[80],
-  },
-  blurOverlay: {
-    backgroundColor: colors.glass[42],
-  },
-  opaqueFallback: {
-    backgroundColor: colors.glass[85],
-  },
-  row: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 5,
-  },
-  // Android's 48 dp minimum touch target.
-  tab: {
-    flex: 1,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  tabContent: {
-    width: '100%',
-    height: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  // The lens doesn't clip, so its outset shadow can sit on the view itself without an opaque fill.
-  lens: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    borderRadius: 24,
-    backgroundColor: colors.glass[90],
-    boxShadow: shadows.tabLens,
-  },
-  label: {
-    fontSize: fontSizes.micro,
-    fontWeight: '600',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    shadowFrame: {
+      position: 'absolute',
+      left: 10,
+      right: 10,
+      height: 56,
+      borderRadius: 30,
+      boxShadow: shadows.tabBar,
+    },
+    capsule: {
+      flex: 1,
+      borderRadius: 30,
+      overflow: 'hidden',
+      borderWidth: 1,
+      borderColor: c.glass[80],
+    },
+    blurOverlay: {
+      backgroundColor: c.glass[42],
+    },
+    opaqueFallback: {
+      backgroundColor: c.glass[85],
+    },
+    row: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: 5,
+    },
+    // Android's 48 dp minimum touch target.
+    tab: {
+      flex: 1,
+      height: 48,
+      alignItems: 'center',
+      justifyContent: 'center',
+      position: 'relative',
+    },
+    tabContent: {
+      width: '100%',
+      height: '100%',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 2,
+    },
+    // The lens doesn't clip, so its outset shadow can sit on the view itself without an opaque fill.
+    lens: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      borderRadius: 24,
+      backgroundColor: c.glass[90],
+      boxShadow: shadows.tabLens,
+    },
+    label: {
+      fontSize: fontSizes.micro,
+      fontWeight: '600',
+    },
+  }),
+);

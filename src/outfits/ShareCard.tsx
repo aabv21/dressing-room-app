@@ -6,7 +6,8 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import type { Garment } from '../closet/garmentRepository';
 import { useI18n } from '../i18n';
-import { colors, fontSizes, radii, spacing } from '../ui/theme';
+import { fontSizes, radii, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { orderPieces } from './outfitDisplay';
 
 const CARD_WIDTH = 300;
@@ -24,6 +25,7 @@ type ShareCardProps = {
 };
 
 export function ShareCard({ garments, thumbUrls, score, onImageSettled }: ShareCardProps): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const ordered = useMemo(() => orderPieces(garments), [garments]);
   const size = ordered.length <= LARGE_UP_TO ? LARGE_PIECE : SMALL_PIECE;
@@ -65,45 +67,47 @@ export function ShareCard({ garments, thumbUrls, score, onImageSettled }: ShareC
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    width: CARD_WIDTH,
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.card,
-    backgroundColor: colors.thumbFill,
-  },
-  score: {
-    alignSelf: 'flex-end',
-    alignItems: 'center',
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.cell,
-    backgroundColor: colors.surface,
-  },
-  scoreValue: {
-    color: colors.accentText,
-    fontSize: fontSizes.headline,
-    fontWeight: '800',
-  },
-  scoreLabel: {
-    color: colors.muted,
-    fontSize: fontSizes.micro,
-    fontWeight: '600',
-  },
-  look: {
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  image: {
-    flex: 1,
-  },
-  footer: {
-    color: colors.muted,
-    fontSize: fontSizes.caption,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    card: {
+      width: CARD_WIDTH,
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingVertical: spacing.md,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.card,
+      backgroundColor: c.thumbFill,
+    },
+    score: {
+      alignSelf: 'flex-end',
+      alignItems: 'center',
+      paddingHorizontal: spacing.sm + 2,
+      paddingVertical: spacing.xs,
+      borderRadius: radii.cell,
+      backgroundColor: c.surface,
+    },
+    scoreValue: {
+      color: c.accentText,
+      fontSize: fontSizes.headline,
+      fontWeight: '800',
+    },
+    scoreLabel: {
+      color: c.muted,
+      fontSize: fontSizes.micro,
+      fontWeight: '600',
+    },
+    look: {
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
+    image: {
+      flex: 1,
+    },
+    footer: {
+      color: c.muted,
+      fontSize: fontSizes.caption,
+      fontWeight: '700',
+      letterSpacing: 0.5,
+    },
+  }),
+);

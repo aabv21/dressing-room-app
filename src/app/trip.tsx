@@ -31,6 +31,7 @@ import { QuotaLine } from '../quota/QuotaLine';
 import { Screen } from '../ui/Screen';
 import { TextField } from '../ui/TextField';
 import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { useDictation } from '../voice/dictation';
 import { MicButton } from '../voice/MicButton';
 
@@ -44,6 +45,7 @@ type Ok = Extract<TripResponse, { kind: 'ok' }>;
 type Shown = { trip: Trip; result: TripResponse; savedId: string | null };
 
 function PackingList({ trip, result, byId }: { trip: Trip; result: Ok; byId: ReadonlyMap<string, Garment> }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const { userId } = useAuth();
   const key = tripKey(trip);
@@ -87,6 +89,7 @@ function PackingList({ trip, result, byId }: { trip: Trip; result: Ok; byId: Rea
 }
 
 export default function TripScreen(): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const { garments, thumbUrls } = useCloset();
   const byId = useMemo(() => new Map(garments.map((garment) => [garment.id, garment])), [garments]);
@@ -346,95 +349,97 @@ export default function TripScreen(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  label: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-    marginTop: spacing.xs,
-  },
-  muted: {
-    flexShrink: 1,
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  error: {
-    color: colors.error,
-    fontSize: fontSizes.body,
-  },
-  loading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  card: {
-    backgroundColor: colors.glass[75],
-    borderWidth: 1,
-    borderColor: colors.glass[95],
-    borderRadius: radii.card,
-    padding: 10,
-    gap: spacing.sm - 2,
-  },
-  sectionTitle: {
-    color: colors.ink,
-    fontSize: fontSizes.title,
-    fontWeight: '800',
-  },
-  group: {
-    gap: 2,
-  },
-  groupTitle: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  item: {
-    minHeight: layout.minHitTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  itemText: {
-    flexShrink: 1,
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  itemDone: {
-    color: colors.muted,
-    textDecorationLine: 'line-through',
-  },
-  saved: {
-    gap: spacing.xs,
-    marginTop: spacing.md,
-  },
-  savedRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  savedOpen: {
-    flex: 1,
-    minHeight: layout.minHitTarget,
-    justifyContent: 'center',
-  },
-  savedText: {
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  savedDelete: {
-    minHeight: layout.minHitTarget,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.sm,
-  },
-  deleteText: {
-    color: colors.error,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    label: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+      marginTop: spacing.xs,
+    },
+    muted: {
+      flexShrink: 1,
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    error: {
+      color: c.error,
+      fontSize: fontSizes.body,
+    },
+    loading: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    card: {
+      backgroundColor: c.glass[75],
+      borderWidth: 1,
+      borderColor: c.glass[95],
+      borderRadius: radii.card,
+      padding: 10,
+      gap: spacing.sm - 2,
+    },
+    sectionTitle: {
+      color: c.ink,
+      fontSize: fontSizes.title,
+      fontWeight: '800',
+    },
+    group: {
+      gap: 2,
+    },
+    groupTitle: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    item: {
+      minHeight: layout.minHitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    itemText: {
+      flexShrink: 1,
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    itemDone: {
+      color: c.muted,
+      textDecorationLine: 'line-through',
+    },
+    saved: {
+      gap: spacing.xs,
+      marginTop: spacing.md,
+    },
+    savedRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    savedOpen: {
+      flex: 1,
+      minHeight: layout.minHitTarget,
+      justifyContent: 'center',
+    },
+    savedText: {
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    savedDelete: {
+      minHeight: layout.minHitTarget,
+      justifyContent: 'center',
+      paddingHorizontal: spacing.sm,
+    },
+    deleteText: {
+      color: c.error,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+  }),
+);

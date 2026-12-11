@@ -9,8 +9,9 @@ import {
   type GarmentColor,
   type Season,
 } from '../_shared/catalog.ts';
+import { loadGarments, loadProfile, profileIdentity, type ProfileRow } from '../_shared/closetData.ts';
 import type { ClaudeEnv, GeocodingEnv, JevEnv, SupabaseEnv } from '../_shared/env.ts';
-import { isRecord } from '../_shared/guards.ts';
+import { isIsoDate, isRecord } from '../_shared/guards.ts';
 import {
   buildFitRequest,
   buildLinesRequest,
@@ -26,30 +27,14 @@ import {
   templateLine,
   wardrobeOf,
 } from '../_shared/forYou.ts';
-import { callerOf, readJson, reply as replyWith } from '../_shared/http.ts';
+import { callerOf, mapLimit, readJson, reply as replyWith } from '../_shared/http.ts';
 import { garmentFingerprint, type RuleGarment, seasonOf } from '../_shared/outfitRules.ts';
+import { CLAUDE_TIMEOUT_MS, MAX_CONCURRENT_JEV, runClaude, runJev } from '../_shared/providers.ts';
+import { consumeQuota } from '../_shared/quota.ts';
+import { ratingState } from '../_shared/rating.ts';
+import { cacheFresh, cachePrune, cachePut, cacheRead, cacheReadNewest, sha256Hex } from '../_shared/resultCache.ts';
 import type { Language } from '../_shared/searchTerms.ts';
-import {
-  cacheFresh,
-  cachePrune,
-  cachePut,
-  cacheRead,
-  cacheReadNewest,
-  CLAUDE_TIMEOUT_MS,
-  consumeQuota,
-  geocodedLatitude,
-  isIsoDate,
-  loadGarments,
-  loadProfile,
-  mapLimit,
-  MAX_CONCURRENT_JEV,
-  type ProfileRow,
-  ratingState,
-  runClaude,
-  runJev,
-  sha256Hex,
-  profileIdentity,
-} from '../_shared/userContext.ts';
+import { geocodedLatitude } from '../_shared/weather.ts';
 
 type Outcome = 'cached' | 'stale' | 'too_small' | 'ranked' | 'degraded' | 'empty' | 'over_quota' | 'invalid' | 'error';
 

@@ -31,6 +31,7 @@ import { ScreenTitle, useScreenContentInsets } from '../../ui/Screen';
 import { SheetChoice } from '../../ui/SheetChoice';
 import { TextField } from '../../ui/TextField';
 import { colors, fontSizes, gradients, layout, radii, spacing } from '../../ui/theme';
+import { makeStyles } from '../../ui/useTheme';
 
 type GarmentStatus = Garment['status'];
 
@@ -58,6 +59,7 @@ function changedText(draft: string | null, stored: string | null | undefined): s
 }
 
 function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: () => void }): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const insets = useScreenContentInsets('none');
   const clothingType = useClothingType();
@@ -497,6 +499,7 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
 }
 
 function NotFound(): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const insets = useScreenContentInsets('none');
   return (
@@ -513,6 +516,7 @@ function NotFound(): React.JSX.Element {
 }
 
 export default function GarmentDetailScreen(): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { garments, status, removeLocal } = useCloset();
@@ -542,127 +546,129 @@ export default function GarmentDetailScreen(): React.JSX.Element {
   return <GarmentDetail key={garment.id} garment={garment} onDeleted={onDeleted} />;
 }
 
-const styles = StyleSheet.create({
-  fill: {
-    flex: 1,
-  },
-  loading: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  content: {
-    paddingHorizontal: spacing.md,
-    gap: spacing.sm + 2,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  headerTitle: {
-    flex: 1,
-  },
-  iconButton: {
-    minWidth: layout.minHitTarget,
-    minHeight: layout.minHitTarget,
-    justifyContent: 'center',
-  },
-  deleteButton: {
-    alignItems: 'flex-end',
-  },
-  dimmed: {
-    opacity: 0.4,
-  },
-  wears: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-    fontWeight: '600',
-  },
-  costPerWear: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '600',
-  },
-  section: {
-    gap: spacing.sm,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth * 2,
-    borderBottomColor: colors.divider,
-  },
-  label: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-  },
-  // The switch sits beside its label and hint; the text wraps at a large text size instead of pushing it off.
-  suggestRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth * 2,
-    borderBottomColor: colors.divider,
-  },
-  suggestText: {
-    flex: 1,
-    gap: 2,
-  },
-  suggestHint: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  donated: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  notice: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: radii.cell,
-    borderWidth: 1,
-    borderColor: colors.tintBorder,
-    backgroundColor: colors.tint,
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '600',
-  },
-  hint: {
-    alignSelf: 'center',
-    overflow: 'hidden',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: radii.cell,
-    backgroundColor: colors.tint,
-    textAlign: 'center',
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-  },
-  error: {
-    alignSelf: 'center',
-    overflow: 'hidden',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: radii.cell,
-    backgroundColor: colors.errorTint,
-    textAlign: 'center',
-    color: colors.error,
-    fontSize: fontSizes.body,
-  },
-  notFound: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  notFoundTitle: {
-    color: colors.ink,
-    fontSize: fontSizes.headline,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  notFoundBody: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-    textAlign: 'center',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    fill: {
+      flex: 1,
+    },
+    loading: {
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    content: {
+      paddingHorizontal: spacing.md,
+      gap: spacing.sm + 2,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
+    headerTitle: {
+      flex: 1,
+    },
+    iconButton: {
+      minWidth: layout.minHitTarget,
+      minHeight: layout.minHitTarget,
+      justifyContent: 'center',
+    },
+    deleteButton: {
+      alignItems: 'flex-end',
+    },
+    dimmed: {
+      opacity: 0.4,
+    },
+    wears: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+      fontWeight: '600',
+    },
+    costPerWear: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '600',
+    },
+    section: {
+      gap: spacing.sm,
+      paddingVertical: spacing.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth * 2,
+      borderBottomColor: c.divider,
+    },
+    label: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+    },
+    // The switch sits beside its label and hint; the text wraps at a large text size instead of pushing it off.
+    suggestRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingVertical: spacing.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth * 2,
+      borderBottomColor: c.divider,
+    },
+    suggestText: {
+      flex: 1,
+      gap: 2,
+    },
+    suggestHint: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    donated: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    notice: {
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderRadius: radii.cell,
+      borderWidth: 1,
+      borderColor: c.tintBorder,
+      backgroundColor: c.tint,
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '600',
+    },
+    hint: {
+      alignSelf: 'center',
+      overflow: 'hidden',
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: radii.cell,
+      backgroundColor: c.tint,
+      textAlign: 'center',
+      color: c.accentText,
+      fontSize: fontSizes.body,
+    },
+    error: {
+      alignSelf: 'center',
+      overflow: 'hidden',
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: radii.cell,
+      backgroundColor: c.errorTint,
+      textAlign: 'center',
+      color: c.error,
+      fontSize: fontSizes.body,
+    },
+    notFound: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    notFoundTitle: {
+      color: c.ink,
+      fontSize: fontSizes.headline,
+      fontWeight: '800',
+      textAlign: 'center',
+    },
+    notFoundBody: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+      textAlign: 'center',
+    },
+  }),
+);

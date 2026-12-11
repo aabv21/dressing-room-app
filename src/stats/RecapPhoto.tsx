@@ -6,6 +6,7 @@ import { StyleSheet, View } from 'react-native';
 
 import type { Garment } from '../closet/garmentRepository';
 import { colors, radii } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 
 export function RecapPhoto({
   garment,
@@ -19,6 +20,7 @@ export function RecapPhoto({
   /** Called when the thumbnail loads or fails, for the image's capture. */
   onSettled?: (garmentId: string) => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const [failedUri, setFailedUri] = useState<string | null>(null);
   return (
     <View style={[styles.frame, { width: size, height: size }]} testID={`recap-photo-${garment.id}`}>
@@ -45,16 +47,18 @@ export function RecapPhoto({
   );
 }
 
-const styles = StyleSheet.create({
-  frame: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-    borderRadius: radii.cell,
-    backgroundColor: colors.thumbFill,
-  },
-  image: {
-    width: '100%',
-    height: '100%',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    frame: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      overflow: 'hidden',
+      borderRadius: radii.cell,
+      backgroundColor: c.thumbFill,
+    },
+    image: {
+      width: '100%',
+      height: '100%',
+    },
+  }),
+);

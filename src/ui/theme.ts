@@ -63,6 +63,9 @@ export const colors = {
   hud: 'rgba(20,19,23,0.85)',
 } as const;
 
+/** The swatch for garment colors grouped as "other": a data color like the garment palette, the same in every scheme. */
+export const OTHER_SWATCH = '#d4d0dc';
+
 /** Font sizes: `micro` is the floor for any text, `body` the reading size. */
 export const fontSizes = {
   micro: 11,

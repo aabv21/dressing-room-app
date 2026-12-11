@@ -28,11 +28,13 @@ import { ChipGroup } from '../ui/ChipGroup';
 import { LinkText } from '../ui/LinkText';
 import { Screen } from '../ui/Screen';
 import { colors, fontSizes, radii, shadows, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 
 const KINDS: readonly RecapKind[] = ['lastMonth', 'thisMonth', 'year'];
 const PHOTO_SIZE = 64;
 
 function TopPieces({ top, thumbUrls }: { top: Recap['top']; thumbUrls: Map<string, string> }): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   return (
     <View style={styles.card}>
@@ -64,6 +66,7 @@ function RecapBody({
   period: RecapPeriod;
   thumbUrls: Map<string, string>;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const sentences = recapSentences(data, period, t, locale);
   return (
@@ -107,6 +110,7 @@ function RecapBody({
 }
 
 export default function RecapScreen(): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const { userId } = useAuth();
   const { garments, thumbUrls, status, refresh } = useCloset();
@@ -250,67 +254,69 @@ export default function RecapScreen(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  period: {
-    marginTop: spacing.xs,
-    color: colors.ink,
-    fontSize: fontSizes.headline,
-    fontWeight: '900',
-  },
-  figures: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm - 2,
-  },
-  card: {
-    gap: spacing.sm,
-    padding: spacing.sm + 4,
-    borderRadius: radii.cell + 4,
-    borderWidth: 1,
-    borderColor: colors.surface,
-    backgroundColor: colors.glass[85],
-    boxShadow: shadows.card,
-  },
-  cardTitle: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '800',
-  },
-  piece: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm + 4,
-  },
-  pieceTexts: {
-    flex: 1,
-    gap: 2,
-  },
-  pieceLabel: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  sentence: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  muted: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  failed: {
-    alignItems: 'flex-start',
-  },
-  error: {
-    color: colors.error,
-    fontSize: fontSizes.body,
-  },
-  retry: {
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  loading: {
-    paddingVertical: spacing.lg,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    period: {
+      marginTop: spacing.xs,
+      color: c.ink,
+      fontSize: fontSizes.headline,
+      fontWeight: '900',
+    },
+    figures: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.sm - 2,
+    },
+    card: {
+      gap: spacing.sm,
+      padding: spacing.sm + 4,
+      borderRadius: radii.cell + 4,
+      borderWidth: 1,
+      borderColor: c.surface,
+      backgroundColor: c.glass[85],
+      boxShadow: shadows.card,
+    },
+    cardTitle: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '800',
+    },
+    piece: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm + 4,
+    },
+    pieceTexts: {
+      flex: 1,
+      gap: 2,
+    },
+    pieceLabel: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    sentence: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    muted: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    failed: {
+      alignItems: 'flex-start',
+    },
+    error: {
+      color: c.error,
+      fontSize: fontSizes.body,
+    },
+    retry: {
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    loading: {
+      paddingVertical: spacing.lg,
+    },
+  }),
+);

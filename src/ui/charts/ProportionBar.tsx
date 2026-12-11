@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { colors, fontSizes, layout, radii, spacing } from '../theme';
+import { fontSizes, layout, radii, spacing } from '../theme';
+import { makeStyles } from '../useTheme';
 
 const BAR_HEIGHT = 16;
 // A light fill (white, cream, ...) needs a hairline border to stay visible on the near-white card.
@@ -37,6 +38,7 @@ export function ProportionBar(props: {
   segments: readonly ProportionSegment[];
   onSelect: (id: string) => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { segments, onSelect } = props;
 
   return (
@@ -97,39 +99,41 @@ export function ProportionBar(props: {
   );
 }
 
-const styles = StyleSheet.create({
-  bar: {
-    flexDirection: 'row',
-    height: BAR_HEIGHT,
-    gap: 2,
-  },
-  segment: {
-    borderRadius: radii.cell / 3,
-  },
-  hairline: {
-    borderWidth: 1,
-    borderColor: colors.swatchEdgeSoft,
-  },
-  legend: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginTop: spacing.sm,
-    columnGap: spacing.md - 6,
-    rowGap: 0,
-  },
-  legendEntry: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: LEGEND_ROW_HEIGHT,
-    gap: spacing.xs,
-  },
-  swatch: {
-    width: LEGEND_SWATCH_SIZE,
-    height: LEGEND_SWATCH_SIZE,
-    borderRadius: 3,
-  },
-  legendLabel: {
-    fontSize: fontSizes.caption,
-    color: colors.ink,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    bar: {
+      flexDirection: 'row',
+      height: BAR_HEIGHT,
+      gap: 2,
+    },
+    segment: {
+      borderRadius: radii.cell / 3,
+    },
+    hairline: {
+      borderWidth: 1,
+      borderColor: c.swatchEdgeSoft,
+    },
+    legend: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      marginTop: spacing.sm,
+      columnGap: spacing.md - 6,
+      rowGap: 0,
+    },
+    legendEntry: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: LEGEND_ROW_HEIGHT,
+      gap: spacing.xs,
+    },
+    swatch: {
+      width: LEGEND_SWATCH_SIZE,
+      height: LEGEND_SWATCH_SIZE,
+      borderRadius: 3,
+    },
+    legendLabel: {
+      fontSize: fontSizes.caption,
+      color: c.ink,
+    },
+  }),
+);

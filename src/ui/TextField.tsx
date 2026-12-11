@@ -5,6 +5,7 @@ import { Eye, EyeOff } from 'lucide-react-native';
 
 import { useI18n } from '../i18n';
 import { colors, fontSizes, layout, radii, spacing } from './theme';
+import { makeStyles } from './useTheme';
 
 const MIN_HIT_TARGET = layout.minHitTarget;
 
@@ -41,6 +42,7 @@ type TextFieldProps = {
 
 /** `ref` forwards to the `TextInput` so a screen can chain focus between fields. */
 export const TextField = forwardRef<TextInputInstance, TextFieldProps>(function TextField(props, ref) {
+  const styles = useStyles();
   const {
     label,
     value,
@@ -138,72 +140,74 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(function 
   );
 });
 
-const styles = StyleSheet.create({
-  // About three lines before it scrolls, starting at the top like a note.
-  inputMultiline: {
-    minHeight: 88,
-    paddingTop: spacing.sm + 2,
-    textAlignVertical: 'top',
-  },
-  container: {
-    gap: spacing.xs,
-  },
-  label: {
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-    color: colors.ink,
-  },
-  fieldRow: {
-    position: 'relative',
-    justifyContent: 'center',
-  },
-  input: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: radii.cell,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 12,
-    fontSize: fontSizes.body,
-    color: colors.ink,
-    minHeight: MIN_HIT_TARGET,
-  },
-  frame: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: radii.cell,
-    paddingHorizontal: spacing.md,
-    minHeight: MIN_HIT_TARGET,
-  },
-  inputInFrame: {
-    flex: 1,
-    borderWidth: 0,
-    paddingHorizontal: 0,
-    backgroundColor: 'transparent',
-  },
-  inputWithToggle: {
-    paddingRight: spacing.xl,
-  },
-  toggle: {
-    position: 'absolute',
-    right: 0,
-    top: 0,
-    bottom: 0,
-    minWidth: MIN_HIT_TARGET,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  error: {
-    color: colors.error,
-    fontSize: fontSizes.caption,
-    fontWeight: '600',
-  },
-  hint: {
-    color: colors.muted,
-    fontSize: fontSizes.caption,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    // About three lines before it scrolls, starting at the top like a note.
+    inputMultiline: {
+      minHeight: 88,
+      paddingTop: spacing.sm + 2,
+      textAlignVertical: 'top',
+    },
+    container: {
+      gap: spacing.xs,
+    },
+    label: {
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+      color: c.ink,
+    },
+    fieldRow: {
+      position: 'relative',
+      justifyContent: 'center',
+    },
+    input: {
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      borderRadius: radii.cell,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 12,
+      fontSize: fontSizes.body,
+      color: c.ink,
+      minHeight: MIN_HIT_TARGET,
+    },
+    frame: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      borderRadius: radii.cell,
+      paddingHorizontal: spacing.md,
+      minHeight: MIN_HIT_TARGET,
+    },
+    inputInFrame: {
+      flex: 1,
+      borderWidth: 0,
+      paddingHorizontal: 0,
+      backgroundColor: 'transparent',
+    },
+    inputWithToggle: {
+      paddingRight: spacing.xl,
+    },
+    toggle: {
+      position: 'absolute',
+      right: 0,
+      top: 0,
+      bottom: 0,
+      minWidth: MIN_HIT_TARGET,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    error: {
+      color: c.error,
+      fontSize: fontSizes.caption,
+      fontWeight: '600',
+    },
+    hint: {
+      color: c.muted,
+      fontSize: fontSizes.caption,
+    },
+  }),
+);

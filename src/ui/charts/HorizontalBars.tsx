@@ -9,6 +9,7 @@ import Animated, {
 
 import { useLargeText } from '../layout';
 import { colors, fontSizes, layout, spacing } from '../theme';
+import { makeStyles } from '../useTheme';
 
 const GROW_DURATION_MS = 450;
 const LABEL_WIDTH = 92;
@@ -21,6 +22,7 @@ const VERTICAL_SLOP = (layout.minHitTarget - ROW_HEIGHT) / 2;
 export type HorizontalBarRow = { id: string; label: string; value: number; valueLabel: string };
 
 function Bar({ id, pct, color, stacked }: { id: string; pct: number; color: string; stacked: boolean }) {
+  const styles = useStyles();
   const reducedMotion = useReducedMotion();
   const width = useSharedValue(reducedMotion ? pct : 0);
 
@@ -58,6 +60,7 @@ export function HorizontalBars(props: {
   color?: string;
   valueWidth?: number;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { rows, selectedId = null, onSelect, detail, color = colors.accent, valueWidth = VALUE_WIDTH } = props;
   const max = Math.max(1, ...rows.map((row) => row.value));
   const { fontScale } = useWindowDimensions();
@@ -137,59 +140,61 @@ export function HorizontalBars(props: {
   );
 }
 
-const styles = StyleSheet.create({
-  list: {
-    gap: spacing.xs + 2,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm - 2,
-    minHeight: ROW_HEIGHT,
-  },
-  // Above the large-text threshold: the label and value on one line (wrapping), the bar under them.
-  rowStacked: {
-    flexDirection: 'column',
-    gap: spacing.xs,
-    paddingVertical: spacing.xs,
-  },
-  stackedHeader: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    columnGap: spacing.sm,
-  },
-  label: {
-    fontSize: fontSizes.caption,
-    color: colors.ink,
-  },
-  labelStacked: {
-    flexShrink: 1,
-  },
-  track: {
-    height: BAR_HEIGHT,
-    borderRadius: BAR_HEIGHT / 2,
-    backgroundColor: colors.track,
-    overflow: 'hidden',
-  },
-  trackInRow: {
-    flex: 1,
-  },
-  fill: {
-    height: BAR_HEIGHT,
-    borderRadius: BAR_HEIGHT / 2,
-  },
-  value: {
-    textAlign: 'right',
-    fontSize: fontSizes.caption,
-    color: colors.muted,
-    fontVariant: ['tabular-nums'],
-  },
-  detail: {
-    fontSize: fontSizes.micro,
-    color: colors.muted,
-    marginTop: -2,
-    marginBottom: spacing.xs,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    list: {
+      gap: spacing.xs + 2,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm - 2,
+      minHeight: ROW_HEIGHT,
+    },
+    // Above the large-text threshold: the label and value on one line (wrapping), the bar under them.
+    rowStacked: {
+      flexDirection: 'column',
+      gap: spacing.xs,
+      paddingVertical: spacing.xs,
+    },
+    stackedHeader: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      columnGap: spacing.sm,
+    },
+    label: {
+      fontSize: fontSizes.caption,
+      color: c.ink,
+    },
+    labelStacked: {
+      flexShrink: 1,
+    },
+    track: {
+      height: BAR_HEIGHT,
+      borderRadius: BAR_HEIGHT / 2,
+      backgroundColor: c.track,
+      overflow: 'hidden',
+    },
+    trackInRow: {
+      flex: 1,
+    },
+    fill: {
+      height: BAR_HEIGHT,
+      borderRadius: BAR_HEIGHT / 2,
+    },
+    value: {
+      textAlign: 'right',
+      fontSize: fontSizes.caption,
+      color: c.muted,
+      fontVariant: ['tabular-nums'],
+    },
+    detail: {
+      fontSize: fontSizes.micro,
+      color: c.muted,
+      marginTop: -2,
+      marginBottom: spacing.xs,
+    },
+  }),
+);

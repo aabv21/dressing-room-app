@@ -40,14 +40,14 @@ import { useNow } from '../../closet/useNow';
 import { pluralKey, useI18n } from '../../i18n';
 import { PERF_HUD_HEIGHT, PerfHud } from '../../perf/PerfHud';
 import { useFrameStats } from '../../perf/useFrameStats';
-import { OTHER_HEX } from '../../stats/statsModel';
 import { announceForAccessibility } from '../../ui/a11y';
 import { ActionNotice, UndoNotice } from '../../ui/ActionNotice';
 import type { AnchoredCta } from '../../ui/AnchoredCta';
 import { ChipGroup } from '../../ui/ChipGroup';
 import { useLargeText } from '../../ui/layout';
 import { Screen, ScreenTitle, useScreenContentInsets } from '../../ui/Screen';
-import { colors, fontSizes, layout, radii, spacing } from '../../ui/theme';
+import { colors, fontSizes, layout, OTHER_SWATCH, radii, spacing } from '../../ui/theme';
+import { makeStyles } from '../../ui/useTheme';
 
 // NOTE: fixture mode is temporary (perf-gate builds only; the env var is a LAN URL to `pnpm perf:serve`,
 // never a secret; empty = unset); upgrade path: remove it once the gate runs on real Supabase garments.
@@ -104,6 +104,7 @@ function PerfFixtureCloset({ baseUrl }: { baseUrl: string }): React.JSX.Element 
 
 /** Where the goal card was, once the closet makes an outfit: a link to Today and its dismiss. */
 function FirstOutfitNote({ onOpen, onDismiss }: { onOpen: () => void; onDismiss: () => void }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const label = t('closet.firstOutfit.ready');
   return (
@@ -125,6 +126,7 @@ function FirstOutfitNote({ onOpen, onDismiss }: { onOpen: () => void; onDismiss:
 }
 
 function ReviewBanner({ count }: { count: number }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const label = t(pluralKey('closet.reviewBanner', count), { count });
   return (
@@ -144,6 +146,7 @@ function ReviewBanner({ count }: { count: number }): React.JSX.Element {
 
 /** Opens Laundry day while anything is in the laundry. */
 function LaundryBanner({ count }: { count: number }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const label = t(pluralKey('closet.laundryDay', count), { count });
   return (
@@ -174,9 +177,10 @@ function ClosetTabs({ value, onChange }: { value: Segment; onChange: (next: Segm
 
 /** The Items segment's dismissible chip for Stats' color filter. */
 function ColorFilterChip({ filter, onClear }: { filter: ColorFilter; onClear: () => void }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const label = filter.id === 'other' ? t('stats.colors.other') : t(`garment.color.${filter.id}`);
-  const swatch = filter.id === 'other' ? OTHER_HEX : PALETTE_HEX[filter.id];
+  const swatch = filter.id === 'other' ? OTHER_SWATCH : PALETTE_HEX[filter.id];
   return (
     <Pressable
       accessibilityRole="button"
@@ -194,6 +198,7 @@ function ColorFilterChip({ filter, onClear }: { filter: ColorFilter; onClear: ()
 
 /** The chip over Today's "See excluded pieces": the grid shows only pieces out of suggestions. */
 function ExcludedFilterChip({ onClear }: { onClear: () => void }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   return (
     <Pressable
@@ -220,6 +225,7 @@ function SelectionBar({
   onSelectAll: () => void;
   onCancel: () => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const largeText = useLargeText();
   return (
@@ -256,6 +262,7 @@ function ItemsSegment({
   excludedOnly: boolean;
   onClearExcluded: () => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const insets = useScreenContentInsets();
   const { garments, thumbUrls, status } = useCloset();
@@ -606,6 +613,7 @@ const DAY_PARAM = /^\d{4}-\d{2}-\d{2}$/;
  * "See it in Saved"); `?day=` opens the Diary on a day (a past day just logged, a garment's history).
  */
 function RealCloset(): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const focused = useIsFocused();
   const [segment, setSegment] = useState<Segment>('items');
@@ -707,135 +715,137 @@ export default function ClosetScreen() {
   return baseUrl ? <PerfFixtureCloset baseUrl={baseUrl} /> : <RealCloset />;
 }
 
-const styles = StyleSheet.create({
-  header: {
-    gap: spacing.sm + 2,
-  },
-  // Screen's own 8 pt gap sits between the title and this block; the rest matches Items' header.
-  segmentBody: {
-    gap: spacing.sm + 2,
-  },
-  tools: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  stacked: {
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-  },
-  toolButton: {
-    minHeight: layout.minHitTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    borderRadius: radii.pill,
-  },
-  toolButtonText: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  selectionCount: {
-    flexShrink: 1,
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  selectionButtons: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-  },
-  colorChip: {
-    alignSelf: 'flex-start',
-    minHeight: 36,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.tintBorder,
-    backgroundColor: colors.tint,
-  },
-  colorSwatch: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: colors.swatchEdge,
-  },
-  colorChipText: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  loading: {
-    alignSelf: 'center',
-    marginVertical: spacing.lg,
-  },
-  // Bleeds to the screen edges with the first chip still aligned to the title; the vertical padding
-  // keeps the chips' 44 pt hitSlop inside the scroll view, which would clip touches to the 36 pt chip.
-  chipRow: {
-    marginHorizontal: -spacing.md,
-    marginVertical: -CHIP_SLOP,
-  },
-  chipRowContent: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: CHIP_SLOP,
-  },
-  offline: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  banner: {
-    minHeight: layout.minHitTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: radii.cell,
-    borderWidth: 1,
-    borderColor: colors.tintBorder,
-    backgroundColor: colors.tint,
-  },
-  bannerFill: {
-    flex: 1,
-  },
-  bannerText: {
-    flexShrink: 1,
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  note: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: radii.cell,
-    borderWidth: 1,
-    borderColor: colors.tintBorder,
-    backgroundColor: colors.tint,
-  },
-  noteLink: {
-    flex: 1,
-    minHeight: layout.minHitTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    paddingLeft: 14,
-    paddingVertical: 10,
-  },
-  noteDismiss: {
-    minWidth: layout.minHitTarget,
-    minHeight: layout.minHitTarget,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    header: {
+      gap: spacing.sm + 2,
+    },
+    // Screen's own 8 pt gap sits between the title and this block; the rest matches Items' header.
+    segmentBody: {
+      gap: spacing.sm + 2,
+    },
+    tools: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+    },
+    stacked: {
+      flexDirection: 'column',
+      alignItems: 'flex-start',
+    },
+    toolButton: {
+      minHeight: layout.minHitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 12,
+      borderRadius: radii.pill,
+    },
+    toolButtonText: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    selectionCount: {
+      flexShrink: 1,
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    selectionButtons: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+    },
+    colorChip: {
+      alignSelf: 'flex-start',
+      minHeight: 36,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 12,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.tintBorder,
+      backgroundColor: c.tint,
+    },
+    colorSwatch: {
+      width: 12,
+      height: 12,
+      borderRadius: 6,
+      borderWidth: 1,
+      borderColor: c.swatchEdge,
+    },
+    colorChipText: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    loading: {
+      alignSelf: 'center',
+      marginVertical: spacing.lg,
+    },
+    // Bleeds to the screen edges with the first chip still aligned to the title; the vertical padding
+    // keeps the chips' 44 pt hitSlop inside the scroll view, which would clip touches to the 36 pt chip.
+    chipRow: {
+      marginHorizontal: -spacing.md,
+      marginVertical: -CHIP_SLOP,
+    },
+    chipRowContent: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: CHIP_SLOP,
+    },
+    offline: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    banner: {
+      minHeight: layout.minHitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderRadius: radii.cell,
+      borderWidth: 1,
+      borderColor: c.tintBorder,
+      backgroundColor: c.tint,
+    },
+    bannerFill: {
+      flex: 1,
+    },
+    bannerText: {
+      flexShrink: 1,
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    note: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderRadius: radii.cell,
+      borderWidth: 1,
+      borderColor: c.tintBorder,
+      backgroundColor: c.tint,
+    },
+    noteLink: {
+      flex: 1,
+      minHeight: layout.minHitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+      paddingLeft: 14,
+      paddingVertical: 10,
+    },
+    noteDismiss: {
+      minWidth: layout.minHitTarget,
+      minHeight: layout.minHitTarget,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+  }),
+);

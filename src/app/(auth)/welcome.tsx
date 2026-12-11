@@ -12,11 +12,13 @@ import { LanguageToggle } from '../../ui/LanguageToggle';
 import { LinkText } from '../../ui/LinkText';
 import { Screen } from '../../ui/Screen';
 import { SocialButton } from '../../ui/SocialButton';
-import { colors, fontSizes, spacing } from '../../ui/theme';
+import { fontSizes, spacing } from '../../ui/theme';
+import { makeStyles } from '../../ui/useTheme';
 import { TextField } from '../../ui/TextField';
 
 
 export default function WelcomeScreen() {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -224,67 +226,69 @@ export default function WelcomeScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-  },
-  languageRow: {
-    flex: 1,
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-  },
-  subtitle: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  socialSection: {
-    gap: spacing.sm,
-  },
-  divider: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: colors.hairline,
-  },
-  dividerLabel: {
-    color: colors.muted,
-    fontSize: fontSizes.caption,
-  },
-  footerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    minHeight: 44,
-  },
-  link: {
-    color: colors.accent,
-    fontWeight: '700',
-    fontSize: fontSizes.bodySmall,
-  },
-  muted: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  policyRow: {
-    alignItems: 'center',
-  },
-  policy: {
-    color: colors.muted,
-    fontSize: fontSizes.caption,
-    textDecorationLine: 'underline',
-  },
-  checkEmail: {
-    color: colors.accent,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-  },
-  socialError: {
-    color: colors.error,
-    fontSize: fontSizes.caption,
-    fontWeight: '600',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    flex: {
+      flex: 1,
+    },
+    languageRow: {
+      flex: 1,
+      flexDirection: 'row',
+      justifyContent: 'flex-end',
+    },
+    subtitle: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    socialSection: {
+      gap: spacing.sm,
+    },
+    divider: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    dividerLine: {
+      flex: 1,
+      height: 1,
+      backgroundColor: c.hairline,
+    },
+    dividerLabel: {
+      color: c.muted,
+      fontSize: fontSizes.caption,
+    },
+    footerRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      minHeight: 44,
+    },
+    link: {
+      color: c.accent,
+      fontWeight: '700',
+      fontSize: fontSizes.bodySmall,
+    },
+    muted: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    policyRow: {
+      alignItems: 'center',
+    },
+    policy: {
+      color: c.muted,
+      fontSize: fontSizes.caption,
+      textDecorationLine: 'underline',
+    },
+    checkEmail: {
+      color: c.accent,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+    },
+    socialError: {
+      color: c.error,
+      fontSize: fontSizes.caption,
+      fontWeight: '600',
+    },
+  }),
+);

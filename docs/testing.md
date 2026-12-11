@@ -37,6 +37,22 @@ environment. `jest.setup.ts` mocks:
 Uses `@testing-library/react-native` v14: `await render(...)` and `await fireEvent...` (both are
 async in v14).
 
+`src/test/fakeBackend.ts` is one in-memory store (the profile, garments, saved outfits, plans, wears,
+dismissed outfits and quotas) behind the client modules' own signatures, typed against them, so a
+signature change there fails the typecheck. Every write succeeds and changes the rows it finds; a
+test that needs a failure stubs the call with `jest.mocked(…)`, and no database trigger runs.
+`garmentRepositoryMock.ts`, `outfitClientsMock.ts`, `savedClientsMock.ts`, `statsClientsMock.ts` and
+`plannerClientsMock.ts` send their writes to it, and `outfitClientsMock.ts`'s `countDismissed` answers
+from it. Their list reads (`listSavedOutfits`, `listWears`, `listPlans`) and the AI calls still never
+settle, since the screen suites rely on the loading states. `jest.setupAfterEnv.ts` empties the store
+before every test of this project, so a write never leaks into the next test. A suite moves to the
+fake's reads, seeding it with `fakeBackend.reset(seed)` in its own `beforeEach`, when a wave touches
+it. The other `src/test/` mocks stand in for providers, account state or libraries the store doesn't
+hold. `src/test/__tests__/fakeBackend.test.ts` pins it: an empty store answers what the old mocks did
+(`{ ok: true }`, every id done, `plan-1` first), writes change the store, `log_wear` stays idempotent
+per wear id, a day's plan is replaced, and wears and plans are filtered by day in the server's order.
+`fakeBackendReset.test.ts` writes through the mocks in one test and finds an empty store in the next.
+
 The closet suites (Plan 3) render each screen directly, with the closet, upload queue, repository
 and profile seams mocked by `jest.mock`, and build garment rows with `src/test/garmentFixture.ts`:
 
@@ -389,7 +405,7 @@ Outfits, Stats and Diary:
   "Yes" storing the answer before the permission prompt and turning the reminder on at the stored
   time, a denial with Profile's message and "Open settings" until closed, a scheduling failure, "Not
   now" asking nothing and never again, hidden with the reminder on, and one flag per account.
-- `src/__tests__/today.test.tsx` — Today's lucky list ("More ideas" after the outfit card, its four
+- `src/__tests__/today.test.tsx` — Today's route and its parts in `src/outfits/today/`: the lucky list ("More ideas" after the outfit card, its four
   buttons opening the stylist, the buy check, the planner and trip packing): the occasion chips, debounced refetches on
   closet changes (a piece taken out of suggestions too), one fetch at a time, "I'll wear it" with a
   reused wear id and its Undo, "Not for me" (the combination dismissed or one piece turned off, the
@@ -620,7 +636,15 @@ Shared UI, the app shell and helpers:
   label's cap), `ActionNotice.test.tsx` (an error is an alert, both notes are live regions, Undo is a named button), `GlassTabBar.test.tsx` (48 pt tabs) and `SegmentTabs.test.tsx` (tablists, selection, the
   large content viewer and the violet selected style, shared with the chips), `OptionCard.test.tsx` (the emoji's cap), `layout.test.ts`
   (`useBottomChrome` and `useLargeText`), `theme.test.ts` (text contrast, including the selected label), `themeUsage.test.ts` (no component
-  hard-codes a font size or a color, and the type scale stays at 11 pt or more), `useWaitStage.test.tsx`
+  hard-codes a font size; no color literal, a hex or an `rgb(a)`/`hsl(a)` call in any string or JSX text, outside `theme.ts`,
+  parsed with the TypeScript compiler so comments and doc anchors never match; no `colors.` read inside a
+  `StyleSheet.create`, so every themed sheet goes through `makeStyles`; no file outside the frozen
+  `STATIC_COLOR_READERS` list imports the value `colors` (by name or alias, the whole module, a re-export or a
+  `require`; a type-only import doesn't count), and a listed file that stopped reading it fails until it leaves the
+  list, so the list only shrinks; and the type scale stays at 11 pt or more),
+  `useTheme.test.tsx` (`useTheme` answers the light palette, also for a dark scheme for now, `null` and an unknown
+  scheme read as light, `makeStyles` hands the factory the palette, builds one sheet per scheme shared by every
+  caller, and a dark scheme gets its own sheet), `useWaitStage.test.tsx`
   (the wait's stages at 6 and 20 s, starting over for each wait, its timers cleared on unmount), `Screen.test.tsx`
   (the status-bar scrim above scrolled content, the CTA backdrop with no chrome, the upper-cased
   title read in mixed case) and
@@ -816,19 +840,26 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   out-of-enum input, answer parsing (text, tool rounds, refusals, a cut-off call, a `max_tokens`
   reply), `completeSentences`, the reply sanitizer and `ownOutfit`.
 - `supabase/functions/_shared/__tests__/weather.test.ts` — the Open-Meteo URLs (the daily forecast's included), the daily forecast's and the place's parsing, weather bands and
-  conditions, and the forecast and geocoding parsers.
-- `supabase/functions/_shared/__tests__/userContext.test.ts` — the JWT's `sub`, `isIsoDate` (no year
-  0000), `mapLimit`, the profile and garments read with the user's token (enums checked, non-uuid
-  ids refused before any request), `loadDismissed` reading every page (also under a smaller server
-  cap; a failed page throws), and the cached weather with `failed` (a geocoder or forecast error or
+  conditions, the forecast and geocoding parsers, and `getLocalWeather`: the cached weather with `failed` (a geocoder or forecast error or
   timeout, never an unknown or unset city); a typed city reuses the coordinates of its newest cached
   hour without calling the geocoder, and one without readable coordinates, or whose read fails, is geocoded.
+- `supabase/functions/_shared/__tests__/closetData.test.ts` — the profile and garments read with the user's token (enums checked, non-uuid
+  ids refused before any request), `loadDismissed` reading every page (also under a smaller server
+  cap; a failed page throws), and the columns the AI's reads never ask for (brand, size, notes, the time zone).
+- `supabase/functions/_shared/__tests__/rest.test.ts` — a PostgREST call that never answers rejects after `POSTGREST_TIMEOUT_MS`.
+- `supabase/functions/_shared/__tests__/guards.test.ts` — `isIsoDate` (a real calendar date, no year 0000).
+- `supabase/functions/_shared/__tests__/quota.test.ts` — `consumeQuota`: the RPC with the service role, only a literal `true` allowed, a throw when the RPC fails.
+- `supabase/functions/_shared/__tests__/resultCache.test.ts` — `sha256Hex`, and the result caches: a hit, a miss or an error, the degraded hour, For you's
+  max age, `cacheRead` with the row's age, and `cachePut`'s upsert (with `created_at`) reporting failure instead of throwing.
+- `supabase/functions/_shared/__tests__/providers.test.ts` — `runJev` and `runClaude`: the URL and keys, null on a non-2xx answer or a network error,
+  and the 10 s and 20 s timeouts (or a shorter one given).
+- `supabase/functions/_shared/__tests__/fakeRest.ts` — not a suite: the env, JSON replies, recording `fetch` and never-answering call those suites share.
 - `supabase/functions/_shared/__tests__/env.test.ts` — `readEnv`: only the asked capabilities'
   variables, a throw naming a missing one, the real API hosts as fallbacks for unset or empty base
   URLs, trailing slashes trimmed, and `appleEnvFrom`'s trimmed base URL.
 - `supabase/functions/_shared/__tests__/http.test.ts` — `fetchWithDeadline` (an abort once the
   deadline passes, the body read inside it, the response passed through intact, a body-less answer),
-  `callerOf`, `readJson` and `reply` (it logs only the outcome word).
+  `callerOf`, `readJson`, `reply` (it logs only the outcome word), the JWT's `sub` (`userIdFromJwt`) and `mapLimit`.
 - `supabase/functions/_shared/__tests__/apple.test.ts` — `appleEnvFrom` (from `env.ts`), the ES256
   client secret (a PEM with literal `\n`s too), the id_token's Apple user, and the token exchange
   and revoke calls.

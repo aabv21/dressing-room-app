@@ -2,7 +2,8 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n } from '../i18n';
-import { colors, fontSizes, layout, radii } from './theme';
+import { fontSizes, layout, radii } from './theme';
+import { makeStyles } from './useTheme';
 
 // Apple requires "Continue with Apple" wherever Google sign-in is offered on iOS; Android has no
 // native Apple button, so it's hidden there. Apple's native button, not a custom one: it's
@@ -14,6 +15,7 @@ export function SocialButton(props: {
   onPress: () => void;
   disabled?: boolean;
 }): React.JSX.Element | null {
+  const styles = useStyles();
   const { provider, onPress, disabled = false } = props;
   const { t } = useI18n();
 
@@ -53,44 +55,46 @@ export function SocialButton(props: {
   );
 }
 
-const styles = StyleSheet.create({
-  button: {
-    minHeight: layout.ctaHeight,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: radii.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  appleButton: {
-    height: layout.ctaHeight,
-    width: '100%',
-  },
-  googleButton: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-  },
-  disabled: {
-    opacity: 0.5,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  googleGlyph: {
-    fontWeight: '800',
-    fontSize: fontSizes.body,
-    color: colors.ink,
-  },
-  // Wraps inside the pill at large text sizes instead of spilling past its edges.
-  googleLabel: {
-    flexShrink: 1,
-    textAlign: 'center',
-    fontWeight: '700',
-    fontSize: fontSizes.body,
-    color: colors.ink,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    button: {
+      minHeight: layout.ctaHeight,
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+      borderRadius: radii.pill,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    appleButton: {
+      height: layout.ctaHeight,
+      width: '100%',
+    },
+    googleButton: {
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.hairline,
+    },
+    disabled: {
+      opacity: 0.5,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+    },
+    googleGlyph: {
+      fontWeight: '800',
+      fontSize: fontSizes.body,
+      color: c.ink,
+    },
+    // Wraps inside the pill at large text sizes instead of spilling past its edges.
+    googleLabel: {
+      flexShrink: 1,
+      textAlign: 'center',
+      fontWeight: '700',
+      fontSize: fontSizes.body,
+      color: c.ink,
+    },
+  }),
+);

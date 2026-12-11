@@ -8,7 +8,8 @@ import { useAuth } from '../auth/AuthProvider';
 import { useI18n } from '../i18n';
 import { wearPhotoPath } from '../stats/wearsRepository';
 import { BottomSheet } from '../ui/BottomSheet';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { signedPhotoUrls } from './garmentRepository';
 import type { PhotoSource } from './useWearPhotos';
 
@@ -48,6 +49,7 @@ function Choice({
   disabled?: boolean;
   onPress: () => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -82,6 +84,7 @@ export function WearPhotoSheet({
   onRemove: () => void;
   onClose: () => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const fullUrl = useFullPhoto(step === 'view' ? wearId : null, photoAt);
   const source = useMemo(
@@ -163,56 +166,58 @@ export function WearPhotoSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  choices: {
-    gap: spacing.sm,
-  },
-  // The sheet stops at 90% of the screen: on a small phone, or with large text, the photo gives way
-  // and the buttons keep their size, so Close is always in reach.
-  view: {
-    flexShrink: 1,
-    gap: spacing.sm,
-  },
-  frame: {
-    height: 420,
-    flexShrink: 1,
-    borderRadius: radii.cell,
-    overflow: 'hidden',
-    backgroundColor: colors.surface,
-  },
-  full: {
-    flex: 1,
-  },
-  choice: {
-    minHeight: layout.ctaHeight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.pill,
-  },
-  commit: {
-    backgroundColor: colors.commit,
-  },
-  outlined: {
-    borderWidth: 1,
-    borderColor: colors.hairline,
-  },
-  dimmed: {
-    opacity: 0.4,
-  },
-  choiceLabel: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  onCommit: {
-    color: colors.onFill,
-  },
-  danger: {
-    color: colors.error,
-  },
-  message: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    choices: {
+      gap: spacing.sm,
+    },
+    // The sheet stops at 90% of the screen: on a small phone, or with large text, the photo gives way
+    // and the buttons keep their size, so Close is always in reach.
+    view: {
+      flexShrink: 1,
+      gap: spacing.sm,
+    },
+    frame: {
+      height: 420,
+      flexShrink: 1,
+      borderRadius: radii.cell,
+      overflow: 'hidden',
+      backgroundColor: c.surface,
+    },
+    full: {
+      flex: 1,
+    },
+    choice: {
+      minHeight: layout.ctaHeight,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.pill,
+    },
+    commit: {
+      backgroundColor: c.commit,
+    },
+    outlined: {
+      borderWidth: 1,
+      borderColor: c.hairline,
+    },
+    dimmed: {
+      opacity: 0.4,
+    },
+    choiceLabel: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    onCommit: {
+      color: c.onFill,
+    },
+    danger: {
+      color: c.error,
+    },
+    message: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+    },
+  }),
+);

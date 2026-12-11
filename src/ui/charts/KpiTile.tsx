@@ -1,10 +1,12 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import { useLargeText } from '../layout';
-import { colors, fontSizes, radii, spacing } from '../theme';
+import { fontSizes, radii, spacing } from '../theme';
+import { makeStyles } from '../useTheme';
 
 /** Two to a row; above `LARGE_TEXT_FONT_SCALE` a tile takes the whole row so words don't break mid-word. */
 export function KpiTile(props: { value: string; label: string }): React.JSX.Element {
+  const styles = useStyles();
   const { value, label } = props;
   const largeText = useLargeText();
   return (
@@ -20,29 +22,31 @@ export function KpiTile(props: { value: string; label: string }): React.JSX.Elem
   );
 }
 
-const styles = StyleSheet.create({
-  tile: {
-    flexBasis: '48%',
-    flexGrow: 1,
-    backgroundColor: colors.glass[85],
-    borderWidth: 1,
-    borderColor: colors.surface,
-    borderRadius: radii.cell + 2,
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: spacing.sm,
-  },
-  fullRow: {
-    flexBasis: '100%',
-  },
-  value: {
-    fontSize: fontSizes.headline,
-    fontWeight: '900',
-    lineHeight: 22,
-    color: colors.ink,
-  },
-  label: {
-    fontSize: fontSizes.caption,
-    color: colors.muted,
-    marginTop: 2,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    tile: {
+      flexBasis: '48%',
+      flexGrow: 1,
+      backgroundColor: c.glass[85],
+      borderWidth: 1,
+      borderColor: c.surface,
+      borderRadius: radii.cell + 2,
+      paddingHorizontal: spacing.sm + 2,
+      paddingVertical: spacing.sm,
+    },
+    fullRow: {
+      flexBasis: '100%',
+    },
+    value: {
+      fontSize: fontSizes.headline,
+      fontWeight: '900',
+      lineHeight: 22,
+      color: c.ink,
+    },
+    label: {
+      fontSize: fontSizes.caption,
+      color: c.muted,
+      marginTop: 2,
+    },
+  }),
+);

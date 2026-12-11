@@ -95,7 +95,7 @@ it by hand, `select public.request_weekly_summary();` in Studio's SQL editor
 ## Cache cleanup
 
 The migrations enable `pg_cron` and schedule `prune-expired-caches` daily at 04:00 UTC. The
-lifetimes follow `_shared/userContext.ts`'s `DEGRADED_TTL_MS` and For you's `FOR_YOU_TTL_MS`; change
+lifetimes follow `_shared/resultCache.ts`'s `DEGRADED_TTL_MS` and For you's `FOR_YOU_TTL_MS`; change
 the function in a new migration if either changes ([`database.md`](database.md)).
 
 ## Mocks

@@ -8,6 +8,7 @@ import { useI18n, type MessageKey } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { BottomSheet } from '../ui/BottomSheet';
 import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { shareOutfitImage } from './shareOutfit';
 
 const BUTTON_HEIGHT = 48;
@@ -33,6 +34,7 @@ type SheetProps = {
  * card taller than the screen is still captured whole.
  */
 function ShareSheetBody({ title, imageIds, card, onClose, onShared }: Omit<SheetProps, 'visible'>): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const target = useRef<ViewInstance>(null);
   const [busy, setBusy] = useState(false);
@@ -111,48 +113,50 @@ export function ShareImageSheet({ visible, ...content }: SheetProps): React.JSX.
   );
 }
 
-const styles = StyleSheet.create({
-  scroll: {
-    flexGrow: 0,
-    flexShrink: 1,
-  },
-  scrollContent: {
-    paddingVertical: spacing.xs,
-  },
-  // Hugs the card, so the image has nothing around it.
-  capture: {
-    alignSelf: 'center',
-  },
-  error: {
-    color: colors.error,
-    fontSize: fontSizes.bodySmall,
-    textAlign: 'center',
-  },
-  send: {
-    minHeight: BUTTON_HEIGHT,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-    borderRadius: radii.pill,
-    backgroundColor: colors.commit,
-  },
-  sendLabel: {
-    color: colors.onFill,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  dimmed: {
-    opacity: 0.5,
-  },
-  close: {
-    minHeight: layout.minHitTarget,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  closeLabel: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    scroll: {
+      flexGrow: 0,
+      flexShrink: 1,
+    },
+    scrollContent: {
+      paddingVertical: spacing.xs,
+    },
+    // Hugs the card, so the image has nothing around it.
+    capture: {
+      alignSelf: 'center',
+    },
+    error: {
+      color: c.error,
+      fontSize: fontSizes.bodySmall,
+      textAlign: 'center',
+    },
+    send: {
+      minHeight: BUTTON_HEIGHT,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.sm,
+      borderRadius: radii.pill,
+      backgroundColor: c.commit,
+    },
+    sendLabel: {
+      color: c.onFill,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    dimmed: {
+      opacity: 0.5,
+    },
+    close: {
+      minHeight: layout.minHitTarget,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    closeLabel: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+  }),
+);

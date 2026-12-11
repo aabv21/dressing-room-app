@@ -34,7 +34,8 @@ import type { AnchoredCta } from '../../ui/AnchoredCta';
 import { ChipGroup } from '../../ui/ChipGroup';
 import { Screen, ScreenTitle, useScreenContentInsets } from '../../ui/Screen';
 import { useLargeText } from '../../ui/layout';
-import { colors, fontSizes, layout, selectionRing, spacing } from '../../ui/theme';
+import { fontSizes, layout, selectionRing, spacing } from '../../ui/theme';
+import { makeStyles } from '../../ui/useTheme';
 
 type RowKey = 'top' | 'bottom' | 'shoes' | 'extra';
 
@@ -94,6 +95,7 @@ function SlotRow({
   active: boolean;
   onPress: () => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   // At the largest text sizes the value goes whole under the label instead of being cut to one line.
   const largeText = useLargeText();
@@ -131,6 +133,7 @@ function ModeBanner({
   disabled?: boolean;
   onCancel: () => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   return (
     <View style={styles.planning}>
@@ -151,6 +154,7 @@ function ModeBanner({
 }
 
 export default function BuildScreen(): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const { userId } = useAuth();
   const navigation = useNavigation<{ setParams: (params: { logFor: undefined }) => void; isFocused: () => boolean }>();
@@ -521,89 +525,91 @@ export default function BuildScreen(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  header: {
-    gap: spacing.sm + 2,
-  },
-  planning: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  planningText: {
-    flexShrink: 1,
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  planningCancel: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  dimmed: {
-    opacity: 0.4,
-  },
-  dropped: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  rows: {
-    gap: 6,
-  },
-  // At least 44 pt tall to be tapped.
-  slot: {
-    minHeight: layout.minHitTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    backgroundColor: colors.glass[85],
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: 13,
-  },
-  slotStacked: {
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  slotEmpty: {
-    backgroundColor: 'transparent',
-    borderStyle: 'dashed',
-    borderColor: colors.dashed,
-  },
-  slotActive: {
-    borderColor: colors.selected,
-    boxShadow: selectionRing,
-  },
-  slotLabel: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  slotValue: {
-    flexShrink: 1,
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  slotPlaceholder: {
-    flexShrink: 1,
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  // Bleeds to the screen edges so chips scroll out under them (the Closet tab's chip row).
-  chipRow: {
-    marginHorizontal: -spacing.md,
-    marginVertical: -CHIP_SLOP,
-  },
-  chipRowContent: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: CHIP_SLOP,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    header: {
+      gap: spacing.sm + 2,
+    },
+    planning: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+    },
+    planningText: {
+      flexShrink: 1,
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    planningCancel: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    dimmed: {
+      opacity: 0.4,
+    },
+    dropped: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    rows: {
+      gap: 6,
+    },
+    // At least 44 pt tall to be tapped.
+    slot: {
+      minHeight: layout.minHitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      backgroundColor: c.glass[85],
+      borderWidth: 1,
+      borderColor: c.hairline,
+      borderRadius: 13,
+    },
+    slotStacked: {
+      flexDirection: 'column',
+      alignItems: 'flex-start',
+      justifyContent: 'center',
+      gap: 2,
+    },
+    slotEmpty: {
+      backgroundColor: 'transparent',
+      borderStyle: 'dashed',
+      borderColor: c.dashed,
+    },
+    slotActive: {
+      borderColor: c.selected,
+      boxShadow: selectionRing,
+    },
+    slotLabel: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    slotValue: {
+      flexShrink: 1,
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    slotPlaceholder: {
+      flexShrink: 1,
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    // Bleeds to the screen edges so chips scroll out under them (the Closet tab's chip row).
+    chipRow: {
+      marginHorizontal: -spacing.md,
+      marginVertical: -CHIP_SLOP,
+    },
+    chipRowContent: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: CHIP_SLOP,
+    },
+  }),
+);

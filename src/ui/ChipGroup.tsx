@@ -1,7 +1,8 @@
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { androidRipple, pressedStyle, tapHaptic } from './feedback';
-import { colors, fontSizes, layout, radii } from './theme';
+import { fontSizes, layout, radii } from './theme';
+import { makeStyles } from './useTheme';
 
 const CHIP_HEIGHT = 36;
 // The visible chip stays small; hitSlop tops the tap area up to the 44pt minimum.
@@ -31,6 +32,7 @@ export function ChipGroup<T extends string>(props: {
   accessibilityLabel?: string;
   testID?: string;
 }): React.JSX.Element {
+  const styles = useStyles();
   const {
     options,
     selected,
@@ -98,58 +100,60 @@ export function ChipGroup<T extends string>(props: {
   );
 }
 
-const styles = StyleSheet.create({
-  wrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    columnGap: 6,
-    rowGap: layout.minHitTarget - CHIP_HEIGHT,
-  },
-  nowrap: {
-    flexWrap: 'nowrap',
-  },
-  chip: {
-    minHeight: CHIP_HEIGHT,
-    paddingHorizontal: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: radii.pill,
-  },
-  chipOn: {
-    backgroundColor: colors.selected,
-    borderColor: colors.selected,
-  },
-  chipAccent: {
-    borderColor: colors.tintBorder,
-  },
-  stretch: {
-    flexGrow: 1,
-    flexBasis: 0,
-  },
-  disabled: {
-    opacity: 0.4,
-  },
-  swatch: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: colors.swatchEdge,
-  },
-  label: {
-    color: colors.ink,
-    fontSize: fontSizes.bodySmall,
-  },
-  labelAccent: {
-    fontWeight: '700',
-  },
-  labelOn: {
-    color: colors.onFill,
-    fontWeight: '700',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    wrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      columnGap: 6,
+      rowGap: layout.minHitTarget - CHIP_HEIGHT,
+    },
+    nowrap: {
+      flexWrap: 'nowrap',
+    },
+    chip: {
+      minHeight: CHIP_HEIGHT,
+      paddingHorizontal: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      borderRadius: radii.pill,
+    },
+    chipOn: {
+      backgroundColor: c.selected,
+      borderColor: c.selected,
+    },
+    chipAccent: {
+      borderColor: c.tintBorder,
+    },
+    stretch: {
+      flexGrow: 1,
+      flexBasis: 0,
+    },
+    disabled: {
+      opacity: 0.4,
+    },
+    swatch: {
+      width: 12,
+      height: 12,
+      borderRadius: 6,
+      borderWidth: 1,
+      borderColor: c.swatchEdge,
+    },
+    label: {
+      color: c.ink,
+      fontSize: fontSizes.bodySmall,
+    },
+    labelAccent: {
+      fontWeight: '700',
+    },
+    labelOn: {
+      color: c.onFill,
+      fontWeight: '700',
+    },
+  }),
+);

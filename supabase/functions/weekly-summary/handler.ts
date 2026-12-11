@@ -6,7 +6,7 @@ import { isRecord, UUID } from '../_shared/guards.ts';
 import { reply, secretMatches } from '../_shared/http.ts';
 import { deleteTokens, sendPushes, type PushMessage } from '../_shared/push.ts';
 import { pushLanguageOf, weeklySummaryCopy } from '../_shared/pushCopy.ts';
-import { restJson, serviceHeaders, UpstreamError } from '../_shared/userContext.ts';
+import { restJson, serviceHeaders, UpstreamError } from '../_shared/rest.ts';
 
 export type WeeklySummaryEnv = ServiceEnv & PushEnv & WeeklyEnv;
 

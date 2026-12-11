@@ -4,7 +4,8 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { formatWearCount, pluralKey, useI18n } from '../i18n';
 import { pieceLabel } from '../outfits/outfitDisplay';
-import { colors, fontSizes, radii, spacing } from '../ui/theme';
+import { fontSizes, radii, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import type { Recap, RecapPeriod } from './recap';
 import { RecapPhoto } from './RecapPhoto';
 import { recapPeriodLabel, recapSentences } from './recapText';
@@ -24,6 +25,7 @@ function CardText({ style, children }: { style: React.ComponentProps<typeof Text
 }
 
 function Figure({ value, label }: { value: number; label: string }): React.JSX.Element {
+  const styles = useStyles();
   return (
     <View style={styles.figure}>
       <CardText style={styles.figureValue}>{String(value)}</CardText>
@@ -44,6 +46,7 @@ export function RecapShareCard({
   /** Called once per thumbnail as it loads or fails, so the capture waits for real pixels. */
   onImageSettled: (garmentId: string) => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const { outfits, days } = recap;
   const label = recapPeriodLabel(period, t, locale);
@@ -88,72 +91,74 @@ export function RecapShareCard({
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    width: CARD_WIDTH,
-    gap: spacing.sm + 4,
-    padding: spacing.md,
-    backgroundColor: colors.tint,
-  },
-  brand: {
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '800',
-  },
-  period: {
-    color: colors.ink,
-    fontSize: fontSizes.headline,
-    fontWeight: '900',
-  },
-  row: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  figure: {
-    flex: 1,
-    paddingHorizontal: spacing.sm + 4,
-    paddingVertical: spacing.sm,
-    borderRadius: radii.cell,
-    backgroundColor: colors.surface,
-  },
-  figureValue: {
-    color: colors.ink,
-    fontSize: fontSizes.display,
-    fontWeight: '900',
-  },
-  figureLabel: {
-    color: colors.inkSoft,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-  },
-  top: {
-    gap: spacing.sm,
-  },
-  heading: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '800',
-  },
-  piece: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 2,
-  },
-  pieceLabel: {
-    marginTop: 2,
-    color: colors.ink,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  pieceWears: {
-    color: colors.inkSoft,
-    fontSize: fontSizes.bodySmall,
-    textAlign: 'center',
-  },
-  sentence: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '600',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    card: {
+      width: CARD_WIDTH,
+      gap: spacing.sm + 4,
+      padding: spacing.md,
+      backgroundColor: c.tint,
+    },
+    brand: {
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '800',
+    },
+    period: {
+      color: c.ink,
+      fontSize: fontSizes.headline,
+      fontWeight: '900',
+    },
+    row: {
+      flexDirection: 'row',
+      gap: spacing.sm,
+    },
+    figure: {
+      flex: 1,
+      paddingHorizontal: spacing.sm + 4,
+      paddingVertical: spacing.sm,
+      borderRadius: radii.cell,
+      backgroundColor: c.surface,
+    },
+    figureValue: {
+      color: c.ink,
+      fontSize: fontSizes.display,
+      fontWeight: '900',
+    },
+    figureLabel: {
+      color: c.inkSoft,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+    },
+    top: {
+      gap: spacing.sm,
+    },
+    heading: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '800',
+    },
+    piece: {
+      flex: 1,
+      alignItems: 'center',
+      gap: 2,
+    },
+    pieceLabel: {
+      marginTop: 2,
+      color: c.ink,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+      textAlign: 'center',
+    },
+    pieceWears: {
+      color: c.inkSoft,
+      fontSize: fontSizes.bodySmall,
+      textAlign: 'center',
+    },
+    sentence: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '600',
+    },
+  }),
+);

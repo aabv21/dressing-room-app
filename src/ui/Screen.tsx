@@ -8,6 +8,7 @@ import { CtaBackdrop } from './CtaBackdrop';
 import { useBottomChrome } from './layout';
 import type { ScreenChrome } from './layout';
 import { colors, fontSizes, gradients, spacing, textScale } from './theme';
+import { makeStyles } from './useTheme';
 
 type ScreenProps = {
   cta?: ComponentProps<typeof AnchoredCta>;
@@ -46,6 +47,7 @@ export function ScreenTitle({
   title: string;
   variant?: 'default' | 'hero';
 }): React.JSX.Element {
+  const styles = useStyles();
   if (variant === 'hero') {
     return (
       <Text style={styles.heroTitle} accessibilityRole="header" maxFontSizeMultiplier={textScale.hero}>
@@ -62,6 +64,7 @@ export function ScreenTitle({
 }
 
 export function Screen(props: ScreenProps): React.JSX.Element {
+  const styles = useStyles();
   const { cta, chrome = 'tabs', headerAccessory, titleVariant = 'default' } = props;
   const contentInsets = useScreenContentInsets(chrome);
   const { top: statusBar } = useSafeAreaInsets();
@@ -108,37 +111,39 @@ export function Screen(props: ScreenProps): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  fill: {
-    flex: 1,
-  },
-  scrim: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-  },
-  content: {
-    paddingHorizontal: spacing.md,
-    gap: spacing.sm,
-  },
-  title: {
-    color: colors.ink,
-    fontWeight: '900',
-    fontSize: fontSizes.title,
-    letterSpacing: 1,
-  },
-  // No uppercase: the catalog's "\n" forces the two-line break. `letterSpacing` is 0.05em at 22pt.
-  heroTitle: {
-    color: colors.ink,
-    fontWeight: '900',
-    fontSize: fontSizes.headline,
-    lineHeight: 26,
-    letterSpacing: 1.1,
-  },
-  // No justifyContent: callers align their accessory (Welcome's toggle flex-end, a back chevron
-  // flex-start) with a full-width row of their own.
-  headerRow: {
-    flexDirection: 'row',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    fill: {
+      flex: 1,
+    },
+    scrim: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+    },
+    content: {
+      paddingHorizontal: spacing.md,
+      gap: spacing.sm,
+    },
+    title: {
+      color: c.ink,
+      fontWeight: '900',
+      fontSize: fontSizes.title,
+      letterSpacing: 1,
+    },
+    // No uppercase: the catalog's "\n" forces the two-line break. `letterSpacing` is 0.05em at 22pt.
+    heroTitle: {
+      color: c.ink,
+      fontWeight: '900',
+      fontSize: fontSizes.headline,
+      lineHeight: 26,
+      letterSpacing: 1.1,
+    },
+    // No justifyContent: callers align their accessory (Welcome's toggle flex-end, a back chevron
+    // flex-start) with a full-width row of their own.
+    headerRow: {
+      flexDirection: 'row',
+    },
+  }),
+);

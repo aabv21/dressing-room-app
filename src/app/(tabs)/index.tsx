@@ -1,24 +1,7 @@
 // Today: the weather (opens the city modal), the day's plan when there is one, an optional occasion,
 // and the day's outfit with "Another", "I'll wear it" and "How does it look?" (the rating).
-import { router, useIsFocused, type Href } from 'expo-router';
-import {
-  CalendarDays,
-  Camera,
-  Check,
-  Dices,
-  EyeOff,
-  Layers,
-  Luggage,
-  MessageCircle,
-  RotateCw,
-  Share2,
-  Shirt,
-  ShoppingBag,
-  Shuffle,
-  Sparkles,
-  WashingMachine,
-  WifiOff,
-} from 'lucide-react-native';
+import { router, useIsFocused } from 'expo-router';
+import { Check, Layers, Shirt, Shuffle } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -32,20 +15,27 @@ import { formatWeather, formatWeekday, orderPieces, pieceLabel } from '../../out
 import { buildLink } from '../../outfits/buildParams';
 import { OutfitStack } from '../../outfits/OutfitStack';
 import { ShareOutfitSheet } from '../../outfits/ShareOutfitSheet';
-import { noOutfitCause, type NoOutfitCause } from '../../outfits/noOutfitCause';
+import { noOutfitCause } from '../../outfits/noOutfitCause';
+import { CardHeader } from '../../outfits/today/CardHeader';
+import { LoadingCard } from '../../outfits/today/LoadingCard';
+import { Message } from '../../outfits/today/Message';
+import { MoreIdeas } from '../../outfits/today/MoreIdeas';
+import { NotForMePanel } from '../../outfits/today/NotForMePanel';
+import { OfflineNote } from '../../outfits/today/OfflineNote';
+import { errorAction, noOutfitCopy } from '../../outfits/today/todayCopy';
+import { NOT_FOR_ME_SLOP, useTodayStyles } from '../../outfits/today/todayStyles';
+import { useProfileCity, WeatherLine } from '../../outfits/today/WeatherLine';
 import { LaundryNote } from '../../closet/LaundryNote';
 import { useLuckyList, useTodayOccasion } from '../../outfits/useLuckyList';
 import { UNDO_WINDOW_MS, useWearLog } from '../../outfits/useWearLog';
 import { dismissOutfit, resumeSuggesting, stopSuggesting, undismissOutfit } from '../../outfits/suggestionFeedback';
 import { outfitIdentity } from '../../outfits/wornToday';
 import { announceForAccessibility } from '../../ui/a11y';
-import type { AiError } from '../../outfits/aiClient';
 import { ActionNotice, UndoNotice } from '../../ui/ActionNotice';
 import type { CtaAction } from '../../ui/AnchoredCta';
 import { ChipGroup } from '../../ui/ChipGroup';
 import { OpenSettingsLink } from '../../ui/OpenSettingsLink';
 import { Screen } from '../../ui/Screen';
-import { useWaitStage } from '../../ui/useWaitStage';
 import { PlannedTodayCard } from '../../planner/PlannedTodayCard';
 import { QuotaLine } from '../../quota/QuotaLine';
 import { planFor, usePlans } from '../../planner/planCache';
@@ -53,336 +43,16 @@ import { refreshPlans } from '../../planner/planStore';
 import { ReminderPromptCard } from '../../reminder/ReminderPromptCard';
 import { RecapReadyCard } from '../../stats/RecapReadyCard';
 import { useDictation } from '../../voice/dictation';
-import { ListenButton } from '../../voice/ListenButton';
 import { MicButton } from '../../voice/MicButton';
 import { occasionFromSpeech } from '../../voice/occasionFromSpeech';
 import { todaySpeech } from '../../voice/speechText';
-import { colors, fontSizes, layout, radii, spacing } from '../../ui/theme';
+import { layout, spacing } from '../../ui/theme';
 
 // Room for a message shown above the buttons, so it never covers the card's last row.
 const NOTICE_ROOM = 56;
-const CHIP_AI_HEIGHT = 28;
-const CHIP_SLOP = (layout.minHitTarget - CHIP_AI_HEIGHT) / 2;
-const WEATHER_LINE_HEIGHT = 18;
-// The weather line is one short text row; the slop tops its tap area up to the 44 pt minimum.
-const WEATHER_SLOP = (layout.minHitTarget - WEATHER_LINE_HEIGHT) / 2;
-
-/** The day's weather; with none, why (a city with no weather) or a prompt to add one. */
-function WeatherLine({
-  weekday,
-  text,
-  action,
-}: {
-  weekday: string;
-  text: string | null;
-  action: boolean;
-}): React.JSX.Element {
-  const { t } = useI18n();
-  if (text === null) {
-    // The day alone while the weather is unknown: the line always names it.
-    return (
-      <View style={styles.weatherLine}>
-        <Text style={styles.weatherText}>{weekday}</Text>
-      </View>
-    );
-  }
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityHint={t('today.weather.hint')}
-      onPress={() => {
-        router.push('/city');
-      }}
-      hitSlop={{ top: WEATHER_SLOP, bottom: WEATHER_SLOP, right: WEATHER_SLOP }}
-      style={styles.weatherLine}
-    >
-      <Text style={[styles.weatherText, action ? styles.weatherAction : null]}>{text}</Text>
-    </Pressable>
-  );
-}
-
-/** Null for no city, `undefined` while loading. A failed read counts as no city, so the line offers one. */
-function useProfileCity(): string | null | undefined {
-  const { profile, profileStatus } = useAuth();
-  if (profileStatus === 'loading') return undefined;
-  const name = profile?.city_name?.trim() ?? '';
-  return name === '' ? null : name;
-}
-
-function CardHeader({
-  onRate,
-  onShare,
-  listenText,
-}: {
-  onRate?: () => void;
-  onShare?: () => void;
-  listenText?: string;
-}): React.JSX.Element {
-  const { t } = useI18n();
-  return (
-    <View style={styles.cardHeader}>
-      <View style={styles.cardLabel}>
-        <Dices size={14} color={colors.muted} />
-        <Text style={styles.muted}>{t('today.lucky')}</Text>
-      </View>
-      <View style={styles.cardActions}>
-        {listenText === undefined ? null : <ListenButton text={listenText} size={CHIP_AI_HEIGHT} />}
-        {onShare === undefined ? null : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('share.action')}
-            onPress={onShare}
-            // A 28 pt circle: the slop reaches 44 pt everywhere but toward the rate chip beside it.
-            hitSlop={{ top: CHIP_SLOP, bottom: CHIP_SLOP, left: CHIP_SLOP, right: spacing.xs }}
-            style={styles.shareChip}
-          >
-            <Share2 size={13} color={colors.accentText} />
-          </Pressable>
-        )}
-        {onRate === undefined ? null : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('today.rate')}
-            onPress={onRate}
-            hitSlop={{ top: (layout.minHitTarget - CHIP_AI_HEIGHT) / 2, bottom: (layout.minHitTarget - CHIP_AI_HEIGHT) / 2 }}
-            style={styles.chipAi}
-          >
-            <Sparkles size={11} color={colors.accentText} fill={colors.accentText} />
-            <Text style={styles.chipAiLabel}>{t('today.rate')}</Text>
-          </Pressable>
-        )}
-      </View>
-    </View>
-  );
-}
-
-function LoadingCard(): React.JSX.Element {
-  const { t } = useI18n();
-  const stage = useWaitStage(true);
-  const label = stage === 'start' ? t('today.loading') : t(`wait.${stage}`);
-  return (
-    <View style={styles.card} accessible accessibilityLabel={label} accessibilityLiveRegion="polite">
-      <CardHeader />
-      {stage === 'start' ? null : <Text style={[styles.muted, styles.waitText]}>{label}</Text>}
-      {[0, 1, 2].map((row) => (
-        <View key={row} style={styles.placeholderRow}>
-          <View style={styles.placeholderThumb} />
-          <View style={styles.placeholderText}>
-            <View style={[styles.placeholderBar, styles.placeholderWide]} />
-            <View style={styles.placeholderBar} />
-          </View>
-        </View>
-      ))}
-    </View>
-  );
-}
-
-/** Shown when the list is an earlier one because the fetch couldn't connect. */
-function OfflineNote(): React.JSX.Element {
-  const { t } = useI18n();
-  return (
-    <View style={styles.offline} accessible accessibilityLiveRegion="polite">
-      <WifiOff size={13} color={colors.muted} />
-      <Text style={[styles.muted, styles.offlineText]}>{t('today.offline')}</Text>
-    </View>
-  );
-}
-
-/**
- * The other AI helpers, below the outfit so the card keeps its place: the stylist and "Should I buy it?"
- * (otherwise only on For you's header), the planner and trip packing. Pills wrap at large text.
- */
-function MoreIdeas(): React.JSX.Element {
-  const { t } = useI18n();
-  const links = [
-    { label: t('stylist.entry'), icon: MessageCircle, path: '/stylist' as const },
-    { label: t('buyCheck.entry'), icon: ShoppingBag, path: '/buy-check' as const },
-    { label: t('today.planAhead'), icon: CalendarDays, path: '/plan' as const },
-    { label: t('today.packTrip'), icon: Luggage, path: '/trip' as const },
-  ];
-  const heading = t('today.moreIdeas');
-  return (
-    <View style={styles.moreIdeas}>
-      <Text style={styles.moreIdeasHeading} accessibilityRole="header" accessibilityLabel={heading}>
-        {heading.toUpperCase()}
-      </Text>
-      <View style={styles.planLinks} testID="more-ideas">
-        {links.map(({ label, icon: Icon, path }) => (
-          <Pressable
-            key={path}
-            accessibilityRole="button"
-            accessibilityLabel={label}
-            onPress={() => {
-              router.push(path);
-            }}
-            style={styles.planLink}
-          >
-            <Icon size={15} color={colors.accentText} />
-            <Text style={styles.planLinkText}>{label}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </View>
-  );
-}
-
-function Message({ children }: { children: string }): React.JSX.Element {
-  return (
-    <Text style={styles.message} accessibilityRole="alert">
-      {children}
-    </Text>
-  );
-}
-
-const NOT_FOR_ME_HEIGHT = 28;
-const NOT_FOR_ME_SLOP = (layout.minHitTarget - NOT_FOR_ME_HEIGHT) / 2;
-
-/** "Not for me": don't suggest the combination, or one of its pieces (docs/app.md#outfits-srcoutfits). */
-function NotForMePanel({
-  pieces,
-  busy,
-  error,
-  onCombination,
-  onPiece,
-  onCancel,
-}: {
-  pieces: readonly Garment[];
-  busy: boolean;
-  error: RequestError | null;
-  onCombination: () => void;
-  onPiece: (piece: Garment) => void;
-  onCancel: () => void;
-}): React.JSX.Element {
-  const { t } = useI18n();
-  return (
-    <View style={styles.panel} testID="not-for-me">
-      <Text style={styles.panelTitle} accessibilityRole="header">
-        {t('today.notForMe.title')}
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ disabled: busy }}
-        disabled={busy}
-        onPress={onCombination}
-        style={[styles.panelButton, busy ? styles.dimmed : null]}
-      >
-        <Text style={styles.panelButtonText}>{t('today.notForMe.combination')}</Text>
-      </Pressable>
-      <Text style={styles.muted}>{t('today.notForMe.piece')}</Text>
-      <View style={styles.panelPieces}>
-        {orderPieces(pieces).map((piece) => {
-          const label = pieceLabel(piece, t);
-          return (
-            <Pressable
-              key={piece.id}
-              accessibilityRole="button"
-              accessibilityLabel={t('today.notForMe.pieceLabel', { piece: label })}
-              accessibilityState={{ disabled: busy }}
-              disabled={busy}
-              hitSlop={NOT_FOR_ME_SLOP}
-              onPress={() => {
-                onPiece(piece);
-              }}
-              style={[styles.pieceChip, busy ? styles.dimmed : null]}
-            >
-              <Text style={styles.pieceChipText}>{label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      {error === null ? null : (
-        <Text style={styles.panelError} accessibilityRole="alert">
-          {t(`today.notForMe.error.${error}`)}
-        </Text>
-      )}
-      <Pressable
-        accessibilityRole="button"
-        hitSlop={NOT_FOR_ME_SLOP}
-        onPress={onCancel}
-        style={styles.notForMe}
-      >
-        <Text style={styles.notForMeText}>{t('today.notForMe.cancel')}</Text>
-      </Pressable>
-    </View>
-  );
-}
-
-/**
- * The way out of an error. Over quota can't succeed again today and a missing piece won't come back
- * on a retry, so those lead to Build and the closet instead.
- */
-function errorAction(error: AiError, t: ReturnType<typeof useI18n>['t'], reload: () => void): CtaAction {
-  if (error === 'over_quota') {
-    return {
-      label: t('today.buildOwn'),
-      tone: 'commit',
-      icon: Layers,
-      onPress: () => {
-        router.push('/build');
-      },
-    };
-  }
-  if (error === 'not_found' || error === 'incomplete') {
-    return {
-      label: t('today.tooSmall.cta'),
-      tone: 'commit',
-      icon: Shirt,
-      onPress: () => {
-        router.push('/closet');
-      },
-    };
-  }
-  return { label: t('today.retry'), tone: 'commit', icon: RotateCw, onPress: reload };
-}
-
-const NO_BASE_KEY = { top: 'today.noOutfit.noTop', bottom: 'today.noOutfit.noBottom', both: 'today.noOutfit.noBase' } as const;
-const UNAVAILABLE_KEYS = {
-  top: { message: 'today.noOutfit.topsUnavailable', action: 'today.noOutfit.seeTops' },
-  bottom: { message: 'today.noOutfit.bottomsUnavailable', action: 'today.noOutfit.seeBottoms' },
-  one_piece: { message: 'today.noOutfit.onePiecesUnavailable', action: 'today.noOutfit.seeOnePieces' },
-} as const;
-
-/** The sentence for an empty list's cause and the one action that can fix it (docs/app.md#outfits-srcoutfits). */
-function noOutfitCopy(cause: NoOutfitCause, t: ReturnType<typeof useI18n>['t']): { message: string; action: CtaAction } {
-  const go = (label: string, href: Href, icon: CtaAction['icon']): CtaAction => ({
-    label,
-    tone: 'commit',
-    ...(icon === undefined ? {} : { icon }),
-    onPress: () => {
-      router.push(href);
-    },
-  });
-  const add = go(t('today.noOutfit.add'), '/camera', Camera);
-  switch (cause.kind) {
-    case 'no_shoes':
-      return { message: t('today.noOutfit.noShoes'), action: add };
-    case 'shoes_unavailable':
-      return {
-        message: t('today.noOutfit.shoesUnavailable'),
-        action: go(t('today.noOutfit.seeShoes'), { pathname: '/closet', params: { slot: 'shoes' } }, Shirt),
-      };
-    case 'no_base': {
-      const [only, ...rest] = cause.missing;
-      return { message: t(NO_BASE_KEY[only === undefined || rest.length > 0 ? 'both' : only]), action: add };
-    }
-    case 'base_unavailable': {
-      const keys = UNAVAILABLE_KEYS[cause.slot];
-      return {
-        message: t(keys.message),
-        action: go(t(keys.action), { pathname: '/closet', params: { slot: cause.slot } }, Shirt),
-      };
-    }
-    case 'all_excluded':
-      return {
-        message: t('today.noOutfit.allExcluded'),
-        action: go(t('today.noOutfit.seeExcluded'), { pathname: '/closet', params: { show: 'excluded' } }, EyeOff),
-      };
-    case 'laundry':
-      return { message: t('today.noOutfit.laundry'), action: go(t('today.noOutfit.laundryDay'), '/laundry', WashingMachine) };
-  }
-}
 
 export default function TodayScreen(): React.JSX.Element {
+  const shared = useTodayStyles();
   const { t, locale } = useI18n();
   const [occasion, setOccasion] = useTodayOccasion();
   const lucky = useLuckyList(occasion);
@@ -617,7 +287,7 @@ export default function TodayScreen(): React.JSX.Element {
       t,
     );
     body = (
-      <View style={styles.card}>
+      <View style={shared.card}>
         <CardHeader
           listenText={listenText}
           onRate={() => {
@@ -641,7 +311,7 @@ export default function TodayScreen(): React.JSX.Element {
           }}
         />
         <View style={styles.cardFooter}>
-          {outfit.freshThisWeek ? <Text style={[styles.muted, styles.fresh]}>{t('today.fresh')}</Text> : <View />}
+          {outfit.freshThisWeek ? <Text style={[shared.muted, styles.fresh]}>{t('today.fresh')}</Text> : <View />}
           {feedbackOpen ? null : (
             <View style={styles.cardLinks}>
               <Pressable
@@ -650,9 +320,9 @@ export default function TodayScreen(): React.JSX.Element {
                 onPress={() => {
                   router.navigate(buildLink({ garmentIds, occasion }));
                 }}
-                style={styles.notForMe}
+                style={shared.notForMe}
               >
-                <Text style={styles.notForMeText}>{t('outfit.editInBuild')}</Text>
+                <Text style={shared.notForMeText}>{t('outfit.editInBuild')}</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -660,9 +330,9 @@ export default function TodayScreen(): React.JSX.Element {
                 onPress={() => {
                   openFeedback(garmentIds);
                 }}
-                style={styles.notForMe}
+                style={shared.notForMe}
               >
-                <Text style={styles.notForMeText}>{t('today.notForMe')}</Text>
+                <Text style={shared.notForMeText}>{t('today.notForMe')}</Text>
               </Pressable>
             </View>
           )}
@@ -682,7 +352,7 @@ export default function TodayScreen(): React.JSX.Element {
           />
         ) : null}
         {feedbackDone === null || feedbackOpen ? null : (
-          <Text style={[styles.muted, styles.fresh]} accessibilityLiveRegion="polite">
+          <Text style={[shared.muted, styles.fresh]} accessibilityLiveRegion="polite">
             {feedbackDone}
           </Text>
         )}
@@ -749,7 +419,7 @@ export default function TodayScreen(): React.JSX.Element {
       </ScrollView>
       {occasionMissed || occasionDictation.problem !== null ? (
         <View style={styles.dictationNote} accessibilityLiveRegion="polite">
-          <Text style={styles.muted}>
+          <Text style={shared.muted}>
             {occasionDictation.problem === 'denied'
               ? t('dictate.denied')
               : occasionDictation.problem === 'failed'
@@ -773,20 +443,6 @@ export default function TodayScreen(): React.JSX.Element {
 }
 
 const styles = StyleSheet.create({
-  weatherLine: {
-    alignSelf: 'flex-start',
-    minHeight: WEATHER_LINE_HEIGHT,
-    justifyContent: 'center',
-    marginTop: -2,
-  },
-  weatherText: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  weatherAction: {
-    color: colors.accentText,
-    fontWeight: '700',
-  },
   chipsScroller: {
     marginHorizontal: -spacing.md,
     flexGrow: 0,
@@ -797,84 +453,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: (layout.minHitTarget - 36) / 2,
   },
-  card: {
-    backgroundColor: colors.glass[75],
-    borderWidth: 1,
-    borderColor: colors.glass[95],
-    borderRadius: radii.card,
-    padding: 10,
-    gap: spacing.sm - 2,
-    shadowColor: colors.shadow,
-    shadowOpacity: 0.08,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 2,
-  },
-  // Wraps the chip under the label when a large text size leaves no room for both on one line.
-  cardHeader: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: spacing.xs,
-    minHeight: CHIP_AI_HEIGHT,
-  },
-  cardLabel: {
-    flexShrink: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  muted: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  chipAi: {
-    minHeight: CHIP_AI_HEIGHT,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    borderRadius: radii.pill,
-  },
-  // The share and rate chips stay together on the right, wrapping under the label at a large text size.
-  cardActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs + 2,
-  },
-  shareChip: {
-    minHeight: CHIP_AI_HEIGHT,
-    minWidth: CHIP_AI_HEIGHT,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    borderRadius: radii.pill,
-  },
-  chipAiLabel: {
-    color: colors.accentText,
-    fontSize: fontSizes.caption,
-    fontWeight: '700',
-  },
-  offline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 2,
-  },
-  // Wraps beside the icon at a large text size instead of running off the screen.
-  offlineText: {
-    flexShrink: 1,
-  },
   dictationNote: {
-    paddingHorizontal: 2,
-  },
-  waitText: {
     paddingHorizontal: 2,
   },
   fresh: {
@@ -897,142 +476,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     marginLeft: 'auto',
   },
-  notForMe: {
-    minHeight: NOT_FOR_ME_HEIGHT,
-    justifyContent: 'center',
-    alignSelf: 'flex-end',
-    paddingHorizontal: spacing.sm,
-  },
-  notForMeText: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  panel: {
-    gap: spacing.sm,
-    padding: spacing.sm + 2,
-    borderRadius: radii.cell,
-    borderWidth: 1,
-    borderColor: colors.tintBorder,
-    backgroundColor: colors.tint,
-  },
-  panelTitle: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '800',
-  },
-  panelButton: {
-    minHeight: layout.minHitTarget,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.surface,
-  },
-  panelButtonText: {
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  panelPieces: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
-  pieceChip: {
-    minHeight: NOT_FOR_ME_HEIGHT,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.sm + 4,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.surface,
-  },
-  pieceChipText: {
-    color: colors.ink,
-    fontSize: fontSizes.caption,
-    fontWeight: '700',
-  },
-  panelError: {
-    color: colors.error,
-    fontSize: fontSizes.bodySmall,
-  },
-  dimmed: {
-    opacity: 0.4,
-  },
-  placeholderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: colors.surface,
-    borderRadius: 13,
-    paddingVertical: 7,
-    paddingHorizontal: 9,
-  },
-  placeholderThumb: {
-    width: 44,
-    height: 44,
-    borderRadius: 10,
-    backgroundColor: colors.tint,
-  },
-  placeholderText: {
-    flex: 1,
-    gap: 6,
-  },
-  placeholderBar: {
-    height: 10,
-    width: '35%',
-    borderRadius: 5,
-    backgroundColor: colors.track,
-  },
-  placeholderWide: {
-    width: '60%',
-  },
-  message: {
-    color: colors.ink,
-    fontSize: fontSizes.title,
-    fontWeight: '600',
-    lineHeight: 22,
-    textAlign: 'center',
-    paddingTop: spacing.lg,
-    paddingHorizontal: spacing.sm,
-  },
   notices: {
     gap: spacing.sm,
-  },
-  moreIdeas: {
-    gap: spacing.sm,
-  },
-  moreIdeasHeading: {
-    color: colors.muted,
-    fontSize: fontSizes.caption,
-    fontWeight: '800',
-    letterSpacing: 1,
-    textAlign: 'center',
-  },
-  planLinks: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: spacing.sm,
-  },
-  planLink: {
-    minHeight: layout.minHitTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.surface,
-  },
-  planLinkText: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
   },
 });

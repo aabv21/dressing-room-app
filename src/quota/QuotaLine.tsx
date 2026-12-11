@@ -2,12 +2,14 @@
 import { type StyleProp, StyleSheet, Text, type TextStyle } from 'react-native';
 
 import { pluralKey, useI18n } from '../i18n';
-import { colors, fontSizes } from '../ui/theme';
+import { fontSizes } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import type { QuotaKind } from './quotaRules';
 import { formatResetTime, quotaLeft, showQuotaLine } from './quotaRules';
 import { useQuota } from './quotaStore';
 
 export function QuotaLine({ kind, style }: { kind: QuotaKind; style?: StyleProp<TextStyle> }): React.JSX.Element | null {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const count = useQuota(kind);
   if (count === null || !showQuotaLine(count)) return null;
@@ -28,9 +30,11 @@ export function QuotaLine({ kind, style }: { kind: QuotaKind; style?: StyleProp<
   );
 }
 
-const styles = StyleSheet.create({
-  line: {
-    color: colors.muted,
-    fontSize: fontSizes.caption,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    line: {
+      color: c.muted,
+      fontSize: fontSizes.caption,
+    },
+  }),
+);

@@ -7,6 +7,7 @@ import { useI18n, type MessageKey } from '../i18n';
 import { BottomSheet } from '../ui/BottomSheet';
 import { SheetChoice } from '../ui/SheetChoice';
 import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { useGalleryImport } from './useGalleryImport';
 
 type Source = 'gallery' | 'screenshot' | 'link';
@@ -18,6 +19,7 @@ const SOURCES: readonly { source: Source; label: MessageKey; hint: MessageKey; i
 ];
 
 export function AddSourceSheet({ onClose }: { onClose: () => void }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const { pickFromGallery, pickScreenshot } = useGalleryImport();
 
@@ -56,27 +58,29 @@ export function AddSourceSheet({ onClose }: { onClose: () => void }): React.JSX.
   );
 }
 
-const styles = StyleSheet.create({
-  row: {
-    minHeight: layout.minHitTarget + 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm + 4,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
-    borderRadius: radii.cell,
-  },
-  text: {
-    flex: 1,
-    gap: 2,
-  },
-  label: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  hint: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    row: {
+      minHeight: layout.minHitTarget + 8,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm + 4,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.sm,
+      borderRadius: radii.cell,
+    },
+    text: {
+      flex: 1,
+      gap: 2,
+    },
+    label: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    hint: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+  }),
+);

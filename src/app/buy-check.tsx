@@ -24,6 +24,7 @@ import { LinkText } from '../ui/LinkText';
 import { Screen } from '../ui/Screen';
 import { SheetChoice } from '../ui/SheetChoice';
 import { colors, fontSizes, radii, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { SaveWishlistSheet } from '../wishlist/SaveWishlistSheet';
 
 type Cta = ComponentProps<typeof AnchoredCta>;
@@ -47,6 +48,7 @@ function verdictLine(result: Ok, t: Translate): string {
 }
 
 function ResultCard({ result, added }: { result: Ok; added: boolean }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const { garments, thumbUrls } = useCloset();
   const byId = useMemo(() => new Map(garments.map((garment) => [garment.id, garment])), [garments]);
@@ -87,6 +89,7 @@ function ResultCard({ result, added }: { result: Ok; added: boolean }): React.JS
 }
 
 export default function BuyCheckScreen(): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const { state, start, retry, add, saving, save, reset } = useBuyCheck();
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -215,71 +218,73 @@ export default function BuyCheckScreen(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  firstOpen: {
-    overflow: 'hidden',
-    padding: spacing.sm + 4,
-    borderRadius: radii.cell,
-    backgroundColor: colors.tint,
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-    lineHeight: 18,
-  },
-  intro: {
-    color: colors.inkSoft,
-    fontSize: fontSizes.body,
-    lineHeight: 20,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm - 2,
-  },
-  muted: {
-    flexShrink: 1,
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  card: {
-    backgroundColor: colors.glass[75],
-    borderWidth: 1,
-    borderColor: colors.glass[95],
-    borderRadius: radii.card,
-    padding: spacing.sm + 4,
-    gap: spacing.sm - 2,
-  },
-  verdict: {
-    color: colors.ink,
-    fontSize: fontSizes.title,
-    fontWeight: '800',
-    lineHeight: 24,
-  },
-  count: {
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  sectionTitle: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '800',
-  },
-  pressed: {
-    opacity: 0.6,
-  },
-  link: {
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  message: {
-    color: colors.ink,
-    fontSize: fontSizes.title,
-    fontWeight: '600',
-    lineHeight: 22,
-    textAlign: 'center',
-    paddingTop: spacing.lg,
-    paddingHorizontal: spacing.sm,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    firstOpen: {
+      overflow: 'hidden',
+      padding: spacing.sm + 4,
+      borderRadius: radii.cell,
+      backgroundColor: c.tint,
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+      lineHeight: 18,
+    },
+    intro: {
+      color: c.inkSoft,
+      fontSize: fontSizes.body,
+      lineHeight: 20,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm - 2,
+    },
+    muted: {
+      flexShrink: 1,
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    card: {
+      backgroundColor: c.glass[75],
+      borderWidth: 1,
+      borderColor: c.glass[95],
+      borderRadius: radii.card,
+      padding: spacing.sm + 4,
+      gap: spacing.sm - 2,
+    },
+    verdict: {
+      color: c.ink,
+      fontSize: fontSizes.title,
+      fontWeight: '800',
+      lineHeight: 24,
+    },
+    count: {
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    sectionTitle: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '800',
+    },
+    pressed: {
+      opacity: 0.6,
+    },
+    link: {
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    message: {
+      color: c.ink,
+      fontSize: fontSizes.title,
+      fontWeight: '600',
+      lineHeight: 22,
+      textAlign: 'center',
+      paddingTop: spacing.lg,
+      paddingHorizontal: spacing.sm,
+    },
+  }),
+);

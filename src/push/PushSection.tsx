@@ -7,6 +7,7 @@ import { useI18n, type MessageKey } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { OpenSettingsLink } from '../ui/OpenSettingsLink';
 import { colors, fontSizes, layout, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import { setPushPreferences, type PushPreferences } from './pushRegistration';
 import { usePushSettings } from './pushStore';
 
@@ -38,6 +39,7 @@ function NoticeRow({
   disabled: boolean;
   onChange: (value: boolean) => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   return (
     <View style={styles.row}>
       <View style={styles.text}>
@@ -57,6 +59,7 @@ function NoticeRow({
 }
 
 export function PushSection({ userId }: { userId: string }): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const settings = usePushSettings(userId);
   // The switches show the requested choices while the prompt, token fetch and save run.
@@ -108,48 +111,50 @@ export function PushSection({ userId }: { userId: string }): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: layout.minHitTarget + 8,
-    paddingVertical: 6,
-  },
-  text: {
-    flex: 1,
-    gap: 2,
-  },
-  rowLabel: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  hint: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.hairline,
-  },
-  problem: {
-    paddingBottom: 6,
-  },
-  note: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  error: {
-    color: colors.error,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    card: {
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 6,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      minHeight: layout.minHitTarget + 8,
+      paddingVertical: 6,
+    },
+    text: {
+      flex: 1,
+      gap: 2,
+    },
+    rowLabel: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    hint: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    divider: {
+      height: 1,
+      backgroundColor: c.hairline,
+    },
+    problem: {
+      paddingBottom: 6,
+    },
+    note: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    error: {
+      color: c.error,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+    },
+  }),
+);

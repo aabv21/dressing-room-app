@@ -1,7 +1,13 @@
-// Open-Meteo URLs, response parsing, the weather bands and the location cache key. Never fetches,
-// so its tests never reach the real service.
+// Open-Meteo: its URLs, response parsing, the weather bands and the location cache key, then today's
+// weather through `weather_cache`. Every fetch takes `fetchFn`, so its tests never reach the real service.
 
-import { isRecord } from './guards.ts';
+import type { ProfileRow } from './closetData.ts';
+import type { GeocodingEnv, ServiceEnv, WeatherEnv } from './env.ts';
+import { isRecord, numberOrNull, oneOf } from './guards.ts';
+import { fetchJson } from './http.ts';
+import { restRows, serviceHeaders, upsert } from './rest.ts';
+
+type FetchFn = typeof fetch;
 
 export type WeatherBand = 'cold' | 'cool' | 'mild' | 'hot';
 
@@ -156,4 +162,169 @@ export function locationKey(city: { name: string | null; lat: number | null; lon
     return `city:${trimmed.toLowerCase()}`;
   }
   return null;
+}
+
+// --- Today's weather, cached per location and UTC hour ---------------------------------------
+
+export const WEATHER_TIMEOUT_MS = 5_000;
+
+export type WeatherProfile = Pick<ProfileRow, 'city_name' | 'city_lat' | 'city_lon'>;
+
+const WEATHER_CONDITIONS = ['clear', 'cloudy', 'fog', 'rain', 'snow', 'storm'] as const satisfies readonly WeatherCondition[];
+const WEATHER_BANDS = ['cold', 'cool', 'mild', 'hot'] as const satisfies readonly WeatherBand[];
+
+/** The top of `now`'s UTC hour, as the ISO string the `weather_cache.hour` key is matched with. */
+function utcHour(now: Date): string {
+  const hour = new Date(now.getTime());
+  hour.setUTCMinutes(0, 0, 0);
+  return hour.toISOString();
+}
+
+/** A stored `WeatherSummary` (picked field by field), or null when `value` isn't one. */
+export function weatherSummaryFrom(value: unknown): WeatherSummary | null {
+  if (!isRecord(value)) return null;
+  const { tempC, condition, band, rain } = value;
+  const knownCondition = oneOf(WEATHER_CONDITIONS, condition);
+  const knownBand = oneOf(WEATHER_BANDS, band);
+  if (typeof tempC !== 'number' || !Number.isFinite(tempC) || knownCondition === null || knownBand === null || typeof rain !== 'boolean') {
+    return null;
+  }
+  return { tempC, condition: knownCondition, band: knownBand, rain };
+}
+
+/** A `weather_cache.payload` (`{ weather, lat, lon }`), or null when it isn't one. */
+function cachedWeatherFrom(payload: unknown): { weather: WeatherSummary; lat: number } | null {
+  if (!isRecord(payload)) return null;
+  const weather = weatherSummaryFrom(payload.weather);
+  const lat = numberOrNull(payload.lat);
+  return weather === null || lat === null ? null : { weather, lat };
+}
+
+async function readWeatherCache(
+  env: ServiceEnv,
+  fetchFn: FetchFn,
+  key: string,
+  hour: string,
+): Promise<{ weather: WeatherSummary; lat: number } | null> {
+  try {
+    const rows = await restRows(
+      fetchFn,
+      `${env.supabaseUrl}/rest/v1/weather_cache?select=payload&location_key=eq.${encodeURIComponent(key)}&hour=eq.${encodeURIComponent(hour)}`,
+      serviceHeaders(env),
+    );
+    const [row] = rows;
+    return isRecord(row) ? cachedWeatherFrom(row.payload) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The coordinates the newest cached hour for `key` was fetched with (rows live 2 days), or null
+ * when there is none, it's unreadable or the read fails.
+ */
+async function readCachedCoords(env: ServiceEnv, fetchFn: FetchFn, key: string): Promise<{ lat: number; lon: number } | null> {
+  try {
+    const rows = await restRows(
+      fetchFn,
+      `${env.supabaseUrl}/rest/v1/weather_cache?select=payload&location_key=eq.${encodeURIComponent(key)}&order=hour.desc&limit=1`,
+      serviceHeaders(env),
+    );
+    const [row] = rows;
+    if (!isRecord(row) || !isRecord(row.payload)) return null;
+    const lat = numberOrNull(row.payload.lat);
+    const lon = numberOrNull(row.payload.lon);
+    return lat === null || lon === null ? null : { lat, lon };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A typed city's latitude: from its newest cached weather hour when that holds the coordinates, so a
+ * slow geocoder can't drop the season, else Open-Meteo's geocoding; null when neither answers.
+ */
+export async function geocodedLatitude(env: ServiceEnv & GeocodingEnv, fetchFn: FetchFn, cityName: string): Promise<number | null> {
+  const key = locationKey({ name: cityName, lat: null, lon: null });
+  const cached = key === null ? null : await readCachedCoords(env, fetchFn, key);
+  if (cached !== null) return cached.lat;
+  try {
+    const body = await fetchJson(fetchFn, geocodeUrl(`${env.geocodingUrl}/v1/search`, cityName.trim()), {}, WEATHER_TIMEOUT_MS);
+    return parseGeocode(body)?.lat ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export type Place = { lat: number; lon: number; name: string; country: string | null };
+
+/**
+ * A typed city's best match with its name in `language`: `not_found` when the geocoder answers with
+ * no result, `failed` on an error status, a network error or the timeout.
+ */
+export async function geocodePlace(
+  env: GeocodingEnv,
+  fetchFn: FetchFn,
+  cityName: string,
+  language: string,
+): Promise<Place | 'not_found' | 'failed'> {
+  const body = await fetchJson(fetchFn, geocodeUrl(`${env.geocodingUrl}/v1/search`, cityName.trim(), language), {}, WEATHER_TIMEOUT_MS);
+  if (body === null) return 'failed';
+  return parsePlace(body) ?? 'not_found';
+}
+
+/**
+ * Today's weather plus the season's latitude (the profile's, else geocoded), via `weather_cache`
+ * for the UTC hour (a failed cache write still returns the weather). No city, no geocode or any
+ * Open-Meteo failure gives `weather: null`, never a throw; `failed` says a call errored, timed out
+ * or answered unreadably (worth retrying soon), not that the city is unknown or unset.
+ */
+export async function getLocalWeather(
+  env: ServiceEnv & WeatherEnv,
+  fetchFn: FetchFn,
+  profile: WeatherProfile,
+  now: Date = new Date(),
+): Promise<{ weather: WeatherSummary | null; lat: number | null; failed: boolean }> {
+  let lat = profile.city_lat;
+  const key = locationKey({ name: profile.city_name, lat: profile.city_lat, lon: profile.city_lon });
+  if (key === null) return { weather: null, lat, failed: false };
+  try {
+    const hour = utcHour(now);
+    const cached = await readWeatherCache(env, fetchFn, key, hour);
+    if (cached !== null) return { weather: cached.weather, lat: lat ?? cached.lat, failed: false };
+
+    let coords = profile.city_lat !== null && profile.city_lon !== null ? { lat: profile.city_lat, lon: profile.city_lon } : null;
+    // A typed city's coordinates don't move: an earlier hour's entry spares the geocoder and its timeout.
+    if (coords === null && profile.city_name !== null) coords = await readCachedCoords(env, fetchFn, key);
+    if (coords === null && profile.city_name !== null) {
+      const body = await fetchJson(
+        fetchFn,
+        geocodeUrl(`${env.geocodingUrl}/v1/search`, profile.city_name.trim()),
+        {},
+        WEATHER_TIMEOUT_MS,
+      );
+      if (body === null) return { weather: null, lat, failed: true };
+      coords = parseGeocode(body);
+    }
+    if (coords === null) return { weather: null, lat, failed: false };
+    lat = coords.lat;
+
+    const forecast = await fetchJson(
+      fetchFn,
+      forecastUrl(`${env.openMeteoUrl}/v1/forecast`, coords.lat, coords.lon),
+      {},
+      WEATHER_TIMEOUT_MS,
+    );
+    const weather = parseForecast(forecast);
+    if (weather === null) return { weather: null, lat, failed: true };
+
+    await upsert(env, fetchFn, 'weather_cache', {
+      location_key: key,
+      hour,
+      payload: { weather, lat: coords.lat, lon: coords.lon },
+    });
+    return { weather, lat, failed: false };
+  } catch {
+    return { weather: null, lat, failed: true };
+  }
 }

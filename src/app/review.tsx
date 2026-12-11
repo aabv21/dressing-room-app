@@ -29,6 +29,7 @@ import { CtaBackdrop } from '../ui/CtaBackdrop';
 import { ScreenTitle, useScreenContentInsets } from '../ui/Screen';
 import { SheetChoice } from '../ui/SheetChoice';
 import { colors, fontSizes, gradients, radii, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 
 const CLOCK_TICK_MS = 30_000;
 const ERROR_ROOM = 56;
@@ -52,6 +53,7 @@ function DuplicateNote({
   onDeleting: (deleting: boolean) => void;
   onKeep: () => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const { removeLocal } = useCloset();
   const [error, setError] = useState<RequestError | null>(null);
@@ -105,6 +107,7 @@ function ReviewCard(props: {
   /** "Confirm the N the AI was sure of", shown when at least two garments need no answer. */
   batch: { count: number; running: boolean; failed: boolean; onPress: () => void } | null;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { garment, now, clothingType, index, total, onSkip, onConfirmed, original, onKeep, batch } = props;
   const { t, locale } = useI18n();
   const extractionReset = useQuota('extraction')?.resetsAt ?? null;
@@ -263,6 +266,7 @@ function ReviewCard(props: {
 
 /** Once the closet makes an outfit (the closet's goal rule), Today comes first. */
 function CaughtUp({ outfitReady }: { outfitReady: boolean }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const { userId } = useAuth();
   const insets = useScreenContentInsets('none');
@@ -430,118 +434,120 @@ export default function ReviewScreen(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  fill: {
-    flex: 1,
-  },
-  content: {
-    paddingHorizontal: spacing.md,
-    gap: spacing.sm + 2,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  batch: {
-    gap: spacing.xs,
-  },
-  batchButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.xs,
-    minHeight: 44,
-    paddingHorizontal: spacing.md,
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: colors.accent,
-    backgroundColor: colors.glass[80],
-  },
-  batchButtonDim: {
-    opacity: 0.6,
-  },
-  batchLabel: {
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  progressText: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-    fontWeight: '600',
-  },
-  track: {
-    height: 7,
-    borderRadius: radii.pill,
-    backgroundColor: colors.track,
-    overflow: 'hidden',
-  },
-  trackFill: {
-    height: '100%',
-    borderRadius: radii.pill,
-  },
-  notice: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: radii.cell,
-    borderWidth: 1,
-    borderColor: colors.tintBorder,
-    backgroundColor: colors.tint,
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '600',
-  },
-  editingRow: {
-    gap: spacing.sm,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth * 2,
-    borderBottomColor: colors.divider,
-  },
-  editingLabel: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-  },
-  doubt: {
-    gap: spacing.sm,
-    padding: 10,
-    borderRadius: radii.cell,
-    borderWidth: 1,
-    borderColor: colors.tintBorder,
-    backgroundColor: colors.tint,
-  },
-  doubtText: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  doubtLead: {
-    fontWeight: '700',
-  },
-  error: {
-    alignSelf: 'center',
-    overflow: 'hidden',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: radii.cell,
-    backgroundColor: colors.errorTint,
-    textAlign: 'center',
-    color: colors.error,
-    fontSize: fontSizes.body,
-  },
-  caughtUp: {
-    marginTop: spacing.xl,
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  caughtUpTitle: {
-    color: colors.ink,
-    fontSize: fontSizes.headline,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  caughtUpBody: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-    textAlign: 'center',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    fill: {
+      flex: 1,
+    },
+    content: {
+      paddingHorizontal: spacing.md,
+      gap: spacing.sm + 2,
+    },
+    titleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
+    batch: {
+      gap: spacing.xs,
+    },
+    batchButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.xs,
+      minHeight: 44,
+      paddingHorizontal: spacing.md,
+      borderRadius: 999,
+      borderWidth: 1.5,
+      borderColor: c.accent,
+      backgroundColor: c.glass[80],
+    },
+    batchButtonDim: {
+      opacity: 0.6,
+    },
+    batchLabel: {
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    progressText: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+      fontWeight: '600',
+    },
+    track: {
+      height: 7,
+      borderRadius: radii.pill,
+      backgroundColor: c.track,
+      overflow: 'hidden',
+    },
+    trackFill: {
+      height: '100%',
+      borderRadius: radii.pill,
+    },
+    notice: {
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderRadius: radii.cell,
+      borderWidth: 1,
+      borderColor: c.tintBorder,
+      backgroundColor: c.tint,
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '600',
+    },
+    editingRow: {
+      gap: spacing.sm,
+      paddingVertical: spacing.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth * 2,
+      borderBottomColor: c.divider,
+    },
+    editingLabel: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+    },
+    doubt: {
+      gap: spacing.sm,
+      padding: 10,
+      borderRadius: radii.cell,
+      borderWidth: 1,
+      borderColor: c.tintBorder,
+      backgroundColor: c.tint,
+    },
+    doubtText: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    doubtLead: {
+      fontWeight: '700',
+    },
+    error: {
+      alignSelf: 'center',
+      overflow: 'hidden',
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: radii.cell,
+      backgroundColor: c.errorTint,
+      textAlign: 'center',
+      color: c.error,
+      fontSize: fontSizes.body,
+    },
+    caughtUp: {
+      marginTop: spacing.xl,
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    caughtUpTitle: {
+      color: c.ink,
+      fontSize: fontSizes.headline,
+      fontWeight: '800',
+      textAlign: 'center',
+    },
+    caughtUpBody: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+      textAlign: 'center',
+    },
+  }),
+);

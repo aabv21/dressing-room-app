@@ -283,7 +283,7 @@ both switches are off, on sign-out, and with the account (the cascade).
 ### `public.rating_cache`, `public.lucky_cache`, `public.weather_cache` (Plan 4), `public.for_you_cache` (Plan 5), `public.trip_cache`
 
 Server-only caches for the `rate-outfit`, `lucky-list`, `for-you` and `trip-plan` Edge Functions (the first two
-share `weather_cache` through `_shared/userContext.ts`'s weather helper); no client ever reads or
+share `weather_cache` through `_shared/weather.ts`'s `getLocalWeather`); no client ever reads or
 writes them. `public.rating_cache`, `public.lucky_cache`, `public.for_you_cache` and
 `public.trip_cache` share the same shape: `(user_id uuid references auth.users on delete cascade, cache_key text, result jsonb
 not null, created_at timestamptz not null default now())`, primary key `(user_id, cache_key)`.

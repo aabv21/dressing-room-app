@@ -17,6 +17,7 @@ import { pluralKey, useI18n, type MessageKey } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { BottomSheet } from '../ui/BottomSheet';
 import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 import type { BulkAction } from './useBulkActions';
 
 const ACTIONS: readonly { action: BulkAction; label: MessageKey; icon: LucideIcon }[] = [
@@ -40,6 +41,7 @@ export function BulkActionsSheet({
   onChoose: (action: BulkAction) => void;
   onClose: () => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const [asking, setAsking] = useState<Question | null>(null);
   const questionTitle = (question: Question): string =>
@@ -98,54 +100,56 @@ export function BulkActionsSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  row: {
-    minHeight: layout.minHitTarget + 4,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm + 2,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.divider,
-  },
-  rowText: {
-    flexShrink: 1,
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  danger: {
-    color: colors.error,
-    fontWeight: '700',
-  },
-  question: {
-    gap: spacing.sm + 2,
-  },
-  message: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-  },
-  confirm: {
-    minHeight: layout.ctaHeight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-    backgroundColor: colors.commit,
-  },
-  confirmDanger: {
-    backgroundColor: colors.error,
-  },
-  confirmText: {
-    color: colors.onFill,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  cancel: {
-    minHeight: layout.minHitTarget,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cancelText: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    row: {
+      minHeight: layout.minHitTarget + 4,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm + 2,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: c.divider,
+    },
+    rowText: {
+      flexShrink: 1,
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    danger: {
+      color: c.error,
+      fontWeight: '700',
+    },
+    question: {
+      gap: spacing.sm + 2,
+    },
+    message: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+    },
+    confirm: {
+      minHeight: layout.ctaHeight,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: radii.pill,
+      backgroundColor: c.commit,
+    },
+    confirmDanger: {
+      backgroundColor: c.error,
+    },
+    confirmText: {
+      color: c.onFill,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    cancel: {
+      minHeight: layout.minHitTarget,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    cancelText: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+  }),
+);

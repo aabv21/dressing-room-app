@@ -15,6 +15,7 @@ import { LinkText } from '../ui/LinkText';
 import { Screen } from '../ui/Screen';
 import { TextField } from '../ui/TextField';
 import { colors, fontSizes, spacing } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 
 const CODE_LENGTH = 6;
 
@@ -31,6 +32,7 @@ function leave(): void {
 }
 
 export default function ChangeEmailScreen(): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const { email: signedInEmail } = useAuth();
   const [current, setCurrent] = useState(signedInEmail ?? '');
@@ -263,35 +265,37 @@ export default function ChangeEmailScreen(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-  },
-  subtitle: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    lineHeight: 18,
-  },
-  message: {
-    color: colors.ink,
-    fontSize: fontSizes.title,
-    fontWeight: '600',
-    lineHeight: 22,
-  },
-  note: {
-    color: colors.accent,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-  },
-  links: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    columnGap: spacing.md,
-  },
-  link: {
-    color: colors.accent,
-    fontWeight: '700',
-    fontSize: fontSizes.bodySmall,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    flex: {
+      flex: 1,
+    },
+    subtitle: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      lineHeight: 18,
+    },
+    message: {
+      color: c.ink,
+      fontSize: fontSizes.title,
+      fontWeight: '600',
+      lineHeight: 22,
+    },
+    note: {
+      color: c.accent,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+    },
+    links: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'space-between',
+      columnGap: spacing.md,
+    },
+    link: {
+      color: c.accent,
+      fontWeight: '700',
+      fontSize: fontSizes.bodySmall,
+    },
+  }),
+);

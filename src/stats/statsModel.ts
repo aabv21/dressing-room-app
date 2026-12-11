@@ -4,6 +4,7 @@ import { PALETTE_HEX, slotOf, type GarmentColor } from '../closet/catalog';
 import { COUNTED_COLORS, isActive } from '../closet/closetSelectors';
 import type { Garment } from '../closet/garmentRepository';
 import { costPerWear, priceOf } from '../closet/price';
+import { OTHER_SWATCH } from '../ui/theme';
 import { addDays, periodRange, type Period } from './periods';
 import type { WearWithItems } from './wearsRepository';
 
@@ -99,9 +100,6 @@ export function mostWorn(
 
 export type ColorShare = { color: GarmentColor | 'other'; pct: number; hex: string };
 
-/** The swatch for the colors grouped as "other". */
-export const OTHER_HEX = '#d4d0dc';
-
 /** Rounds shares to sum to 100 (largest remainder: floors, then leftovers to the biggest fractions). */
 function roundSharesTo100(counts: readonly number[], total: number): number[] {
   if (total === 0) {
@@ -149,7 +147,7 @@ export function colorShares(garments: readonly Garment[]): ColorShare[] {
     color,
     pct: pcts.at(index) ?? 0,
     // eslint-disable-next-line security/detect-object-injection -- `color` is the closed GarmentColor union here
-    hex: color === 'other' ? OTHER_HEX : PALETTE_HEX[color],
+    hex: color === 'other' ? OTHER_SWATCH : PALETTE_HEX[color],
   }));
 }
 

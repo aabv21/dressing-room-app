@@ -2,7 +2,8 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { androidRipple, pressedStyle, tapHaptic } from './feedback';
 
-import { colors, fontSizes, layout, selectionRing, textScale } from './theme';
+import { fontSizes, layout, selectionRing, textScale } from './theme';
+import { makeStyles } from './useTheme';
 
 /** A large single-choice card: emoji, bold title, muted subtitle. */
 export function OptionCard(props: {
@@ -13,6 +14,7 @@ export function OptionCard(props: {
   onPress: () => void;
   testID?: string;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { emoji, title, subtitle, selected, onPress, testID } = props;
   return (
     <Pressable
@@ -43,38 +45,40 @@ export function OptionCard(props: {
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    minHeight: layout.minHitTarget,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    backgroundColor: colors.surface,
-    borderWidth: 2,
-    borderColor: colors.hairline,
-    borderRadius: 16,
-  },
-  cardOn: {
-    borderColor: colors.accent,
-    boxShadow: selectionRing,
-  },
-  emoji: {
-    fontSize: fontSizes.display,
-    lineHeight: 34,
-  },
-  text: {
-    flex: 1,
-    gap: 2,
-  },
-  title: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  subtitle: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    card: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      minHeight: layout.minHitTarget,
+      paddingHorizontal: 14,
+      paddingVertical: 14,
+      backgroundColor: c.surface,
+      borderWidth: 2,
+      borderColor: c.hairline,
+      borderRadius: 16,
+    },
+    cardOn: {
+      borderColor: c.accent,
+      boxShadow: selectionRing,
+    },
+    emoji: {
+      fontSize: fontSizes.display,
+      lineHeight: 34,
+    },
+    text: {
+      flex: 1,
+      gap: 2,
+    },
+    title: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    subtitle: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+  }),
+);

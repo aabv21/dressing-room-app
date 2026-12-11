@@ -39,7 +39,7 @@ Docs for agents: `https://docs.expo.dev/llms.txt`
 
 - `src/app/`: Expo Router routes only. `src/ui/`, `src/i18n/`, `src/closet/`, `src/auth/`, `src/profile/`, `src/lib/`, `src/outfits/`, `src/planner/`, `src/trips/`, `src/buyCheck/`, `src/wishlist/`, `src/resale/`, `src/stylist/`, `src/reminder/`, `src/push/`, `src/voice/`, `src/stats/`, `src/account/`, `src/quota/`, `src/linkImport/`, `src/share/`, `src/perf/`: the app's modules ([`docs/app.md`](docs/app.md)).
 - `src/test/`: shared Jest helpers, never imported by app code.
-- `supabase/functions/`: fifteen Edge Functions, each a runtime-neutral `handler.ts` plus a Deno-only `index.ts`; `_shared/` holds what they share, including `env.ts` (the startup env read), `http.ts` (replies, the caller, deadlines, the webhook secret compare), `push.ts` (Expo push sends), `guards.ts`, and `linkGuard.ts`/`guardedFetch.ts` (the SSRF guard for `import-link`, the one function that fetches a user's link) ([`docs/api.md`](docs/api.md), [`docs/ai.md`](docs/ai.md)).
+- `supabase/functions/`: fifteen Edge Functions, each a runtime-neutral `handler.ts` plus a Deno-only `index.ts`; `_shared/` holds what they share, including `env.ts` (the startup env read), `http.ts` (replies, the caller, deadlines, the webhook secret compare, bounded concurrency), `rest.ts` (PostgREST calls), `closetData.ts` (the caller's profile, garments and dismissed outfits), `quota.ts`, `resultCache.ts` (the result caches), `providers.ts` (the Jev and Claude calls), `weather.ts` (Open-Meteo and its cache), `rating.ts` (the Jev rating), `push.ts` (Expo push sends), `guards.ts`, and `linkGuard.ts`/`guardedFetch.ts` (the SSRF guard for `import-link`, the one function that fetches a user's link) ([`docs/api.md`](docs/api.md), [`docs/ai.md`](docs/ai.md)).
 - `supabase/migrations/`, `supabase/tests/`, `supabase/seed.sql`, `supabase/config.toml`: schema, pgTAP, local seed and local config ([`docs/database.md`](docs/database.md), [`docs/local-stack.md`](docs/local-stack.md)).
 - `modules/garment-cutout/`: the local native background-removal module ([its README](modules/garment-cutout/README.md)). `modules/share-intent/`: the local Android module that reads what other apps share ([its README](modules/share-intent/README.md)).
 - `integration/`: Jest suites and mocks against the live local stack ([`docs/testing.md`](docs/testing.md#integration)).
@@ -80,6 +80,10 @@ Docs for agents: `https://docs.expo.dev/llms.txt`
 - Navigation is Expo Router: routes in `src/app/`, `Link`, `router` and `useLocalSearchParams` from `expo-router` (`https://docs.expo.dev/router/introduction.md`).
 - App identity: display name "Dressing Room", slug `dressing-room-app`, scheme `dressingroom`, bundle id and package `com.aabv21.dressingroom`.
 - Light-only appearance (`userInterfaceStyle: "light"`). The icon and splash are provisional: `assets/images/icon.svg` is the source of the five PNGs in `assets/images/`.
+- Colors (`src/ui/__tests__/themeUsage.test.ts` enforces each rule):
+  - A stylesheet that reads a color goes through `makeStyles((c) => StyleSheet.create(…))` (`src/ui/useTheme.ts`).
+  - A new file reads colors only through `useTheme()` or `makeStyles`, never by importing `colors`. The files in the test's `STATIC_COLOR_READERS` still read the static light palette inline or at module scope until the dark palette; the list only shrinks.
+  - No color literal in `src/` outside `src/ui/theme.ts`. The garment palette's hex in `supabase/functions/_shared/catalog.ts` is data, not theme.
 - Wear counts are spelled out ("never worn" / "1 wear" / "N wears"; es: "sin usar" / "1 uso" / "N usos"), never "N×".
 - CTAs are anchored pill buttons, 48 pt tall minimum, with 44 pt hit targets everywhere.
 - Comments:
