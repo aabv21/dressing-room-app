@@ -1311,7 +1311,7 @@ JWT.
 
 `pnpm e2e` (`scripts/e2e.ts`) runs the three Maestro flows in `.maestro/flows/` on an iOS
 simulator, or with `E2E_PLATFORM=android pnpm e2e` on an Android emulator, against the local stack
-and the mocks, as a fresh user:
+and the mocks, as a fresh user. CI runs the Android flows ([What CI runs](#what-ci-runs)):
 
 1. `onboarding-closet-lucky.yaml` — sign up, onboarding, four garments from the gallery, review,
    "I'll wear it" on Today's "feeling lucky" outfit, and the wear in Stats ("1 outfit logged").
@@ -1418,12 +1418,40 @@ the in-app language choice, and the app follows the device.
   `scripts/perf-fixtures.ts`'s garment shapes on a plain background. They're fictional, never
   real photos.
 
-### Why CI doesn't run it
+### What CI runs
 
-There's no reliable simulator or emulator job yet: a macOS runner with a simulator, a dev build
-and the local stack in Docker is slow and flaky, and the Linux runner has no iOS simulator. So
-`pnpm e2e` runs locally before a release and after changes to the flows it covers, on both
-platforms.
+`.github/workflows/e2e.yml` runs the three flows on an Android emulator, the way
+`E2E_PLATFORM=android pnpm e2e` runs them locally. iOS stays local: Linux runners have no iOS
+simulator, and a macOS runner with a simulator and the stack in Docker is slow and flaky.
+
+- **When.** Every pull request into `main` (the release pull requests), pull requests into `develop`
+  that touch `.maestro/`, `e2e.yml`, `src/lib/e2eLaunch.ts` or a script the job runs
+  (`scripts/e2e.ts`, `db-start.ts`, `env-local.ts`), and by hand (Actions → E2E → Run workflow).
+  A `Scope` job decides from the pull request's changed files, because a `paths` filter would apply
+  to `main` too; on other `develop` pull requests the `Android flows` job is skipped, which counts as
+  passed. It isn't a required check: the owner can make it one after five green runs in a row
+  ([`owner-runbook.md`](owner-runbook.md#9-end-to-end-flows)).
+- **How.** On `ubuntu-latest` with KVM, the job starts the lean stack (`pnpm db:start:ci`,
+  `pnpm env:local`), installs Maestro (a pinned release checked against its sha256), generates
+  `android/` with `expo prebuild` (CI only; it stays gitignored) and builds the debug app for x86_64
+  with Java 17. It then starts Metro on 8081 and builds the bundle once, so the first launch doesn't
+  wait on it inside a flow's timeout. It boots an `android-36` `google_apis` x86_64 Pixel 6 emulator
+  with `reactivecircus/android-emulator-runner`, installs the app and runs
+  `E2E_PLATFORM=android pnpm e2e`, which maps the ports, starts the mocks and pushes the photos as it
+  does locally. The Gradle caches and the emulator's snapshot are cached between runs. There's no
+  Play Store on that image, so ML Kit's cut-out model may never arrive: `cutOut` then resolves `null`
+  and keeps the original photo, and no flow checks for a cut-out.
+- **A failed run.** The job uploads an `e2e-android-attempt-<n>` artifact (kept 14 days; the run's
+  Summary page → Artifacts):
+  - `maestro/<time>/<flow>/`: `commands.json` (every step, its status, duration and error),
+    `screenshots/` (the screen at the failing step), `screen-hierarchy/` (what Maestro could see
+    there: compare its text and ids with the flow) and `logs/` (Maestro's log and the device's
+    logcat for that flow).
+  - `metro.log` (bundling errors, and the app's own `console` output) and `logcat.txt` (the whole
+    run's device log: `grep ReactNativeJS` for JavaScript errors).
+
+  Start from the failing step's screenshot: a missing element is usually a copy change
+  (`src/i18n/en.ts`), a keyboard or a system dialog over it, or a timeout on a slow step.
 
 ## Which tests need Docker
 
