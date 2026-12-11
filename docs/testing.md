@@ -286,7 +286,8 @@ The Profile tab's Privacy section (data export and account deletion):
 - `src/lib/__tests__/e2eLaunch.test.ts` — the Maestro launch check: on iOS `-e2e 1` in the user
   defaults, on Android a launch from a link with `e2e=1` (not `e2e=0`, another link, no link, an
   unparsable one, or the iOS default) is an end-to-end launch; no native settings or linking module
-  means it isn't, and only an end-to-end launch hides LogBox's toasts.
+  means it isn't, a release build never is (and keeps its toasts), and only an end-to-end launch
+  hides LogBox's toasts.
 
 Accounts, onboarding and the profile:
 
@@ -722,8 +723,8 @@ installs lazy globals (`fetch`, `structuredClone`, …) that conflict with a `sc
   anything but `content://` refused; a launch from Recents not read as a share; a launch share's
   identity per task and content (never holding the content), a consumed one not read again, and a newer
   share winning over the launch share in the pending slot. Run it with
-  `JAVA_HOME=<Java 17> ./gradlew :share-intent:testDebugUnitTest` in a prebuilt `android/`; CI builds no
-  Android.
+  `JAVA_HOME=<Java 17> ./gradlew :share-intent:testDebugUnitTest` in a prebuilt `android/`. CI's
+  end-to-end job builds the debug app but doesn't run these ([What CI runs](#what-ci-runs)).
 - `scripts/__tests__/usage-strings.test.ts` — the camera and photo-library usage strings name both
   uses (the closet and comparing a piece with it) in English and Spanish, and `app.json`'s plugin
   strings match `locales/en.json`.
@@ -1424,9 +1425,12 @@ the in-app language choice, and the app follows the device.
 `E2E_PLATFORM=android pnpm e2e` runs them locally. iOS stays local: Linux runners have no iOS
 simulator, and a macOS runner with a simulator and the stack in Docker is slow and flaky.
 
-- **When.** Every pull request into `main` (the release pull requests), pull requests into `develop`
-  that touch `.maestro/`, `e2e.yml`, `src/lib/e2eLaunch.ts` or a script the job runs
-  (`scripts/e2e.ts`, `db-start.ts`, `env-local.ts`), and by hand (Actions → E2E → Run workflow).
+- **When.** Every pull request into `main` (the release pull requests), by hand (Actions → E2E →
+  Run workflow), and pull requests into `develop` that touch what the flows depend on: `.maestro/`,
+  `e2e.yml`, `src/lib/e2eLaunch.ts`, `src/i18n/en.ts` (every selector matches its copy), the scripts
+  the job runs (`scripts/e2e.ts`, `db-start.ts`, `env-local.ts`), the mocks' e2e modes
+  (`integration/mockServices.ts`, `mockAnthropic.ts`), or `package.json`, `pnpm-lock.yaml` and
+  `app.json` (an SDK upgrade).
   A `Scope` job decides from the pull request's changed files, because a `paths` filter would apply
   to `main` too; on other `develop` pull requests the `Android flows` job is skipped, which counts as
   passed. It isn't a required check: the owner can make it one after five green runs in a row
@@ -1438,11 +1442,18 @@ simulator, and a macOS runner with a simulator and the stack in Docker is slow a
   wait on it inside a flow's timeout. It boots an `android-36` `google_apis` x86_64 Pixel 6 emulator
   with `reactivecircus/android-emulator-runner`, installs the app and runs
   `E2E_PLATFORM=android pnpm e2e`, which maps the ports, starts the mocks and pushes the photos as it
-  does locally. The Gradle caches and the emulator's snapshot are cached between runs. There's no
+  does locally. There's no
   Play Store on that image, so ML Kit's cut-out model may never arrive: `cutOut` then resolves `null`
   and keeps the original photo, and no flow checks for a cut-out.
-- **A failed run.** The job uploads an `e2e-android-attempt-<n>` artifact (kept 14 days; the run's
-  Summary page → Artifacts):
+- **Caches.** Every run restores the Gradle caches and the emulator's snapshot; only a manual run
+  saves them. A cache saved by a pull request run is scoped to that pull request, so no other run
+  could read it, and it would still count against the repository's 10 GB, where it could evict
+  `ci.yml`'s pnpm caches on `develop`. A cache saved on `main` is readable by every pull request, so
+  the owner seeds it there by hand ([`owner-runbook.md`](owner-runbook.md#9-end-to-end-flows)).
+  Until then, or after a miss, a run is cold: about 30 minutes, 9 of them the Gradle build.
+- **A failed run.** The flows step stops after 40 minutes, so a hang fails instead of eating the
+  job's 75. On a failure, a timeout or a cancel, the job uploads an `e2e-android-attempt-<n>`
+  artifact (kept 14 days; the run's Summary page → Artifacts):
   - `maestro/<time>/<flow>/`: `commands.json` (every step, its status, duration and error),
     `screenshots/` (the screen at the failing step), `screen-hierarchy/` (what Maestro could see
     there: compare its text and ids with the flow) and `logs/` (Maestro's log and the device's

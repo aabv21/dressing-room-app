@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       # Not a `paths` filter: it would apply to main too and skip release pull requests. A job skipped
       # here reports success, so making the check required never blocks an unrelated pull request.
-      - name: Release PRs, manual runs, and PRs into develop that touch the flows
+      - name: Release PRs, manual runs, and PRs into develop that touch what the flows depend on
         id: scope
         env:
           EVENT: ${{ github.event_name }}
@@ -36,11 +36,13 @@ jobs:
         run: |
           run=true
           if [ "$EVENT" = pull_request ] && [ "$BASE" = develop ]; then
-            # HEAD is the pull request's merge commit; its first parent is develop's tip.
-            changed=$(git diff --name-only HEAD^1 HEAD)
-            printf '%s\n' "$changed" |
-              grep -qE '^(\.maestro/|\.github/workflows/e2e\.yml$|src/lib/e2eLaunch\.ts$|scripts/(e2e|db-start|env-local)\.ts$)' ||
-              run=false
+            # HEAD is the pull request's merge commit; its first parent is develop's tip. A git error
+            # (exit 128) sets run=true too, so a broken check runs the flows rather than skipping them.
+            run=false
+            git diff --quiet HEAD^1 HEAD -- .maestro .github/workflows/e2e.yml src/lib/e2eLaunch.ts \
+              src/i18n/en.ts scripts/e2e.ts scripts/db-start.ts scripts/env-local.ts \
+              integration/mockServices.ts integration/mockAnthropic.ts package.json pnpm-lock.yaml app.json ||
+              run=true
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
@@ -49,7 +51,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 75
     env:
       E2E_LOGS: /tmp/e2e-logs
       AVD_API_LEVEL: '36'
@@ -81,6 +83,7 @@ jobs:
       # ubuntu-latest defaults to Java 25, which the Gradle build rejects (CONTRIBUTING.md#android-toolchain).
       - name: Use Java 17
         run: |
+          : "${JAVA_HOME_17_X64:?the runner image has no Java 17}"
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
       - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
@@ -121,8 +124,10 @@ jobs:
       - name: Build the debug app
         working-directory: android
         run: ./gradlew assembleDebug -PreactNativeArchitectures=x86_64 --no-daemon
+      # Only a manual run saves: a pull request's cache is readable by that pull request alone, yet
+      # counts against the repo's 10 GB (docs/testing.md#what-ci-runs). The owner seeds main by hand.
       - name: Save the Gradle cache
-        if: steps.gradle-cache.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.gradle-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -164,15 +169,17 @@ jobs:
           disable-animations: false
           script: echo "Created the emulator snapshot."
       - name: Save the emulator snapshot
-        if: steps.avd-cache.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.avd-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
           key: ${{ steps.avd-cache.outputs.cache-primary-key }}
-      # The action runs each script line in its own `sh -c`.
+      # The action runs each script line in its own `sh -c`. A hang times out as a failure, so the
+      # artifact steps below still run (a cold run's flows took 13.5 minutes).
       - name: Run the flows
+        timeout-minutes: 40
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ env.AVD_API_LEVEL }}
@@ -191,12 +198,12 @@ jobs:
             E2E_PLATFORM=android pnpm e2e
       # Maestro keeps each run's commands, screenshots, hierarchy and logs under ~/.maestro/tests.
       - name: Collect the flows' screenshots and logs
-        if: failure()
+        if: failure() || cancelled()
         run: |
           mkdir -p "$E2E_LOGS"
           if [ -d ~/.maestro/tests ]; then cp -R ~/.maestro/tests "$E2E_LOGS/maestro"; fi
       - name: Upload the flows' screenshots and logs
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-android-attempt-${{ github.run_attempt }}

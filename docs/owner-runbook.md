@@ -65,7 +65,7 @@ init`, the OAuth clients and the store records.
 
 ## 2. Hosted project
 
-**Status (2026-12-11): Done through wave 10c (2026-12-11); wave 10b has nothing to deploy. The live checks in section 5 are pending.**
+**Status (2026-12-11): Done through wave 9 and wave 10c (2026-12-11); Pending: wave 10a; wave 10b has nothing to deploy. The live checks in section 5 are pending.**
 
 - **Done.** Create the project, then `pnpm exec supabase login`,
   `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
@@ -816,15 +816,23 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
 Android emulator, against the local stack ([`testing.md`](testing.md#end-to-end-flows-maestro)),
 before a release build. All three flows pass on both.
 
-- **Automatic once wave 10b merges.** CI runs the Android flows: `.github/workflows/e2e.yml` on every release pull
-  request into `main`, on pull requests into `develop` that touch the flows, and by hand (Actions → E2E →
-  Run workflow). It isn't a required check ([`testing.md`](testing.md#what-ci-runs)), so iOS still
-  runs locally before a release build.
+- **Pending (automatic once merged).** CI runs the Android flows: `.github/workflows/e2e.yml` on every
+  release pull request into `main`, on pull requests into `develop` that touch what the flows depend on,
+  and by hand (Actions → E2E → Run workflow). It isn't a required check
+  ([`testing.md`](testing.md#what-ci-runs)), so iOS still runs locally before a release build.
+- **Pending (after the release that brings `e2e.yml` to `main`).** Seed the end-to-end caches: Actions →
+  E2E → Run workflow → branch `main` → Run workflow, or
+  `gh workflow run e2e.yml --repo aabv21/dressing-room-app --ref main`. Pull request runs only restore
+  caches, and a cache saved on `main` is the one every pull request can read; until it exists, each run
+  is cold, about 30 minutes. Run it again the same way once a change to `pnpm-lock.yaml` or `app.json`
+  reaches `main` (the Gradle cache's key follows them), or when a run's restore steps find no cache:
+  GitHub drops a cache nobody read for 7 days.
 - **Optional, once five runs in a row are green.** Make it required: Settings → Rules → Rulesets →
-  the `main` ruleset → "Require status checks to pass" → Add checks → `Android flows` (the E2E
-  workflow's job). Then a release can't merge with a failing flow. Adding it to `develop`'s ruleset
-  too is safe: a pull request that doesn't touch the flows skips the job, and a skipped job counts as
-  passed. Remove it again if the emulator turns flaky.
+  the `main` ruleset → "Require status checks to pass" → Add checks → both `Scope` and `Android flows`
+  (the E2E workflow's two jobs). Both, because when `Scope` fails `Android flows` is skipped, and a
+  skipped job satisfies a required check. Then a release can't merge with a failing flow. Adding both
+  to `develop`'s ruleset too is safe: a pull request that touches nothing the flows depend on skips
+  `Android flows`, which counts as passed. Remove them again if the emulator turns flaky.
 
 ## 10. Release builds and submission
 

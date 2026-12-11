@@ -28,7 +28,7 @@ Docs for agents: `https://docs.expo.dev/llms.txt`
 - `pnpm db:start` / `pnpm db:start:ci` / `pnpm db:stop` / `pnpm db:reset` / `pnpm env:local`: the local Supabase stack in Docker ([`docs/local-stack.md`](docs/local-stack.md)).
 - `pnpm db:test`: pgTAP. `pnpm db:types`: regenerate `src/lib/database.types.ts` from the local schema.
 - `pnpm test:int`: integration tests against the running local stack ([`docs/testing.md`](docs/testing.md#integration)).
-- `pnpm e2e`: the Maestro flows on a simulator or emulator ([`docs/testing.md`](docs/testing.md#end-to-end-flows-maestro)). CI runs them on an Android emulator (`.github/workflows/e2e.yml`) for release pull requests, pull requests into `develop` that touch the flows, and by hand; not a required check ([`docs/testing.md`](docs/testing.md#what-ci-runs)).
+- `pnpm e2e`: the Maestro flows on a simulator or emulator ([`docs/testing.md`](docs/testing.md#end-to-end-flows-maestro)). CI runs them on an Android emulator (`.github/workflows/e2e.yml`) for release pull requests, pull requests into `develop` that touch the flows or what they depend on, and by hand; not a required check ([`docs/testing.md`](docs/testing.md#what-ci-runs)).
 - `node integration/mockAnthropic.ts --serve <fixture>` and `node integration/mockServices.ts --serve […]`: keep the mocks running for a manual check ([`docs/local-stack.md`](docs/local-stack.md#mocks)).
 - `pnpm perf:generate`, `pnpm perf:serve` and `EXPO_PUBLIC_PERF_FIXTURES_URL=<url>`: the closet-grid fixture mode ([`docs/performance-gate.md`](docs/performance-gate.md)).
 - `pnpm check:supply-chain`, `pnpm check:expo`, `EXPO_DOCTOR_SKIP_DEPENDENCY_VERSION_CHECK=1 pnpm exec expo-doctor`: supply-chain checks ([`CONTRIBUTING.md`](CONTRIBUTING.md#supply-chain-hardening)).

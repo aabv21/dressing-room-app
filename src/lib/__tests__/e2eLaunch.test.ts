@@ -26,6 +26,8 @@ jest.mock('expo-linking', () => ({
 }));
 
 const originalOs = Platform.OS;
+const globals = globalThis as unknown as { __DEV__: boolean };
+const dev = globals.__DEV__;
 
 afterEach(() => {
   mockSettings.clear();
@@ -33,7 +35,29 @@ afterEach(() => {
   mockLinkingUrl = null;
   mockLinkingMissing = false;
   Platform.OS = originalOs;
+  globals.__DEV__ = dev;
   jest.restoreAllMocks();
+});
+
+describe('in a release build', () => {
+  beforeEach(() => {
+    globals.__DEV__ = false;
+  });
+
+  test('no launch is an e2e launch, whatever opened it', () => {
+    mockSettings.set('e2e', '1');
+    expect(isE2eLaunch()).toBe(false);
+    Platform.OS = 'android';
+    mockLinkingUrl = 'dressingroom://?e2e=1';
+    expect(isE2eLaunch()).toBe(false);
+  });
+
+  test('the warning toasts stay', () => {
+    mockSettings.set('e2e', '1');
+    const ignoreAll = jest.spyOn(LogBox, 'ignoreAllLogs').mockImplementation(() => undefined);
+    quietDevToastsForE2e();
+    expect(ignoreAll).not.toHaveBeenCalled();
+  });
 });
 
 describe('on iOS', () => {
