@@ -17,6 +17,8 @@ export default defineConfig(
       'dist/**',
       '.perf-fixtures/**',
       'src/lib/database.types.ts',
+      // Maestro's own JavaScript (`runScript`), with its globals and no Node: scripts/__tests__/e2e.test.ts runs it.
+      '.maestro/**',
     ],
   },
   tseslint.configs.strictTypeChecked,

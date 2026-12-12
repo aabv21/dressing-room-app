@@ -1,6 +1,6 @@
-# Sign up as this run's fresh user, onboard, add four garments from the gallery, review them,
-# wear the "feeling lucky" outfit and find it in Stats. The mock Claude reads every photo as navy
-# jeans, so review renames three of them: a T-shirt, a shirt and sneakers.
+# Sign up as this run's fresh user, confirm the emailed code, onboard, add four garments from the
+# gallery, review them, wear the "feeling lucky" outfit and find it in Stats. The mock Claude reads
+# every photo as navy jeans, so review renames three of them: a T-shirt, a shirt and sneakers.
 appId: com.aabv21.dressingroom
 ---
 # A fresh install's state: no session, no language choice.
@@ -23,13 +23,10 @@ appId: com.aabv21.dressingroom
     id: "welcome-password"
 - inputText: ${PASSWORD}
 - assertVisible: ${PASSWORD}
-# Android's keyboard covers the anchored button.
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - hideKeyboard
+# With the keyboard still up: the anchored button has to sit above it.
 - tapOn: "Create account"
+# Local Auth asks for the emailed code, as the hosted project will.
+- runFlow: ../subflows/confirm-sign-up.yaml
 
 # Onboarding: every category, no body data, no style.
 - extendedWaitUntil:

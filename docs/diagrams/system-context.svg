@@ -449,7 +449,7 @@ rect.c-bg-rect { fill: var(--bg); }
         <path data-edge-from="app" data-edge-to="gateway" data-edge-label="HTTPS" data-edge-key="2" data-edge-id="api" data-composition-points="190,370;300,370" d="M 190 370 L 300 370" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <path data-edge-from="github" data-edge-to="gateway" data-edge-label="rpc/keep_alive" data-edge-key="3" data-edge-id="keepalive" data-composition-points="190,638;361,638;361,402" d="M 190 638 L 353 638 Q 361 638 361 630 L 361 402" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         <path data-edge-from="gateway" data-edge-to="auth" data-edge-label="sessions" data-edge-key="4" data-edge-id="to-auth" data-composition-points="375,338;375,268" d="M 375 338 L 375 268" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="auth" data-edge-to="brevo" data-edge-label="reset code" data-edge-key="5" data-edge-id="smtp" data-composition-points="375,204;375,134" d="M 375 204 L 375 134" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="auth" data-edge-to="brevo" data-edge-label="email codes" data-edge-key="5" data-edge-id="smtp" data-composition-points="375,204;375,134" d="M 375 204 L 375 134" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         <path data-edge-from="auth" data-edge-to="turnstile" data-edge-label="siteverify" data-edge-key="6" data-edge-id="siteverify" data-composition-points="300,236;190,236" d="M 300 236 L 190 236" class="a-dashed" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         <path data-edge-from="gateway" data-edge-to="functions" data-edge-label="verify_jwt" data-edge-key="7" data-edge-id="to-functions" data-composition-points="450,377;560,377" d="M 450 377 L 560 377" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <path data-edge-from="gateway" data-edge-to="storage" data-edge-label="photos (RLS)" data-edge-key="8" data-edge-id="to-storage" data-composition-points="450,363;505,363;505,236;560,236" d="M 450 363 L 497 363 Q 505 363 505 355 L 505 244 Q 505 236 513 236 L 560 236" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
@@ -703,9 +703,9 @@ rect.c-bg-rect { fill: var(--bg); }
           <rect x="350.8" y="318" width="48.4" height="14" rx="3" class="c-mask"/>
           <text x="375" y="328" class="t-muted" font-size="8" text-anchor="middle">sessions</text>
         </g>
-        <g data-edge-from="auth" data-edge-to="brevo" data-edge-label="reset code" data-edge-key="5" data-edge-id="smtp">
-          <rect x="406" y="184" width="58" height="14" rx="3" class="c-mask"/>
-          <text x="435" y="194" class="t-muted" font-size="8" text-anchor="middle">reset code</text>
+        <g data-edge-from="auth" data-edge-to="brevo" data-edge-label="email codes" data-edge-key="5" data-edge-id="smtp">
+          <rect x="403.6" y="184" width="62.8" height="14" rx="3" class="c-mask"/>
+          <text x="435" y="194" class="t-muted" font-size="8" text-anchor="middle">email codes</text>
         </g>
         <g data-edge-from="auth" data-edge-to="turnstile" data-edge-label="siteverify" data-edge-key="6" data-edge-id="siteverify">
           <rect x="216" y="216" width="58" height="14" rx="3" class="c-mask"/>

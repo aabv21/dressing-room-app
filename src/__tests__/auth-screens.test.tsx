@@ -56,6 +56,7 @@ import {
 import ForgotPasswordScreen from '../app/(auth)/forgot-password';
 import SignInScreen from '../app/(auth)/sign-in';
 import WelcomeScreen from '../app/(auth)/welcome';
+import { clearCodeScreenHandoff, readCodeScreenHandoff } from '../auth/signUpHandoff';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { kvRemove } from '../lib/kv';
 import { fetchPublicAppConfig, type PublicAppConfig } from '../lib/publicAppConfig';
@@ -70,6 +71,7 @@ const mockedSignInWithGoogle = jest.mocked(signInWithGoogle);
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(router.canGoBack).mockReturnValue(true);
+  clearCodeScreenHandoff();
 });
 
 describe('WelcomeScreen', () => {
@@ -252,19 +254,22 @@ describe('WelcomeScreen', () => {
     expect(within(emailField()).queryByText('That email is already in use.')).not.toBeOnTheScreen();
   });
 
-  test('ok + needsConfirmation true shows the check-your-email message', async () => {
+  test('with confirmations on, a sign-up opens the code screen, handing it the trimmed address and the password in memory', async () => {
     Platform.OS = 'ios';
     mockedSignUpWithEmail.mockResolvedValue({ ok: true, needsConfirmation: true });
     await render(<WelcomeScreen />);
 
-    await fireEvent.changeText(screen.getByLabelText('Email'), 'new@example.com');
+    await fireEvent.changeText(screen.getByLabelText('Email'), '  new@example.com ');
     await fireEvent.changeText(screen.getByLabelText('Password'), 'longenough1');
     await fireEvent.press(screen.getByRole('button', { name: 'Create account' }));
 
-    expect(await screen.findByText('Check your email to confirm your account before signing in.')).toBeTruthy();
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith('/verify-email');
+    });
+    expect(readCodeScreenHandoff()).toEqual({ email: 'new@example.com', from: 'signup', password: 'longenough1' });
   });
 
-  test('ok + needsConfirmation false shows no message (confirmations off locally)', async () => {
+  test('with confirmations off, a sign-up opens nothing: the session moves the guard on', async () => {
     Platform.OS = 'ios';
     mockedSignUpWithEmail.mockResolvedValue({ ok: true, needsConfirmation: false });
     await render(<WelcomeScreen />);
@@ -276,7 +281,8 @@ describe('WelcomeScreen', () => {
     await waitFor(() => {
       expect(mockedSignUpWithEmail).toHaveBeenCalledTimes(1);
     });
-    expect(screen.queryByText('Check your email to confirm your account before signing in.')).toBeNull();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
   });
 
   test('tapping Continue with Apple calls signInWithApple', async () => {
@@ -372,6 +378,22 @@ describe('SignInScreen', () => {
     // Navigation is driven by the root guard reacting to AuthProvider, not by this screen.
     expect(router.push).not.toHaveBeenCalled();
     expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  test('an address never confirmed opens the code screen instead of an error', async () => {
+    mockedSignInWithEmail.mockResolvedValue({ ok: false, error: 'auth.error.emailNotConfirmed' });
+    await render(<SignInScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText('Email'), ' new@example.com');
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'longenough1');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith('/verify-email');
+    });
+    // No password: the one typed here is already the account's.
+    expect(readCodeScreenHandoff()).toEqual({ email: 'new@example.com', from: 'signin' });
+    expect(screen.queryByText('Confirm your email first.')).toBeNull();
   });
 
   test('an empty email shows a translated message without calling the service', async () => {

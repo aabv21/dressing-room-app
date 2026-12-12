@@ -9,7 +9,7 @@ import { makeStyles } from './useTheme';
 
 const MIN_HIT_TARGET = layout.minHitTarget;
 
-type TextFieldProps = {
+export type TextFieldProps = {
   label: string;
   value: string;
   onChangeText: (value: string) => void;

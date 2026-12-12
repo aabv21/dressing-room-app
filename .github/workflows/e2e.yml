@@ -41,6 +41,7 @@ jobs:
             run=false
             git diff --quiet HEAD^1 HEAD -- .maestro .github/workflows/e2e.yml src/lib/e2eLaunch.ts \
               src/i18n/en.ts scripts/e2e.ts scripts/db-start.ts scripts/env-local.ts \
+              supabase/config.toml supabase/templates src/ui/Screen.tsx src/auth/signUpHandoff.ts \
               integration/mockServices.ts integration/mockAnthropic.ts package.json pnpm-lock.yaml app.json ||
               run=true
           fi

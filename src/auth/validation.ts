@@ -14,3 +14,11 @@ export function newPasswordProblem(password: string, confirm: string): 'auth.err
   if (password.length < MIN_PASSWORD_LENGTH) return 'auth.error.weakPassword';
   return password === confirm ? null : 'auth.error.passwordMismatch';
 }
+
+/** `[auth.email] otp_length` in `supabase/config.toml`: every emailed code (sign-up, reset, email change, reauthentication). */
+export const CODE_LENGTH = 6;
+
+/** Exactly `CODE_LENGTH` ASCII digits; anything else is refused before a request. */
+export function isCodeFormat(code: string): boolean {
+  return code.length === CODE_LENGTH && /^\d+$/.test(code);
+}

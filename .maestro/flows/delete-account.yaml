@@ -42,12 +42,7 @@ appId: com.aabv21.dressingroom
     id: "sign-in-password"
 - inputText: ${PASSWORD}
 - assertVisible: ${PASSWORD}
-# Android's keyboard covers the anchored button.
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - hideKeyboard
+# With the keyboard still up: the anchored button has to sit above it.
 - tapOn: "Sign in"
 - extendedWaitUntil:
     visible: "That email or password doesn't match."

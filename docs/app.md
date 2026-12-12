@@ -8,7 +8,9 @@ What each client module does and how the pieces fit. The endpoints they call are
 Expo Router routes: every file is a screen, and `_layout.tsx` files define navigators. Non-route
 code (components, hooks, utils) stays outside `src/app/`.
 
-- `(auth)/`: Welcome, Sign in and Forgot password, each with [the sign-in check](#the-sign-in-check-srcauthcaptcha).
+- `(auth)/`: Welcome, Sign in, Forgot password and Verify email (`verify-email`, the sign-up code, opened
+  only by a sign-up or sign-in on this phone; [below](#the-sign-up-code)), each with
+  [the sign-in check](#the-sign-in-check-srcauthcaptcha).
   `(onboarding)/`: the clothing, body and style steps.
 - `(tabs)/`: the five tabs. `index.tsx` is Today (it composes [`src/outfits/today/`](#outfits-srcoutfits)), `closet.tsx` the Closet, `build.tsx` Build,
   `for-you.tsx` For you and `profile.tsx` the Profile.
@@ -37,7 +39,11 @@ code (components, hooks, utils) stays outside `src/app/`.
 ## Shared UI (`src/ui/`)
 
 Components not tied to one route: `Screen` (the scrolling screen with its anchored CTA and keyboard
-handling; `ScreenTitle` shows the title upper-cased but gives screen readers the words as written), `AnchoredCta`, `ChipGroup`, `GlassTabBar`, `OptionCard`, `TextField`, `layout.ts`
+handling. `ctaAboveKeyboard`, set by Welcome, Sign in, Verify email and Forgot password's first step only:
+on Android, without the tab bar, the CTA stays inside the keyboard-avoiding view, so it rides above the
+keyboard as the iOS auth screens' own avoiding view lifts it, and while the keyboard is up the scroll view
+ends above the CTA, so the field Android scrolls to stays visible. Every other screen keeps its CTA where it
+was, under the Android keyboard, since a long form's lower fields would end behind a riding CTA; `ScreenTitle` shows the title upper-cased but gives screen readers the words as written), `AnchoredCta`, `ChipGroup`, `GlassTabBar`, `OptionCard`, `TextField`, `layout.ts`
 (`useBottomChrome`, `useLargeText`), `BottomSheet` (React Native's `Modal` sliding up, or fading in with Reduce Motion on, with a title over a `scrim`, at most 90% of the screen tall; a tap outside or the back button closes it; on iOS it rises above the keyboard for a sheet with a field; For you's stores, the share sheet, Rate's save sheet and Saved's Rename use it), `SheetChoice` (a sheet's full-width 48 pt choice), `MiniButton` (a row's small action with a 44 pt target: Stats' pieces and the wishlist), `LinkText` (a 44 pt text link, or with `role="button"` a text action), `ActionNotice` and `UndoNotice` (an action's error, queued note or Undo button above the
 anchored buttons), `a11y.ts` (iOS screen-reader announcements; Android hears the live regions) and
 `theme.ts`: the color tokens (no color literal lives anywhere else in `src/`, so a dark palette can follow;
@@ -288,7 +294,11 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   `auth.error.tooManyCodes` ("Too many codes sent. Try again in a while.") for any other
   `over_email_send_rate_limit`, such as the project's hourly email cap, when no code goes out.
   `signUpWithEmail` reads the same cap as `auth.error.tooManyEmails` ("Too many emails sent. Try
-  again in a while.": the confirmation is a link, not a code) and the window as `rateLimited`.
+  again in a while.") and the window as `rateLimited`; `resendSignUpCode` reads the cap the same way
+  and the window as sent.
+- `CodeField.tsx`: the one 6-digit field (number pad, filled from the message) for the sign-up code, the
+  reset, an email change and a password change's reauthentication; `validation.ts`'s `isCodeFormat`
+  refuses anything but 6 ASCII digits before a request.
 - `emailAuth.ts`'s `signOutLocally` is the sign-out after an account deletion: local scope, never
   failing, clearing the stored session directly when supabase-js can't finish;
   `storedSessionUserId` (no request) lets the deletion check it is still that user's session.
@@ -297,16 +307,60 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   read as literal `process.env.EXPO_PUBLIC_*` members and `GoogleSignin.configure` runs lazily on
   first use; without them Google sign-in answers `auth.error.unknown`.
 
+### The sign-up code
+
+With "Confirm email" on (locally always; on the hosted project once the owner turns it on,
+[`owner-runbook.md`](owner-runbook.md#2-hosted-project)), `signUp` answers no session and Auth emails a
+6-digit code (`supabase/templates/confirmation.html`). With it off, sign-up signs in at once and nothing
+below happens.
+
+- `signUpHandoff.ts`: how Welcome and Sign in tell the code screen which address it's for, in memory
+  only: never a route param, which any link could set, and never storage, since it holds the password.
+  The screen reads it into its state as it opens and clears it there. A link to `verify-email`, a cold
+  open or a remount (Android recreating the activity) finds nothing and goes to Welcome, so nobody can
+  be led to type an attacker's code for an attacker's address and end up in that account.
+- Welcome: `signUpWithEmail` answering `needsConfirmation` hands over the trimmed address and the password
+  just typed, then pushes `/verify-email`. Back returns to the filled form.
+- Sign in: Auth answers `email_not_confirmed` (only after the right password) for an account that never
+  confirmed; `signInWithEmail` reads it as `auth.error.emailNotConfirmed`, and the screen hands over the
+  address (no password: the one typed is already the account's) and pushes the same route instead of
+  showing an error.
+- `src/app/(auth)/verify-email.tsx`: the `CodeField` and "Confirm email". `verifySignUpCode` checks the
+  code (`verifyOtp`, type `email`) on `newSignUpVerifier()`, a detached client whose session nothing else
+  sees. After a sign-up, `claimSignUpPassword` then makes the typed password the account's
+  (`updateUser`; the same password again counts as done): Auth keeps the first password of an address
+  signed up twice before its code, so someone who signed the address up first would otherwise know the
+  password. Only then does `startSession` hand the session to the app's client (`setSession`), a normal
+  sign-in to `AuthProvider`, and the guard opens onboarding as after a sign-up with confirmations off; the
+  screen never navigates itself. If the password can't be saved, nothing signs in yet: "Your email is
+  confirmed, but your password couldn't be saved. Try again, or continue and set a new one in Profile."
+  with Try again and Continue (signs in without it). A session that fails to start says why, and Try
+  again starts it without the spent code. A code that isn't 6 digits, a wrong or expired one, and every
+  send error show under the field.
+- What it says: after sign-up, "If {email} is new here, a 6-digit code is on its way.", never that one
+  was sent, since an address already confirmed gets the same answer from Auth and no email
+  ([`api.md`](api.md#auth-calls-the-app-makes)); "Already have an account? Sign in" goes to Sign in.
+  After a sign-in, "{email} isn't confirmed yet.", with no sign-in link. Both say "Can't find it? Check
+  your spam folder.", since the hosted sender is a `@gmail.com` address
+  ([`owner-runbook.md`](owner-runbook.md#3-secrets-keys-and-spend-caps)).
+- "Send a new code": `resendSignUpCode` (`resend` with type `signup`) through the sign-in check, then "If
+  this address still needs confirming, a new code is on its way." It waits out Auth's per-address window
+  first: `useResendCooldown.ts` counts 60 s ("Send a new code in 42 s") from the sign-up, and after each
+  new code, from the clock rather than a timer, since timers can pause while the user is in the mail app.
+  After a sign-in it's offered at once. Past the hourly cap: "Too many emails sent. Try again in a while."
+- A second sign-up for an address still waiting sends a new code too; Auth keeps the first password, and
+  the code screen replaces it with the one typed last, as above.
+
 ### The sign-in check (`src/auth/captcha/`)
 
-A Cloudflare Turnstile check before every password sign-in, sign-up and reset code, shown only while
-`app_config.captcha_site_key` is set; with it null (the default, and locally) the screens behave
-exactly as before and send no token. Why Turnstile and how the owner turns it on:
+A Cloudflare Turnstile check before every password sign-in, sign-up, new sign-up code and reset code,
+shown only while `app_config.captcha_site_key` is set; with it null (the default, and locally) the
+screens behave exactly as before and send no token. Why Turnstile and how the owner turns it on:
 [`architecture.md`](architecture.md#design-decisions-and-their-trade-offs),
 [`owner-runbook.md`](owner-runbook.md#2-hosted-project); the trust boundary:
 [`red-team.md`](red-team.md#sign-up-and-sign-in-captcha).
 
-- `useCaptcha()`: what Welcome, Sign in and Forgot password use. It reads the config once per visit,
+- `useCaptcha()`: what Welcome, Sign in, Forgot password and Verify email use. It reads the config once per visit,
   and its `run(call)` wraps one covered call, handing it a fresh token (or `undefined` with no key);
   `sheet` is rendered anywhere in the screen. It dismisses the keyboard before the sheet opens: the
   screens' anchored buttons leave it up, and on iOS a modal opened over it sits behind it. A closed
@@ -330,11 +384,11 @@ exactly as before and send no token. Why Turnstile and how the owner turns it on
   moment." Either comes with Try again (above) and is announced to VoiceOver. Cancel, the back button
   and a tap outside close it.
 - `captchaPage.ts`: the page's URL, where the WebView may go and which messages count as the page's.
-- The covered calls are `signUpWithEmail`, `signInWithEmail` and `requestPasswordReset`
-  (`emailAuth.ts`, each taking an optional `captchaToken` after `client`). Change password
-  asks for no current password, only, when Auth wants it, an emailed code (`reauthenticate`), which
-  Auth's check doesn't cover, and the app makes
-  no anonymous sign-in, magic link or `resend`. A future covered call (a "Resend" for a sign-up code) takes a `captchaToken` the same way and goes through `run`.
+- The covered calls are `signUpWithEmail`, `signInWithEmail`, `requestPasswordReset` and
+  `resendSignUpCode` (`emailAuth.ts`, each taking an optional `captchaToken` after `client`). Entering a
+  code (`verifyOtp`) isn't covered. Change password asks for no current password, only, when Auth wants
+  it, an emailed code (`reauthenticate`), which Auth's check doesn't cover, and the app makes no
+  anonymous sign-in or magic link.
 - One implementation, no provider interface: switching to hCaptcha would change `web/captcha.html`
   (and the hosted Auth setting), not the app.
 

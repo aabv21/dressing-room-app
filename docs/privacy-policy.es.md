@@ -2,7 +2,7 @@
 
 [English](privacy-policy.md)
 
-Última actualización: 11 de diciembre de 2026
+Última actualización: 12 de diciembre de 2026
 
 Dressing Room es una app de clóset digital: fotografías tu ropa y la app te sugiere outfits,
 califica los outfits que armas y lleva la cuenta de lo que usas. Esta página explica qué datos
@@ -152,7 +152,7 @@ pantalla con las voces de texto a voz de tu propio teléfono.
 | Apple | Tu identidad de Iniciar sesión con Apple y, cuando eliminas tu cuenta, una solicitud para revocar el acceso de la app | El inicio de sesión, y cortar ese vínculo cuando te vas |
 | Google | Tu identidad de Iniciar sesión con Google | El inicio de sesión |
 | Brevo | Tu correo electrónico y el código de confirmación o para restablecer la contraseña | Enviar los correos de tu cuenta |
-| Cloudflare (Turnstile) | Solo mientras la verificación de inicio de sesión esté activa, cuando creas una cuenta, inicias sesión con tu contraseña o pides un código para restablecerla: tu dirección IP y señales del navegador integrado del teléfono (características del navegador y del dispositivo, y cómo se usa la página de la verificación) y, desde el servicio de inicio de sesión, la respuesta de un solo uso de la verificación con tu dirección IP. Nunca tu correo, tu contraseña ni nada de tu clóset. Iniciar sesión con Apple o Google, o mantener la sesión abierta, nunca muestra la verificación | Distinguir a las personas de los registros automáticos |
+| Cloudflare (Turnstile) | Solo mientras la verificación de inicio de sesión esté activa, cuando creas una cuenta, inicias sesión con tu contraseña, pides un nuevo código de registro o pides un código para restablecerla: tu dirección IP y señales del navegador integrado del teléfono (características del navegador y del dispositivo, y cómo se usa la página de la verificación) y, desde el servicio de inicio de sesión, la respuesta de un solo uso de la verificación con tu dirección IP. Nunca tu correo, tu contraseña ni nada de tu clóset. Iniciar sesión con Apple o Google, o mantener la sesión abierta, nunca muestra la verificación | Distinguir a las personas de los registros automáticos |
 | GitHub (Pages) | Solo mientras la verificación de inicio de sesión esté activa: la solicitud de la página de la verificación, con tu dirección IP, como en cualquier sitio web | Alojar la página de la verificación |
 | Expo (actualizaciones de la app) | Cuando la app busca una actualización de sí misma: el tipo de teléfono (iPhone o Android), la versión y el canal de actualizaciones de la compilación de la app, qué actualizaciones tiene y cuáles fallaron, un id de instalación aleatorio que la biblioteca de actualizaciones crea en tu teléfono y, después de un cierre inesperado mientras la app abría, la primera parte del mensaje de ese error. Nada de tu cuenta, tu clóset ni tu perfil | Llevar correcciones a la app sin instalarla de nuevo |
 | Expo (notificaciones push) | Solo si activas un aviso: el token push de tu teléfono y el texto de cada aviso ("3 prendas listas para revisar", o el conteo semanal de outfits registrados y prendas que esperan a que las uses), que Expo entrega al servicio push de Apple o de Google para mostrarlo en tu teléfono | Entregar los avisos que activaste |

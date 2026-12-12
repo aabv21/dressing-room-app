@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react-native';
-import { Platform, StyleSheet, Text } from 'react-native';
+import { act, render, screen, within } from '@testing-library/react-native';
+import { Keyboard, Platform, StyleSheet, Text } from 'react-native';
+import type { KeyboardEvent } from 'react-native';
 
 import { Screen } from '../Screen';
 
@@ -70,4 +71,87 @@ test('an upper-cased title reads in mixed case, so a screen reader says the word
   );
   expect(screen.getByText('YOUR BODY')).toBeOnTheScreen();
   expect(screen.getByRole('header', { name: 'Your body' })).toBeOnTheScreen();
+});
+
+// Android draws edge to edge, so only the keyboard-avoiding view shrinks for the keyboard: an anchored
+// button outside it stays at the bottom of the screen, under the keyboard. Riding above it is opt-in.
+const KEYBOARD_EVENT: KeyboardEvent = { endCoordinates: { screenX: 0, screenY: 500, width: 400, height: 300 }, duration: 0, easing: 'keyboard' };
+
+function goButton(): { primary: { label: string; tone: 'commit'; onPress: () => void } } {
+  return { primary: { label: 'Go', tone: 'commit', onPress: jest.fn() } };
+}
+
+test('on Android a chrome-none screen keeps develop\'s layout unless it opts in: the button stays outside the avoiding view', async () => {
+  Platform.OS = 'android';
+  await render(
+    <Screen title="Your body" chrome="none" cta={goButton()}>
+      <Text>Shoe size</Text>
+    </Screen>,
+  );
+
+  expect(within(screen.getByTestId('screen-keyboard-avoider')).queryByRole('button', { name: 'Go' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Go' })).toBeOnTheScreen();
+});
+
+test('opted in, on Android the button and its backdrop ride inside the keyboard-avoiding view', async () => {
+  Platform.OS = 'android';
+  await render(
+    <Screen title="Sign in" chrome="none" ctaAboveKeyboard cta={goButton()}>
+      <Text>Email</Text>
+    </Screen>,
+  );
+
+  const avoider = screen.getByTestId('screen-keyboard-avoider');
+  expect(within(avoider).getByRole('button', { name: 'Go' })).toBeOnTheScreen();
+  expect(within(avoider).getByTestId('cta-backdrop')).toBeOnTheScreen();
+});
+
+test.each([
+  ['ios', 'none'],
+  ['android', 'tabs'],
+] as const)('opted in on %s with chrome %s, the button stays outside it', async (os, chrome) => {
+  Platform.OS = os;
+  await render(
+    <Screen title="Today" chrome={chrome} ctaAboveKeyboard cta={goButton()}>
+      <Text>Outfit</Text>
+    </Screen>,
+  );
+
+  expect(within(screen.getByTestId('screen-keyboard-avoider')).queryByRole('button', { name: 'Go' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Go' })).toBeOnTheScreen();
+});
+
+// Android scrolls a focused field only to the scroll view's bottom edge: with the button riding above the
+// keyboard, that edge has to end above the button, or the field lands behind it.
+test('opted in, while the Android keyboard is up the scroll view ends above the button', async () => {
+  Platform.OS = 'android';
+  const handlers = new Map<string, ((event: KeyboardEvent) => unknown)[]>();
+  const listen = jest.spyOn(Keyboard, 'addListener').mockImplementation((event, handler) => {
+    handlers.set(event, [...(handlers.get(event) ?? []), handler]);
+    return { remove: jest.fn() };
+  });
+  try {
+    await render(
+      <Screen title="Sign in" chrome="none" ctaAboveKeyboard cta={goButton()}>
+        <Text>Password</Text>
+      </Screen>,
+    );
+    const scroll = (): ReturnType<typeof screen.getByTestId> => screen.getByTestId('screen-scroll');
+    const contentBottom = (StyleSheet.flatten(scroll().props.contentContainerStyle) as { paddingBottom: number }).paddingBottom;
+    expect((StyleSheet.flatten(scroll().props.style) as { marginBottom?: number }).marginBottom ?? 0).toBe(0);
+
+    await act(async () => {
+      for (const handler of handlers.get('keyboardDidShow') ?? []) handler(KEYBOARD_EVENT);
+      await Promise.resolve();
+    });
+    expect((StyleSheet.flatten(scroll().props.style) as { marginBottom?: number }).marginBottom).toBe(contentBottom);
+
+    await act(async () => {
+      for (const handler of handlers.get('keyboardDidHide') ?? []) handler(KEYBOARD_EVENT);
+      await Promise.resolve();
+    });
+    expect((StyleSheet.flatten(scroll().props.style) as { marginBottom?: number }).marginBottom ?? 0).toBe(0);
+  } finally {
+    listen.mockRestore();
+  }
 });
