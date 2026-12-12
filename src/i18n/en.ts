@@ -389,6 +389,7 @@ export const en = {
   'auth.captcha.subtitle': 'This keeps bots out of Dressing Room.',
   'auth.captcha.loading': 'Loading the check',
   'auth.captcha.failed': "The check didn't load. Check your internet and try again.",
+  'auth.captcha.failedStart': "The check couldn't start. Try again in a moment.",
   'auth.captcha.retry': 'Try again',
   'auth.captcha.cancel': 'Cancel',
 

@@ -3,6 +3,7 @@
 jest.mock('react-native-reanimated', () => jest.requireActual<typeof import('../../../test/reanimatedMock')>('../../../test/reanimatedMock'));
 
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 
 import { I18nProvider } from '../../../i18n/I18nProvider';
 import { CAPTCHA_TIMEOUT_MS, CaptchaSheet } from '../CaptchaSheet';
@@ -17,15 +18,26 @@ type Props = Record<string, unknown> & {
   onShouldStartLoadWithRequest: (request: { url: string }) => boolean;
 };
 
+const LOAD_FAILED = "The check didn't load. Check your internet and try again.";
+const START_FAILED = "The check couldn't start. Try again in a moment.";
+
 async function open(timeoutMs?: number) {
   const onToken = jest.fn();
   const onCancel = jest.fn();
+  // Never settles here: the hook re-reads the config and remounts the sheet (useCaptcha.test.tsx).
+  const onRetry = jest.fn(() => new Promise<void>(() => undefined));
   await render(
     <I18nProvider>
-      <CaptchaSheet siteKey={KEY} onToken={onToken} onCancel={onCancel} {...(timeoutMs === undefined ? {} : { timeoutMs })} />
+      <CaptchaSheet
+        siteKey={KEY}
+        onToken={onToken}
+        onCancel={onCancel}
+        onRetry={onRetry}
+        {...(timeoutMs === undefined ? {} : { timeoutMs })}
+      />
     </I18nProvider>,
   );
-  return { onToken, onCancel };
+  return { onToken, onCancel, onRetry };
 }
 
 const webView = () => screen.getByTestId('webview');
@@ -88,17 +100,47 @@ test('a message from anywhere else, or one of the wrong shape, is ignored', asyn
 test.each([
   ['the page failing to load (offline)', 'error', { nativeEvent: { code: -2, description: 'net::ERR_INTERNET_DISCONNECTED' } }],
   ['the page answering 404 (not published yet)', 'httpError', { nativeEvent: { statusCode: 404, description: 'Not Found' } }],
-  ['the page reporting an error', 'message', message(FROM_PAGE, JSON.stringify({ type: 'error' }))],
-  ["the WebView's renderer crashing", 'renderProcessGone', { nativeEvent: { didCrash: true } }],
-])('%s shows a retryable message, and Try again loads the page afresh', async (_name, event, payload) => {
+  ["the page's Turnstile script failing to load", 'message', message(FROM_PAGE, JSON.stringify({ type: 'error', reason: 'load' }))],
+  ["Android's WebView renderer crashing", 'renderProcessGone', { nativeEvent: { didCrash: true } }],
+  ["iOS's WebView content process ending", 'contentProcessDidTerminate', { nativeEvent: {} }],
+])('%s shows the retryable "check your internet" message at once', async (_name, event, payload) => {
   await open();
   await fireEvent(webView(), event, payload);
-  expect(screen.getByText("The check didn't load. Check your internet and try again.")).toBeOnTheScreen();
+  expect(screen.getByText(LOAD_FAILED)).toBeOnTheScreen();
   expect(screen.queryByTestId('webview')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+});
 
+test.each([
+  ['an error from the widget itself', JSON.stringify({ type: 'error', reason: 'widget' })],
+  ['an error with no reason', JSON.stringify({ type: 'error' })],
+])("%s (a key or hostname problem) says the check couldn't start, not to check the internet", async (_name, data) => {
+  await open();
+  await fireEvent(webView(), 'message', message(FROM_PAGE, data));
+  expect(screen.getByText(START_FAILED)).toBeOnTheScreen();
+  expect(screen.queryByText(LOAD_FAILED)).toBeNull();
+});
+
+test('Try again asks for a fresh start once per tap, and waits for it', async () => {
+  const { onRetry } = await open();
+  await fireEvent(webView(), 'error', { nativeEvent: { code: -2, description: 'offline' } });
   await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
-  expect(screen.queryByText(/didn't load/)).toBeNull();
-  expect(props().source).toEqual({ uri: FROM_PAGE });
+  await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+  expect(onRetry).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeDisabled();
+});
+
+test('the failure is announced to screen readers when it replaces the check', async () => {
+  Platform.OS = 'ios';
+  // jest-expo's AccessibilityInfo is already a shared mock, so the spy starts with earlier tests' calls.
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+  announce.mockClear();
+  await open();
+  expect(announce).not.toHaveBeenCalled();
+  await fireEvent(webView(), 'message', message(FROM_PAGE, JSON.stringify({ type: 'error', reason: 'widget' })));
+  expect(announce).toHaveBeenCalledTimes(1);
+  expect(announce).toHaveBeenCalledWith(START_FAILED);
+  announce.mockRestore();
 });
 
 test('no token within the timeout shows the retryable message instead of hanging', async () => {
@@ -112,7 +154,7 @@ test('no token within the timeout shows the retryable message instead of hanging
   await act(() => {
     jest.advanceTimersByTime(1);
   });
-  expect(screen.getByText("The check didn't load. Check your internet and try again.")).toBeOnTheScreen();
+  expect(screen.getByText(LOAD_FAILED)).toBeOnTheScreen();
 });
 
 test('Cancel and the back button both cancel', async () => {

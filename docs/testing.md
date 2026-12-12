@@ -394,20 +394,24 @@ Accounts, onboarding and the profile:
 - `src/auth/captcha/__tests__/` — the sign-in check ([`red-team.md`](red-team.md#sign-up-and-sign-in-captcha)):
   `runWithCaptcha.test.ts` (no key: no check and no token; a key: the check's token; a cancel calls
   nothing; a refusal re-reads once and retries once, never a third call; each run solves its own
-  token); `captchaPage.test.ts` (the page URL with the key encoded; navigation allowed only to this
+  token; a check that finds the key gone calls without one); `captchaPage.test.ts` (the page URL with the key encoded; navigation allowed only to this
   repo's Pages site, `https://challenges.cloudflare.com/` and the two blank frames, and blocked for
   look-alike hosts, `@` tricks, `http`, `intent:`, `javascript:`, `file:` and `data:`; a message accepted
   only from the page's URL or, as Android reports it, its origin, and only as a token-shaped string or a
-  typed token, error or expiry); `webPage.test.ts` (`web/captcha.html`: one inline script and style,
+  typed token, error (its reason `load` or `widget`, anything else read as `widget`) or expiry); `webPage.test.ts` (`web/captcha.html`: one inline script and style,
   each pinned by its sha256 in the CSP, which allows nothing else but Cloudflare's challenges; its
   script, run in `node:vm` against a fake window, loads `api.js` explicitly, renders with the key,
-  the theme, no retry and no feedback form, posts the three messages, reports a failed `api.js` load,
-  and refuses a malformed key; `index.html` runs nothing); `CaptchaSheet.test.tsx` (the URL and
+  the theme, no retry and no feedback form, posts the three messages, reports a failed `api.js` load
+  as a `load` error and Turnstile's own error and a malformed key as `widget` errors; `index.html` runs nothing); `CaptchaSheet.test.tsx` (the URL and
   theme, the hardening props and no injected script, a token handed over once and only from the page,
-  a load error, a 404, a page error, a renderer crash or the 30 s timeout showing "The check didn't load" with Try
-  again, Cancel and the back button cancelling); `useCaptcha.test.tsx` (one read per visit, the sheet
-  only with a key, the token reaching the call, a cancel, the re-read on a refusal, and leaving the
-  screen while the check is open).
+  a load error, a 404, a failed `api.js`, Android's renderer crash, iOS's content process ending or the
+  30 s timeout showing "The check didn't load", Turnstile's own error showing "The check couldn't
+  start", either announced once to VoiceOver, Try again calling for a fresh start once per tap, Cancel
+  and the back button cancelling); `useCaptcha.test.tsx` (one read per visit, the sheet only with a
+  key, the keyboard dismissed before the sheet opens and left alone without a key, the token reaching
+  the call, a cancel, the re-read on a refusal, Try again reading the config again and reloading with
+  the key it finds or going ahead without a token once the key is gone, and leaving the screen while
+  the check is open).
 - `src/profile/__tests__/AboutSection.test.tsx` — Profile's About: the version alone, "built-in" on
   the build's own bundle, the channel and a short update id once an update runs, an unknown version, the policy per language, the contact
   `mailto:`, and 44 pt link rows whose text isn't clamped.
@@ -1622,9 +1626,11 @@ A test site key answers the dummy token `XXXX.DUMMY.TOKEN.XXXX`, which only the 
 
 1. **The page.** From `web/`, `python3 -m http.server 8766 --bind 127.0.0.1`, then open
    `http://127.0.0.1:8766/captcha.html?sitekey=1x00000000000000000000AA&theme=dark` in a desktop
-   browser with a stand-in bridge (`window.ReactNativeWebView = { postMessage: console.log }` from the
-   console, then reload, or a Playwright init script). Expect `{"type":"token","token":"XXXX.DUMMY.TOKEN.XXXX"}`,
-   `{"type":"error"}` with the `2x…AB` key or with `challenges.cloudflare.com` blocked, and no CSP
+   browser with a stand-in bridge installed before the page's script runs, e.g. Playwright's
+   `page.addInitScript(() => { window.ReactNativeWebView = { postMessage: console.log }; })` (set from the
+   console after the page loads, it races the widget, and a reload wipes it). Expect
+   `{"type":"token","token":"XXXX.DUMMY.TOKEN.XXXX"}`, `{"type":"error","reason":"widget"}` with the
+   `2x…AB` key, `{"type":"error","reason":"load"}` with `challenges.cloudflare.com` blocked, and no CSP
    violation in the console.
 2. **Auth with CAPTCHA on (optional).** In `supabase/config.toml`, uncomment `[auth.captcha]` with
    `enabled = true`, `provider = "turnstile"` and the `1x…AA` secret, then `pnpm db:stop && pnpm db:start`.

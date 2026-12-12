@@ -7,8 +7,8 @@ export type CaptchaDeps = {
   siteKey: () => Promise<string | null>;
   /** A new read, for when Auth says a token is needed after all. */
   refreshSiteKey: () => Promise<string | null>;
-  /** Shows the check for `siteKey`; a new token per call, or null when the user closes it. */
-  solve: (siteKey: string) => Promise<string | null>;
+  /** Shows the check: a new token per call, null when the user closes it, undefined when the key is gone. */
+  solve: (siteKey: string) => Promise<string | null | undefined>;
 };
 
 type Failure = { ok: false; error: AuthErrorKey };

@@ -308,8 +308,13 @@ exactly as before and send no token. Why Turnstile and how the owner turns it on
 
 - `useCaptcha()`: what Welcome, Sign in and Forgot password use. It reads the config once per visit,
   and its `run(call)` wraps one covered call, handing it a fresh token (or `undefined` with no key);
-  `sheet` is rendered anywhere in the screen. A closed check answers `auth.error.cancelled`, which the
-  screens show nothing for, as with a cancelled Apple or Google sheet; the form keeps what was typed.
+  `sheet` is rendered anywhere in the screen. It dismisses the keyboard before the sheet opens: the
+  screens' anchored buttons leave it up, and on iOS a modal opened over it sits behind it. A closed
+  check answers `auth.error.cancelled`, which the screens show nothing for, as with a cancelled Apple
+  or Google sheet; the form keeps what was typed. The sheet's Try again reads the config again (once
+  per tap) and opens the check with the key it finds, so a rotated or deleted key, or a hostname the
+  widget doesn't list, recovers without leaving the screen; with no key any more, the call goes ahead
+  without a token.
 - `runWithCaptcha.ts`: the rule. A key: the check, then the call with its token. Auth answering
   `captcha_failed` (`auth.error.captcha`; the screen read no key, or the owner set one meanwhile): one
   new read of the config, the check, and one retry. Never more than two calls, and a refusal that
@@ -318,9 +323,12 @@ exactly as before and send no token. Why Turnstile and how the owner turns it on
 - `CaptchaSheet.tsx`: the app's `BottomSheet` ("One quick check", "This keeps bots out of Dressing
   Room.") around a `react-native-webview` that loads `web/captcha.html` from GitHub Pages with the
   site key and the phone's color scheme. A load error (offline), an HTTP error (the page not published
-  yet), the page's own error, a crashed WebView renderer, or no token within 30 s (`CAPTCHA_TIMEOUT_MS`) shows "The check didn't
-  load. Check your internet and try again." with Try again, which loads the page afresh. Cancel, the
-  back button and a tap outside close it.
+  yet), the page failing to fetch Turnstile, the WebView's renderer or content process ending
+  (Android's `onRenderProcessGone`, iOS's `onContentProcessDidTerminate`), or no token within 30 s
+  (`CAPTCHA_TIMEOUT_MS`) shows "The check didn't load. Check your internet and try again."; an error
+  from Turnstile itself (a key or hostname problem) shows "The check couldn't start. Try again in a
+  moment." Either comes with Try again (above) and is announced to VoiceOver. Cancel, the back button
+  and a tap outside close it.
 - `captchaPage.ts`: the page's URL, where the WebView may go and which messages count as the page's.
 - The covered calls are `signUpWithEmail`, `signInWithEmail` and `requestPasswordReset`
   (`emailAuth.ts`, each taking an optional `captchaToken` after `client`). Change password

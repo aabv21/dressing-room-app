@@ -17,7 +17,7 @@ concurrency:
 jobs:
   analyze:
     name: Analyze
-    # CodeQL on a private repo needs a paid license; this turns on once the repo goes public.
+    # The repo is public, so this runs; CodeQL on a private repo would need a paid license, hence the guard.
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     permissions:

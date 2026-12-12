@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-5iwFGY3dt0sqInDC9dKsmjeL3/cZ0RNAmJHE6Z+c4/k=' https://challenges.cloudflare.com; style-src 'sha256-XQLZBonJA1E6Vs04a4lf8gBW1DvxHOF+7PCnswZJstU='; frame-src https://challenges.cloudflare.com; connect-src https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-yZYgdEyOzMLvPuNjNKxNxQ2Z0GYsysX0Wxyogrof8Ek=' https://challenges.cloudflare.com; style-src 'sha256-XQLZBonJA1E6Vs04a4lf8gBW1DvxHOF+7PCnswZJstU='; frame-src https://challenges.cloudflare.com; connect-src https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Dressing Room check</title>
@@ -25,14 +25,15 @@ main { display: flex; justify-content: center; padding: 8px; }
   var theme = params.get('theme');
   if (theme !== 'light' && theme !== 'dark') theme = 'auto';
 
-  // The app accepts only these three shapes, and only from this page's URL.
+  // The app accepts only these three types, and only from this page's URL. An error's reason picks its
+  // copy: `load` asks the user to check their internet, `widget` (a key or hostname problem) doesn't.
   function post(message) {
     var bridge = window.ReactNativeWebView;
     if (bridge && typeof bridge.postMessage === 'function') bridge.postMessage(JSON.stringify(message));
   }
 
   if (!SITE_KEY.test(sitekey)) {
-    post({ type: 'error' });
+    post({ type: 'error', reason: 'widget' });
     return;
   }
 
@@ -45,7 +46,7 @@ main { display: flex; justify-content: center; padding: 8px; }
       retry: 'never',
       'feedback-enabled': false,
       callback: function (token) { post({ type: 'token', token: token }); },
-      'error-callback': function () { post({ type: 'error' }); return true; },
+      'error-callback': function () { post({ type: 'error', reason: 'widget' }); return true; },
       'expired-callback': function () { post({ type: 'expired' }); }
     });
   };
@@ -54,7 +55,7 @@ main { display: flex; justify-content: center; padding: 8px; }
   var api = document.createElement('script');
   api.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoad';
   api.async = true;
-  api.onerror = function () { post({ type: 'error' }); };
+  api.onerror = function () { post({ type: 'error', reason: 'load' }); };
   document.head.appendChild(api);
 })();
 </script>

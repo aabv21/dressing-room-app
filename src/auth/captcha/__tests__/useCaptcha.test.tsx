@@ -4,6 +4,7 @@ jest.mock('react-native-reanimated', () => jest.requireActual<typeof import('../
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { useEffect } from 'react';
+import { Keyboard } from 'react-native';
 
 import type { AuthErrorKey } from '../../errors';
 import { I18nProvider } from '../../../i18n/I18nProvider';
@@ -54,6 +55,86 @@ async function postToken(token: string): Promise<void> {
 
 beforeEach(() => {
   captcha = null;
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+const KEY_2 = '0x4AAAAAAABkMYinukE8nzYS';
+
+/** Starts a covered call and leaves it waiting on the check (wrapped, so awaiting this doesn't wait for it). */
+async function start(call: (token: string | undefined) => Promise<Outcome>): Promise<{ outcome: Promise<Outcome> }> {
+  let outcome: Promise<Outcome> = Promise.resolve({ ok: true });
+  await act(() => {
+    outcome = run(call);
+  });
+  return { outcome };
+}
+
+async function failTheWidget(): Promise<void> {
+  await fireEvent(await screen.findByTestId('webview'), 'message', {
+    nativeEvent: { url: FROM_PAGE, data: JSON.stringify({ type: 'error', reason: 'widget' }) },
+  });
+}
+
+test('the keyboard is dismissed before the check is shown, so the sheet never opens behind it', async () => {
+  let sheetWasUp: boolean | null = null;
+  const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {
+    sheetWasUp = screen.queryByTestId('webview') !== null;
+  });
+  await mount(() => Promise.resolve(ON));
+
+  await start(covered(() => ({ ok: true })));
+  expect(await screen.findByTestId('webview')).toBeOnTheScreen();
+  expect(dismiss).toHaveBeenCalledTimes(1);
+  expect(sheetWasUp).toBe(false);
+});
+
+test('with no site key the keyboard is left alone', async () => {
+  const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => undefined);
+  await mount(() => Promise.resolve(OFF));
+  await act(async () => {
+    await run(covered(() => ({ ok: true })));
+  });
+  expect(dismiss).not.toHaveBeenCalled();
+});
+
+test('Try again reads the config again and reloads the check with the key it finds', async () => {
+  const read = jest.fn().mockResolvedValueOnce(ON).mockResolvedValue({ ...ON, captchaSiteKey: KEY_2 });
+  await mount(read);
+  const call = covered(() => ({ ok: true }));
+  const { outcome } = await start(call);
+  await failTheWidget();
+  expect(read).toHaveBeenCalledTimes(1);
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => {
+    expect((screen.getByTestId('webview').props as { source: { uri: string } }).source.uri).toContain(`sitekey=${KEY_2}`);
+  });
+  expect(read).toHaveBeenCalledTimes(2);
+
+  await fireEvent(screen.getByTestId('webview'), 'message', {
+    nativeEvent: { url: 'https://aabv21.github.io', data: JSON.stringify({ type: 'token', token: 'XXXX.DUMMY.TOKEN.XXXX' }) },
+  });
+  expect(await outcome).toEqual({ ok: true });
+  expect(call).toHaveBeenCalledWith('XXXX.DUMMY.TOKEN.XXXX');
+});
+
+test('Try again after the owner removed the key goes ahead without a token', async () => {
+  const read = jest.fn().mockResolvedValueOnce(ON).mockResolvedValue(OFF);
+  await mount(read);
+  const call = covered(() => ({ ok: true }));
+  const { outcome } = await start(call);
+  await failTheWidget();
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+  expect(await outcome).toEqual({ ok: true });
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(call).toHaveBeenCalledWith(undefined);
+  await waitFor(() => {
+    expect(screen.queryByTestId('webview')).toBeNull();
+  });
 });
 
 test('with no site key the call goes straight through with no token, and no sheet ever shows', async () => {

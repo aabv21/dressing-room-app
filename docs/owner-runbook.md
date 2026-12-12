@@ -387,7 +387,7 @@ init`, the OAuth clients and the store records.
   - An older app on the new schema works as before: the new columns are null for everything it writes.
 - **Pending (after merge).** Wave 11a (the sign-in check: Cloudflare Turnstile before a password sign-in, a sign-up and
   each reset code, shipped off): a migration, a native module (`react-native-webview`) and a new workflow, `pages.yml`,
-  which publishes `web/` to GitHub Pages. Nothing changes for anyone until step 4.6. The order matters: with Auth's
+  which publishes `web/` to GitHub Pages. Nothing changes for anyone until step 5.5. The order matters: with Auth's
   CAPTCHA on, every password sign-in, sign-up and reset code without a token is refused, and APK 1.3.0 sends none.
   1. After the merge, from a checkout of 11a's merge commit, `pnpm exec supabase db push --remote --dry-run`, which must list
      `20261216120000_public_app_config.sql` alone (if it also lists 10a's `20261215120000_closet_import.sql`, push 10a
@@ -396,45 +396,52 @@ init`, the OAuth clients and the store records.
   2. No function deploy: no function changed. No new secret.
   3. No EAS Update: `react-native-webview` is native, so the check reaches phones only with APK 1.4.0
      ([section 4](#4-eas-project-and-builds)) at the end of the third pass; no EAS Update reaches 1.3.0 since 10a anyway.
-  4. The owner-only steps, strictly in this order, once APK 1.4.0 exists:
+  4. Before the next release (the first `release: vX.Y.Z` that carries `web/` to `main`), so its `pages.yml` run doesn't
+     fail: in the GitHub repository, Settings → Pages → Build and deployment → Source: "GitHub Actions" (once). Then
+     Settings → Environments → `github-pages` → Deployment branches: `main` only (the default). Never add a custom
+     domain to the `aabv21.github.io` user site: it would redirect `/dressing-room-app/` (a 301) to a host the app's
+     allowlist blocks and the Turnstile widget doesn't list; change `CAPTCHA_PAGE_URL` and `SITE`
+     (`src/auth/captcha/captchaPage.ts`) and the widget's hostname first.
+  5. The owner-only steps, strictly in this order, once APK 1.4.0 exists:
      1. APK 1.4.0 on every phone, the family's and yours (Profile → About shows the version).
      2. `update public.app_config set min_app_version = '1.4.0';` in the SQL editor
         ([Raising the minimum version](#raising-the-minimum-version)): a phone left on 1.3.0 then shows "Update Dressing
         Room" instead of failing to sign in later.
-     3. The page live: in the GitHub repository, Settings → Pages → Build and deployment → Source: "GitHub Actions"
-        (once). Then a release (`release: vX.Y.Z` into `main`) carrying `web/`, which runs `pages.yml` on `main`; to
-        republish without a change, Actions → Pages → Run workflow on `main`. Check in a browser that
+     3. The page live: the release from step 4 has run `pages.yml` on `main` (to republish without a change, Actions →
+        Pages → Run workflow on `main`). Check in a browser that
         `https://aabv21.github.io/dressing-room-app/captcha.html?sitekey=1x00000000000000000000AA&theme=light` shows
         the widget marked "For testing only" (Cloudflare's always-pass test key works on any hostname).
      4. A free Cloudflare account, then Turnstile → Add widget: name "Dressing Room sign-in", hostname
         `aabv21.github.io` only (no `localhost`), Widget Mode "Managed", pre-clearance off. Keep the site key and the
         secret key.
-     5. Supabase dashboard → Authentication → Attack Protection: CAPTCHA protection on, provider Cloudflare Turnstile,
-        the **secret** key, Save. From here every password sign-in, sign-up and reset code needs a token, so do step 6
-        at once.
-     6. `update public.app_config set captcha_site_key = '<the site key>';` in the SQL editor: the **site** key, never
-        the secret, since anyone can read it through `public_app_config()`. Then, on a 1.4.0 phone: sign out, sign in
-        with your password ("One quick check" appears and usually passes without a tap), ask for a reset code, create a
-        throwaway account and delete it. Google sign-in shows no check.
+     5. `update public.app_config set captcha_site_key = '<the site key>';` in the SQL editor: the **site** key, never
+        the secret, since anyone can read it through `public_app_config()`. Harmless while Auth's CAPTCHA is off: the
+        check shows and passes, and Auth ignores its token. On a 1.4.0 phone, sign out and sign in with your password:
+        "One quick check" appears and usually passes without a tap. A key the column's check refuses (a trailing space,
+        say) fails here, before anything depends on it.
+     6. Supabase dashboard → Authentication → Attack Protection: CAPTCHA protection on, provider Cloudflare Turnstile,
+        the **secret** key, Save. Then, on a 1.4.0 phone: sign out, sign in with your password, ask for a reset code,
+        create a throwaway account and delete it. Google sign-in shows no check.
 
-  **Warning:** Auth's CAPTCHA on while `captcha_site_key` is still null breaks every password sign-in, sign-up and reset
-  code: the app sends no token, reads the config once more, finds no key and says "The check didn't go through".
-  Google, Apple and phones already signed in keep working. The way out is step 6, or CAPTCHA off again. The other way
-  round is harmless: a key set while CAPTCHA is off only adds a check whose token Auth ignores.
+  **Warning:** the reverse order is the dangerous one. Auth's CAPTCHA on while `captcha_site_key` is still null breaks
+  every password sign-in, sign-up and reset code: the app sends no token, reads the config once more, finds no key and
+  says "The check didn't go through". Google, Apple and phones already signed in keep working. The way out is setting
+  the key, or CAPTCHA off again.
 
   To turn it off (GitHub Pages or Cloudflare down for long): CAPTCHA off in Attack Protection first, then
   `update public.app_config set captcha_site_key = null;`.
 
   The privacy policies changed: Cloudflare (Turnstile) and GitHub (Pages) as processors while the check is on. Publish
-  both with the rest of the third pass ([section 8](#8-privacy-policy-and-store-forms)), before step 4.6.
+  both with the rest of the third pass ([section 8](#8-privacy-policy-and-store-forms)), before step 5.5, when the check
+  first shows.
 
   Owner question 6, a free Cloudflare account for Turnstile, is still open. Without one, the fallback is hCaptcha, which
   also needs a free account and changes `web/captcha.html` and the Auth setting, not the app.
 
   Incompatible combinations:
-  - APK 1.3.0 with CAPTCHA on: no password sign-in, sign-up or reset code. Hence steps 4.1 and 4.2 first.
+  - APK 1.3.0 with CAPTCHA on: no password sign-in, sign-up or reset code. Hence steps 5.1 and 5.2 first.
   - A 1.4.0 app with the key set before the page is published: the sheet says "The check didn't load" (a 404) with Try
-    again. Hence step 4.3 before 4.6.
+    again. Hence step 5.3 before 5.5.
   - A 1.4.0 app on the old schema (before step 1): `public_app_config()` is missing, which reads as no key, so no check.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
@@ -890,7 +897,7 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
 - **Pending (near the end of the third pass).** Republish both files once for the third pass's policy changes, starting
   with wave 10a: the export as a ZIP with photo files (one-hour links when photos can't be saved) and "Import a closet".
   Deploy `export-data` (wave 10a, [section 2](#2-hosted-project)) the same day. Wave 11a adds Cloudflare (Turnstile)
-  and GitHub (Pages) as processors while the sign-in check is on; the republish comes before its step 4.6.
+  and GitHub (Pages) as processors while the sign-in check is on; the republish comes before its step 5.5.
 - **Pending.** Store privacy forms: App Store Connect's privacy policy URL and App Privacy answers,
   and Play Console's Data safety form and policy URL (declare crash logs: collected, not shared,
   not for tracking).

@@ -16,7 +16,11 @@ const ALLOWED_FRAMES: ReadonlySet<string> = new Set(['about:blank', 'about:srcdo
 /** A Turnstile response: base64-ish, at most 2,048 characters (the siteverify limit). */
 const TOKEN_SHAPE = /^[\w.+/=-]{16,2048}$/;
 
-export type CaptchaMessage = { type: 'token'; token: string } | { type: 'error' } | { type: 'expired' };
+/** `load`: the page couldn't fetch Turnstile (the network); `widget`: Turnstile itself refused (the key or hostname). */
+export type CaptchaMessage =
+  | { type: 'token'; token: string }
+  | { type: 'error'; reason: 'load' | 'widget' }
+  | { type: 'expired' };
 
 export function captchaPageUrl(siteKey: string, theme: ColorScheme): string {
   return `${CAPTCHA_PAGE_URL}?sitekey=${encodeURIComponent(siteKey)}&theme=${theme}`;
@@ -46,6 +50,7 @@ export function parseCaptchaMessage(url: string, data: string): CaptchaMessage |
   if (message.type === 'token') {
     return typeof message.token === 'string' && TOKEN_SHAPE.test(message.token) ? { type: 'token', token: message.token } : null;
   }
-  if (message.type === 'error' || message.type === 'expired') return { type: message.type };
+  if (message.type === 'error') return { type: 'error', reason: message.reason === 'load' ? 'load' : 'widget' };
+  if (message.type === 'expired') return { type: 'expired' };
   return null;
 }

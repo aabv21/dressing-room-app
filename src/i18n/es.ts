@@ -391,6 +391,7 @@ export const es: Record<MessageKey, string> = {
   'auth.captcha.subtitle': 'Esto mantiene a los bots fuera de Dressing Room.',
   'auth.captcha.loading': 'Cargando la verificación',
   'auth.captcha.failed': 'La verificación no cargó. Revisa tu internet e intenta de nuevo.',
+  'auth.captcha.failedStart': 'La verificación no pudo empezar. Intenta de nuevo en un momento.',
   'auth.captcha.retry': 'Reintentar',
   'auth.captcha.cancel': 'Cancelar',
 

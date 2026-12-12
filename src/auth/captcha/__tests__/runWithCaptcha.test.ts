@@ -13,7 +13,7 @@ function deps(siteKey: string | null, answers: (string | null)[], refreshed: str
   const fake = {
     siteKey: jest.fn(() => Promise.resolve(siteKey)),
     refreshSiteKey: jest.fn(() => Promise.resolve(refreshed)),
-    solve: jest.fn<Promise<string | null>, [string]>(() => Promise.resolve(queue.shift() ?? null)),
+    solve: jest.fn<Promise<string | null | undefined>, [string]>(() => Promise.resolve(queue.shift() ?? null)),
   };
   return fake satisfies CaptchaDeps;
 }
@@ -40,6 +40,16 @@ test('with a site key it solves the check for that key, then calls with its toke
   expect(fake.solve).toHaveBeenCalledWith(KEY);
   expect(call).toHaveBeenCalledTimes(1);
   expect(call).toHaveBeenCalledWith('token-1');
+});
+
+test('a check that finds the key gone (the owner turned it off) goes ahead without a token', async () => {
+  const fake = deps(KEY, []);
+  fake.solve.mockImplementation(() => Promise.resolve(undefined));
+  const call = covered(() => OK);
+
+  expect(await runWithCaptcha(call, fake)).toEqual(OK);
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(call).toHaveBeenCalledWith(undefined);
 });
 
 test('a cancelled check never calls Auth and answers cancelled', async () => {

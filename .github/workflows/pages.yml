@@ -2,7 +2,7 @@ name: Pages
 
 # Publishes `web/`, the pages the app opens (the sign-in check), to https://aabv21.github.io/dressing-room-app/.
 # Needs Settings > Pages > Source: "GitHub Actions" (docs/owner-runbook.md). The github-pages environment
-# deploys only from main, so a manual run from another branch stops at the deploy step.
+# allows main only, so GitHub rejects a manual run from another branch before any step runs.
 on:
   push:
     branches: [main]

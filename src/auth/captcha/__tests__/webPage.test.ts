@@ -115,7 +115,12 @@ describe("the page's script", () => {
     page.option('callback')('XXXX.DUMMY.TOKEN.XXXX');
     page.option('error-callback')('300030');
     page.option('expired-callback')();
-    expect(page.messages()).toEqual([{ type: 'token', token: 'XXXX.DUMMY.TOKEN.XXXX' }, { type: 'error' }, { type: 'expired' }]);
+    expect(page.messages()).toEqual([
+      { type: 'token', token: 'XXXX.DUMMY.TOKEN.XXXX' },
+      { type: 'error', reason: 'widget' },
+      { type: 'expired' },
+    ]);
+    expect(JSON.parse(page.posted[1] ?? '')).toEqual({ type: 'error', reason: 'widget' });
   });
 
   test('tells Turnstile an error is handled, so it never throws on the page', () => {
@@ -124,10 +129,10 @@ describe("the page's script", () => {
     expect(page.option('error-callback')('110200')).toBe(true);
   });
 
-  test('api.js failing to load (offline) posts an error', () => {
+  test('api.js failing to load (offline) posts a load error, which the app reads as "check your internet"', () => {
     const page = openPage('?sitekey=1x00000000000000000000AA&theme=light');
     page.appended[0]?.onerror?.();
-    expect(page.messages()).toEqual([{ type: 'error' }]);
+    expect(page.posted.map((data) => JSON.parse(data) as unknown)).toEqual([{ type: 'error', reason: 'load' }]);
   });
 
   test.each([['?theme=light'], ['?sitekey=short&theme=light'], ['?sitekey=1x000000%22%3E%3Cb%3E&theme=light']])(
@@ -135,7 +140,7 @@ describe("the page's script", () => {
     (search) => {
       const page = openPage(search);
       expect(page.appended).toHaveLength(0);
-      expect(page.messages()).toEqual([{ type: 'error' }]);
+      expect(page.posted.map((data) => JSON.parse(data) as unknown)).toEqual([{ type: 'error', reason: 'widget' }]);
     },
   );
 

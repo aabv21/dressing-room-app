@@ -55,8 +55,14 @@ describe('parseCaptchaMessage', () => {
 
   test('a typed token, error or expiry from the page', () => {
     expect(parseCaptchaMessage(from, JSON.stringify({ type: 'token', token: TOKEN }))).toEqual({ type: 'token', token: TOKEN });
-    expect(parseCaptchaMessage(from, JSON.stringify({ type: 'error' }))).toEqual({ type: 'error' });
+    expect(parseCaptchaMessage(from, JSON.stringify({ type: 'error', reason: 'load' }))).toEqual({ type: 'error', reason: 'load' });
+    expect(parseCaptchaMessage(from, JSON.stringify({ type: 'error', reason: 'widget' }))).toEqual({ type: 'error', reason: 'widget' });
     expect(parseCaptchaMessage(from, JSON.stringify({ type: 'expired' }))).toEqual({ type: 'expired' });
+  });
+
+  test("an error with no reason, or one the app doesn't know, counts as the widget's", () => {
+    expect(parseCaptchaMessage(from, JSON.stringify({ type: 'error' }))).toEqual({ type: 'error', reason: 'widget' });
+    expect(parseCaptchaMessage(from, JSON.stringify({ type: 'error', reason: 'other' }))).toEqual({ type: 'error', reason: 'widget' });
   });
 
   test("from Android's WebView, which names only the posting frame's origin", () => {

@@ -5,6 +5,7 @@ import { ActivityIndicator, StyleSheet, Text, useColorScheme, View } from 'react
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
 import { useI18n } from '../../i18n';
+import { announceForAccessibility } from '../../ui/a11y';
 import { BottomSheet } from '../../ui/BottomSheet';
 import { SheetChoice } from '../../ui/SheetChoice';
 import { fontSizes, spacing } from '../../ui/theme';
@@ -17,73 +18,90 @@ export const CAPTCHA_TIMEOUT_MS = 30_000;
 /** Turnstile's widget is 65 px tall; the page pads it by 8 px. */
 const FRAME_HEIGHT = 84;
 
+/** `load`: the page or Turnstile never arrived (the network); `widget`: Turnstile refused (the key or hostname). */
+type Failure = 'load' | 'widget';
+
+const failureCopy = (failure: Failure) => (failure === 'load' ? 'auth.captcha.failed' : 'auth.captcha.failedStart');
+
 export function CaptchaSheet({
   siteKey,
   onToken,
   onCancel,
+  onRetry,
   timeoutMs = CAPTCHA_TIMEOUT_MS,
 }: {
   siteKey: string;
   onToken: (token: string) => void;
   onCancel: () => void;
+  /** Try again: the owner reads the config again and mounts a new sheet (or goes ahead without one). */
+  onRetry: () => Promise<void>;
   timeoutMs?: number;
 }): React.JSX.Element {
   const styles = useStyles();
   const c = useTheme();
   const { t } = useI18n();
   const scheme = schemeOf(useColorScheme());
-  const [attempt, setAttempt] = useState(0);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const [loading, setLoading] = useState(true);
   const delivered = useRef(false);
 
   useEffect(() => {
-    if (failed) return undefined;
+    if (failure !== null) return undefined;
     const timer = setTimeout(() => {
-      setFailed(true);
+      fail('load');
     }, timeoutMs);
     return () => {
       clearTimeout(timer);
     };
-  }, [attempt, failed, timeoutMs]);
+  }, [failure, timeoutMs]);
 
-  function fail(): void {
-    setFailed(true);
+  const failureText = failure === null ? null : t(failureCopy(failure));
+  useEffect(() => {
+    if (failureText !== null) announceForAccessibility(failureText);
+  }, [failureText]);
+
+  function fail(kind: Failure): void {
+    setFailure((current) => current ?? kind);
   }
+
+  const failToLoad = (): void => {
+    fail('load');
+  };
 
   function handleMessage(event: WebViewMessageEvent): void {
     const message = parseCaptchaMessage(event.nativeEvent.url, event.nativeEvent.data);
-    if (message?.type === 'error') fail();
+    if (message?.type === 'error') fail(message.reason);
     if (message?.type !== 'token' || delivered.current) return;
     delivered.current = true;
     onToken(message.token);
   }
 
   function retry(): void {
-    setLoading(true);
-    setFailed(false);
-    setAttempt((previous) => previous + 1);
+    if (retrying) return;
+    setRetrying(true);
+    void onRetry();
   }
 
   return (
     <BottomSheet visible title={t('auth.captcha.title')} subtitle={t('auth.captcha.subtitle')} onClose={onCancel} testID="captcha">
-      {failed ? (
+      {failure !== null ? (
         <Text style={styles.failed} accessibilityRole="alert">
-          {t('auth.captcha.failed')}
+          {failureText}
         </Text>
       ) : (
         <View style={styles.frame}>
           {/* No injected script and no file access; `*` sends every navigation to the allowlist instead of the OS. */}
           <WebView
-            key={attempt}
             source={{ uri: captchaPageUrl(siteKey, scheme) }}
             style={styles.webView}
             originWhitelist={['*']}
             onShouldStartLoadWithRequest={({ url }) => isAllowedNavigation(url)}
             onMessage={handleMessage}
-            onError={fail}
-            onHttpError={fail}
-            onRenderProcessGone={fail}
+            onError={failToLoad}
+            onHttpError={failToLoad}
+            onRenderProcessGone={failToLoad}
+            onContentProcessDidTerminate={failToLoad}
             onLoadEnd={() => {
               setLoading(false);
             }}
@@ -100,7 +118,7 @@ export function CaptchaSheet({
           ) : null}
         </View>
       )}
-      {failed ? <SheetChoice label={t('auth.captcha.retry')} tone="commit" onPress={retry} /> : null}
+      {failure !== null ? <SheetChoice label={t('auth.captcha.retry')} tone="commit" disabled={retrying} onPress={retry} /> : null}
       <SheetChoice label={t('auth.captcha.cancel')} tone="quiet" onPress={onCancel} />
     </BottomSheet>
   );
