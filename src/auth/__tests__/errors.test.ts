@@ -15,6 +15,7 @@ describe('toAuthErrorKey', () => {
     ['same_password', 'auth.error.samePassword'],
     ['reauthentication_not_valid', 'auth.error.invalidCode'],
     ['email_address_invalid', 'auth.error.emailInvalid'],
+    ['email_not_confirmed', 'auth.error.emailNotConfirmed'],
   ] as const)('maps AuthError code %s to %s', (code, key) => {
     const error = new AuthError('boom', 400, code);
     expect(toAuthErrorKey(error)).toBe(key);

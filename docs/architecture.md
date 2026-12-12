@@ -31,7 +31,7 @@ It runs in three places, and fetches public store pages from one of them:
   `import-link`, also fetches the public store page a user pastes or shares, and its product photo,
   through an SSRF guard ([`red-team.md`](red-team.md#link-import-ssrf)). Apple and Google
   only take part in sign-in, and Apple once more when an account is deleted. Auth sends its emails
-  (the password-reset code) through Brevo's SMTP relay, and the functions send the opted-in push
+  (the 6-digit codes: sign-up, password reset, email change and reauthentication) through Brevo's SMTP relay, and the functions send the opted-in push
   notices through Expo's push service, which hands them to FCM and APNs. The app itself also asks
   EAS Update for JavaScript-only updates of its build ([`app.md`](app.md#updates-and-the-minimum-version)),
   and, once the owner turns the sign-in check on, loads its page from GitHub Pages and Cloudflare
@@ -48,9 +48,9 @@ Open-Meteo, Apple and Expo push call goes to a mock on the host (`integration/mo
 | Expo app | Phone | Five tabs (Today, Closet, Build, For you, Profile) plus the camera, review, garment detail, rating and city screens. Keeps the closet, today's lucky list, the last For you ideas and the last fetched wear history in a key-value store for offline reading. A root error boundary and a global handler report JavaScript errors to `report_client_error`; `expo-updates` fetches JavaScript-only updates; a launch check against `min_app_version` asks a build the server no longer supports to update. |
 | Upload queue | Phone | `src/closet/upload/`: a SQLite queue that takes each photo through prepare, upload and commit, saving the stage reached before the next starts. Two items at a time, backoff from 5 s doubling to 10 min, 8 attempts. |
 | `garment-cutout` | Phone | A local native module: iOS 17+ Vision foreground masks and Android ML Kit subject segmentation remove the photo's background. Without it, the original photo is kept. |
-| Sign-in check | Phone, GitHub Pages, Cloudflare | `src/auth/captcha/`: while `app_config.captcha_site_key` is set, a bottom sheet with a locked-down WebView loads `web/captcha.html` from GitHub Pages (`pages.yml`), which renders Turnstile; its token goes with the password sign-in, the sign-up and the reset code, and Auth checks it with Cloudflare. Off by default. |
+| Sign-in check | Phone, GitHub Pages, Cloudflare | `src/auth/captcha/`: while `app_config.captcha_site_key` is set, a bottom sheet with a locked-down WebView loads `web/captcha.html` from GitHub Pages (`pages.yml`), which renders Turnstile; its token goes with the password sign-in, the sign-up, a new sign-up code and the reset code, and Auth checks it with Cloudflare. Off by default. |
 | `share-intent` | Phone (Android) | A local native module that reads what another app shares to Dressing Room (a link or an image) from the `SEND` intents `app.json` registers; the app opens the add flow with it. |
-| Auth | Supabase | Email and password (8 characters or more; with CAPTCHA on, the password sign-in, the sign-up and the reset code need a Turnstile token), Sign in with Apple and Sign in with Google through native ID tokens, a 6-digit password-reset code by email, and, signed in, a password change (with a 6-digit reauthentication code when the project asks) and an email change confirmed by a 6-digit code to each address, sent through Brevo's SMTP relay (Mailpit catches them locally). |
+| Auth | Supabase | Email and password (8 characters or more; with "Confirm email" on, a new account's 6-digit code before its first session; with CAPTCHA on, the password sign-in, the sign-up, a new sign-up code and the reset code need a Turnstile token), Sign in with Apple and Sign in with Google through native ID tokens, a 6-digit password-reset code by email, and, signed in, a password change (with a 6-digit reauthentication code when the project asks) and an email change confirmed by a 6-digit code to each address, sent through Brevo's SMTP relay (Mailpit catches them locally). |
 | Postgres 17 | Supabase | Profiles, garments, outfits, wears, the daily quota counters and their limits (`quota_limits`, read back by the app through `quota_status`), the AI result caches, the Apple refresh tokens, the opted-in phones' push tokens, the app's crash reports (30 days), the minimum app version and the public switches (`public_app_config`: the captcha site key and feature flags). RLS on every table. Garment writes are narrowed by column grants; the app creates outfits and wears through the `log_wear` and `save_outfit` RPCs (and changes a saved outfit through `update_saved_outfit`), and RLS limits any direct insert, a wear's photo update or delete, or a saved outfit's rename, to the caller's own rows. |
 | Storage | Supabase | The private `garments` bucket: `{user id}/{garment id}/full.webp` and `thumb.webp`, and the diary's outfit photos at `{user id}/wears/{wear id}/`, 2 MiB at most per object, with folder policies that match RLS. |
 | `extract-attributes` | Edge Function | Called by the garment insert trigger through `pg_net`, with a shared secret header. Sends the photo to Claude and writes back enum-only attributes and the fields Claude doubted; once the user's batch is done, at most hourly, pushes "N garments are ready to review" to opted-in phones. |
@@ -148,6 +148,20 @@ optional occasion:
    Jev's confidence is below 60 or the score is a Claude estimate.
 
 ## The other request paths
+
+**Sign-up.** Welcome sends `signUp` (with a Turnstile token while the check is on). With "Confirm
+email" off, as on the hosted project until the owner's steps, Auth answers a session at once and
+`AuthProvider` moves the guard to onboarding. With it on, as locally, Auth answers no session and Brevo
+(Mailpit locally) delivers a 6-digit code. Welcome hands the address and the password just typed to
+`verify-email` in memory (never in the route, so a link can't open the screen) and opens it. The code is
+checked (`verifyOtp`, type `email`) on a client of its own whose session nothing else sees; that client
+makes the typed password the account's (`updateUser`), since Auth keeps the first password of an address
+signed up twice before its code, which may be someone else's. Only then does the session go to the app's
+client (`setSession`), and the guard moves on to onboarding the same way. An address already confirmed
+gets the same answer as a new one and no email, so the screen's copy is conditional and offers sign-in.
+A password sign-in to an account that never confirmed lands on the same screen (its password is already
+the account's, so no update), and "Send a new code" is a covered `resend`, at most once a minute
+([`app.md`](app.md#the-sign-up-code)).
 
 **Feeling lucky (Today).** Today calls `lucky-list` with the date and the day's optional occasion,
 on focus and after a closet change (debounced). A closet without a top and bottom or one-piece,
@@ -318,8 +332,10 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | An update check or download fails | Nothing shows; launch never waited for it. | The native check at the next launch, or the next foreground after 30 minutes. |
 | A published update breaks the app | Only a fatal error early in its first launch (before its first screen, or within about 10 seconds of it) makes `expo-updates` fall back to the previous update by itself. A screen that throws while rendering is caught by the error screen, which isn't fatal, so nothing rolls back. | A forward fix: a new update, or Republish of the previous one. The native check at every launch downloads it whatever state the JavaScript is in, and the error screen looks for it too and offers "Restart to update". |
 | The minimum-version check fails or can't compare | The app opens as usual; only a clean lower version blocks. | The next launch. |
-| The sign-in check can't load (offline, GitHub Pages or Cloudflare down, the page not published) | The sheet says "The check didn't load" with Try again, after a load error, an HTTP error, a WebView renderer or content process ending, or 30 s ("The check couldn't start" for Turnstile's own error, a key or hostname problem); Try again reads the config again first. Cancel goes back to the form. While CAPTCHA is on, no password sign-in, sign-up or reset code goes through meanwhile; Google, Apple and signed-in phones are unaffected. | Try again once the page loads. If Pages is down for long, the owner turns CAPTCHA off in the dashboard, then sets the key to null ([`owner-runbook.md`](owner-runbook.md#2-hosted-project)). |
+| The sign-in check can't load (offline, GitHub Pages or Cloudflare down, the page not published) | The sheet says "The check didn't load" with Try again, after a load error, an HTTP error, a WebView renderer or content process ending, or 30 s ("The check couldn't start" for Turnstile's own error, a key or hostname problem); Try again reads the config again first. Cancel goes back to the form. While CAPTCHA is on, no password sign-in, sign-up, new sign-up code or reset code goes through meanwhile; Google, Apple and signed-in phones are unaffected. | Try again once the page loads. If Pages is down for long, the owner turns CAPTCHA off in the dashboard, then sets the key to null ([`owner-runbook.md`](owner-runbook.md#2-hosted-project)). |
 | The app reads no site key while CAPTCHA is on (a failed read, or the key set after the screen opened) | Auth answers `captcha_failed`; the app reads the config once more, shows the check and retries once. | Automatic; a second refusal shows "The check didn't go through. Try again." |
+| The sign-up code is right, but the password can't be saved (offline at that moment) | Nothing signs in yet: "Your email is confirmed, but your password couldn't be saved." with Try again (saves it again) and Continue (signs in without it). | Try again; after Continue, Profile → Change password. |
+| A sign-up code doesn't arrive (spam, a typo in the address, the hourly email cap, Brevo down) | The code screen waits with no session; it says to check the spam folder and offers "Send a new code" after a minute (past the cap, "Too many emails sent. Try again in a while."). Back returns to the filled form to fix the address. | A new code, or sign-up again; an unconfirmed account stays harmless until a code confirms it. |
 
 ## Security and privacy
 
@@ -504,7 +520,7 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
 - **"Change email" behind a server flag, off until the hosted Auth is checked.** An email change is
   confirmed by a 6-digit code in the app (like the reset, no browser round trip). But Auth asks for the
   current address's code only with both "Confirm email" and "Secure email change" on: while it
-  auto-confirms (the app's sign-up has no confirmation step), the new address's code alone finishes the
+  auto-confirms (until the owner turns on the sign-up code), the new address's code alone finishes the
   change, so anyone holding an unlocked phone could move the account to an address they own and then
   reset the password. `app_config.email_change_enabled` (false; read with `email_change_enabled()`,
   a failed read counting as off) hides the row until the owner has turned both settings on and seen
@@ -513,6 +529,16 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   whichever rule the project applies. What the flag can't close: a stolen access token can call
   `PUT /auth/v1/user` directly, which was true before the screen existed
   ([`red-team.md`](red-team.md#parked)).
+- **Sign-up confirmed by a 6-digit code, over a link or none.** The app takes codes everywhere else
+  (the reset, an email change, reauthentication), so the same field and screen pattern serve; a magic
+  link would need deep-link handling and a browser round trip. The code is checked on a second, detached
+  Supabase client so the password typed at sign-up becomes the account's before `AuthProvider` sees a
+  session: checked on the app's client, the guard would move on mid-update and a failed update would
+  reach nobody. Staying with auto-confirm would leave
+  "Change email" closed: Auth asks for the current address's code only once it stops auto-confirming,
+  and it can't check a current password instead. The switch is the owner's, after APK 1.4.0 and a raised
+  `min_app_version`: a 1.3.0 build expects a session from sign-up and has no code screen
+  ([`owner-runbook.md`](owner-runbook.md#2-hosted-project)).
 - **Cloudflare Turnstile in a WebView on a GitHub Pages page, for the sign-in check.** Turnstile is free
   and usually asks nothing of the user, and Supabase Auth supports it. It doesn't run natively, so the
   app loads a page, and a Turnstile widget is bound to the hostnames it lists (any hostname is an

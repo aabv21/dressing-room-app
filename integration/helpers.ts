@@ -137,6 +137,7 @@ interface MailpitAddress {
 interface MailpitMessageSummary {
   ID: string;
   To: MailpitAddress[];
+  Subject: string;
 }
 
 interface MailpitMessagesResponse {
@@ -144,7 +145,9 @@ interface MailpitMessagesResponse {
 }
 
 interface MailpitMessage {
+  Subject: string;
   Text: string;
+  HTML: string;
 }
 
 const MAILPIT_URL = 'http://127.0.0.1:54424';
@@ -157,36 +160,47 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-async function findLatestMessageFor(email: string): Promise<MailpitMessageSummary | undefined> {
+async function messagesTo(email: string): Promise<MailpitMessageSummary[]> {
   const listResponse = await fetch(`${MAILPIT_URL}/api/v1/messages`);
   if (!listResponse.ok) {
     throw new Error(`Mailpit /api/v1/messages returned ${String(listResponse.status)} — is \`pnpm db:start\` running?`);
   }
   const { messages } = (await listResponse.json()) as MailpitMessagesResponse;
-  return messages.find((message) => message.To.some((to) => to.Address === email));
+  return messages.filter((message) => message.To.some((to) => to.Address === email));
+}
+
+/** How many messages Mailpit holds for `email` (the newest 50 it lists), with no wait. */
+export async function messageCount(email: string): Promise<number> {
+  return (await messagesTo(email)).length;
 }
 
 /**
- * The 6-digit code in Mailpit's newest message to `email` (`GET /api/v1/messages` lists newest first). Polls up
- * to ~2 s: `resetPasswordForEmail` can resolve before Mailpit has recorded the message.
+ * Mailpit's newest message to `email` (`GET /api/v1/messages` lists newest first). Polls up to ~2 s, since
+ * Auth's answer can come a beat before Mailpit has recorded the message; `after` waits past a count already seen.
  */
-export async function latestEmailCode(email: string): Promise<string> {
+export async function latestEmail(email: string, after = 0): Promise<MailpitMessage> {
   let latest: MailpitMessageSummary | undefined;
   for (let attempt = 0; attempt < MAILPIT_POLL_ATTEMPTS && latest === undefined; attempt += 1) {
     if (attempt > 0) {
       await sleep(MAILPIT_POLL_INTERVAL_MS);
     }
-    latest = await findLatestMessageFor(email);
+    const messages = await messagesTo(email);
+    latest = messages.length > after ? messages[0] : undefined;
   }
   if (latest === undefined) {
-    throw new Error(`No Mailpit message found addressed to ${email}`);
+    throw new Error(`No new Mailpit message found addressed to ${email}`);
   }
 
   const messageResponse = await fetch(`${MAILPIT_URL}/api/v1/message/${latest.ID}`);
   if (!messageResponse.ok) {
     throw new Error(`Mailpit /api/v1/message/${latest.ID} returned ${String(messageResponse.status)}`);
   }
-  const { Text } = (await messageResponse.json()) as MailpitMessage;
+  return (await messageResponse.json()) as MailpitMessage;
+}
+
+/** The 6-digit code in Mailpit's newest message to `email`; `after` as for `latestEmail`. */
+export async function latestEmailCode(email: string, after = 0): Promise<string> {
+  const { Text } = await latestEmail(email, after);
   const match = /\b\d{6}\b/.exec(Text);
   if (match === null) {
     throw new Error(`No 6-digit code found in the Mailpit message to ${email}`);

@@ -5,6 +5,7 @@ import { KeyboardAvoidingView, Linking, Platform, StyleSheet, Text, View } from 
 
 import { signInWithApple, signInWithGoogle, signUpWithEmail } from '../../auth/authService';
 import { useCaptcha } from '../../auth/captcha/useCaptcha';
+import { handOffToCodeScreen } from '../../auth/signUpHandoff';
 import { isValidEmail, MIN_PASSWORD_LENGTH } from '../../auth/validation';
 import { useI18n } from '../../i18n';
 import { privacyPolicyUrl } from '../../lib/links';
@@ -26,7 +27,6 @@ export default function WelcomeScreen() {
   const [emailError, setEmailError] = useState<string | undefined>(undefined);
   const [passwordError, setPasswordError] = useState<string | undefined>(undefined);
   const [socialError, setSocialError] = useState<string | undefined>(undefined);
-  const [checkEmail, setCheckEmail] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [socialSubmitting, setSocialSubmitting] = useState(false);
   const passwordRef = useRef<TextInputInstance>(null);
@@ -40,7 +40,6 @@ export default function WelcomeScreen() {
   async function handleCreateAccount(): Promise<void> {
     setEmailError(undefined);
     setPasswordError(undefined);
-    setCheckEmail(false);
     const trimmedEmail = email.trim();
     if (trimmedEmail === '') {
       showFieldError('email', t('auth.error.emailRequired'));
@@ -65,8 +64,9 @@ export default function WelcomeScreen() {
       }
       // With email confirmations off, `signUp` already returns a session and the root guard navigates.
       if (result.needsConfirmation) {
-        setCheckEmail(true);
-        announceForAccessibility(t('auth.checkEmail'));
+        // In memory, never in the route: the code screen makes this password the account's.
+        handOffToCodeScreen({ email: trimmedEmail, from: 'signup', password });
+        router.push('/verify-email');
       }
     } finally {
       setSubmitting(false);
@@ -108,6 +108,7 @@ export default function WelcomeScreen() {
         title={t('auth.welcome.title')}
         titleVariant="hero"
         chrome="none"
+        ctaAboveKeyboard
         headerAccessory={
           <View style={styles.languageRow} testID="welcome-language-row">
             <LanguageToggle />
@@ -191,11 +192,6 @@ export default function WelcomeScreen() {
           hint={t('auth.field.passwordHint')}
           testID="welcome-password"
         />
-        {checkEmail ? (
-          <Text style={styles.checkEmail} accessibilityLiveRegion="polite">
-            {t('auth.checkEmail')}
-          </Text>
-        ) : null}
 
         <View style={styles.footerRow}>
           <LinkText
@@ -284,11 +280,6 @@ const useStyles = makeStyles((c) =>
       color: c.muted,
       fontSize: fontSizes.caption,
       textDecorationLine: 'underline',
-    },
-    checkEmail: {
-      color: c.accent,
-      fontSize: fontSizes.bodySmall,
-      fontWeight: '600',
     },
     socialError: {
       color: c.error,

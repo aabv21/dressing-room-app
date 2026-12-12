@@ -1,0 +1,19 @@
+# On the code screen after sign-up: read this run's 6-digit code from the local stack's Mailpit and
+# enter it. Maestro's script runs on the host, so ${MAILPIT_URL} is the Mac's (or the runner's) 127.0.0.1.
+appId: com.aabv21.dressingroom
+---
+- extendedWaitUntil:
+    visible:
+      id: "verify-email-code"
+    timeout: 30000
+# The newest message to this address, polled every half second for up to 15 s.
+- runScript:
+    file: ../scripts/signUpCode.js
+    env:
+      EMAIL: ${EMAIL}
+      MAILPIT_URL: ${MAILPIT_URL}
+- tapOn:
+    id: "verify-email-code"
+- inputText: ${output.code}
+# With the keyboard still up: the anchored button has to sit above it.
+- tapOn: "Confirm email"

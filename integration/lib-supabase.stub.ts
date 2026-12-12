@@ -15,6 +15,11 @@ export function readStoredSession(): never {
   );
 }
 
+/** Same idea for the sign-up code's verifier: the tests pass their own client. */
+export function createDetachedClient(): never {
+  throw new Error('integration/lib-supabase.stub.ts: `createDetachedClient` was used — pass an explicit verifier client instead.');
+}
+
 export const supabase = new Proxy(
   {},
   {

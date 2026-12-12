@@ -1,6 +1,8 @@
 /** @jest-environment node */
 // scripts/__tests__/e2e.test.ts
+import { readFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 
 import { jevAnswersWithWeakPiece, serveOptionsFrom } from '../../integration/mockServices.ts';
 import {
@@ -17,6 +19,7 @@ import {
   envValue,
   HOMEBREW_JAVA_HOME,
   javaEnvironment,
+  MAILPIT_URL,
   maestroArgs,
   metroPort,
   metroStatusUrl,
@@ -80,8 +83,18 @@ describe('command arguments', () => {
       'EMAIL=e2e-1@example.com',
       '--env',
       'PASSWORD=secret-pw',
+      '--env',
+      'MAILPIT_URL=http://127.0.0.1:54424',
       '.maestro/flows',
     ]);
+  });
+
+  // The first flow reads its sign-up code there, from the host.
+  test("the flows' Mailpit is the local stack's, `[local_smtp] port` in config.toml", () => {
+    const toml = readFileSync(new URL('../../supabase/config.toml', import.meta.url), 'utf8');
+    const port = /\[local_smtp\][^[]*?\nport = (\d+)/.exec(toml)?.[1];
+    expect(port).toBeDefined();
+    expect(MAILPIT_URL).toBe(`http://127.0.0.1:${String(port)}`);
   });
 
   test('addmedia targets the picked simulator', () => {
@@ -293,5 +306,72 @@ describe('Metro port', () => {
 
   test('is where the script asks whether Metro is up', () => {
     expect(metroStatusUrl('8083')).toBe('http://127.0.0.1:8083/status');
+  });
+});
+
+// `.maestro/scripts/signUpCode.js` runs in Maestro's JavaScript, which has `http`, `json`, `output` and the
+// env vars as globals and no timer. Here it runs in a VM with those faked and a clock that moves 100 ms
+// each time it's read, so its half-second pauses cost no real time.
+describe('the sign-up code script', () => {
+  const source = readFileSync(new URL('../../.maestro/scripts/signUpCode.js', import.meta.url), 'utf8');
+  const MAILPIT = 'http://127.0.0.1:54424';
+
+  type Message = { ID: string; To: { Address: string }[]; Text: string };
+
+  function run(inbox: () => Message[]): { output: { code?: string }; listCalls: number; error?: unknown } {
+    let now = 0;
+    let listCalls = 0;
+    const output: { code?: string } = {};
+    const http = {
+      get: (url: string) => {
+        if (url === `${MAILPIT}/api/v1/messages`) {
+          listCalls += 1;
+          return { body: JSON.stringify({ messages: inbox().map(({ ID, To }) => ({ ID, To })) }) };
+        }
+        const found = inbox().find((message) => url === `${MAILPIT}/api/v1/message/${message.ID}`);
+        if (found === undefined) throw new Error(`unexpected ${url}`);
+        return { body: JSON.stringify({ Text: found.Text }) };
+      },
+    };
+    const context = {
+      http,
+      json: (text: string): unknown => JSON.parse(text),
+      output,
+      EMAIL: 'e2e-1@example.com',
+      MAILPIT_URL: MAILPIT,
+      Date: { now: () => (now += 100) },
+    };
+    try {
+      runInNewContext(source, context);
+      return { output, listCalls };
+    } catch (error) {
+      return { output, listCalls, error };
+    }
+  }
+
+  const mine = (id: string, code: string): Message => ({ ID: id, To: [{ Address: 'e2e-1@example.com' }], Text: `Your code is:\n${code}\n` });
+  const theirs: Message = { ID: 'other', To: [{ Address: 'someone@example.com' }], Text: '999999' };
+
+  test("reads the newest message to this run's address, skipping others", () => {
+    expect(run(() => [theirs, mine('new', '123456'), mine('old', '654321')]).output.code).toBe('123456');
+  });
+
+  test('waits while Mailpit has nothing yet, pausing between reads, then reads the code', () => {
+    let reads = 0;
+    const result = run(() => {
+      reads += 1;
+      return reads < 4 ? [theirs] : [mine('new', '123456')];
+    });
+    expect(result.output.code).toBe('123456');
+    expect(result.listCalls).toBe(4);
+  });
+
+  test("gives up after 15 s, naming the address, and sets no code", () => {
+    const result = run(() => [theirs]);
+    expect(String(result.error)).toMatch(/No sign-up code for e2e-1@example\.com in Mailpit after 15 s/);
+    expect(result.output.code).toBeUndefined();
+    // About one read per half second, not a tight loop.
+    expect(result.listCalls).toBeGreaterThan(20);
+    expect(result.listCalls).toBeLessThan(40);
   });
 });

@@ -2,7 +2,7 @@
 
 [Español](privacy-policy.es.md)
 
-Last updated: December 11, 2026
+Last updated: December 12, 2026
 
 Dressing Room is a digital closet app: you photograph your clothes, and it suggests outfits, rates
 the outfits you build and keeps track of what you wear. This page explains what the app collects,
@@ -143,7 +143,7 @@ on your phone too.
 | Apple | Your Sign in with Apple identity, and, when you delete your account, a request to revoke the app's access | Sign-in, and ending that link when you leave |
 | Google | Your Sign in with Google identity | Sign-in |
 | Brevo | Your email address and the confirmation or reset code | Sending your account's emails |
-| Cloudflare (Turnstile) | Only while the sign-in check is on, when you create an account, sign in with your password or ask for a reset code: your IP address and signals from the phone's web view (browser and device characteristics, and how the check's page is used), and, from the sign-in service, the check's one-time answer with your IP address. Never your email, password or anything in your closet. Signing in with Apple or Google, or staying signed in, never shows the check | Telling people from automated sign-ups |
+| Cloudflare (Turnstile) | Only while the sign-in check is on, when you create an account, sign in with your password, ask for a new sign-up code or ask for a reset code: your IP address and signals from the phone's web view (browser and device characteristics, and how the check's page is used), and, from the sign-in service, the check's one-time answer with your IP address. Never your email, password or anything in your closet. Signing in with Apple or Google, or staying signed in, never shows the check | Telling people from automated sign-ups |
 | GitHub (Pages) | Only while the sign-in check is on: the request for the check's page, with your IP address, as for any website | Hosting the check's page |
 | Expo (app updates) | When the app checks for an update of itself: your phone type (iPhone or Android), the app build's version and update channel, which updates it has and which failed, a random installation id the update library creates on your phone, and, after a crash while the app was opening, the first part of that error's message. Nothing about your account, closet or profile | Delivering fixes to the app without a new install |
 | Expo (push notifications) | Only if you turn on a notice: your phone's push token and each notice's text ("3 garments are ready to review", or your week's count of logged outfits and pieces waiting to be worn), which Expo hands to Apple's or Google's push service to show on your phone | Delivering the notifications you turned on |

@@ -2,7 +2,8 @@
 //
 // Changing the password and the email while signed in, against the local stack's Auth. Locally
 // `secure_password_change = false` (no reauthentication asked, though its code still works) and
-// `double_confirm_changes = true` (an email change waits on a code to each address); codes come from Mailpit.
+// `double_confirm_changes = true` with confirmations on, as the hosted project's gate wants: an email change
+// needs a code from each address. Codes come from Mailpit.
 
 import { changeEmail, changePassword, confirmEmailChange, loadSecurityState, sendReauthCode } from '../src/auth/accountSecurity';
 import { signInWithEmail, signOut } from '../src/auth/emailAuth';
@@ -64,7 +65,7 @@ test('the reauthentication code from the email is accepted as the nonce', async 
   expect(await signInWithEmail(email, 'Reauthed789!', anonClient())).toEqual({ ok: true });
 });
 
-test('an email change sends a code to each address; here either one finishes it, then the new address signs in', async () => {
+test("an email change needs both addresses' codes: one alone leaves the other due, then the new address signs in", async () => {
   const { email, client } = await signedIn('security-email');
   const next = uniqueEmail('security-email-new');
 
@@ -75,9 +76,10 @@ test('an email change sends a code to each address; here either one finishes it,
   expect(fromCurrent).not.toBe(fromNext);
 
   expect(await confirmEmailChange('000000', { next, current: email }, client)).toEqual({ ok: false, error: 'auth.error.invalidCode' });
-  // The local Auth auto-confirms (GOTRUE_MAILER_AUTOCONFIRM), so one code is enough; the other is then spent.
-  expect(await confirmEmailChange(fromCurrent, { next, current: email }, client)).toEqual({ ok: true, done: true });
-  expect(await confirmEmailChange(fromNext, { next, current: email }, client)).toEqual({ ok: false, error: 'auth.error.invalidCode' });
+  // Auth doesn't auto-confirm, so the current address's code alone doesn't move the account.
+  expect(await confirmEmailChange(fromCurrent, { next, current: email }, client)).toEqual({ ok: true, done: false });
+  expect(await loadSecurityState(client)).toEqual(expect.objectContaining({ email, pendingEmail: next }));
+  expect(await confirmEmailChange(fromNext, { next, current: email }, client)).toEqual({ ok: true, done: true });
 
   expect(await loadSecurityState(client)).toEqual(expect.objectContaining({ email: next, pendingEmail: null }));
   expect(await signInWithEmail(next, PASSWORD, anonClient())).toEqual({ ok: true });

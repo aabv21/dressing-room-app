@@ -77,7 +77,7 @@ Docs for agents: `https://docs.expo.dev/llms.txt`
   For you's es store-search words (`supabase/functions/_shared/searchTerms.ts` and the archetypes' search phrases in `_shared/archetypes.ts`),
   and the push notices' es copy (`supabase/functions/_shared/pushCopy.ts`).
 - `pnpm` pinned to an exact 11.x in `packageManager`; Node `>=24`.
-- TypeScript strict plus `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `verbatimModuleSyntax`, `erasableSyntaxOnly`, `allowImportingTsExtensions`, with `noEmit`: no build step, no `.js`/`.mjs` sources.
+- TypeScript strict plus `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `verbatimModuleSyntax`, `erasableSyntaxOnly`, `allowImportingTsExtensions`, with `noEmit`: no build step, no `.js`/`.mjs` sources (`.maestro/scripts/*.js` are Maestro's own JavaScript, not the app's).
 - Lint: typescript-eslint `strictTypeChecked`, `eslint-plugin-security` and `eslint-plugin-react-hooks` (not `eslint-config-expo`; see [`CONTRIBUTING.md`](CONTRIBUTING.md#supply-chain-hardening)).
 - Navigation is Expo Router: routes in `src/app/`, `Link`, `router` and `useLocalSearchParams` from `expo-router` (`https://docs.expo.dev/router/introduction.md`).
 - App identity: display name "Dressing Room", slug `dressing-room-app`, scheme `dressingroom`, bundle id and package `com.aabv21.dressingroom`.

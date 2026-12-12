@@ -3,7 +3,7 @@
 This page covers what a hostile user, or a manipulated model, can put in front of Dressing Room's AI
 calls and its data, and what stops it. It has eight parts: prompt injection through garment photos,
 free-text fields and the stylist chat, the enum-bounded outputs and their sanitizers, quota abuse, the
-sign-up and sign-in CAPTCHA and its WebView, the link import's server-side fetch (SSRF), the closet
+sign-up and sign-in CAPTCHA, its WebView and the sign-up code, the link import's server-side fetch (SSRF), the closet
 import, crash-report abuse, and cross-user access. Every row names the defense and the test that pins it, as `file: test name`.
 
 The audit behind this page was static: prompts, schemas, parsers, Edge Function handlers,
@@ -160,10 +160,11 @@ sign-in, sign-up and password reset; the hosted project may run an older release
 | `/signup` (email sign-up, and anonymous sign-in, which the app doesn't use) | `/token?grant_type=id_token`: Google, and Apple on iOS |
 | `/token?grant_type=password`: password sign-in | `/token?grant_type=refresh_token`: a signed-in phone refreshing its session |
 | `/recover`: the reset code, and its "Send a new code" | `/token?grant_type=pkce` |
-| `/resend`, `/otp`, `/magiclink`, `/sso` (the app uses none yet; a future "Resend" for a sign-up code will be covered) | `/verify`, `/authorize`, `/user` (password and email changes), `/reauthenticate`, `/logout` |
+| `/resend`: the code screen's "Send a new code" for a sign-up | `/verify` (every code, the sign-up code included), `/authorize`, `/user` (password and email changes), `/reauthenticate`, `/logout` |
+| `/otp`, `/magiclink`, `/sso` (the app uses none) | |
 
-So the app sends a token with `signUp`, `signInWithPassword` and `resetPasswordForEmail` only. Google
-and Apple never show the check, and a tester who stays signed in never meets it.
+So the app sends a token with `signUp`, `signInWithPassword`, `resetPasswordForEmail` and `resend`
+only. Google and Apple never show the check, and a tester who stays signed in never meets it.
 
 **The WebView boundary.** The sheet's WebView runs a page from GitHub Pages and Cloudflare's widget
 inside it, so it's treated as untrusted:
@@ -190,9 +191,33 @@ Ceilings, accepted:
   sees the phone's IP and browser signals (both privacy policies).
 - A CAPTCHA stops scripts, not paid human solvers. GoTrue's rate limits and each account's quotas still
   bound the rest.
-- Server on with the key still null refuses every password sign-in, sign-up and reset code, and a
-  1.3.0 build never sends a token; hence the owner's order: APK 1.4.0, `min_app_version`, the page,
+- Server on with the key still null refuses every password sign-in, sign-up, reset code and new
+  sign-up code, and a 1.3.0 build never sends a token; hence the owner's order: APK 1.4.0, `min_app_version`, the page,
   the key, then the switch ([`owner-runbook.md`](owner-runbook.md#2-hosted-project)).
+
+### The sign-up code
+
+With "Confirm email" on, an account exists for use only once its address has proved it receives mail:
+`signUp` answers no session until the emailed 6-digit code is entered
+([`app.md`](app.md#the-sign-up-code)). It ships off on the hosted project until the owner's steps
+([`owner-runbook.md`](owner-runbook.md#2-hosted-project)); locally it's on, so every suite runs it.
+
+| Attack | Defense | Pinned by |
+| --- | --- | --- |
+| Learning which addresses have accounts from the sign-up answer | With neither email nor phone confirmations auto-confirming, Auth answers a confirmed address like a new one (no session, an obfuscated user) and sends nothing; the code screen's copy is conditional ("If {email} is new here…") and offers "Already have an account? Sign in", so the app reveals nothing either. While phones auto-confirm, Auth answers "already registered" instead, as it does today with confirmations off | `integration/auth.int.test.ts`: "a confirmed address signing up again gets the answer a new one gets, no email, and keeps its password"; `src/__tests__/verify-email.test.tsx`: "says a code comes only if the address is new, and offers sign-in for one that isn't" |
+| …from "Send a new code" or a password sign-in | `resend` answers 200 for an unknown or confirmed address and sends nothing; `email_not_confirmed` comes only after the right password, a wrong one being `invalid_credentials` as for any account | `auth.int.test.ts`: "a new code for an address with no account reads as sent and sends nothing", "sign up, a sign-in before confirming, a wrong code, then the emailed code signs in" |
+| Pre-account takeover: an attacker signs up the victim's address first, with a password of their own. The victim later signs up, gets the code and confirms, and Auth, which keeps the first password of an address signed up twice before its code, would leave the attacker's password on the account | The attacker never sees the code, so only the victim can confirm. The code screen checks it on a detached client, makes the password the victim just typed the account's (`updateUser`), and only then hands the session to the app. If that update fails, nothing signs in: the screen says so and offers Try again, or Continue and a new password from Profile | `auth.int.test.ts`: "Auth alone keeps a waiting address's first password when it's signed up again", "an attacker signs up a victim's address first; the victim signs up and confirms in the app: only the victim's password works", "the code's session reaches the app's client only when it's handed over"; `src/auth/__tests__/authService.test.ts`: "claimSignUpPassword › …"; `src/__tests__/verify-email.test.tsx`: "6 digits: the code on a verifier of its own, the password typed at sign-up made the account's, then the session handed over", "a password that couldn't be saved: nothing signs in yet, Try again claims it again, then the session starts" |
+| Login CSRF through a link: `dressingroom://verify-email?email=<the attacker's address>` opens the code screen, and a victim led to type the attacker's code ends up signed into the attacker's account (a closet the attacker can read later) | The screen reads nothing from its route: only what Welcome or Sign in on this phone handed it in memory (`src/auth/signUpHandoff.ts`). A link or a cold open lands on Welcome | `verify-email.test.tsx`: "opened with nothing handed over, it goes to Welcome without a request", "a link's address and kind are ignored: the screen shows the hand-off's"; `src/__tests__/auth-guards.test.tsx`: "a link to the code screen with nothing handed over lands on Welcome" |
+| Guessing the 6-digit code | A wrong code is refused (`invalidCode`), a new code replaces the last, each expires after an hour (`otp_expiry`), and Auth limits code checks per IP (`[auth.rate_limit] token_verifications`, 30 per 5 minutes locally; the hosted default applies) | `auth.int.test.ts`: "a new code on request: inside the window it reads as sent; the newest code confirms and replaces the first" |
+| Mail-bombing an address with "Send a new code" | The covered `/resend` needs a fresh Turnstile token once the check is on; Auth's per-address window (60 s hosted) and hourly cap; the screen waits out the window before offering it again | `src/auth/__tests__/emailCap.test.ts`: "at the hourly email cap, which sends nothing, says too many emails like sign-up"; `verify-email.test.tsx`: "a new code waits out Auth's 60 s window, counting down" |
+| A link in the email (phishing-shaped, or one the app can't open) | `supabase/templates/confirmation.html` holds `{{ .Token }}` only | `auth.int.test.ts`: "sign up, a sign-in before confirming, a wrong code, then the emailed code signs in" (no `href` or URL in the HTML) |
+
+Ceilings, accepted:
+- A code in spam blocks sign-up until the user finds it: the screen says to check the spam folder, and the
+  hosted sender is a `@gmail.com` address that can't pass DMARC alignment (owner question 5: an owned
+  domain, [`owner-runbook.md`](owner-runbook.md#3-secrets-keys-and-spend-caps)).
+- Confirmation proves an inbox, not a person: scripted sign-ups with throwaway inboxes still need the
+  CAPTCHA and each account's quotas.
 
 ## Link import: SSRF
 
@@ -306,9 +331,10 @@ Owner decisions or accepted limits, not code changes:
 
 - **Taking over an account from an unlocked, signed-in phone through "Change email".** The risk: Auth
   needs the current address's code only when it doesn't auto-confirm ("Confirm email" on) and "Secure
-  email change" is on; otherwise the new address's code alone finishes the change (reproduced locally,
-  where `GOTRUE_MAILER_AUTOCONFIRM` is on, in `integration/accountSecurity.int.test.ts`), and the
-  holder then resets the password through the new address. The defense: the app offers no "Change
+  email change" is on; otherwise the new address's code alone finishes the change, and the holder then
+  resets the password through the new address. Locally both are on now, so
+  `integration/accountSecurity.int.test.ts` pins the safe side: the current address's code alone leaves
+  the change waiting. The defense: the app offers no "Change
   email" while `app_config.email_change_enabled` is false (the default, and a failed read counts as
   false; `supabase/tests/email_change_flag.test.sql`, `src/profile/__tests__/SecuritySection.test.tsx`,
   `src/__tests__/change-email.test.tsx`), and the owner turns it on only after both hosted settings are
@@ -324,10 +350,10 @@ Owner decisions or accepted limits, not code changes:
   password once Auth can check it.
 
 - **Sign-up and per-account quotas.** Each new account gets its own daily quotas. Locally, sign-up
-  is open with no email confirmation and no CAPTCHA, and GoTrue limits sign-ups and sign-ins to 30 per
-  IP per 5 minutes. On the hosted project the CAPTCHA is built and waits for the owner's steps
-  ([above](#sign-up-and-sign-in-captcha)); email confirmation and closing sign-ups to the
-  owner's household are the other levers.
+  needs the emailed code but no CAPTCHA, and GoTrue limits sign-ups and sign-ins to 30 per IP per 5
+  minutes. On the hosted project the CAPTCHA and the code are built and wait for the owner's steps
+  ([above](#sign-up-and-sign-in-captcha)); closing sign-ups to the owner's household is the other
+  lever.
 - **Google sign-in has no nonce replay protection.** `@react-native-google-signin/google-signin`
   v17's free `signIn()` sends no nonce on Android and a hidden one on iOS that the library doesn't
   expose; sending a custom one made every sign-in fail GoTrue's OIDC check. So `signInWithIdToken`

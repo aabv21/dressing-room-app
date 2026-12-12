@@ -14,6 +14,7 @@ export type AuthErrorKey =
   | 'auth.error.network'
   | 'auth.error.cancelled'
   | 'auth.error.captcha'
+  | 'auth.error.emailNotConfirmed'
   | 'auth.error.unknown';
 
 const CODE_TO_KEY: Readonly<Record<string, AuthErrorKey>> = {
@@ -29,6 +30,7 @@ const CODE_TO_KEY: Readonly<Record<string, AuthErrorKey>> = {
   over_email_send_rate_limit: 'auth.error.rateLimited',
   over_request_rate_limit: 'auth.error.rateLimited',
   captcha_failed: 'auth.error.captcha',
+  email_not_confirmed: 'auth.error.emailNotConfirmed',
 };
 
 /** Auth releases before `captcha_failed` covered a missing token answered a 500 naming the captcha. */

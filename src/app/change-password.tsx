@@ -8,7 +8,8 @@ import { KeyboardAvoidingView, Platform, StyleSheet, Text } from 'react-native';
 import { changePassword, sendReauthCode } from '../auth/accountSecurity';
 import { useAuth } from '../auth/AuthProvider';
 import type { AuthErrorKey } from '../auth/errors';
-import { newPasswordProblem } from '../auth/validation';
+import { CodeField } from '../auth/CodeField';
+import { isCodeFormat, newPasswordProblem } from '../auth/validation';
 import { useI18n } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { BackChevron } from '../ui/BackChevron';
@@ -18,7 +19,6 @@ import { TextField } from '../ui/TextField';
 import { fontSizes } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 
-const CODE_LENGTH = 6;
 
 type Step = 'password' | 'code' | 'done';
 
@@ -58,7 +58,7 @@ export default function ChangePasswordScreen(): React.JSX.Element {
       fail(problem);
       return;
     }
-    if (nonce !== null && (nonce.length !== CODE_LENGTH || !/^\d+$/.test(nonce))) {
+    if (nonce !== null && !isCodeFormat(nonce)) {
       fail('auth.error.invalidCodeFormat');
       return;
     }
@@ -180,15 +180,9 @@ export default function ChangePasswordScreen(): React.JSX.Element {
         ) : (
           <>
             <Text style={styles.subtitle}>{t('security.password.codeIntro', { email: email ?? '' })}</Text>
-            <TextField
-              label={t('auth.field.code')}
-              placeholder={t('auth.field.codePlaceholder')}
+            <CodeField
               value={code}
               onChangeText={setCode}
-              keyboardType="number-pad"
-              autoComplete="one-time-code"
-              textContentType="oneTimeCode"
-              maxLength={CODE_LENGTH}
               returnKeyType="done"
               onSubmitEditing={() => {
                 void submit(code);

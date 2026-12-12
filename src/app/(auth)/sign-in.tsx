@@ -6,6 +6,7 @@ import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } fro
 
 import { signInWithEmail } from '../../auth/authService';
 import { useCaptcha } from '../../auth/captcha/useCaptcha';
+import { handOffToCodeScreen } from '../../auth/signUpHandoff';
 import { isValidEmail } from '../../auth/validation';
 import { useI18n } from '../../i18n';
 import { announceForAccessibility } from '../../ui/a11y';
@@ -48,7 +49,11 @@ export default function SignInScreen() {
       // On success, `AuthProvider`'s `onAuthStateChange` flips `status` and the root layout's
       // guard navigates — this screen does nothing further itself.
       const result = await captcha.run((token) => signInWithEmail(trimmedEmail, password, undefined, token));
-      if (!result.ok && result.error !== 'auth.error.cancelled') {
+      if (!result.ok && result.error === 'auth.error.emailNotConfirmed') {
+        // Auth says so only after the right password: the code screen, not an error.
+        handOffToCodeScreen({ email: trimmedEmail, from: 'signin' });
+        router.push('/verify-email');
+      } else if (!result.ok && result.error !== 'auth.error.cancelled') {
         showError(t(result.error));
       }
     } finally {
@@ -61,6 +66,7 @@ export default function SignInScreen() {
       <Screen
         title={t('auth.signIn.title')}
         chrome="none"
+        ctaAboveKeyboard
         headerAccessory={
           <Pressable
             accessibilityRole="button"
