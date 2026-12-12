@@ -45,6 +45,22 @@ test('sign up, sign out, then sign in works', async () => {
   expect(data.user?.email).toBe(email);
 });
 
+// The app sends a token only while `captcha_site_key` is set; with Auth's CAPTCHA off (as here, and on the
+// hosted project until the owner turns it on) GoTrue ignores it, so a key set first breaks nothing.
+test('with CAPTCHA off, a token is ignored: sign-up, a password sign-in and a reset code still go through', async () => {
+  const token = 'XXXX.DUMMY.TOKEN.XXXX';
+  const email = uniqueEmail('captcha-token-ignored');
+  const client = anonClient();
+
+  expect(await signUpWithEmail(email, 'Password123!', client, token)).toEqual({ ok: true, needsConfirmation: false });
+  const { data: signedUp } = await client.auth.getUser();
+  if (signedUp.user !== null) createdUserIds.push(signedUp.user.id);
+
+  expect(await signInWithEmail(email, 'Password123!', anonClient(), token)).toEqual({ ok: true });
+  expect(await requestPasswordReset(email, anonClient(), token)).toEqual({ ok: true });
+  expect(await latestEmailCode(email)).toMatch(/^\d{6}$/);
+});
+
 test('signing up an existing email gives emailInUse', async () => {
   const email = uniqueEmail('duplicate-signup');
   const userId = await createUser(email, 'Password123!');

@@ -41,6 +41,11 @@ export default defineConfig(
     rules: { 'security/detect-non-literal-fs-filename': 'off' },
   },
   {
+    // Reads the repo's own `web/` pages, by fixed names.
+    files: ['src/auth/captcha/__tests__/webPage.test.ts'],
+    rules: { 'security/detect-non-literal-fs-filename': 'off' },
+  },
+  {
     // Reads its own fixture pages from `fixtures/pages/`, by a fixed name.
     files: ['supabase/functions/_shared/__tests__/productPage.test.ts'],
     rules: { 'security/detect-non-literal-fs-filename': 'off' },

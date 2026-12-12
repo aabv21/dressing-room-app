@@ -385,6 +385,13 @@ export const en = {
   'auth.forgotPassword.backToEmail': 'Change email',
   'auth.forgotPassword.backToSignIn': 'Back to sign in',
 
+  'auth.captcha.title': 'One quick check',
+  'auth.captcha.subtitle': 'This keeps bots out of Dressing Room.',
+  'auth.captcha.loading': 'Loading the check',
+  'auth.captcha.failed': "The check didn't load. Check your internet and try again.",
+  'auth.captcha.retry': 'Try again',
+  'auth.captcha.cancel': 'Cancel',
+
   'auth.error.invalidCredentials': "That email or password doesn't match.",
   'auth.error.emailInUse': 'That email is already in use.',
   'auth.error.weakPassword': 'Use at least 8 characters.',
@@ -395,6 +402,7 @@ export const en = {
   'auth.error.tooManyEmails': 'Too many emails sent. Try again in a while.',
   'auth.error.network': "Couldn't connect. Check your internet and try again.",
   'auth.error.cancelled': 'Sign-in was cancelled.',
+  'auth.error.captcha': "The check didn't go through. Try again.",
   'auth.error.unknown': 'Something went wrong. Try again.',
   'auth.error.passwordMismatch': "Passwords don't match.",
   'auth.error.samePassword': 'Choose a password different from your current one.',

@@ -2,7 +2,8 @@
 // the Supabase client: everything off and no captcha site key (the server's default), unless a test sets
 // `jest.mocked(fetchPublicAppConfig)`. Use with:
 //
-//   jest.mock('../lib/publicAppConfig', () => require('../test/publicAppConfigMock'));
+//   jest.mock('../lib/publicAppConfig', () =>
+//     jest.requireActual<typeof import('../test/publicAppConfigMock')>('../test/publicAppConfigMock'));
 import type { PublicAppConfig } from '../lib/publicAppConfig';
 
 export const fetchPublicAppConfig = jest.fn(

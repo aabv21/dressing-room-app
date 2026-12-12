@@ -20,6 +20,9 @@ jest.mock('react-native', () => {
   });
 });
 
+// The auth screens read `public_app_config()` for the sign-in check: no site key here.
+jest.mock('../lib/publicAppConfig', () => jest.requireActual<typeof import('../test/publicAppConfigMock')>('../test/publicAppConfigMock'));
+jest.mock('react-native-reanimated', () => jest.requireActual<typeof import('../test/reanimatedMock')>('../test/reanimatedMock'));
 jest.mock('../auth/authService', () => ({
   signUpWithEmail: jest.fn(),
   signInWithEmail: jest.fn(),

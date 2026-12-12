@@ -13,6 +13,7 @@ export type AuthErrorKey =
   | 'auth.error.tooManyEmails'
   | 'auth.error.network'
   | 'auth.error.cancelled'
+  | 'auth.error.captcha'
   | 'auth.error.unknown';
 
 const CODE_TO_KEY: Readonly<Record<string, AuthErrorKey>> = {
@@ -27,7 +28,11 @@ const CODE_TO_KEY: Readonly<Record<string, AuthErrorKey>> = {
   invalid_otp: 'auth.error.invalidCode',
   over_email_send_rate_limit: 'auth.error.rateLimited',
   over_request_rate_limit: 'auth.error.rateLimited',
+  captcha_failed: 'auth.error.captcha',
 };
+
+/** Auth releases before `captcha_failed` covered a missing token answered a 500 naming the captcha. */
+const CAPTCHA_MESSAGE = /captcha/i;
 
 /** The native-module codes surfaced when a user cancels an Apple or Google sign-in sheet. */
 const CANCEL_CODES: ReadonlySet<string> = new Set(['ERR_REQUEST_CANCELED', 'SIGN_IN_CANCELLED']);
@@ -46,6 +51,9 @@ export function toAuthErrorKey(error: unknown): AuthErrorKey {
   }
   if (hasStringCode(error) && CANCEL_CODES.has(error.code)) {
     return 'auth.error.cancelled';
+  }
+  if (isAuthError(error) && CAPTCHA_MESSAGE.test(error.message)) {
+    return 'auth.error.captcha';
   }
   if (isAuthError(error) && error.code !== undefined) {
     return CODE_TO_KEY[error.code] ?? 'auth.error.unknown';

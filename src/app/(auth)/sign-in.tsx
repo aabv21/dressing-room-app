@@ -5,6 +5,7 @@ import type { TextInputInstance } from 'react-native';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { signInWithEmail } from '../../auth/authService';
+import { useCaptcha } from '../../auth/captcha/useCaptcha';
 import { isValidEmail } from '../../auth/validation';
 import { useI18n } from '../../i18n';
 import { announceForAccessibility } from '../../ui/a11y';
@@ -23,6 +24,7 @@ export default function SignInScreen() {
   const [error, setError] = useState<string | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
   const passwordRef = useRef<TextInputInstance>(null);
+  const captcha = useCaptcha();
 
   function showError(message: string, field: 'email' | 'password' = 'password'): void {
     (field === 'email' ? setEmailError : setError)(message);
@@ -45,8 +47,8 @@ export default function SignInScreen() {
     try {
       // On success, `AuthProvider`'s `onAuthStateChange` flips `status` and the root layout's
       // guard navigates — this screen does nothing further itself.
-      const result = await signInWithEmail(trimmedEmail, password);
-      if (!result.ok) {
+      const result = await captcha.run((token) => signInWithEmail(trimmedEmail, password, undefined, token));
+      if (!result.ok && result.error !== 'auth.error.cancelled') {
         showError(t(result.error));
       }
     } finally {
@@ -143,6 +145,7 @@ export default function SignInScreen() {
           </LinkText>
         </View>
       </Screen>
+      {captcha.sheet}
     </KeyboardAvoidingView>
   );
 }

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-5iwFGY3dt0sqInDC9dKsmjeL3/cZ0RNAmJHE6Z+c4/k=' https://challenges.cloudflare.com; style-src 'sha256-XQLZBonJA1E6Vs04a4lf8gBW1DvxHOF+7PCnswZJstU='; frame-src https://challenges.cloudflare.com; connect-src https://challenges.cloudflare.com; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Dressing Room check</title>
+<!-- The Dressing Room app opens this page in its sign-in sheet; docs/red-team.md#sign-up-and-sign-in-captcha. -->
+<style>
+html, body { margin: 0; background: transparent; }
+main { display: flex; justify-content: center; padding: 8px; }
+#widget { width: 100%; }
+</style>
+</head>
+<body>
+<main><div id="widget"></div></main>
+<script>
+(function () {
+  'use strict';
+  // The same shape as app_config's check; anything else never reaches Turnstile.
+  var SITE_KEY = /^[0-9A-Za-z_-]{10,100}$/;
+  var params = new URLSearchParams(window.location.search);
+  var sitekey = params.get('sitekey') || '';
+  var theme = params.get('theme');
+  if (theme !== 'light' && theme !== 'dark') theme = 'auto';
+
+  // The app accepts only these three shapes, and only from this page's URL.
+  function post(message) {
+    var bridge = window.ReactNativeWebView;
+    if (bridge && typeof bridge.postMessage === 'function') bridge.postMessage(JSON.stringify(message));
+  }
+
+  if (!SITE_KEY.test(sitekey)) {
+    post({ type: 'error' });
+    return;
+  }
+
+  window.onTurnstileLoad = function () {
+    window.turnstile.render('#widget', {
+      sitekey: sitekey,
+      theme: theme,
+      size: 'flexible',
+      // The app's own "Try again" reloads the page; no feedback form leaves the sheet.
+      retry: 'never',
+      'feedback-enabled': false,
+      callback: function (token) { post({ type: 'token', token: token }); },
+      'error-callback': function () { post({ type: 'error' }); return true; },
+      'expired-callback': function () { post({ type: 'expired' }); }
+    });
+  };
+
+  // Added from here, not as a tag, so a failed load (offline) can report itself under this CSP.
+  var api = document.createElement('script');
+  api.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoad';
+  api.async = true;
+  api.onerror = function () { post({ type: 'error' }); };
+  document.head.appendChild(api);
+})();
+</script>
+</body>
+</html>

@@ -144,6 +144,53 @@ describe('signInWithEmail', () => {
   });
 });
 
+describe('the captcha token', () => {
+  const TOKEN = 'XXXX.DUMMY.TOKEN.XXXX';
+
+  test('sign-up sends it in options, and only when there is one', async () => {
+    const client = fakeClient();
+    await signUpWithEmail('new@example.com', 'hunter22', asClient(client), TOKEN);
+    await signUpWithEmail('new@example.com', 'hunter22', asClient(client), undefined);
+
+    expect(client.auth.signUp).toHaveBeenNthCalledWith(1, { email: 'new@example.com', password: 'hunter22', options: { captchaToken: TOKEN } });
+    expect(client.auth.signUp).toHaveBeenNthCalledWith(2, { email: 'new@example.com', password: 'hunter22' });
+  });
+
+  test('a password sign-in sends it in options, and only when there is one', async () => {
+    const client = fakeClient();
+    await signInWithEmail('user@example.com', 'hunter22', asClient(client), TOKEN);
+    await signInWithEmail('user@example.com', 'hunter22', asClient(client));
+
+    expect(client.auth.signInWithPassword).toHaveBeenNthCalledWith(1, {
+      email: 'user@example.com',
+      password: 'hunter22',
+      options: { captchaToken: TOKEN },
+    });
+    expect(client.auth.signInWithPassword).toHaveBeenNthCalledWith(2, { email: 'user@example.com', password: 'hunter22' });
+  });
+
+  test('a reset code request sends it as an option, and only when there is one', async () => {
+    const client = fakeClient();
+    await requestPasswordReset('user@example.com', asClient(client), TOKEN);
+    await requestPasswordReset('user@example.com', asClient(client));
+
+    expect(client.auth.resetPasswordForEmail).toHaveBeenNthCalledWith(1, 'user@example.com', { captchaToken: TOKEN });
+    expect(client.auth.resetPasswordForEmail).toHaveBeenNthCalledWith(2, 'user@example.com');
+  });
+
+  test('a refused or missing token comes back as auth.error.captcha from each call', async () => {
+    const refusal = new AuthError('captcha protection: request disallowed (no captcha_token found)', 400, 'captcha_failed');
+    const client = fakeClient();
+    client.auth.signUp.mockResolvedValue({ data: { session: null }, error: refusal });
+    client.auth.signInWithPassword.mockResolvedValue({ data: {}, error: refusal });
+    client.auth.resetPasswordForEmail.mockResolvedValue({ data: {}, error: refusal });
+
+    expect(await signUpWithEmail('new@example.com', 'hunter22', asClient(client))).toEqual({ ok: false, error: 'auth.error.captcha' });
+    expect(await signInWithEmail('user@example.com', 'hunter22', asClient(client))).toEqual({ ok: false, error: 'auth.error.captcha' });
+    expect(await requestPasswordReset('user@example.com', asClient(client))).toEqual({ ok: false, error: 'auth.error.captcha' });
+  });
+});
+
 describe('signOut', () => {
   test('calls signOut and resolves ok', async () => {
     const client = fakeClient();
