@@ -746,7 +746,9 @@ Shared UI, the app shell and helpers:
   `StyleSheet.create`, so every themed sheet goes through `makeStyles`; no file outside the frozen
   `STATIC_COLOR_READERS` list imports the value `colors` (by name or alias, the whole module, a re-export or a
   `require`; a type-only import doesn't count), and a listed file that stopped reading it fails until it leaves the
-  list, so the list only shrinks; and the type scale stays at 11 pt or more),
+  list, so the list only shrinks; no style sets `elevation` or a `shadow*` prop, since on a see-through card they
+  paint the shadow under it too, so shadows are a `boxShadow` from `theme.ts`'s `shadows`; and the type scale stays
+  at 11 pt or more),
   `useTheme.test.tsx` (`useTheme` answers the light palette, also for a dark scheme for now, `null` and an unknown
   scheme read as light, `makeStyles` hands the factory the palette, builds one sheet per scheme shared by every
   caller, and a dark scheme gets its own sheet), `useWaitStage.test.tsx`

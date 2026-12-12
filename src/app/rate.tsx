@@ -47,7 +47,7 @@ import { tapHaptic } from '../ui/feedback';
 import { ScreenTitle, useScreenContentInsets } from '../ui/Screen';
 import { TextField } from '../ui/TextField';
 import { useWaitStage } from '../ui/useWaitStage';
-import { colors, fontSizes, gradients, layout, radii, spacing } from '../ui/theme';
+import { colors, fontSizes, gradients, layout, radii, shadows, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 import { ListenButton } from '../voice/ListenButton';
 import { ratingSpeech } from '../voice/speechText';
@@ -815,11 +815,7 @@ const useStyles = makeStyles((c) =>
       borderColor: c.glass[95],
       borderRadius: radii.card,
       padding: 10,
-      shadowColor: c.shadow,
-      shadowOpacity: 0.08,
-      shadowRadius: 18,
-      shadowOffset: { width: 0, height: 6 },
-      elevation: 2,
+      boxShadow: shadows.card,
     },
     quota: {
       textAlign: 'center',
