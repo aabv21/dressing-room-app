@@ -5,13 +5,15 @@
 // Run with `pnpm db:start && pnpm db:reset && pnpm env:local && pnpm test:int`.
 
 import {
+  claimSignUpPassword,
   confirmPasswordReset,
-  confirmSignUp,
   requestPasswordReset,
   resendSignUpCode,
   signInWithEmail,
   signOut,
   signUpWithEmail,
+  startSession,
+  verifySignUpCode,
 } from '../src/auth/emailAuth';
 import {
   anonClient,
@@ -42,6 +44,21 @@ async function userIdOf(email: string): Promise<string> {
   return user.id;
 }
 
+/**
+ * What the code screen does with a code: check it on a verifier of its own, make the password typed at
+ * sign-up the account's (none after a sign-in), then hand the session to `app`.
+ */
+async function confirmAsTheApp(email: string, code: string, typedAtSignUp: string | null, app = anonClient()) {
+  const verifier = anonClient();
+  const verified = await verifySignUpCode(email, code, verifier);
+  if (!verified.ok) return verified;
+  if (typedAtSignUp !== null) {
+    const claimed = await claimSignUpPassword(typedAtSignUp, verifier);
+    if (!claimed.ok) return claimed;
+  }
+  return startSession(verified.session, app);
+}
+
 /** A wrong code, sure to differ from the real one. */
 function otherThan(code: string): string {
   return code === '000000' ? '111111' : '000000';
@@ -65,9 +82,9 @@ test('sign up, a sign-in before confirming, a wrong code, then the emailed code 
   expect(await signInWithEmail(email, 'Password123!', anonClient())).toEqual({ ok: false, error: 'auth.error.emailNotConfirmed' });
   // The right password comes first: a wrong one says nothing about the address.
   expect(await signInWithEmail(email, 'WrongPassword1!', anonClient())).toEqual({ ok: false, error: 'auth.error.invalidCredentials' });
-  expect(await confirmSignUp(email, otherThan(code), client)).toEqual({ ok: false, error: 'auth.error.invalidCode' });
+  expect(await confirmAsTheApp(email, otherThan(code), 'Password123!', client)).toEqual({ ok: false, error: 'auth.error.invalidCode' });
 
-  expect(await confirmSignUp(email, code, client)).toEqual({ ok: true });
+  expect(await confirmAsTheApp(email, code, 'Password123!', client)).toEqual({ ok: true });
   const { data } = await client.auth.getUser();
   expect(data.user?.email).toBe(email);
 
@@ -84,11 +101,13 @@ test('with CAPTCHA off, a token is ignored: sign-up, a new code, a password sign
 
   expect(await signUpWithEmail(email, 'Password123!', client, token)).toEqual({ ok: true, needsConfirmation: true });
   createdUserIds.push(await userIdOf(email));
+  // The sign-up's own email first: Mailpit can record it a beat after Auth answers.
+  await latestEmail(email);
   const sent = await messageCount(email);
   // Past local `max_frequency` (1 s), so the resend sends rather than reading the window as sent.
   await new Promise((resolve) => setTimeout(resolve, 1100));
   expect(await resendSignUpCode(email, client, token)).toEqual({ ok: true });
-  expect(await confirmSignUp(email, await latestEmailCode(email, sent), client)).toEqual({ ok: true });
+  expect(await confirmAsTheApp(email, await latestEmailCode(email, sent), 'Password123!', client)).toEqual({ ok: true });
 
   expect(await signInWithEmail(email, 'Password123!', anonClient(), token)).toEqual({ ok: true });
   expect(await requestPasswordReset(email, anonClient(), token)).toEqual({ ok: true });
@@ -130,25 +149,62 @@ test('a new code on request: inside the window it reads as sent; the newest code
   expect(await resendSignUpCode(email, client)).toEqual({ ok: true });
   const newest = await latestEmailCode(email, sent);
   // One chance in a million the two codes match; then there's no earlier code to refuse.
-  if (newest !== first) expect(await confirmSignUp(email, first, client)).toEqual({ ok: false, error: 'auth.error.invalidCode' });
-  expect(await confirmSignUp(email, newest, client)).toEqual({ ok: true });
+  if (newest !== first) expect(await confirmAsTheApp(email, first, null, client)).toEqual({ ok: false, error: 'auth.error.invalidCode' });
+  expect(await confirmAsTheApp(email, newest, null, client)).toEqual({ ok: true });
   expect((await client.auth.getUser()).data.user?.email).toBe(email);
 });
 
-// GoTrue doesn't trust a second sign-up's password for an address it can't yet tie to anyone.
-test('a second sign-up for an address still waiting sends a new code, and the first password is the one kept', async () => {
+// GoTrue doesn't trust a second sign-up's password for an address it can't yet tie to anyone: it keeps
+// the first, which is why the app makes the confirmer's password the account's.
+test("Auth alone keeps a waiting address's first password when it's signed up again", async () => {
   const email = uniqueEmail('signup-twice');
-  const client = anonClient();
-  expect(await signUpWithEmail(email, 'FirstPassword1!', client)).toEqual({ ok: true, needsConfirmation: true });
+  expect(await signUpWithEmail(email, 'FirstPassword1!', anonClient())).toEqual({ ok: true, needsConfirmation: true });
   createdUserIds.push(await userIdOf(email));
+  await latestEmail(email);
   const sent = await messageCount(email);
 
   await new Promise((resolve) => setTimeout(resolve, 1100));
-  expect(await signUpWithEmail(email, 'SecondPassword2!', client)).toEqual({ ok: true, needsConfirmation: true });
-  expect(await confirmSignUp(email, await latestEmailCode(email, sent), client)).toEqual({ ok: true });
+  expect(await signUpWithEmail(email, 'SecondPassword2!', anonClient())).toEqual({ ok: true, needsConfirmation: true });
+  // The code alone, without the app's password step.
+  expect(await confirmAsTheApp(email, await latestEmailCode(email, sent), null)).toEqual({ ok: true });
 
   expect(await signInWithEmail(email, 'FirstPassword1!', anonClient())).toEqual({ ok: true });
   expect(await signInWithEmail(email, 'SecondPassword2!', anonClient())).toEqual({ ok: false, error: 'auth.error.invalidCredentials' });
+});
+
+test("an attacker signs up a victim's address first; the victim signs up and confirms in the app: only the victim's password works", async () => {
+  const email = uniqueEmail('pre-account-takeover');
+  expect(await signUpWithEmail(email, 'AttackerPassword1!', anonClient())).toEqual({ ok: true, needsConfirmation: true });
+  createdUserIds.push(await userIdOf(email));
+  await latestEmail(email);
+  const sent = await messageCount(email);
+
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  const victim = anonClient();
+  expect(await signUpWithEmail(email, 'VictimPassword1!', victim)).toEqual({ ok: true, needsConfirmation: true });
+  expect(await confirmAsTheApp(email, await latestEmailCode(email, sent), 'VictimPassword1!', victim)).toEqual({ ok: true });
+  expect((await victim.auth.getUser()).data.user?.email).toBe(email);
+
+  expect(await signInWithEmail(email, 'AttackerPassword1!', anonClient())).toEqual({ ok: false, error: 'auth.error.invalidCredentials' });
+  expect(await signInWithEmail(email, 'VictimPassword1!', anonClient())).toEqual({ ok: true });
+  // The victim's session survives its own password change.
+  expect((await victim.auth.refreshSession()).error).toBeNull();
+});
+
+test("the code's session reaches the app's client only when it's handed over", async () => {
+  const email = uniqueEmail('signup-detached');
+  expect(await signUpWithEmail(email, 'Password123!', anonClient())).toEqual({ ok: true, needsConfirmation: true });
+  createdUserIds.push(await userIdOf(email));
+  const verifier = anonClient();
+  const app = anonClient();
+
+  const verified = await verifySignUpCode(email, await latestEmailCode(email), verifier);
+  expect(verified.ok).toBe(true);
+  expect((await app.auth.getSession()).data.session).toBeNull();
+  if (!verified.ok) return;
+  expect(await claimSignUpPassword('Password123!', verifier)).toEqual({ ok: true });
+  expect(await startSession(verified.session, app)).toEqual({ ok: true });
+  expect((await app.auth.getUser()).data.user?.email).toBe(email);
 });
 
 test('a new code for an address with no account reads as sent and sends nothing', async () => {

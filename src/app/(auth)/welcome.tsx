@@ -5,6 +5,7 @@ import { KeyboardAvoidingView, Linking, Platform, StyleSheet, Text, View } from 
 
 import { signInWithApple, signInWithGoogle, signUpWithEmail } from '../../auth/authService';
 import { useCaptcha } from '../../auth/captcha/useCaptcha';
+import { handOffToCodeScreen } from '../../auth/signUpHandoff';
 import { isValidEmail, MIN_PASSWORD_LENGTH } from '../../auth/validation';
 import { useI18n } from '../../i18n';
 import { privacyPolicyUrl } from '../../lib/links';
@@ -63,7 +64,9 @@ export default function WelcomeScreen() {
       }
       // With email confirmations off, `signUp` already returns a session and the root guard navigates.
       if (result.needsConfirmation) {
-        router.push({ pathname: '/verify-email', params: { email: trimmedEmail, from: 'signup' } });
+        // In memory, never in the route: the code screen makes this password the account's.
+        handOffToCodeScreen({ email: trimmedEmail, from: 'signup', password });
+        router.push('/verify-email');
       }
     } finally {
       setSubmitting(false);
@@ -105,6 +108,7 @@ export default function WelcomeScreen() {
         title={t('auth.welcome.title')}
         titleVariant="hero"
         chrome="none"
+        ctaAboveKeyboard
         headerAccessory={
           <View style={styles.languageRow} testID="welcome-language-row">
             <LanguageToggle />

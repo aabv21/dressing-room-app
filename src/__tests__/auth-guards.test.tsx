@@ -61,7 +61,10 @@ jest.mock('../auth/authService', () => ({
   signInWithEmail: jest.fn(),
   requestPasswordReset: jest.fn(),
   confirmPasswordReset: jest.fn(),
-  confirmSignUp: jest.fn(),
+  newSignUpVerifier: jest.fn(),
+  verifySignUpCode: jest.fn(),
+  claimSignUpPassword: jest.fn(),
+  startSession: jest.fn(),
   resendSignUpCode: jest.fn(),
   signInWithApple: jest.fn(),
   signInWithGoogle: jest.fn(),
@@ -87,6 +90,7 @@ import { renderRouter } from 'expo-router/testing-library';
 import { waitFor } from '@testing-library/react-native';
 
 import { useAuth } from '../auth/AuthProvider';
+import { clearCodeScreenHandoff, handOffToCodeScreen } from '../auth/signUpHandoff';
 
 const mockedUseAuth = jest.mocked(useAuth);
 
@@ -138,13 +142,26 @@ test('a deep link to /closet while signed out lands on /welcome instead', async 
   expect(result.getPathname()).toBe('/welcome');
 });
 
-test('signed out, the code screen is part of the (auth) group and keeps its address', async () => {
+test('signed out, after a sign-up on this phone the code screen is part of the (auth) group', async () => {
   mockedUseAuth.mockReturnValue(authState({ status: 'signedOut' }));
-  const result = await renderAt('/verify-email?email=new%40example.com&from=signup');
+  handOffToCodeScreen({ email: 'new@example.com', from: 'signup', password: 'Password123!' });
+  const result = await renderAt('/verify-email');
 
   expect(result.getPathname()).toBe('/verify-email');
   expect(result.getSegments()).toContain('(auth)');
   expect(await result.findByText('If new@example.com is new here, a 6-digit code is on its way. Enter it to finish creating your account.')).toBeTruthy();
+});
+
+// A link can name any address; only a sign-up or sign-in on this phone opens the code screen.
+test('a link to the code screen with nothing handed over lands on Welcome', async () => {
+  mockedUseAuth.mockReturnValue(authState({ status: 'signedOut' }));
+  clearCodeScreenHandoff();
+  const result = await renderAt('/verify-email?email=attacker%40example.com&from=signup');
+
+  await waitFor(() => {
+    expect(result.getPathname()).toBe('/welcome');
+  });
+  expect(result.queryByText(/attacker@example\.com/)).toBeNull();
 });
 
 test('signedIn with incomplete onboarding resolves into the (onboarding) group', async () => {

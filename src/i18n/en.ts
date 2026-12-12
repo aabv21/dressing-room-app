@@ -393,6 +393,9 @@ export const en = {
   'auth.verify.resendIn': 'Send a new code in {seconds} s',
   'auth.verify.codeSent': 'If this address still needs confirming, a new code is on its way.',
   'auth.verify.signInInstead': 'Already have an account? Sign in',
+  'auth.verify.passwordFailed': "Your email is confirmed, but your password couldn't be saved. Try again, or continue and set a new one in Profile.",
+  'auth.verify.tryAgain': 'Try again',
+  'auth.verify.continue': 'Continue',
 
   'auth.captcha.title': 'One quick check',
   'auth.captcha.subtitle': 'This keeps bots out of Dressing Room.',

@@ -6,12 +6,12 @@ appId: com.aabv21.dressingroom
     visible:
       id: "verify-email-code"
     timeout: 30000
-# The newest message to this address (Mailpit lists newest first). No braces in the script: Maestro
-# reads `}` as the end of the expression, hence the arrows and the six spelled-out digits.
-- retry:
-    maxRetries: 3
-    commands:
-      - evalScript: ${output.code = json(http.get(MAILPIT_URL + '/api/v1/message/' + json(http.get(MAILPIT_URL + '/api/v1/messages').body).messages.filter((m) => m.To.some((to) => to.Address === EMAIL))[0].ID).body).Text.match(/\b\d\d\d\d\d\d\b/)[0]}
+# The newest message to this address, polled every half second for up to 15 s.
+- runScript:
+    file: ../scripts/signUpCode.js
+    env:
+      EMAIL: ${EMAIL}
+      MAILPIT_URL: ${MAILPIT_URL}
 - tapOn:
     id: "verify-email-code"
 - inputText: ${output.code}

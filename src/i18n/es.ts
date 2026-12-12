@@ -395,6 +395,9 @@ export const es: Record<MessageKey, string> = {
   'auth.verify.resendIn': 'Enviar un nuevo código en {seconds} s',
   'auth.verify.codeSent': 'Si esta dirección aún necesita confirmación, va en camino un nuevo código.',
   'auth.verify.signInInstead': '¿Ya tienes cuenta? Entra',
+  'auth.verify.passwordFailed': 'Tu correo quedó confirmado, pero no se pudo guardar tu contraseña. Intenta de nuevo, o continúa y elige una nueva en Perfil.',
+  'auth.verify.tryAgain': 'Reintentar',
+  'auth.verify.continue': 'Continuar',
 
   'auth.captcha.title': 'Una verificación rápida',
   'auth.captcha.subtitle': 'Esto mantiene a los bots fuera de Dressing Room.',

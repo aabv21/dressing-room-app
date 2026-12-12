@@ -181,6 +181,8 @@ export default function ForgotPasswordScreen() {
         <Screen
           title={t('auth.forgotPassword.title')}
           chrome="none"
+          // Step 1's one field sits near the top; step 2's three fields keep the default.
+          ctaAboveKeyboard
           headerAccessory={backButton}
           cta={{
             primary: {

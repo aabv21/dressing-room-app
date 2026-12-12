@@ -2,14 +2,17 @@
 // integration tests, under plain Node, can import it without `socialAuth.ts`.
 export type { Client, Result, SignUpResult } from './emailAuth';
 export {
+  claimSignUpPassword,
   confirmPasswordReset,
-  confirmSignUp,
+  newSignUpVerifier,
   requestPasswordReset,
   resendSignUpCode,
   signInWithEmail,
   signOut,
   signOutLocally,
   signUpWithEmail,
+  startSession,
   storedSessionUserId,
+  verifySignUpCode,
 } from './emailAuth';
 export { signInWithApple, signInWithGoogle } from './socialAuth';

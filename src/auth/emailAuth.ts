@@ -1,6 +1,6 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Session, SupabaseClient } from '@supabase/supabase-js';
 
-import { clearPersistedAuth, readStoredSession, supabase } from '../lib/supabase';
+import { clearPersistedAuth, createDetachedClient, readStoredSession, supabase } from '../lib/supabase';
 import type { Database } from '../lib/database.types';
 import { toAuthErrorKey } from './errors';
 import type { AuthErrorKey } from './errors';
@@ -9,7 +9,7 @@ export type Result = { ok: true } | { ok: false; error: AuthErrorKey };
 
 /**
  * With email confirmations off, `signUp` returns a session that `AuthProvider` picks up. With them on,
- * there is none until the emailed code is entered (`confirmSignUp`), so `needsConfirmation` sends the
+ * there is none until the emailed code is entered (`verifySignUpCode`), so `needsConfirmation` sends the
  * screen to the code; an address already confirmed gets the same answer and no email.
  */
 export type SignUpResult = { ok: true; needsConfirmation: boolean } | { ok: false; error: AuthErrorKey };
@@ -75,9 +75,37 @@ export async function requestPasswordReset(email: string, client: Client = supab
   return { ok: false, error: toAuthErrorKey(error) };
 }
 
-/** The sign-up code from the email; on success Auth answers with the account's first session. */
-export async function confirmSignUp(email: string, code: string, client: Client = supabase): Promise<Result> {
-  const { error } = await client.auth.verifyOtp({ email, token: code, type: 'email' });
+/**
+ * The client the sign-up code is checked on: its session stays in memory, unseen by `AuthProvider`, until
+ * `startSession`, so the account's password is set before anything signs in (docs/app.md#the-sign-up-code).
+ */
+export function newSignUpVerifier(): Client {
+  return createDetachedClient();
+}
+
+/** The emailed sign-up code, on `verifier`; Auth answers with the account's first session. */
+export async function verifySignUpCode(
+  email: string,
+  code: string,
+  verifier: Client,
+): Promise<{ ok: true; session: Session } | { ok: false; error: AuthErrorKey }> {
+  const { data, error } = await verifier.auth.verifyOtp({ email, token: code, type: 'email' });
+  if (error !== null) return { ok: false, error: toAuthErrorKey(error) };
+  return data.session === null ? { ok: false, error: 'auth.error.unknown' } : { ok: true, session: data.session };
+}
+
+/**
+ * Makes the password typed at sign-up the account's. Auth keeps the first password of an address signed up
+ * twice before its code, which may be someone else's; the same password again is already the account's.
+ */
+export async function claimSignUpPassword(password: string, verifier: Client): Promise<Result> {
+  const { error } = await verifier.auth.updateUser({ password });
+  return error === null || error.code === 'same_password' ? { ok: true } : { ok: false, error: toAuthErrorKey(error) };
+}
+
+/** Hands a verified session to the app's client, which tells `AuthProvider`: the guard then moves on. */
+export async function startSession(session: Session, client: Client = supabase): Promise<Result> {
+  const { error } = await client.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
   return error === null ? { ok: true } : { ok: false, error: toAuthErrorKey(error) };
 }
 

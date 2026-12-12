@@ -26,14 +26,16 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
 }));
 
 import {
+  claimSignUpPassword,
   confirmPasswordReset,
-  confirmSignUp,
   requestPasswordReset,
   resendSignUpCode,
   signInWithApple,
   signInWithEmail,
   signOut,
   signUpWithEmail,
+  startSession,
+  verifySignUpCode,
 } from '../authService';
 import type { Client } from '../authService';
 import { supabase as mockedDefaultClient } from '../../lib/supabase';
@@ -46,6 +48,7 @@ type FakeAuth = {
   verifyOtp: jest.Mock;
   resend: jest.Mock;
   updateUser: jest.Mock;
+  setSession: jest.Mock;
   signInWithIdToken: jest.Mock;
 };
 
@@ -65,6 +68,7 @@ function fakeClient(): { auth: FakeAuth } {
       resetPasswordForEmail: jest.fn(() => Promise.resolve({ data: {}, error: null })),
       verifyOtp: jest.fn(() => Promise.resolve({ data: {}, error: null })),
       resend: jest.fn(() => Promise.resolve({ data: {}, error: null })),
+      setSession: jest.fn(() => Promise.resolve({ data: {}, error: null })),
       updateUser: jest.fn(() => Promise.resolve({ data: {}, error: null })),
       signInWithIdToken: jest.fn(() => Promise.resolve({ data: {}, error: null })),
     },
@@ -364,21 +368,68 @@ describe('requestPasswordReset', () => {
   });
 });
 
-describe('confirmSignUp', () => {
-  test("verifies the sign-up code as an email OTP, which starts the account's session", async () => {
-    const client = fakeClient();
+const SESSION = { access_token: 'access', refresh_token: 'refresh', user: { id: 'user-1' } };
 
-    const result = await confirmSignUp('new@example.com', '123456', asClient(client));
+describe('verifySignUpCode', () => {
+  test('checks the code as an email OTP on the verifier and hands back its session, nothing else', async () => {
+    const verifier = fakeClient();
+    verifier.auth.verifyOtp.mockResolvedValue({ data: { session: SESSION, user: SESSION.user }, error: null });
 
-    expect(client.auth.verifyOtp).toHaveBeenCalledWith({ email: 'new@example.com', token: '123456', type: 'email' });
-    expect(result).toEqual({ ok: true });
+    expect(await verifySignUpCode('new@example.com', '123456', asClient(verifier))).toEqual({ ok: true, session: SESSION });
+    expect(verifier.auth.verifyOtp).toHaveBeenCalledWith({ email: 'new@example.com', token: '123456', type: 'email' });
   });
 
   test('a wrong or expired code answers invalidCode', async () => {
-    const client = fakeClient();
-    client.auth.verifyOtp.mockResolvedValue({ data: {}, error: new AuthError('Token has expired or is invalid', 403, 'otp_expired') });
+    const verifier = fakeClient();
+    verifier.auth.verifyOtp.mockResolvedValue({ data: {}, error: new AuthError('Token has expired or is invalid', 403, 'otp_expired') });
 
-    expect(await confirmSignUp('new@example.com', '000000', asClient(client))).toEqual({ ok: false, error: 'auth.error.invalidCode' });
+    expect(await verifySignUpCode('new@example.com', '000000', asClient(verifier))).toEqual({ ok: false, error: 'auth.error.invalidCode' });
+  });
+
+  test('an answer without a session is an unknown failure, never a sign-in', async () => {
+    const verifier = fakeClient();
+    verifier.auth.verifyOtp.mockResolvedValue({ data: { session: null, user: null }, error: null });
+
+    expect(await verifySignUpCode('new@example.com', '123456', asClient(verifier))).toEqual({ ok: false, error: 'auth.error.unknown' });
+  });
+});
+
+describe('claimSignUpPassword', () => {
+  test("makes the password typed at sign-up the account's, on the verifier's session", async () => {
+    const verifier = fakeClient();
+
+    expect(await claimSignUpPassword('VictimPassword1!', asClient(verifier))).toEqual({ ok: true });
+    expect(verifier.auth.updateUser).toHaveBeenCalledWith({ password: 'VictimPassword1!' });
+  });
+
+  test('the same password again is already claimed', async () => {
+    const verifier = fakeClient();
+    verifier.auth.updateUser.mockResolvedValue({ data: {}, error: new AuthError('same', 422, 'same_password') });
+
+    expect(await claimSignUpPassword('Password123!', asClient(verifier))).toEqual({ ok: true });
+  });
+
+  test('any other failure comes back', async () => {
+    const verifier = fakeClient();
+    verifier.auth.updateUser.mockResolvedValue({ data: {}, error: new AuthRetryableFetchError('Failed to fetch', 0) });
+
+    expect(await claimSignUpPassword('Password123!', asClient(verifier))).toEqual({ ok: false, error: 'auth.error.network' });
+  });
+});
+
+describe('startSession', () => {
+  test("hands the verified session's tokens to the app's client", async () => {
+    const client = fakeClient();
+
+    expect(await startSession(SESSION as never, asClient(client))).toEqual({ ok: true });
+    expect(client.auth.setSession).toHaveBeenCalledWith({ access_token: 'access', refresh_token: 'refresh' });
+  });
+
+  test('a failure comes back', async () => {
+    const client = fakeClient();
+    client.auth.setSession.mockResolvedValue({ data: {}, error: new AuthRetryableFetchError('Failed to fetch', 0) });
+
+    expect(await startSession(SESSION as never, asClient(client))).toEqual({ ok: false, error: 'auth.error.network' });
   });
 });
 

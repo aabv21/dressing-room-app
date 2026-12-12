@@ -29,7 +29,10 @@ jest.mock('../auth/authService', () => ({
   signInWithEmail: jest.fn(),
   requestPasswordReset: jest.fn(),
   confirmPasswordReset: jest.fn(),
-  confirmSignUp: jest.fn(),
+  newSignUpVerifier: jest.fn(),
+  verifySignUpCode: jest.fn(),
+  claimSignUpPassword: jest.fn(),
+  startSession: jest.fn(),
   resendSignUpCode: jest.fn(),
   signInWithApple: jest.fn(),
   signInWithGoogle: jest.fn(),
@@ -39,7 +42,6 @@ jest.mock('../auth/authService', () => ({
 jest.mock('expo-router', () => ({
   Redirect: () => null,
   router: { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) },
-  useLocalSearchParams: () => ({ email: 'new@example.com', from: 'signup' }),
 }));
 
 jest.mock('expo-apple-authentication', () => ({
@@ -52,6 +54,13 @@ import ForgotPasswordScreen from '../app/(auth)/forgot-password';
 import SignInScreen from '../app/(auth)/sign-in';
 import VerifyEmailScreen from '../app/(auth)/verify-email';
 import WelcomeScreen from '../app/(auth)/welcome';
+import { handOffToCodeScreen } from '../auth/signUpHandoff';
+
+/** The code screen opens only on what a sign-up on this phone handed it. */
+function verifyEmail(): React.JSX.Element {
+  handOffToCodeScreen({ email: 'new@example.com', from: 'signup', password: 'Password123!' });
+  return <VerifyEmailScreen />;
+}
 
 const originalOS = Platform.OS;
 afterEach(() => {
@@ -62,7 +71,7 @@ test.each([
   ['Welcome', () => <WelcomeScreen />],
   ['Sign in', () => <SignInScreen />],
   ['Forgot password', () => <ForgotPasswordScreen />],
-  ['Verify email', () => <VerifyEmailScreen />],
+  ['Verify email', verifyEmail],
 ])('%s avoids the keyboard once on Android: only Screen sets a behavior', async (_name, ui) => {
   Platform.OS = 'android';
   mockBehaviors.length = 0;
@@ -80,8 +89,8 @@ test.each([
   ['Sign in', 'ios', 'Sign in', () => <SignInScreen />],
   ['Forgot password', 'android', 'Send code', () => <ForgotPasswordScreen />],
   ['Forgot password', 'ios', 'Send code', () => <ForgotPasswordScreen />],
-  ['Verify email', 'android', 'Confirm email', () => <VerifyEmailScreen />],
-  ['Verify email', 'ios', 'Confirm email', () => <VerifyEmailScreen />],
+  ['Verify email', 'android', 'Confirm email', verifyEmail],
+  ['Verify email', 'ios', 'Confirm email', verifyEmail],
 ] as const)('%s on %s keeps "%s" inside a padding KeyboardAvoidingView', async (_name, os, cta, ui) => {
   Platform.OS = os;
   await render(ui());

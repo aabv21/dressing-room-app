@@ -56,6 +56,7 @@ import {
 import ForgotPasswordScreen from '../app/(auth)/forgot-password';
 import SignInScreen from '../app/(auth)/sign-in';
 import WelcomeScreen from '../app/(auth)/welcome';
+import { clearCodeScreenHandoff, readCodeScreenHandoff } from '../auth/signUpHandoff';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { kvRemove } from '../lib/kv';
 import { fetchPublicAppConfig, type PublicAppConfig } from '../lib/publicAppConfig';
@@ -70,6 +71,7 @@ const mockedSignInWithGoogle = jest.mocked(signInWithGoogle);
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(router.canGoBack).mockReturnValue(true);
+  clearCodeScreenHandoff();
 });
 
 describe('WelcomeScreen', () => {
@@ -252,7 +254,7 @@ describe('WelcomeScreen', () => {
     expect(within(emailField()).queryByText('That email is already in use.')).not.toBeOnTheScreen();
   });
 
-  test('with confirmations on, a sign-up opens the code screen for the trimmed address', async () => {
+  test('with confirmations on, a sign-up opens the code screen, handing it the trimmed address and the password in memory', async () => {
     Platform.OS = 'ios';
     mockedSignUpWithEmail.mockResolvedValue({ ok: true, needsConfirmation: true });
     await render(<WelcomeScreen />);
@@ -262,8 +264,9 @@ describe('WelcomeScreen', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Create account' }));
 
     await waitFor(() => {
-      expect(router.push).toHaveBeenCalledWith({ pathname: '/verify-email', params: { email: 'new@example.com', from: 'signup' } });
+      expect(router.push).toHaveBeenCalledWith('/verify-email');
     });
+    expect(readCodeScreenHandoff()).toEqual({ email: 'new@example.com', from: 'signup', password: 'longenough1' });
   });
 
   test('with confirmations off, a sign-up opens nothing: the session moves the guard on', async () => {
@@ -386,8 +389,10 @@ describe('SignInScreen', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
 
     await waitFor(() => {
-      expect(router.push).toHaveBeenCalledWith({ pathname: '/verify-email', params: { email: 'new@example.com', from: 'signin' } });
+      expect(router.push).toHaveBeenCalledWith('/verify-email');
     });
+    // No password: the one typed here is already the account's.
+    expect(readCodeScreenHandoff()).toEqual({ email: 'new@example.com', from: 'signin' });
     expect(screen.queryByText('Confirm your email first.')).toBeNull();
   });
 
