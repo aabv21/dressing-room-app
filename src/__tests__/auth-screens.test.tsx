@@ -12,6 +12,7 @@ jest.mock('../auth/authService', () => ({
   requestPasswordReset: jest.fn(),
   confirmPasswordReset: jest.fn(),
   signInWithApple: jest.fn(),
+  signInWithAppleWeb: jest.fn(),
   signInWithGoogle: jest.fn(),
   signOut: jest.fn(),
 }));
@@ -49,6 +50,7 @@ import {
   confirmPasswordReset,
   requestPasswordReset,
   signInWithApple,
+  signInWithAppleWeb,
   signInWithEmail,
   signInWithGoogle,
   signUpWithEmail,
@@ -66,6 +68,7 @@ const mockedSignInWithEmail = jest.mocked(signInWithEmail);
 const mockedRequestPasswordReset = jest.mocked(requestPasswordReset);
 const mockedConfirmPasswordReset = jest.mocked(confirmPasswordReset);
 const mockedSignInWithApple = jest.mocked(signInWithApple);
+const mockedSignInWithAppleWeb = jest.mocked(signInWithAppleWeb);
 const mockedSignInWithGoogle = jest.mocked(signInWithGoogle);
 
 beforeEach(() => {
@@ -843,3 +846,53 @@ describe('SignInScreen errors', () => {
   });
 });
 
+
+describe('Sign in with Apple on Android', () => {
+  const FLAG_ON: PublicAppConfig = { captchaSiteKey: null, appleWebSignIn: true, studioPhoto: false, tryOn: false, connector: false, household: false };
+
+  beforeEach(() => {
+    Platform.OS = 'android';
+    jest.mocked(fetchPublicAppConfig).mockResolvedValue(FLAG_ON);
+  });
+
+  afterEach(() => {
+    jest.mocked(fetchPublicAppConfig).mockResolvedValue({ ...FLAG_ON, appleWebSignIn: false });
+  });
+
+  test('offers Continue with Apple once apple_web_sign_in is on, and a tap signs in through the browser tab', async () => {
+    mockedSignInWithAppleWeb.mockResolvedValue({ ok: true });
+    await render(<WelcomeScreen />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Continue with Apple' }));
+
+    await waitFor(() => {
+      expect(mockedSignInWithAppleWeb).toHaveBeenCalledTimes(1);
+    });
+    expect(mockedSignInWithApple).not.toHaveBeenCalled();
+    // Apple first, as on iOS.
+    const buttons = within(screen.getByTestId('welcome-social-section')).getAllByRole('button');
+    expect(buttons.map((button) => button.props.accessibilityLabel as string)).toEqual(['Continue with Apple', 'Continue with Google']);
+  });
+
+  test('a closed tab shows nothing', async () => {
+    mockedSignInWithAppleWeb.mockResolvedValue({ ok: false, error: 'auth.error.cancelled' });
+    await render(<WelcomeScreen />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Continue with Apple' }));
+
+    await waitFor(() => {
+      expect(mockedSignInWithAppleWeb).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByText('Sign-in was cancelled.')).toBeNull();
+  });
+
+  test("Apple not finishing says so in the social section, with a way out", async () => {
+    mockedSignInWithAppleWeb.mockResolvedValue({ ok: false, error: 'auth.error.appleIncomplete' });
+    await render(<WelcomeScreen />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Continue with Apple' }));
+
+    const message = "Apple didn't finish signing you in. Try again, or use another way to sign in.";
+    expect(await within(screen.getByTestId('welcome-social-section')).findByText(message)).toBeTruthy();
+  });
+});

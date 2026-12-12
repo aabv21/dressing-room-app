@@ -125,7 +125,8 @@
         {
           "iosUrlScheme": "com.googleusercontent.apps.988226077161-2mj7u7trmakoadvm8dtu8d77tej74ko2"
         }
-      ]
+      ],
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,

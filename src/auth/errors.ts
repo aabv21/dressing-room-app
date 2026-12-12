@@ -15,6 +15,7 @@ export type AuthErrorKey =
   | 'auth.error.cancelled'
   | 'auth.error.captcha'
   | 'auth.error.emailNotConfirmed'
+  | 'auth.error.appleIncomplete'
   | 'auth.error.unknown';
 
 const CODE_TO_KEY: Readonly<Record<string, AuthErrorKey>> = {

@@ -16,3 +16,4 @@ export {
   verifySignUpCode,
 } from './emailAuth';
 export { signInWithApple, signInWithGoogle } from './socialAuth';
+export { appleWebSignInInFlight, resumeAppleWebSignIn, signInWithAppleWeb } from './appleWebAuth';

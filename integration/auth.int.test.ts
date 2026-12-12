@@ -23,6 +23,7 @@ import {
   latestEmailCode,
   loadIntegrationEnv,
   messageCount,
+  pkceFlowsOf,
   serviceClient,
   uniqueEmail,
 } from './helpers';
@@ -70,8 +71,11 @@ test('sign up, a sign-in before confirming, a wrong code, then the emailed code 
   const client = anonClient();
 
   expect(await signUpWithEmail(email, 'Password123!', client)).toEqual({ ok: true, needsConfirmation: true });
-  createdUserIds.push(await userIdOf(email));
+  const userId = await userIdOf(email);
+  createdUserIds.push(userId);
   expect((await client.auth.getSession()).data.session).toBeNull();
+  // The app's PKCE flow type reached Auth; the 6-digit code below works all the same.
+  expect(await pkceFlowsOf(userId)).toEqual(['email/signup']);
 
   const message = await latestEmail(email);
   expect(message.Subject).toBe('Your Dressing Room sign-up code');
@@ -239,6 +243,8 @@ describe('password reset', () => {
 
     const requestResult = await requestPasswordReset(email, anonClient());
     expect(requestResult).toEqual({ ok: true });
+    // The app's PKCE flow type reached Auth; the 6-digit code below works all the same.
+    expect(await pkceFlowsOf(userId)).toEqual(['recovery']);
 
     const code = await latestEmailCode(email);
 

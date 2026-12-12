@@ -61,6 +61,9 @@ export const colors = {
   // Behind a bottom sheet: dims the screen without hiding it.
   scrim: 'rgba(20,19,23,0.35)',
   hud: 'rgba(20,19,23,0.85)',
+  // Sign in with Apple's black style on Android: Apple allows only black or white, so a dark palette flips both.
+  appleFill: '#000000',
+  onAppleFill: '#ffffff',
 } as const;
 
 /** The swatch for garment colors grouped as "other": a data color like the garment palette, the same in every scheme. */
@@ -77,6 +80,8 @@ export const fontSizes = {
   display: 28,
   // Welcome's two-line headline, about 1.3x the screen title.
   hero: 36,
+  // Android's Sign in with Apple title: Apple keeps it at 43 % of the button's height (`layout.ctaHeight`).
+  appleTitle: 20.6,
 } as const;
 
 const BRAND_FAMILY = 'Plus Jakarta Sans';

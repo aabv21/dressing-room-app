@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { createClient } from '@supabase/supabase-js';
 import type { SupabaseClient, SupportedStorage } from '@supabase/supabase-js';
 
+import { AUTH_FLOW_TYPE } from '../src/lib/authFlow';
 import type { Database } from '../src/lib/database.types';
 
 const ENV_LOCAL_URL = new URL('../.env.local', import.meta.url);
@@ -99,10 +100,10 @@ export function serviceClient(): SupabaseClient<Database> {
   });
 }
 
-/** An anon-key client, the same key shape the app ships — every auth/RLS assertion runs through this. */
+/** An anon-key client with the app's key shape and flow type — every auth/RLS assertion runs through this. */
 export function anonClient(): SupabaseClient<Database> {
   return createClient<Database>(requiredEnv('EXPO_PUBLIC_SUPABASE_URL'), requiredEnv('EXPO_PUBLIC_SUPABASE_ANON_KEY'), {
-    auth: { storage: memoryStorage(), autoRefreshToken: false, persistSession: false },
+    auth: { storage: memoryStorage(), autoRefreshToken: false, persistSession: false, flowType: AUTH_FLOW_TYPE },
   });
 }
 
@@ -234,6 +235,17 @@ export async function linkAppleIdentity(userId: string, sub: string): Promise<vo
     'insert into auth.identities (id, provider_id, user_id, identity_data, provider, created_at, updated_at) ' +
     `values (gen_random_uuid(), '${sub}', '${userId}', jsonb_build_object('sub', '${sub}'), 'apple', now(), now())`;
   await execFileAsync('pnpm', ['exec', 'supabase', 'db', 'query', sql]);
+}
+
+/**
+ * The PKCE flows Auth recorded for `userId` (`auth.flow_state.authentication_method`, e.g. `recovery`), read
+ * through the CLI: a PKCE client's request leaves one, an implicit client's none. `userId` is a uuid.
+ */
+export async function pkceFlowsOf(userId: string): Promise<string[]> {
+  const sql = `select authentication_method from auth.flow_state where user_id = '${userId}' order by created_at`;
+  const { stdout } = await execFileAsync('pnpm', ['exec', 'supabase', 'db', 'query', '--output-format', 'json', sql]);
+  const parsed = JSON.parse(stdout.slice(stdout.indexOf('{'))) as { rows?: { authentication_method?: unknown }[] };
+  return (parsed.rows ?? []).flatMap((row) => (typeof row.authentication_method === 'string' ? [row.authentication_method] : []));
 }
 
 export type Invoked = { status: number | undefined; body: unknown };

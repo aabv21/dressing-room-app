@@ -67,6 +67,9 @@ jest.mock('../auth/authService', () => ({
   startSession: jest.fn(),
   resendSignUpCode: jest.fn(),
   signInWithApple: jest.fn(),
+  signInWithAppleWeb: jest.fn(),
+  appleWebSignInInFlight: jest.fn(() => false),
+  resumeAppleWebSignIn: jest.fn(() => Promise.resolve({ ok: true })),
   signInWithGoogle: jest.fn(),
   signOut: jest.fn(),
 }));
@@ -86,13 +89,17 @@ jest.mock('expo-apple-authentication', () => ({
 }));
 
 import * as SplashScreen from 'expo-splash-screen';
+import { router } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
-import { waitFor } from '@testing-library/react-native';
+import { act, fireEvent, waitFor } from '@testing-library/react-native';
 
 import { useAuth } from '../auth/AuthProvider';
+import { appleWebSignInInFlight, resumeAppleWebSignIn } from '../auth/authService';
 import { clearCodeScreenHandoff, handOffToCodeScreen } from '../auth/signUpHandoff';
 
 const mockedUseAuth = jest.mocked(useAuth);
+const mockedInFlight = jest.mocked(appleWebSignInInFlight);
+const mockedResume = jest.mocked(resumeAppleWebSignIn);
 
 type AuthState = ReturnType<typeof useAuth>;
 
@@ -181,4 +188,58 @@ test('signedIn with complete onboarding resolves into the (tabs) group at /', as
 
   expect(result.getSegments()).toContain('(tabs)');
   expect(result.getPathname()).toBe('/');
+});
+
+// Android hands Auth's redirect (`dressingroom://auth/apple?code=…`) to the router as well as to the tab's promise.
+describe('the Apple sign-in redirect (/auth/apple)', () => {
+  test('with no sign-in in flight (Android restarted the app), finishes it with the code and lands on Welcome', async () => {
+    mockedUseAuth.mockReturnValue(authState({ status: 'signedOut' }));
+    mockedInFlight.mockReturnValue(false);
+    const result = await renderAt('/auth/apple?code=the-code');
+
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/welcome');
+    });
+    expect(mockedResume).toHaveBeenCalledWith('the-code');
+  });
+
+  test('leaves the code to the Welcome sign-in still in flight, and goes back to that same screen', async () => {
+    mockedUseAuth.mockReturnValue(authState({ status: 'signedOut' }));
+    const result = await renderAt('/welcome');
+    await fireEvent.changeText(result.getByLabelText('Email'), 'kept@example.com');
+    mockedInFlight.mockReturnValue(true);
+
+    await act(() => {
+      router.push('/auth/apple?code=the-code');
+    });
+
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/welcome');
+    });
+    expect(mockedResume).not.toHaveBeenCalled();
+    // The same Welcome, not a new one: what it holds (and the tab's outcome it will show) survives.
+    expect(result.getByLabelText('Email').props.value).toBe('kept@example.com');
+  });
+
+  test('a redirect with no code (Apple or Auth refused) finishes nothing', async () => {
+    mockedUseAuth.mockReturnValue(authState({ status: 'signedOut' }));
+    mockedInFlight.mockReturnValue(false);
+    const result = await renderAt('/auth/apple?error=access_denied');
+
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/welcome');
+    });
+    expect(mockedResume).not.toHaveBeenCalled();
+  });
+
+  test('signed in, a stale redirect lands on Today', async () => {
+    mockedUseAuth.mockReturnValue(authState({ status: 'signedIn', userId: 'user-1', onboardingComplete: true }));
+    mockedInFlight.mockReturnValue(false);
+    const result = await renderAt('/auth/apple?code=old-code');
+
+    await waitFor(() => {
+      expect(result.getSegments()).toContain('(tabs)');
+    });
+    expect(result.getPathname()).toBe('/');
+  });
 });

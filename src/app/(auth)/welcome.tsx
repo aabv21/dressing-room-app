@@ -3,9 +3,10 @@ import { useRef, useState } from 'react';
 import type { TextInputInstance } from 'react-native';
 import { KeyboardAvoidingView, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 
-import { signInWithApple, signInWithGoogle, signUpWithEmail } from '../../auth/authService';
+import { signInWithApple, signInWithAppleWeb, signInWithGoogle, signUpWithEmail } from '../../auth/authService';
 import { useCaptcha } from '../../auth/captcha/useCaptcha';
 import { handOffToCodeScreen } from '../../auth/signUpHandoff';
+import { useAppleWebSignIn } from '../../auth/useAppleWebSignIn';
 import { isValidEmail, MIN_PASSWORD_LENGTH } from '../../auth/validation';
 import { useI18n } from '../../i18n';
 import { privacyPolicyUrl } from '../../lib/links';
@@ -31,6 +32,8 @@ export default function WelcomeScreen() {
   const [socialSubmitting, setSocialSubmitting] = useState(false);
   const passwordRef = useRef<TextInputInstance>(null);
   const captcha = useCaptcha();
+  // iOS always offers Apple natively; Android only through the browser tab, once the owner turns it on.
+  const appleOffered = useAppleWebSignIn() || Platform.OS === 'ios';
 
   function showFieldError(field: 'email' | 'password', message: string): void {
     (field === 'email' ? setEmailError : setPasswordError)(message);
@@ -77,7 +80,7 @@ export default function WelcomeScreen() {
     setSocialError(undefined);
     setSocialSubmitting(true);
     try {
-      const result = await signInWithApple();
+      const result = await (Platform.OS === 'ios' ? signInWithApple() : signInWithAppleWeb());
       // A user cancel is an ordinary dismissal, not an error — show nothing.
       if (!result.ok && result.error !== 'auth.error.cancelled') {
         setSocialError(t(result.error));
@@ -130,13 +133,15 @@ export default function WelcomeScreen() {
         <Text style={styles.subtitle}>{t('auth.welcome.subtitle')}</Text>
 
         <View testID="welcome-social-section" style={styles.socialSection}>
-          <SocialButton
-            provider="apple"
-            disabled={socialSubmitting || submitting}
-            onPress={() => {
-              void handleApple();
-            }}
-          />
+          {appleOffered ? (
+            <SocialButton
+              provider="apple"
+              disabled={socialSubmitting || submitting}
+              onPress={() => {
+                void handleApple();
+              }}
+            />
+          ) : null}
           <SocialButton
             provider="google"
             disabled={socialSubmitting || submitting}

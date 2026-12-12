@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { colors, fonts } from '../theme';
+import { colors, fonts, fontSizes, layout } from '../theme';
 
 function luminance(hex: string): number {
   const channels = [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16) / 255);
@@ -34,6 +34,18 @@ test('error text meets WCAG AA on its own tint', () => {
 
 test('the selected label meets WCAG AA on the selected fill', () => {
   expect(contrast(colors.onFill, colors.selected)).toBeGreaterThanOrEqual(4.5);
+});
+
+// Apple's rules for a custom Sign in with Apple button: black or white only, and the title at 43 % of the
+// button's height (the height is 233 % of the title, rounded).
+test("Android's Apple button is Apple's black style: a black fill, a white logo and title", () => {
+  expect(colors.appleFill).toBe('#000000');
+  expect(colors.onAppleFill).toBe('#ffffff');
+});
+
+test("the Apple button's title keeps Apple's proportion to the button's height", () => {
+  expect(Math.round(fontSizes.appleTitle * 2.33)).toBe(layout.ctaHeight);
+  expect(fontSizes.appleTitle / layout.ctaHeight).toBeCloseTo(0.43, 2);
 });
 
 type FontPluginOptions = {

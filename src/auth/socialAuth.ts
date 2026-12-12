@@ -2,6 +2,7 @@ import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import * as AppleAuthentication from 'expo-apple-authentication';
 
 import { supabase } from '../lib/supabase';
+import { sendToAppleToken } from './appleToken';
 import { toAuthErrorKey } from './errors';
 import { createNonce } from './nonce';
 import type { Client, Result } from './emailAuth';
@@ -27,44 +28,11 @@ export async function signInWithApple(client: Client = supabase): Promise<Result
       return { ok: false, error: toAuthErrorKey(error) };
     }
     if (credential.authorizationCode !== null) {
-      sendAppleAuthorizationCode(client, credential.authorizationCode);
+      sendToAppleToken(client, { code: credential.authorizationCode });
     }
     return { ok: true };
   } catch (error) {
     return { ok: false, error: toAuthErrorKey(error) };
-  }
-}
-
-/** The `apple-token` function's outcome words (`supabase/functions/apple-token/handler.ts`). */
-const APPLE_TOKEN_OUTCOME = /^[a-z_]{1,32}$/;
-
-function logAppleTokenOutcome(outcome: string): void {
-  if (__DEV__) {
-    console.info(`apple-token: ${outcome}`);
-  }
-}
-
-/**
- * `apple-token` exchanges the one-time code for the refresh token account deletion revokes
- * (`signInWithIdToken` keeps none). Fire-and-forget; only the outcome word is logged (dev), never the code.
- */
-function sendAppleAuthorizationCode(client: Client, code: string): void {
-  try {
-    client.functions
-      .invoke<{ outcome?: unknown }>('apple-token', { body: { code } })
-      .then(
-        ({ data, error }) => {
-          const outcome = error === null && typeof data?.outcome === 'string' ? data.outcome : 'failed';
-          logAppleTokenOutcome(APPLE_TOKEN_OUTCOME.test(outcome) ? outcome : 'failed');
-        },
-        () => {
-          logAppleTokenOutcome('failed');
-        },
-      )
-      // A throw inside the logging itself must not surface as an unhandled rejection.
-      .catch(() => undefined);
-  } catch {
-    logAppleTokenOutcome('failed');
   }
 }
 
