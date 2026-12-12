@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import 'expo-sqlite/localStorage/install';
 import { AppState } from 'react-native';
 
+import { AUTH_FLOW_TYPE } from './authFlow';
 import { authStorageKeyFor, clearPersistedAuthIn, parseStoredSession } from './storedSession';
 import type { StoredSession } from './storedSession';
 import type { Database } from './database.types';
@@ -34,6 +35,7 @@ export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,
+    flowType: AUTH_FLOW_TYPE,
   },
   global: { fetch: fetchWithTimeout },
 });

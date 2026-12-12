@@ -494,6 +494,31 @@ init`, the OAuth clients and the store records.
   - **Confirm email** on with Supabase's default template: a link, not a code (4.2's note).
   - `email_change_enabled = true` before **Confirm email** and **Secure email change** are both on: the new address's
     code alone finishes a change ([`red-team.md`](red-team.md#parked)). Hence the gate last.
+- **Pending (after merge); its Apple steps Blocked on Apple enrollment.** Wave 11c (Sign in with Apple on Android
+  through Supabase's web flow in a browser tab, shipped off): a migration, two changed functions, a native module
+  (`expo-web-browser`) and the app's Auth flow type, now PKCE. Nothing changes for anyone until the last step of
+  [Sign in with Apple on Android](#sign-in-with-apple-on-android).
+  1. From a checkout of 11c's merge commit, `pnpm exec supabase db push --remote --dry-run`, which must list
+     `20261217120000_apple_token_client_kind.sql` alone (push earlier waves first, each from its own merge commit),
+     then `pnpm exec supabase db push --remote`: `apple_tokens.client_kind`, `native` for every existing row.
+  2. Then, not before, `pnpm exec supabase functions deploy apple-token delete-account --remote`. The new
+     `delete-account` reads `client_kind`; on the old schema its token read fails and a deletion goes on without the
+     revoke. Both answer `skipped` until the Apple secrets exist ([section 3](#3-secrets-keys-and-spend-caps)). No new
+     secret now.
+  3. No EAS Update: `expo-web-browser` is native, so Android's Apple button reaches phones only with APK 1.4.0
+     ([section 4](#4-eas-project-and-builds)). Check on the phone then that a password sign-in, a reset code, a sign-up
+     (a session at once while "Confirm email" is off) and Google sign-in still work: from 1.4.0 the app's Auth flow
+     type is PKCE. `pnpm test:int` covers the codes locally, where confirmations are on; Google's ID-token sign-in
+     doesn't use a flow type.
+  4. The privacy policies changed in one place: on Android, Apple's page opens in a browser tab. Publish both with the
+     rest of the third pass ([section 8](#8-privacy-policy-and-store-forms)), before the flag goes on.
+  5. The Apple steps, once Apple enrollment works: [Sign in with Apple on Android](#sign-in-with-apple-on-android).
+
+  Incompatible combinations:
+  - `delete-account` deployed before the migration: the deletion still succeeds but revokes nothing. Hence step 1 first.
+  - `apple_web_sign_in = true` before `APPLE_SERVICES_ID` is set: Android signs in, but `apple-token` answers
+    `web_unconfigured` and keeps no token, so a later deletion can't revoke Apple. Hence the secret before the flag.
+  - APK 1.3.0 never shows the button and never sends a web token, whatever the flag says.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -505,7 +530,7 @@ init`, the OAuth clients and the store records.
 
 ## 3. Secrets, keys and spend caps
 
-**Status (2026-12-12): Blocked on Apple; Pending: the TypeSafe rate-limit check and the sign-up hardening (the CAPTCHA's and the sign-up code's steps); the rest Done.**
+**Status (2026-12-12): Blocked on Apple (iOS, revocation, and Android's web sign-in); Pending: the TypeSafe rate-limit check and the sign-up hardening (the CAPTCHA's and the sign-up code's steps); the rest Done.**
 
 - **Done.** Hosted secrets: the Vault secrets `extract_attributes_url` (the deployed
   `extract-attributes` URL) and `extract_webhook_secret` (a random secret), and the function secrets
@@ -544,7 +569,8 @@ init`, the OAuth clients and the store records.
   with literal `\n`s, which `_shared/apple.ts` reads like newlines). Leave `APPLE_BASE_URL` unset.
   Enable the hosted Apple provider with the bundle id as its client id. Until then `apple-token`
   answers `skipped` and account deletion can't revoke Apple; the iOS build and TestFlight wait on it
-  too.
+  too. Android's web sign-in needs a Services ID on top:
+  [Sign in with Apple on Android](#sign-in-with-apple-on-android).
 - **Done.** Google sign-in: a web and an iOS OAuth client in the Google Cloud project "Dressing
   Room", both listed in the hosted Google provider (web first), and an Android client for
   `com.aabv21.dressingroom` with the EAS keystore's SHA-1 (`eas credentials`). `app.json`'s
@@ -565,6 +591,47 @@ init`, the OAuth clients and the store records.
   11b's entries in [section 2](#2-hosted-project); owner questions 6 (a free Cloudflare account) and 5 (an owned sender
   domain, since a code in spam blocks sign-up) are open. Closing sign-ups once the household's accounts exist is the
   other lever ([`red-team.md`](red-team.md#sign-up-and-sign-in-captcha)).
+
+### Sign in with Apple on Android
+
+**Status (2026-12-12): Blocked on Apple enrollment.** Wave 11c built it and shipped it off. Android's Welcome shows
+"Continue with Apple" only while `app_config.apple_web_sign_in` is true; Supabase's web flow then opens Apple's page in
+a browser tab under a Services ID, not the bundle id, and `apple-token` checks the refresh token that comes back under
+the same Services ID ([`app.md`](app.md#sign-in-with-apple-on-android)). In order, after the Apple bullet above (team
+id, key, `APPLE_*`, the hosted provider):
+
+1. Apple Developer → Certificates, Identifiers & Profiles → Identifiers → **Services IDs** → a new one, e.g.
+   `com.aabv21.dressingroom.web`, with Sign in with Apple on. Configure it: primary App ID `com.aabv21.dressingroom`,
+   domain `lkmolwiywnnmzmsarjmb.supabase.co`, return URL `https://lkmolwiywnnmzmsarjmb.supabase.co/auth/v1/callback`.
+2. The `.p8` key: the Sign in with Apple key from the bullet above, whose primary App ID the Services ID is grouped
+   with. Keep the file outside this repo.
+3. The client secret: an ES256 JWT signed with that key, `iss` the team id, `sub` the Services ID, `aud`
+   `https://appleid.apple.com`, valid for at most 6 months (Supabase's Apple guide links a generator). Check it:
+   `pbpaste | pnpm apple:secret-expiry` prints the Services ID and the expiry, and never the JWT (stdin keeps it out
+   of the shell history). Write the date under "Client secret expires" below, and set a calendar reminder 30 days
+   before it.
+4. Supabase dashboard → Authentication → Sign In / Providers → Apple: **Client IDs**
+   `com.aabv21.dressingroom.web,com.aabv21.dressingroom`, the Services ID first (`signInWithOAuth` uses the first;
+   the bundle id keeps iOS's native sign-in), and **Secret Key (for OAuth)** the JWT from step 3. Save.
+5. Authentication → URL Configuration → Redirect URLs: add `dressingroom://auth/apple`. Without it Auth sends the tab
+   to the Site URL and the app gets no code.
+6. [Set](#setting-a-hosted-secret) `APPLE_SERVICES_ID` to the Services ID. Until then `apple-token` answers
+   `web_unconfigured` to Android and keeps no token.
+7. Apple Developer → Services → Sign in with Apple for Email Communication: register `hello.aabv21@gmail.com` (and
+   whatever Apple asks for Brevo's sending domain), or codes to "Hide My Email" addresses may not arrive.
+8. The logo: Apple Design Resources → "Sign in with Apple" logo (accepting its license), and its white glyph in place
+   of the path in `src/ui/AppleLogo.tsx`; the shipped glyph is a CC0 trace of Apple's logo, not Apple's file.
+9. APK 1.4.0 on the phone (wave 11c's entry in [section 2](#2-hosted-project)), the policies republished, then in the
+   SQL editor `update public.app_config set apple_web_sign_in = true;`. On an Android phone: Welcome → Continue with
+   Apple → Apple's page in a tab → back in the app, signed in. `apple_tokens` has a row with `client_kind = 'web'`;
+   delete the throwaway account, and the deletion logs `"revoke":"revoked"`.
+
+**Client secret expires:** not generated yet (step 3). When it lapses, Android's Apple sign-in fails with "Apple didn't
+finish signing you in" and nothing else warns; iOS and the functions are unaffected, since they sign a fresh secret
+per call. To renew: steps 3 and 4 again, and a new date here.
+
+To turn it off: `update public.app_config set apple_web_sign_in = false;`. The button is gone on the next visit to
+Welcome. An account that only ever signed in with Apple then has no way in on Android.
 
 ## 4. EAS project and builds
 
@@ -735,7 +802,8 @@ project:
   through every tab, the rating, review and Diary; then VoiceOver and TalkBack.
 - **Pending.** Google sign-in on the phone; Sign in with Apple and its revocation once Apple is
   unblocked (`apple_tokens` gets a row, the deletion logs `"revoke":"revoked"`, and the app leaves
-  the Apple ID's "Sign in with Apple" list).
+  the Apple ID's "Sign in with Apple" list), on an iPhone and, through the browser tab, on Android
+  ([Sign in with Apple on Android](#sign-in-with-apple-on-android), step 9).
 - **Pending.** Data export on a phone: the share sheet with `dressing-room-export-YYYY-MM-DD.json`,
   every section present, and a photo URL that opens.
 - **Pending.** Account deletion by touch: a throwaway account lands on Welcome and is gone from the
@@ -954,7 +1022,8 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
   with wave 10a: the export as a ZIP with photo files (one-hour links when photos can't be saved) and "Import a closet".
   Deploy `export-data` (wave 10a, [section 2](#2-hosted-project)) the same day. Wave 11a adds Cloudflare (Turnstile)
   and GitHub (Pages) as processors while the sign-in check is on; the republish comes before its step 5.5. Wave 11b
-  adds "ask for a new sign-up code" to Cloudflare's row.
+  adds "ask for a new sign-up code" to Cloudflare's row. Wave 11c adds that, on Android, Apple's page opens in a
+  browser tab; the republish comes before its flag goes on.
 - **Pending.** Store privacy forms: App Store Connect's privacy policy URL and App Privacy answers,
   and Play Console's Data safety form and policy URL (declare crash logs: collected, not shared,
   not for tracking).

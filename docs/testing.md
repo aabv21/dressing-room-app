@@ -369,7 +369,11 @@ Accounts, onboarding and the profile:
 - `src/__tests__/auth-guards.test.tsx` — the root guard: no route and the splash screen while the
   session loads, signed out to Welcome (a deep link too), the code screen part of the signed-out group
   after a sign-up hand-off, a link to it with nothing handed over landing on Welcome, and signed in to
-  onboarding or the tabs.
+  onboarding or the tabs. The Apple redirect route (`/auth/apple`): signed out on Android with no sign-in in
+  flight it finishes one with the link's code (`resumeAppleWebSignIn`) and lands on Welcome, and a code Auth
+  refuses is said there; while Welcome's own sign-in is in flight it leaves the code alone and goes back to that
+  same Welcome (what was typed there survives); a redirect without a code finishes nothing; signed in (it lands on
+  Today) and on iOS a link never reaches `resumeAppleWebSignIn`.
 - `src/__tests__/root-layout-loading.test.tsx` — a later loading state keeps the auth screens
   mounted instead of unmounting the navigator.
 - `src/__tests__/error-boundary.test.tsx` — the root `ErrorBoundary`: "Something went wrong" with Try
@@ -383,8 +387,8 @@ Accounts, onboarding and the profile:
   with `src/test/errorReportMock.ts` and `src/test/minVersionMock.ts`, so they never load the
   Supabase client.
 - `src/__tests__/auth-screens.test.tsx` — Welcome, Sign in and Forgot password: field validation
-  before any call, the social buttons (no Apple on Android, cancel shows nothing, disabled while one
-  runs), service errors (an email in use under the email field), a sign-up without a session handing the
+  before any call, the social buttons (no Apple on Android while `apple_web_sign_in` is off, cancel shows
+  nothing, disabled while one runs), service errors (an email in use under the email field), a sign-up without a session handing the
   trimmed address and the password to the code screen in memory and opening it (and one with a session
   opening nothing), a sign-in Auth answers `email_not_confirmed` handing over the address alone and
   opening it with no error, the reset code's two steps
@@ -497,6 +501,22 @@ Accounts, onboarding and the profile:
   supabase-js client whose fetch answers GoTrue's 429 bodies: the hourly cap says `tooManyEmails`,
   `tooManyEmails` and `tooManyCodes`, the resend window `rateLimited`, sent and sent. `useSignOut.test.tsx`: an explicit sign-out drops the display caches but keeps the
   upload and wear queues, and a failed one keeps everything.
+- `src/auth/__tests__/appleWebAuth.test.ts` — Sign in with Apple on Android against a fake client and a fake
+  auth session: `codeFromRedirect` (the query's code; none with an error in the query or fragment, no code, an
+  empty one or no URL); `signInWithOAuth` with `dressingroom://auth/apple` and `skipBrowserRedirect`, the tab
+  opened with that URL and redirect (by default through `expo-web-browser`'s `openAuthSessionAsync`, the mocked
+  module); the code exchanged with that flow's id, and Apple's refresh token sent to
+  `apple-token` without waiting (only the outcome word logged, never the code or token; no call without a
+  token; a failed call still signed in); a closed or dismissed tab a cancel and another result `appleIncomplete`,
+  both with no exchange; a redirect with an error or no code `appleIncomplete`; the exchange's failures (offline
+  `network`, a rate limit `rateLimited`, anything else `appleIncomplete`); an OAuth URL that can't be built opening
+  no tab; a throwing tab mapped; in flight from the start until it settles, a throw included;
+  `resumeAppleWebSignIn` exchanging without a flow id, and a code with no verifier on this phone changing nothing.
+  `useAppleWebSignIn.test.tsx`: no read off Android; on Android the flag after one read, off when it's off, when the
+  read fails, and never set after unmount. Welcome on Android (`auth-screens.test.tsx`, "Sign in with Apple on
+  Android"): Continue with Apple once the flag is on, below Google, calling the web sign-in and not the native one;
+  a closed tab shows nothing; Apple not finishing shows its copy in the social section; an error the redirect
+  route handed over shows once. On iOS, Apple comes first.
 - `src/__tests__/auth-keyboard.test.tsx` — Welcome, Sign in, Forgot password and Verify email avoid the
   keyboard once on Android: only `Screen` sets a `KeyboardAvoidingView` behavior (`padding`); and on
   both platforms each one's anchored button sits inside a `padding` avoiding view, so it rides above
@@ -769,7 +789,11 @@ Shared UI, the app shell and helpers:
 - `src/ui/__tests__/` — `AnchoredCta.test.tsx` and `ChipGroup.test.tsx` (roles, states and the CTA
   label's cap; both CTA labels in the brand button face), `ActionNotice.test.tsx` (an error is an alert, both notes are live regions, Undo is a named button), `GlassTabBar.test.tsx` (48 pt tabs) and `SegmentTabs.test.tsx` (tablists, selection, the
   large content viewer and the violet selected style, shared with the chips), `OptionCard.test.tsx` (the emoji's cap), `layout.test.ts`
-  (`useBottomChrome` and `useLargeText`), `theme.test.ts` (text contrast, including the selected label; the brand roles' weights, ExtraBold for
+  (`useBottomChrome` and `useLargeText`), `SocialButton.test.tsx` (on Android, Apple's black style: the black fill at
+  48 pt, the decorative logo hidden from screen readers, the title in the brand button face at `appleTitle`, white,
+  "Continuar con Apple" in Spanish, a press, and nothing while disabled; on iOS Apple's native button),
+  `theme.test.ts` (text contrast, including the selected label; Apple's button pure black and white, its title 43 % of
+  the CTA height; the brand roles' weights, ExtraBold for
   `display` and Bold for `heading` and `button`, each a face `app.json`'s `expo-font` embeds, by family and weight on
   Android and by file on iOS, with the file present and no embedded face left unused), `themeUsage.test.ts` (no component
   hard-codes a font size; no `fontFamily` key outside `theme.ts`, written out, quoted or as a shorthand, so a style
@@ -803,7 +827,7 @@ Shared UI, the app shell and helpers:
   functions send has a message, neutral Spanish statuses, the app never speaking as "I" or "we", the
   kind body-type warning) and `I18nProvider.test.tsx` (the device
   language, the override and its persistence).
-- `src/lib/__tests__/` — `supabase.test.ts` (the client's options, a missing URL or key named in the
+- `src/lib/__tests__/` — `supabase.test.ts` (the client's options, the PKCE flow type included, a missing URL or key named in the
   error, auto-refresh with the app state), `fetchWithTimeout.test.ts` (12 s, 45 s for function
   POSTs, 60 s for uploads), `storedSession.test.ts`, `kv.test.ts` (`kvGetJson` is null for a
   missing key, invalid JSON or a guard miss), `localDate.test.ts` (the local `YYYY-MM-DD`) and `useOnResume.test.tsx` (foreground and
@@ -889,6 +913,11 @@ installs lazy globals (`fetch`, `structuredClone`, …) that conflict with a `sc
   `TYPESAFE_API_KEY` and `TYPESAFE_BASE_URL` when every call failed) and the owner-only (0600)
   mode of a rewritten local file. The CLI runs with the Supabase and TypeSafe keys blanked, so it
   can't reach either; nothing calls a real service.
+- `scripts/__tests__/apple-secret-expiry.test.ts` — `pnpm apple:secret-expiry`: an Apple client secret's expiry,
+  whole days left and the client id it was signed for, from stdin (trimmed) or the one argument, the JWT never
+  printed; under 30 days a warning, expired exit 1; not a JWT, a payload that isn't JSON, no or a non-numeric
+  `exp`, or another audience refused with a message that doesn't repeat it; nothing to read or two arguments print
+  the usage.
 - `scripts/__tests__/errors.test.ts` — `pnpm errors`: `BACKUP_DB_URL` split from its password (a
   missing or malformed one refused without echoing it); both queries run through
   `pnpm exec supabase db query --read-only` with the password only in `PGPASSWORD`, and TLS required
@@ -1010,9 +1039,13 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
 - `supabase/functions/_shared/__tests__/http.test.ts` — `fetchWithDeadline` (an abort once the
   deadline passes, the body read inside it, the response passed through intact, a body-less answer),
   `callerOf`, `readJson`, `reply` (it logs only the outcome word), the JWT's `sub` (`userIdFromJwt`) and `mapLimit`.
-- `supabase/functions/_shared/__tests__/apple.test.ts` — `appleEnvFrom` (from `env.ts`), the ES256
-  client secret (a PEM with literal `\n`s too), the id_token's Apple user, and the token exchange
-  and revoke calls.
+- `supabase/functions/_shared/__tests__/apple.test.ts` — `appleEnvFrom` (from `env.ts`; the optional
+  Services ID trimmed, a blank or unresolved one null without touching the rest), the ES256
+  client secret (a PEM with literal `\n`s too), the id_token's Apple user, the token exchange
+  and revoke calls, `appleClient` (native as is, web signing and calling as the Services ID, none without
+  one) and `validateRefreshToken` (the `refresh_token` grant as a form under the Services ID; the id_token's
+  Apple user, none for another app, and whether an id_token came back at all; null when Apple refuses,
+  answers something unreadable or can't be reached, or the key can't sign).
 - `supabase/functions/_shared/__tests__/photoStore.test.ts` — the Storage boundary against a fake
   `fetch`: garment and outfit photo paths (non-uuid ids refused), an outfit photo found two folders
   down, the URL, method and service-role headers of every
@@ -1135,7 +1168,13 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   an unsuggested garment changing the key while still owning its archetype, and a typed city geocoded,
   or taking its newest cached weather hour's coordinates with a failing geocoder and the same season.
 - `supabase/functions/apple-token/__tests__/handler.test.ts` — the code exchange stored with the
-  service role and never returned, an identity mismatch, no Apple env (`skipped`), 401 and 405.
+  service role and never returned (`client_kind: 'native'` always sent), an identity mismatch, no Apple env
+  (`skipped`), a body that's both a code and a refresh token `invalid`, 401 and 405. Android's
+  `{ refreshToken }`: checked with Apple's refresh grant under the Services ID and stored as `web`, never
+  returned or logged; without an id_token in Apple's answer stored for a caller with an Apple identity, and
+  for one without, another Apple user or an id_token for the bundle id refused and revoked with the
+  Services ID; Apple refusing or unreachable `exchange_failed` with no revoke; no Services ID
+  `web_unconfigured` with no call.
 - `supabase/functions/weekly-summary/__tests__/handler.test.ts` — 401 (wrong, last-character, missing
   secret) and 405 before any fetch; each target's counts in its language opening Stats; nobody opted
   in; 150 phones in two requests; paging past a capped page; dead tokens deleted (exactly those); a
@@ -1156,7 +1195,10 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   until an empty page (also when the server caps a page below 1000 rows), a brand-new account, a
   failed read or signing answering 500, and a log of only an outcome word.
 - `supabase/functions/delete-account/__tests__/handler.test.ts` — the order (photos, Apple revoke,
-  user), outfit photos two folders down swept too, paging and chunks, the caller check (only `user_not_found` means already deleted), a
+  user; the token read with its `client_kind`, the revoke with the bundle id), a `web` token revoked with the
+  Services ID and never with the bundle id (`revoke_failed` without one, the deletion going on), every row a
+  user has revoked, each with its own client id, one that can't be revoked or that Apple refuses stopping
+  neither the next nor the deletion, an unknown kind read as native, outfit photos two folders down swept too, paging and chunks, the caller check (only `user_not_found` means already deleted), a
   retry after the user is gone sweeping only the caller's folder (photos that landed while the
   answer was lost), a 404 from the user deletion sweeping again, the final best-effort sweep after
   the deletion (a photo uploaded meanwhile is removed; a failed sweep still answers `deleted`),
@@ -1183,13 +1225,28 @@ Supabase stack:
   inside the window still reading as sent (the hourly cap never applies locally). With CAPTCHA off, as
   locally and on the hosted project until the owner turns it on, a captcha token on sign-up, a new code,
   a password sign-in and a reset request is ignored and each still goes through, so setting the site
-  key before the server switch breaks nothing.
+  key before the server switch breaks nothing. Every anon client here runs the app's PKCE flow type
+  (`helpers.ts`, `src/lib/authFlow.ts`): the sign-up and reset tests pin that Auth recorded a PKCE flow
+  (`email/signup`, `recovery`; `pkceFlowsOf` reads `auth.flow_state` through the CLI), and their 6-digit
+  codes work all the same. A PKCE sign-up is covered only with confirmations on, as locally: the hosted
+  project's sign-up with "Confirm email" off (a session at once) runs on PKCE untested until the phone check
+  ([`owner-runbook.md`](owner-runbook.md#2-hosted-project), wave 11c's step 3).
 - `account.int.test.ts` — the account functions end to end through the gateway: `apple-token`
   exchanges a code with the mock Apple and stores the refresh token (and stores nothing for a code
   whose Apple user isn't the caller's); `export-data` returns the
   caller's rows (dismissed outfits, plans, saved trips, garment prices, brand, size and notes included) and signed garment and outfit photo URLs; `delete-account` removes the caller's photos (an outfit photo included), revokes the
   Apple token with the mock and deletes the auth user, whose rows cascade, and a retry with the
   same token answers `deleted` without calling Apple again. A second user is untouched throughout.
+  The stored row is `native`.
+- `appleWeb.int.test.ts` — Android's web path through the gateway, against the mock's `refresh_token` grant:
+  a refresh token of the caller's own Apple user checked under the local Services ID (distinct from the
+  client id) and stored as `web`; one for another Apple user not stored and revoked with the Services ID; one
+  Apple doesn't accept neither stored nor revoked (each test reads only its own token's revokes, so it passes
+  alone with `-t`); the owner's deletion revoking with the Services ID. One account signing in on an iPhone and
+  on Android, in either order, keeps both tokens, and its deletion revokes each with its own client id. A real
+  PKCE code from another flow (a password reset's emailed link, followed by hand: GoTrue's `pkce_` token hash)
+  is refused with this phone's verifier and leaves no session, a client with no verifier never asks Auth, and
+  the flow's own verifier turns it into a session.
 - `rls.int.test.ts` — the cross-user RLS boundary: user A can never read, update, list or delete
   user B's `profiles` row, storage objects or `dismissed_outfits` rows (nor dismiss one for B). Also: A can't insert a profile row or delete their own,
   and uploads outside the three image MIME types or over 2 MiB are rejected.
@@ -1467,6 +1524,9 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
 - `insights_account.test.sql` — the `donated` status and the client-writable `pinned_on`, the
   `for_you` quota kind, the server-only `for_you_cache` and `apple_tokens`, and that every public
   table with a `user_id` cascades from `auth.users` (deleting a user empties them all).
+- `apple_token_client_kind.test.sql` — `apple_tokens.client_kind`: text, never null, `native` for a row written
+  without one; the key `(user_id, client_kind)`, so a user keeps a web row beside a native one but never two of a
+  kind; anything else refused; no client grant on it; deleting the user removes both rows.
 - `garment_extraction_trigger.test.sql` — the garments insert trigger's shape and privileges, the
   pg_net request it queues, and that an insert still succeeds with the Vault secrets missing or when
   queueing the request fails.
@@ -1628,7 +1688,8 @@ simulator, and a macOS runner with a simulator and the stack in Docker is slow a
   `e2e.yml`, `src/lib/e2eLaunch.ts`, `src/i18n/en.ts` (every selector matches its copy), the scripts
   the job runs (`scripts/e2e.ts`, `db-start.ts`, `env-local.ts`), the local Auth settings and email
   templates the sign-up step reads (`supabase/config.toml`, `supabase/templates/`), the screen layout
-  and hand-off the sign-up taps rely on (`src/ui/Screen.tsx`, `src/auth/signUpHandoff.ts`), the mocks' e2e modes
+  and hand-off the sign-up taps rely on (`src/ui/Screen.tsx`, `src/auth/signUpHandoff.ts`), the Auth flow type
+  every sign-in step runs on (`src/lib/authFlow.ts`), the mocks' e2e modes
   (`integration/mockServices.ts`, `mockAnthropic.ts`), or `package.json`, `pnpm-lock.yaml` and
   `app.json` (an SDK upgrade).
   A `Scope` job decides from the pull request's changed files, because a `paths` filter would apply

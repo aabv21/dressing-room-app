@@ -469,6 +469,8 @@ OPEN_METEO_GEOCODING_URL = "http://host.docker.internal:54498"
 APPLE_TEAM_ID = "LOCALTEAM0"
 APPLE_KEY_ID = "LOCALKEY00"
 APPLE_CLIENT_ID = "local.dressing-room.test"
+# The made-up Services ID Android's web sign-in validates and revokes its tokens with.
+APPLE_SERVICES_ID = "local.dressing-room.web"
 APPLE_BASE_URL = "http://host.docker.internal:54498"
 APPLE_PRIVATE_KEY = "env(LOCAL_APPLE_PRIVATE_KEY)"
 # Expo's push send points at integration/mockServices.ts too, so local pushes never reach Expo.
