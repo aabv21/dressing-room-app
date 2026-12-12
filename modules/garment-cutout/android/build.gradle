@@ -20,4 +20,6 @@ android {
 dependencies {
   // Google Play services ML Kit: the model ships with Play services, not inside the APK.
   implementation 'com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1'
+  // The color fix's math (ColorFixTest); JVM only, never in the APK.
+  testImplementation 'junit:junit:4.13.2'
 }

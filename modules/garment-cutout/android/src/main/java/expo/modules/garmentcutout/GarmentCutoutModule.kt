@@ -2,7 +2,11 @@ package expo.modules.garmentcutout
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
+import android.graphics.Paint
 import android.media.ExifInterface
 import android.net.Uri
 import com.google.android.gms.common.ConnectionResult
@@ -18,11 +22,16 @@ import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.records.Field
+import expo.modules.kotlin.records.Record
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 // A 48 MP photo would need ~192 MB per ARGB bitmap; the upload pipeline resizes to 784 px anyway.
 private const val MAX_SOURCE_SIDE = 2048
@@ -30,6 +39,19 @@ private const val MAX_SOURCE_SIDE = 2048
 // The crop box ignores nearly transparent pixels (the mask's soft edge), so a faint halo doesn't
 // widen it; the pixels themselves keep their alpha. iOS crops with Vision's instance extent instead.
 private const val ALPHA_CROP_THRESHOLD = 16
+
+// The mean color needs few pixels, and a fixed-size sample gives the editor's small preview the same
+// auto white balance as the full-size save.
+private const val SAMPLE_SIDE = 128
+private const val JPEG_QUALITY = 92
+
+/** The color fix's settings, each from -1 to 1 (ColorFix.channelGains clamps them). */
+class AdjustOptions : Record {
+  @Field val warmth: Double = 0.0
+  @Field val tint: Double = 0.0
+  @Field val exposure: Double = 0.0
+  @Field val auto: Boolean = false
+}
 
 class GarmentCutoutModule : Module() {
   private val context
@@ -50,6 +72,58 @@ class GarmentCutoutModule : Module() {
     // dispatcher, not the module queue other async native calls share.
     AsyncFunction("cutOut") Coroutine { uri: String ->
       withContext(Dispatchers.IO) { cutOut(uri) }
+    }
+
+    // Decoding, drawing and encoding a 2048 px photo takes a few hundred ms: the IO dispatcher too.
+    AsyncFunction("adjust") Coroutine { uri: String, options: AdjustOptions ->
+      withContext(Dispatchers.IO) { adjust(uri, options) }
+    }
+  }
+
+  private fun adjust(uri: String, options: AdjustOptions): String {
+    try {
+      val source = decodeCapped(Uri.parse(uri))
+      try {
+        val auto = if (options.auto) sampledGrayWorldGains(source) else null
+        val gains = ColorFix.channelGains(options.warmth.toFloat(), options.tint.toFloat(), options.exposure.toFloat(), auto)
+        val output = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        try {
+          // The matrix scales red, green and blue and leaves alpha alone, so a cut-out stays transparent.
+          val matrix = ColorMatrix().apply { setScale(gains[0], gains[1], gains[2], 1f) }
+          val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(matrix) }
+          Canvas(output).drawBitmap(source, 0f, 0f, paint)
+          return writeImage(output, png = source.hasAlpha())
+        } finally {
+          output.recycle()
+        }
+      } finally {
+        source.recycle()
+      }
+    } catch (e: CodedException) {
+      throw e
+    } catch (e: Exception) {
+      throw AdjustFailedException(e)
+    }
+  }
+
+  private fun sampledGrayWorldGains(bitmap: Bitmap): FloatArray {
+    val scale = min(1f, SAMPLE_SIDE.toFloat() / max(bitmap.width, bitmap.height))
+    val sample = if (scale < 1f) {
+      Bitmap.createScaledBitmap(
+        bitmap,
+        max(1, (bitmap.width * scale).roundToInt()),
+        max(1, (bitmap.height * scale).roundToInt()),
+        true
+      )
+    } else {
+      bitmap
+    }
+    try {
+      val pixels = IntArray(sample.width * sample.height)
+      sample.getPixels(pixels, 0, sample.width, 0, 0, sample.width, sample.height)
+      return ColorFix.grayWorldGains(pixels)
+    } finally {
+      if (sample !== bitmap) sample.recycle()
     }
   }
 
@@ -79,7 +153,7 @@ class GarmentCutoutModule : Module() {
       if (subject !== foreground) foreground.recycle()
       return subject?.let {
         try {
-          writePng(it)
+          writeImage(it, png = true)
         } finally {
           it.recycle()
         }
@@ -159,13 +233,17 @@ class GarmentCutoutModule : Module() {
     return Bitmap.createBitmap(bitmap, left, top, right - left + 1, bottom - top + 1)
   }
 
-  private fun writePng(bitmap: Bitmap): String {
+  // A PNG keeps alpha (a cut-out); an opaque photo is a JPEG, a fraction of the size.
+  private fun writeImage(bitmap: Bitmap, png: Boolean): String {
     val directory = File(appContext.cacheDirectory, "garment-cutout").apply { mkdirs() }
-    val file = File(directory, "${UUID.randomUUID()}.png")
+    val file = File(directory, "${UUID.randomUUID()}.${if (png) "png" else "jpg"}")
     FileOutputStream(file).use { stream ->
-      if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
-        throw CodedException("Could not write the cut-out PNG")
+      val written = if (png) {
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+      } else {
+        bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, stream)
       }
+      if (!written) throw CodedException("Could not write the image")
     }
     return Uri.fromFile(file).toString()
   }
@@ -173,3 +251,6 @@ class GarmentCutoutModule : Module() {
 
 private class CutOutFailedException(cause: Throwable) :
   CodedException("Garment cut-out failed: ${cause.message}", cause)
+
+private class AdjustFailedException(cause: Throwable) :
+  CodedException("Photo color fix failed: ${cause.message}", cause)

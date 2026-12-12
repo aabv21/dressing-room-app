@@ -23,7 +23,31 @@ public class GarmentCutoutModule: Module {
       }
       return try GarmentCutter.cutOut(uri: uri)
     }.runOnQueue(DispatchQueue.global(qos: .userInitiated))
+
+    // Decoding, filtering and encoding a 2048 px photo takes a few hundred ms: a global queue too.
+    AsyncFunction("adjust") { (uri: String, options: AdjustOptions) -> String in
+      guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+        throw AdjustFailedException("no caches directory")
+      }
+      let settings = AdjustSettings(
+        warmth: options.warmth, tint: options.tint, exposure: options.exposure, auto: options.auto)
+      do {
+        return try GarmentAdjuster.adjust(
+          uri: uri, settings: settings, directory: caches.appendingPathComponent("garment-cutout", isDirectory: true)
+        ).absoluteString
+      } catch {
+        throw AdjustFailedException(String(describing: error))
+      }
+    }.runOnQueue(DispatchQueue.global(qos: .userInitiated))
   }
+}
+
+/** The color fix's settings, each from -1 to 1 (GarmentAdjuster clamps them). */
+struct AdjustOptions: Record {
+  @Field var warmth: Double = 0
+  @Field var tint: Double = 0
+  @Field var exposure: Double = 0
+  @Field var auto: Bool = false
 }
 
 @available(iOS 17, *)
@@ -78,13 +102,10 @@ private enum GarmentCutter {
   }
 
   private static func fileUrl(from uri: String) throws -> URL {
-    if let url = URL(string: uri), url.isFileURL {
-      return url
+    guard let url = localFileURL(uri) else {
+      throw InvalidUriException(uri)
     }
-    if uri.hasPrefix("/") {
-      return URL(fileURLWithPath: uri)
-    }
-    throw InvalidUriException(uri)
+    return url
   }
 
   private static func writePng(_ image: CGImage) throws -> URL {
@@ -125,6 +146,12 @@ private final class InvalidUriException: GenericException<String> {
 private final class UnreadableImageException: GenericException<String> {
   override var reason: String {
     "Could not read the image at \(param)"
+  }
+}
+
+private final class AdjustFailedException: GenericException<String> {
+  override var reason: String {
+    "Photo color fix failed: \(param)"
   }
 }
 
