@@ -212,7 +212,7 @@ describe('the lucky list', () => {
     await render(<TodayScreen />);
 
     expect(await screen.findByText('Blouse · White')).toBeOnTheScreen();
-    expect(screen.getByText('TODAY')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Today' })).toBeOnTheScreen();
     expect(screen.getByText('Feeling lucky')).toBeOnTheScreen();
     expect(screen.getByText('Jeans · Blue')).toBeOnTheScreen();
     expect(screen.getByText('9 wears')).toBeOnTheScreen();

@@ -30,7 +30,7 @@ import { CtaBackdrop } from '../../ui/CtaBackdrop';
 import { ScreenTitle, useScreenContentInsets } from '../../ui/Screen';
 import { SheetChoice } from '../../ui/SheetChoice';
 import { TextField } from '../../ui/TextField';
-import { colors, fontSizes, gradients, layout, radii, spacing } from '../../ui/theme';
+import { colors, fonts, fontSizes, gradients, layout, radii, spacing } from '../../ui/theme';
 import { makeStyles } from '../../ui/useTheme';
 
 type GarmentStatus = Garment['status'];
@@ -662,7 +662,7 @@ const useStyles = makeStyles((c) =>
     notFoundTitle: {
       color: c.ink,
       fontSize: fontSizes.headline,
-      fontWeight: '800',
+      ...fonts.heading,
       textAlign: 'center',
     },
     notFoundBody: {

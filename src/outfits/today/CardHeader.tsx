@@ -3,10 +3,9 @@ import { Dices, Share2, Sparkles } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n } from '../../i18n';
-import { colors, fontSizes, layout, radii, spacing } from '../../ui/theme';
+import { colors, fonts, fontSizes, layout, radii, spacing } from '../../ui/theme';
 import { makeStyles } from '../../ui/useTheme';
 import { ListenButton } from '../../voice/ListenButton';
-import { useTodayStyles } from './todayStyles';
 
 const CHIP_AI_HEIGHT = 28;
 const CHIP_SLOP = (layout.minHitTarget - CHIP_AI_HEIGHT) / 2;
@@ -21,13 +20,12 @@ export function CardHeader({
   listenText?: string;
 }): React.JSX.Element {
   const styles = useStyles();
-  const shared = useTodayStyles();
   const { t } = useI18n();
   return (
     <View style={styles.cardHeader}>
       <View style={styles.cardLabel}>
         <Dices size={14} color={colors.muted} />
-        <Text style={shared.muted}>{t('today.lucky')}</Text>
+        <Text style={styles.cardTitle}>{t('today.lucky')}</Text>
       </View>
       <View style={styles.cardActions}>
         {listenText === undefined ? null : <ListenButton text={listenText} size={CHIP_AI_HEIGHT} />}
@@ -103,6 +101,12 @@ const useStyles = makeStyles((c) =>
       borderWidth: 1,
       borderColor: c.accentBorder,
       borderRadius: radii.pill,
+    },
+    cardTitle: {
+      flexShrink: 1,
+      color: c.ink,
+      fontSize: fontSizes.body,
+      ...fonts.heading,
     },
     chipAiLabel: {
       color: c.accentText,

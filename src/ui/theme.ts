@@ -75,6 +75,23 @@ export const fontSizes = {
   title: 17,
   headline: 22,
   display: 28,
+  // Welcome's two-line headline, about 1.3x the screen title.
+  hero: 36,
+} as const;
+
+const BRAND_FAMILY = 'Plus Jakarta Sans';
+
+/**
+ * The brand face by role, each a family and weight to spread into a text style; every other text keeps the
+ * system font. `app.json`'s `expo-font` embeds exactly these faces (docs/app.md#shared-ui-srcui).
+ */
+export const fonts = {
+  // Screen titles and big numbers.
+  display: { fontFamily: BRAND_FAMILY, fontWeight: '800' },
+  // Card, sheet and section titles.
+  heading: { fontFamily: BRAND_FAMILY, fontWeight: '700' },
+  // Filled pill buttons and the anchored CTAs.
+  button: { fontFamily: BRAND_FAMILY, fontWeight: '700' },
 } as const;
 
 export const shadows = {
@@ -126,7 +143,7 @@ export const textScale = {
   overlay: 1.3,
   // Decorative emoji beside text, which would otherwise take the width the text needs.
   emoji: 1.3,
-  // The Welcome headline: a 900-weight hero breaks its longest word mid-word past this on a phone.
+  // The Welcome headline: an ExtraBold hero breaks its longest word mid-word past this on a phone.
   hero: 2,
 } as const;
 

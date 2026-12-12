@@ -98,7 +98,7 @@ describe('WelcomeScreen', () => {
     Platform.OS = 'ios';
     await render(<WelcomeScreen />);
 
-    expect(screen.getByText('DRESS\nWITHOUT DOUBT')).toBeTruthy();
+    expect(screen.getByText('Dress\nwithout doubt')).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Español' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'English' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Continue with Apple' })).toBeTruthy();
@@ -132,8 +132,8 @@ describe('WelcomeScreen', () => {
     Platform.OS = 'ios';
     await render(<WelcomeScreen />);
 
-    // A 900-weight hero at 3x breaks "WITHOUT" mid-word on a phone; 2x is the floor for content text.
-    expect(screen.getByText('DRESS\nWITHOUT DOUBT').props.maxFontSizeMultiplier).toBe(2);
+    // An ExtraBold hero at 3x breaks "without" mid-word on a phone; 2x is the floor for content text.
+    expect(screen.getByText('Dress\nwithout doubt').props.maxFontSizeMultiplier).toBe(2);
     const label = StyleSheet.flatten(screen.getByText('Continue with Google').props.style) as {
       flexShrink?: number;
       textAlign?: string;

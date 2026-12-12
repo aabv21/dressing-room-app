@@ -1,5 +1,7 @@
 import { act, render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
+import { fonts } from '../../ui/theme';
 import { COUNT_UP_MS, ScoreRing } from '../ScoreRing';
 
 // Reduce Motion on (the final state at once) except in the count-up test.
@@ -70,4 +72,9 @@ test('the number counts up to the score, while the value read out is the score f
   } finally {
     jest.useRealTimers();
   }
+});
+
+test('the score is a big number in the brand display face', async () => {
+  await render(<ScoreRing score={82} caption="Looks good" />);
+  expect(StyleSheet.flatten(screen.getByText('82%', { includeHiddenElements: true }).props.style)).toMatchObject(fonts.display);
 });

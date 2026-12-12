@@ -71,7 +71,7 @@ jest.mock('expo-location', () => ({
   reverseGeocodeAsync: jest.fn(),
 }));
 
-import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { AccessibilityInfo, Alert, type AlertButton } from 'react-native';
 import { renderRouter } from 'expo-router/testing-library';
 
@@ -298,16 +298,16 @@ test('a failed save shows the error by the button, as an alert, and keeps every 
 test('switching the language to English relabels the screen and the tabs, and saves language "en"', async () => {
   kvSet(LOCALE_PREFERENCE_KEY, 'es');
   await openProfile();
-  expect(screen.getByText('PERFIL')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Perfil' })).toBeTruthy();
   expect(screen.getByRole('header', { name: 'Tu ropa' })).toBeTruthy();
-  expect(screen.getByText('Perfil')).toBeTruthy();
+  expect(within(screen.getByTestId('tab-list')).getByText('Perfil')).toBeTruthy();
 
   await fireEvent.press(screen.getByRole('tab', { name: 'English' }));
 
-  expect(screen.getByText('PROFILE')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Profile' })).toBeTruthy();
   expect(screen.getByRole('header', { name: 'Your clothes' })).toBeTruthy();
-  expect(screen.getByText('Profile')).toBeTruthy();
-  expect(screen.queryByText('PERFIL')).toBeNull();
+  expect(within(screen.getByTestId('tab-list')).getByText('Profile')).toBeTruthy();
+  expect(screen.queryByRole('header', { name: 'Perfil' })).toBeNull();
   await waitFor(() => {
     expect(mockedSaveProfile).toHaveBeenCalledWith(USER_ID, { language: 'en' });
   });
@@ -329,7 +329,7 @@ test('"Use device language" saves null and makes the preference "system"', async
   });
   expect(kvGet(LOCALE_PREFERENCE_KEY)).toBe('system');
   // The mocked device language is English.
-  expect(screen.getByText('PROFILE')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Profile' })).toBeTruthy();
   expect(screen.getByRole('checkbox', { name: 'Use device language' })).toBeChecked();
 });
 
@@ -339,7 +339,7 @@ test('a language that fails to save still applies, and says it was not saved', a
 
   await fireEvent.press(screen.getByRole('tab', { name: 'Español' }));
 
-  expect(screen.getByText('PERFIL')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Perfil' })).toBeTruthy();
   expect(await screen.findByText(translate('es', 'profile.error.network'))).toBeTruthy();
   // Remembered, so the next launch retries it instead of reverting to the server's value.
   expect(kvGet(LANGUAGE_PENDING_KEY)).toBe(USER_ID);
@@ -381,7 +381,7 @@ test('language saves run in order, and a superseded failure is not shown', async
   });
   expect(mockedSaveProfile).toHaveBeenLastCalledWith(USER_ID, { language: 'en' });
   expect(screen.queryByText(translate('en', 'profile.error.network'))).toBeNull();
-  expect(screen.getByText('PROFILE')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Profile' })).toBeTruthy();
 });
 
 test('another account signing in reloads the form instead of showing the previous one', async () => {

@@ -1,7 +1,7 @@
 // A full-width choice in a bottom sheet, 48 pt tall like the anchored buttons.
 import { Pressable, StyleSheet, Text } from 'react-native';
 
-import { fontSizes, layout, radii, spacing } from './theme';
+import { fonts, fontSizes, layout, radii, spacing } from './theme';
 import { makeStyles } from './useTheme';
 
 export function SheetChoice({
@@ -56,6 +56,7 @@ const useStyles = makeStyles((c) =>
     },
     labelCommit: {
       color: c.onFill,
+      ...fonts.button,
     },
     disabled: {
       opacity: 0.5,

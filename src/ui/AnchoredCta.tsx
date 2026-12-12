@@ -5,7 +5,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { androidRipple, pressedStyle, tapHaptic } from './feedback';
 import { useBottomChrome } from './layout';
 import type { ScreenChrome } from './layout';
-import { colors, fontSizes, gradients, layout, radii, textScale } from './theme';
+import { colors, fonts, fontSizes, gradients, layout, radii, textScale } from './theme';
 import { makeStyles } from './useTheme';
 
 export type CtaTone = 'ai' | 'commit' | 'ghost';
@@ -183,15 +183,18 @@ const useStyles = makeStyles((c) =>
     icon: {
       flexShrink: 0,
     },
+    // Centered, so a label that wraps to its second line stays balanced in the pill.
     labelLight: {
       color: c.onFill,
-      fontWeight: '700',
+      ...fonts.button,
       fontSize: fontSizes.body,
+      textAlign: 'center',
     },
     labelDark: {
       color: c.ink,
-      fontWeight: '700',
+      ...fonts.button,
       fontSize: fontSizes.body,
+      textAlign: 'center',
     },
   }),
 );

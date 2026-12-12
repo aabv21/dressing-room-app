@@ -8,7 +8,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { useI18n } from '../i18n';
 import { wearPhotoPath } from '../stats/wearsRepository';
 import { BottomSheet } from '../ui/BottomSheet';
-import { fontSizes, layout, radii, spacing } from '../ui/theme';
+import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 import { signedPhotoUrls } from './garmentRepository';
 import type { PhotoSource } from './useWearPhotos';
@@ -211,6 +211,7 @@ const useStyles = makeStyles((c) =>
     },
     onCommit: {
       color: c.onFill,
+      ...fonts.button,
     },
     danger: {
       color: c.error,

@@ -49,7 +49,7 @@ test('prefills the field with the profile city', async () => {
   await render(<CityScreen />);
 
   expect(await screen.findByDisplayValue('Madrid')).toBeOnTheScreen();
-  expect(screen.getByText('YOUR CITY')).toBeOnTheScreen();
+  expect(screen.getByRole('header', { name: 'Your city' })).toBeOnTheScreen();
 });
 
 test('a typed city is saved by name with no coordinates, then the modal closes', async () => {

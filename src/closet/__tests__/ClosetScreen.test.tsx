@@ -188,7 +188,7 @@ describe('real mode', () => {
     setFixturesUrl(value);
     await render(<ClosetScreen />);
 
-    expect(screen.getByText('YOUR CLOSET')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Your closet' })).toBeOnTheScreen();
     expect(screen.getByText('Your first outfit')).toBeOnTheScreen();
     expect(screen.getByText('Take photos of a top, a bottom and shoes to start.')).toBeOnTheScreen();
     expect(screen.queryByText(/10 favorites/)).not.toBeOnTheScreen();

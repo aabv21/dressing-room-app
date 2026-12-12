@@ -9,7 +9,7 @@ import { announceForAccessibility } from '../ui/a11y';
 import { BottomSheet } from '../ui/BottomSheet';
 import { ChipGroup } from '../ui/ChipGroup';
 import { OpenSettingsLink } from '../ui/OpenSettingsLink';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { colors, fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 import { scheduleReminder, turnOffReminder, turnOnReminder } from './dailyReminder';
 import { markReminderPromptAsked } from './reminderPrompt';
@@ -233,7 +233,7 @@ const useStyles = makeStyles((c) =>
     doneLabel: {
       color: c.onFill,
       fontSize: fontSizes.body,
-      fontWeight: '700',
+      ...fonts.button,
     },
   }),
 );

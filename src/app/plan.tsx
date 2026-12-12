@@ -26,7 +26,7 @@ import { BackChevron } from '../ui/BackChevron';
 import { ChipGroup } from '../ui/ChipGroup';
 import { androidRipple } from '../ui/feedback';
 import { Screen } from '../ui/Screen';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { colors, fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 
 type Choice = { garmentIds: string[]; occasion: Occasion | null };
@@ -303,7 +303,7 @@ const useStyles = makeStyles((c) =>
     cardTitle: {
       color: c.accentText,
       fontSize: fontSizes.bodySmall,
-      fontWeight: '700',
+      ...fonts.heading,
     },
     // The gap keeps the buttons' hit areas apart: Remove asks nothing.
     cardFooter: {
@@ -323,7 +323,7 @@ const useStyles = makeStyles((c) =>
     sectionTitle: {
       color: c.ink,
       fontSize: fontSizes.title,
-      fontWeight: '800',
+      ...fonts.heading,
     },
     build: {
       minHeight: layout.minHitTarget,

@@ -87,6 +87,10 @@ Docs for agents: `https://docs.expo.dev/llms.txt`
   - A new file reads colors only through `useTheme()` or `makeStyles`, never by importing `colors`. The files in the test's `STATIC_COLOR_READERS` still read the static light palette inline or at module scope until the dark palette; the list only shrinks.
   - No color literal in `src/` outside `src/ui/theme.ts`. The garment palette's hex in `supabase/functions/_shared/catalog.ts` is data, not theme.
   - Shadows are a `boxShadow` from `theme.ts`'s `shadows`, never `elevation` or `shadow*`: those paint under a see-through card too, where its background shows them.
+- Typography (`themeUsage.test.ts` and `theme.test.ts` enforce it):
+  - The brand face, Plus Jakarta Sans, comes only from `theme.ts`'s `fonts` roles, spread into a style: `display` (ExtraBold) for screen titles and big numbers, `heading` (Bold) for card, sheet and section titles, `button` (Bold) for the anchored CTAs and filled pill buttons.
+  - Everything else keeps the system font: body text, captions, wear counts, chips, segments, the tab bar, fields, list rows and links.
+  - No `fontFamily` in `src/` outside `theme.ts`, and a role's weight is a face `app.json`'s `expo-font` embeds (700 or 800). Screen titles are sentence case, never upper-cased.
 - Wear counts are spelled out ("never worn" / "1 wear" / "N wears"; es: "sin usar" / "1 uso" / "N usos"), never "N×".
 - CTAs are anchored pill buttons, 48 pt tall minimum, with 44 pt hit targets everywhere.
 - Comments:
@@ -136,7 +140,7 @@ Docs for agents: `https://docs.expo.dev/llms.txt`
 | [`docs/ai.md`](docs/ai.md) | Prompts, schemas, Jev questions and weights, parsers, quotas, costs, the calibration math |
 | [`docs/database.md`](docs/database.md) | Tables, enums, RLS, grants, storage rules, triggers and RPCs, migrations |
 | [`docs/local-stack.md`](docs/local-stack.md) | The local Supabase stack, its ports, secrets and mocks |
-| [`docs/native-config.md`](docs/native-config.md) | Permissions, plugin order, localized usage strings |
+| [`docs/native-config.md`](docs/native-config.md) | Permissions, plugin order, localized usage strings, the embedded fonts |
 | [`docs/testing.md`](docs/testing.md) | Every test suite, pgTAP, the end-to-end flows and what CI runs |
 | [`docs/red-team.md`](docs/red-team.md) | Attacks on the AI calls and the data, their defenses and tests, parked limits |
 | [`docs/owner-runbook.md`](docs/owner-runbook.md) | The owner's steps with statuses, the EAS release config, backups and restore, calibration |

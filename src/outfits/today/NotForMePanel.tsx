@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Garment } from '../../closet/garmentRepository';
 import { useI18n } from '../../i18n';
 import type { RequestError } from '../../lib/requestResult';
-import { fontSizes, layout, radii, spacing } from '../../ui/theme';
+import { fonts, fontSizes, layout, radii, spacing } from '../../ui/theme';
 import { makeStyles } from '../../ui/useTheme';
 import { orderPieces, pieceLabel } from '../outfitDisplay';
 import { NOT_FOR_ME_HEIGHT, NOT_FOR_ME_SLOP, useTodayStyles } from './todayStyles';
@@ -93,7 +93,7 @@ const useStyles = makeStyles((c) =>
     panelTitle: {
       color: c.ink,
       fontSize: fontSizes.body,
-      fontWeight: '800',
+      ...fonts.heading,
     },
     panelButton: {
       minHeight: layout.minHitTarget,

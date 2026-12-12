@@ -551,6 +551,11 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   community `expo-speech-recognition` cost nothing per use and keep the server out of it; iOS
   recognizes on the device when it can, and Android uses its default recognizer (usually Google's),
   as the privacy policies say. A voice stylist that talks to Claude is a later, metered step.
+- **One brand face for titles, numbers and main buttons, embedded at build time.** Plus Jakarta Sans in two
+  weights gives the app its voice where it speaks loudest, and everything else stays in the phone's own font,
+  so body text reads as native. `expo-font`'s config plugin builds the two faces into the binary, over
+  `useFonts` at launch: no splash wait or flash of the system font, at the cost of a native build for any
+  change of face ([`native-config.md`](native-config.md#fonts)).
 
 ## Regenerating the diagrams
 

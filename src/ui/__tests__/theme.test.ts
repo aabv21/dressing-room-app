@@ -1,4 +1,7 @@
-import { colors } from '../theme';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { colors, fonts } from '../theme';
 
 function luminance(hex: string): number {
   const channels = [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16) / 255);
@@ -31,4 +34,43 @@ test('error text meets WCAG AA on its own tint', () => {
 
 test('the selected label meets WCAG AA on the selected fill', () => {
   expect(contrast(colors.onFill, colors.selected)).toBeGreaterThanOrEqual(4.5);
+});
+
+type FontPluginOptions = {
+  android?: { fonts?: { fontFamily: string; fontDefinitions: { path: string; weight: number }[] }[] };
+  ios?: { fonts?: string[] };
+};
+
+const ROOT = join(__dirname, '..', '..', '..');
+
+/** `app.json`'s `expo-font` options: the faces built into the app. */
+function embeddedFonts(): FontPluginOptions {
+  const app = JSON.parse(readFileSync(join(ROOT, 'app.json'), 'utf8')) as { expo: { plugins: unknown[] } };
+  const entry = app.expo.plugins.find((plugin): plugin is [string, FontPluginOptions] => Array.isArray(plugin) && plugin[0] === 'expo-font');
+  return entry?.[1] ?? {};
+}
+
+test('the brand roles: ExtraBold for display, Bold for headings and button labels, one family', () => {
+  expect(fonts.display.fontWeight).toBe('800');
+  expect(fonts.heading.fontWeight).toBe('700');
+  expect(fonts.button.fontWeight).toBe('700');
+  expect(new Set(Object.values(fonts).map((role) => role.fontFamily))).toEqual(new Set(['Plus Jakarta Sans']));
+});
+
+// A weight with no embedded face renders a neighbor or a synthesized bold, never the real cut.
+test.each(Object.entries(fonts))('the %s role is a face app.json embeds, on Android by family and weight and on iOS by file', (_role, style) => {
+  const { android, ios } = embeddedFonts();
+  const family = android?.fonts?.find((candidate) => candidate.fontFamily === style.fontFamily);
+  const face = family?.fontDefinitions.find((definition) => definition.weight === Number(style.fontWeight));
+  expect(face).toBeDefined();
+  expect(ios?.fonts).toContain(face?.path);
+  expect(existsSync(join(ROOT, face?.path ?? ''))).toBe(true);
+});
+
+test('app.json embeds no face a role leaves unused', () => {
+  const { android, ios } = embeddedFonts();
+  const used = new Set(Object.values(fonts).map((role) => `${role.fontFamily}/${role.fontWeight}`));
+  const embedded = (android?.fonts ?? []).flatMap((family) => family.fontDefinitions.map((definition) => `${family.fontFamily}/${String(definition.weight)}`));
+  expect(new Set(embedded)).toEqual(used);
+  expect(ios?.fonts).toHaveLength(embedded.length);
 });
