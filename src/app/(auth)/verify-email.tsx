@@ -1,5 +1,5 @@
 // The 6-digit code that confirms a new email account, after sign-up or a sign-in Auth refused until
-// then; the session it returns moves the guard on (docs/app.md#auth-srcauth).
+// then; the session it returns moves the guard on (docs/app.md#the-sign-up-code).
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';

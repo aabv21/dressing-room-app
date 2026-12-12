@@ -1,0 +1,19 @@
+# On the code screen after sign-up: read this run's 6-digit code from the local stack's Mailpit and
+# enter it. Maestro's script runs on the host, so ${MAILPIT_URL} is the Mac's (or the runner's) 127.0.0.1.
+appId: com.aabv21.dressingroom
+---
+- extendedWaitUntil:
+    visible:
+      id: "verify-email-code"
+    timeout: 30000
+# The newest message to this address (Mailpit lists newest first). No braces in the script: Maestro
+# reads `}` as the end of the expression, hence the arrows and the six spelled-out digits.
+- retry:
+    maxRetries: 3
+    commands:
+      - evalScript: ${output.code = json(http.get(MAILPIT_URL + '/api/v1/message/' + json(http.get(MAILPIT_URL + '/api/v1/messages').body).messages.filter((m) => m.To.some((to) => to.Address === EMAIL))[0].ID).body).Text.match(/\b\d\d\d\d\d\d\b/)[0]}
+- tapOn:
+    id: "verify-email-code"
+- inputText: ${output.code}
+# With the keyboard still up: the anchored button has to sit above it.
+- tapOn: "Confirm email"

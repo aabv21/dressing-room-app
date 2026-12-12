@@ -1,5 +1,6 @@
 /** @jest-environment node */
 // scripts/__tests__/e2e.test.ts
+import { readFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 
 import { jevAnswersWithWeakPiece, serveOptionsFrom } from '../../integration/mockServices.ts';
@@ -17,6 +18,7 @@ import {
   envValue,
   HOMEBREW_JAVA_HOME,
   javaEnvironment,
+  MAILPIT_URL,
   maestroArgs,
   metroPort,
   metroStatusUrl,
@@ -80,8 +82,18 @@ describe('command arguments', () => {
       'EMAIL=e2e-1@example.com',
       '--env',
       'PASSWORD=secret-pw',
+      '--env',
+      'MAILPIT_URL=http://127.0.0.1:54424',
       '.maestro/flows',
     ]);
+  });
+
+  // The first flow reads its sign-up code there, from the host.
+  test("the flows' Mailpit is the local stack's, `[local_smtp] port` in config.toml", () => {
+    const toml = readFileSync(new URL('../../supabase/config.toml', import.meta.url), 'utf8');
+    const port = /\[local_smtp\][^[]*?\nport = (\d+)/.exec(toml)?.[1];
+    expect(port).toBeDefined();
+    expect(MAILPIT_URL).toBe(`http://127.0.0.1:${String(port)}`);
   });
 
   test('addmedia targets the picked simulator', () => {

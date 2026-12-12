@@ -22,6 +22,8 @@ export function metroPort(env: Env): string {
 export function metroStatusUrl(port: string): string {
   return `http://127.0.0.1:${port}/status`;
 }
+/** The local stack's Mailpit (`[local_smtp] port`), where the first flow reads its sign-up code from the host. */
+export const MAILPIT_URL = 'http://127.0.0.1:54424';
 /** The mocked Jev scores this category low and names it weakest, so `build-rate-swap.yaml`'s outfit offers a swap. */
 export const WEAK_CATEGORY = 't_shirt';
 /** A fresh password per run (16 URL-safe characters; the local stack wants 8 or more), so none is committed. */
@@ -66,7 +68,7 @@ export function javaEnvironment(env: Env, exists: (path: string) => boolean): Ja
   };
 }
 
-/** `maestro test` on `udid`, with the workspace config and the run's account passed to the flows. */
+/** `maestro test` on `udid`, with the workspace config, the run's account and Mailpit passed to the flows. */
 export function maestroArgs(udid: string, email: string, password: string): string[] {
   return [
     '--device',
@@ -78,6 +80,8 @@ export function maestroArgs(udid: string, email: string, password: string): stri
     `EMAIL=${email}`,
     '--env',
     `PASSWORD=${password}`,
+    '--env',
+    `MAILPIT_URL=${MAILPIT_URL}`,
     '.maestro/flows',
   ];
 }
