@@ -37,7 +37,8 @@ status. A 200 either carries the result or, for the fire-and-forget and account 
 `readEnv`, asking only for what that function uses. A missing required variable throws there, so the
 worker never boots: the gateway answers an error (most likely a 503, which the app shows as
 "unavailable") instead of the function running half-configured. The Apple variables are the
-exception: `appleEnvFrom` answers null without them and the Apple calls are skipped.
+exception: `appleEnvFrom` answers null without them and the Apple calls are skipped. Its optional
+`APPLE_SERVICES_ID` (Android's web sign-in) only turns `apple-token`'s web path on.
 
 **Shared code.** `_shared/http.ts` holds `json` and `reply` (the answer plus its logged outcome word),
 `readJson`, `callerOf` (the bearer and its `sub`), `secretMatches` (the webhooks' constant-time compare)
@@ -108,7 +109,7 @@ A daily `pg_cron` job prunes the caches ([Server-started work](#server-started-w
 | `POST /functions/v1/resale-draft` | `src/resale/resaleClient.ts` `draftListing` | User JWT | `{ garmentId, date, language }` | 200 `ResaleDraftResponse` | 400, 401, 404, 405, 422, 429, 500, 503 |
 | `POST /functions/v1/stylist` | `src/stylist/stylistClient.ts` `askStylist` | User JWT | `{ messages, date, language }` | 200 `StylistResponse` | 400, 401, 405, 429, 500, 503 |
 | `POST /functions/v1/import-link` | `src/linkImport/linkImportClient.ts` `importLink` | User JWT | `{ url, date }` | 200 `ImportLinkResponse` | 400, 401, 405, 429, 500 |
-| `POST /functions/v1/apple-token` | `src/auth/socialAuth.ts` (fire-and-forget) | User JWT | `{ code }` | 200 `{ outcome }` | 401, 405 |
+| `POST /functions/v1/apple-token` | `src/auth/appleToken.ts` (fire-and-forget) | User JWT | `{ code }` or `{ refreshToken }` | 200 `{ outcome }` | 401, 405 |
 | `POST /functions/v1/delete-account` | `src/account/accountClient.ts` `deleteAccount` | User JWT (sent explicitly) | `{}` | 200 `{ outcome: 'deleted' }` | 401, 405, 500 |
 | `POST /functions/v1/export-data` | `accountClient.ts` `exportData` | User JWT | `{}` | 200 `DataExport` | 401, 405, 500 |
 | `POST /functions/v1/weekly-summary` | The `weekly-summary` pg_cron job, through pg_net | Webhook secret | `{}` | 200 `{ outcome, targets, sent, failed, removed }` | 401, 405, 500 |
@@ -447,13 +448,19 @@ couldn't delete, with or without a session.
 
 ### `apple-token`
 
-Sent right after Sign in with Apple with the credential's one-time authorization code; the app
-never waits for it.
+Sent right after Sign in with Apple; the app never waits for it. iOS sends the credential's one-time
+authorization code, which the function exchanges under the bundle id. Android's web sign-in sends
+the provider refresh token Auth handed back, which the function checks with Apple's `refresh_token`
+grant under the Services ID. Either way the row records which client id it belongs to
+([`database.md`](database.md#account-deletion-and-data-export-plan-5)).
 
-- Request: `POST { "code": "<authorization code>" }` (at most 2,048 characters).
+- Request: `POST { "code": "<authorization code>" }` or `POST { "refreshToken": "<Apple refresh token>" }`,
+  exactly one, at most 2,048 characters.
 - Response: 200 `{ outcome }`, `AppleTokenOutcome` (`apple-token/handler.ts`) = `stored` |
-  `skipped` (no `APPLE_*` secrets) | `invalid` (no usable code) | `exchange_failed` |
-  `identity_mismatch` | `lookup_failed` | `store_failed`. The token never leaves the server.
+  `skipped` (no `APPLE_*` secrets) | `web_unconfigured` (a refresh token without `APPLE_SERVICES_ID`;
+  nothing called) | `invalid` (no usable code or token, or both) | `exchange_failed` (Apple refused
+  the code or the token, or couldn't be reached) | `identity_mismatch` | `lookup_failed` |
+  `store_failed`. The log line adds `kind` (`native` or `web`). The token never leaves the server.
 - 405 `{ error: 'method_not_allowed' }` for another method, 401 `{ error: 'unauthorized' }` for a
   token without a user. Everything past the caller check answers 200.
 
@@ -584,6 +591,7 @@ All through supabase-js against `/auth/v1/`; the session is stored in SQLite (`s
 | `updateUser({ email })`, then `verifyOtp({ email, token, type: 'email_change' })` | `accountSecurity.ts` | "Change email", offered only while `email_change_enabled` answers true. A code goes to the new address and, with `double_confirm_changes` ("Secure email change"), one to the current one (`supabase/templates/email_change.html`); each is tried against the new address, then the current one. Done once the answer's user has the new email; with both required (locally, since confirmations are on, and hosted with both settings on), the first leaves the other due. While Auth auto-confirms, either code alone finishes it. `email_exists` → `auth.error.emailInUse`; `over_email_send_rate_limit` → `rateLimited` inside the resend window, `tooManyCodes` at the hourly cap |
 | `signOut()` / `signOut({ scope: 'local' })` | `emailAuth.ts` (through `authService.ts`, used by `useSignOut.ts`) | Offline falls back to a local sign-out |
 | `signInWithIdToken({ provider: 'apple', token, nonce })` | `socialAuth.ts` | iOS only; the raw nonce is sent, its SHA-256 went to Apple |
+| `signInWithOAuth({ provider: 'apple', options: { redirectTo: 'dressingroom://auth/apple', skipBrowserRedirect: true } })`, then `exchangeCodeForSession(code, { flowId })` | `appleWebAuth.ts` | Android only, while `apple_web_sign_in` is on. The client's flow type is PKCE (`src/lib/authFlow.ts`), so the first only builds `/authorize`'s URL with a code challenge, opened in a browser tab (`expo-web-browser`); Auth's callback redirects to the app with a one-time code (5 minutes, this phone's verifier only), and the exchange answers the session with Apple's `provider_refresh_token`, which goes to `apple-token`. An error in the redirect or no code → `auth.error.appleIncomplete`; a closed tab → `auth.error.cancelled` |
 | `signInWithIdToken({ provider: 'google', token })` | `socialAuth.ts` | No nonce, so `skip_nonce_check` is on (see [`red-team.md`](red-team.md#parked)) |
 | `getSession()` | `queueSteps.ts`, `accountClient.ts` | The session check before a queued step or a deletion |
 | `getUser(token)` | `accountClient.ts` | `user_not_found` proves a deletion; never refreshes |
@@ -592,7 +600,7 @@ All through supabase-js against `/auth/v1/`; the session is stored in SQLite (`s
 
 With CAPTCHA on in the hosted Auth (Attack Protection), GoTrue checks a Turnstile token on `/signup`
 (anonymous sign-ins too), `/token?grant_type=password`, `/otp`, `/magiclink`, `/recover`, `/resend` and
-`/sso`, and not on the `id_token`, `pkce` or `refresh_token` grants, `/verify`, `/authorize`, `/user`
+`/sso`, and not on the `id_token`, `pkce` or `refresh_token` grants (Android's Apple code exchange is the `pkce` one), `/verify`, `/authorize`, `/user`
 or `/reauthenticate` (`internal/api/api.go` and `middleware.go` in `github.com/supabase/auth`; the
 docs name only sign-in, sign-up and password reset). So of the calls above, `signUp`,
 `signInWithPassword`, `resetPasswordForEmail` and `resend` carry one; the Apple and Google sign-ins, the
@@ -629,7 +637,7 @@ hosted, the URLs stay unset and default to the real hosts.
 | TypeSafe (Jev) | `POST /v1/systemone` | `https://api.typesafe.ai` | `integration/mockServices.ts`, port 54498 |
 | Open-Meteo forecast (current and daily) | `GET /v1/forecast` | `https://api.open-meteo.com` | `mockServices.ts`, 54498 |
 | Open-Meteo geocoding | `GET /v1/search` | `https://geocoding-api.open-meteo.com` | `mockServices.ts`, 54498 |
-| Apple | `POST /auth/token`, `POST /auth/revoke` | `https://appleid.apple.com` | `mockServices.ts`, 54498 |
+| Apple | `POST /auth/token` (the code exchange and the refresh-token check), `POST /auth/revoke` | `https://appleid.apple.com` | `mockServices.ts`, 54498 |
 | Expo push service | `POST /--/api/v2/push/send` (`EXPO_PUSH_URL`; `Authorization: Bearer <EXPO_ACCESS_TOKEN>` only when Expo's enhanced push security is on) | `https://exp.host/--/api/v2/push/send` | `mockServices.ts`, 54498 |
 | Brevo (Auth's SMTP) | SMTP `smtp-relay.brevo.com:587` | hosted Auth only | Mailpit, port 54424 |
 | Cloudflare Turnstile (Auth's CAPTCHA) | `POST /turnstile/v0/siteverify` | `https://challenges.cloudflare.com`, hosted Auth only while CAPTCHA is on | none: CAPTCHA stays off locally; a manual check uses Cloudflare's test keys ([`testing.md`](testing.md#the-sign-in-check-by-hand-cloudflares-test-keys)) |

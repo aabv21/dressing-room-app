@@ -95,6 +95,7 @@
     "calibrate": "node scripts/calibrate.ts",
     "backup": "node scripts/backup.ts",
     "errors": "node scripts/errors.ts",
+    "apple:secret-expiry": "node scripts/apple-secret-expiry.ts",
     "e2e": "node scripts/e2e.ts"
   }
 }

@@ -22,7 +22,9 @@ Nothing local reaches a real AI, weather or Apple API: every outside call goes t
 - `pnpm db:stop`: stops the stack. Leave it stopped when you're done.
 - A new function folder (or a new `[functions.<name>]` section) is served only after a restart:
   the Edge Runtime reads its function list when the stack starts, so `pnpm db:stop && pnpm db:start`
-  (the database keeps its data). Until then the gateway answers "Function not found".
+  (the database keeps its data). Until then the gateway answers "Function not found". An edited
+  function can also keep serving its old code until then (seen with `apple-token`), so restart before
+  an integration run that must exercise an edit.
 
 ## Ports and endpoints
 
@@ -84,7 +86,7 @@ function directory is only found at start: until `pnpm db:stop && pnpm db:start`
 The local secrets are literal, local-only values in `supabase/config.toml`'s
 `[edge_runtime.secrets]` (`EXTRACT_WEBHOOK_SECRET`, `WEEKLY_SUMMARY_SECRET`, `ANTHROPIC_API_KEY`,
 `ANTHROPIC_BASE_URL`, `TYPESAFE_API_KEY`, `TYPESAFE_BASE_URL`, `OPEN_METEO_URL`,
-`OPEN_METEO_GEOCODING_URL`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_CLIENT_ID`, `APPLE_BASE_URL`,
+`OPEN_METEO_GEOCODING_URL`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_CLIENT_ID`, `APPLE_SERVICES_ID`, `APPLE_BASE_URL`,
 `EXPO_PUSH_URL`; `APPLE_PRIVATE_KEY` comes from the environment; `EXPO_ACCESS_TOKEN` stays unset). They apply when the stack starts, so restart it after changing them.
 `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` are injected by the runtime.
 
@@ -163,7 +165,11 @@ names it the weakest piece, so the rating offers a swap (what `pnpm e2e` uses); 
 ### Mock Apple
 
 `APPLE_BASE_URL` points at port 54498 too, where `mockServices.ts` serves Apple's `POST /auth/token`
-and `POST /auth/revoke` while `account.int.test.ts` runs. The local team, key and client ids are made
+and `POST /auth/revoke` while `account.int.test.ts` and `appleWeb.int.test.ts` run. Its `/auth/token`
+answers a code exchange with a refresh token and an id_token named after the code, and a `refresh_token`
+grant (Android's web path) with an id_token for the same Apple user, but only for a token it handed out;
+anything else gets Apple's `400 invalid_grant`. The local team, key, client id and Services ID
+(`APPLE_SERVICES_ID`, distinct from the client id so the tests can tell which one signed a call) are made
 up. No key is committed: `config.toml` reads `APPLE_PRIVATE_KEY = "env(LOCAL_APPLE_PRIVATE_KEY)"`,
 and `scripts/db-start.ts` generates a P-256 key into gitignored `supabase/.temp/apple-test-key.pem`
 when it's missing (kept across restarts, never registered with Apple) and passes it to

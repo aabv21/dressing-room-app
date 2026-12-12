@@ -15,7 +15,8 @@ where it is kept, who processes it and how you can export or delete it. Question
   If you sign in with Apple or Google instead, the app receives the identity token that service
   issues for you (with your email address, or Apple's private relay address if you chose to hide
   it). For Sign in with Apple, the server also keeps a refresh token, used only to revoke the app's
-  access when you delete your account.
+  access when you delete your account. On Android, Sign in with Apple opens Apple's page in a browser
+  tab: you sign in there, with Apple, and the app never sees your Apple password.
 - **Your profile.** The clothing you wear (feminine, masculine or a bit of everything), and,
   only if you give them: your body type, height, chest, waist and hip measurements, clothing and
   shoe sizes, age group, the styles and occasions you like, your city and your language. Your

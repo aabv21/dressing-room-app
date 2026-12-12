@@ -109,6 +109,10 @@ installed on the phone. On an iPhone in silent mode it makes no sound.
 - `@react-native-google-signin/google-signin`'s plugin sets `iosUrlScheme` to the iOS OAuth client's
   reversed id. A new iOS client means a new scheme and a native rebuild.
 - `expo-apple-authentication` provides Sign in with Apple on iOS.
+- `expo-web-browser` (58.1.0, the SDK 58 version) opens Auth's Apple page in a Custom Tab for Sign in with Apple
+  on Android ([`app.md`](app.md#sign-in-with-apple-on-android)). `pnpm expo install` added its config plugin to
+  `app.json`, which does nothing without options; the redirect `dressingroom://auth/apple` needs no intent filter
+  beyond the `dressingroom` scheme. It's native, so it changed the fingerprint and reaches phones with APK 1.4.0.
 - `react-native-webview` (14.0.1, the SDK 58 version; no config plugin) shows the sign-in check's page
   ([`app.md`](app.md#the-sign-in-check-srcauthcaptcha)). It's native, so it changed the fingerprint:
   the app side of the check reaches phones only with a new build (APK 1.4.0), never an EAS Update to

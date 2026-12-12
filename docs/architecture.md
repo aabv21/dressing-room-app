@@ -30,7 +30,9 @@ It runs in three places, and fetches public store pages from one of them:
   5.5), TypeSafe (its Jev judgment model) and Open-Meteo (weather and geocoding). One function,
   `import-link`, also fetches the public store page a user pastes or shares, and its product photo,
   through an SSRF guard ([`red-team.md`](red-team.md#link-import-ssrf)). Apple and Google
-  only take part in sign-in, and Apple once more when an account is deleted. Auth sends its emails
+  only take part in sign-in, and Apple once more when an account is deleted. On Android, once the owner
+  turns it on, Sign in with Apple opens Auth's Apple page in a browser tab
+  ([`app.md`](app.md#sign-in-with-apple-on-android)). Auth sends its emails
   (the 6-digit codes: sign-up, password reset, email change and reauthentication) through Brevo's SMTP relay, and the functions send the opted-in push
   notices through Expo's push service, which hands them to FCM and APNs. The app itself also asks
   EAS Update for JavaScript-only updates of its build ([`app.md`](app.md#updates-and-the-minimum-version)),
@@ -50,7 +52,7 @@ Open-Meteo, Apple and Expo push call goes to a mock on the host (`integration/mo
 | `garment-cutout` | Phone | A local native module: iOS 17+ Vision foreground masks and Android ML Kit subject segmentation remove the photo's background. Without it, the original photo is kept. |
 | Sign-in check | Phone, GitHub Pages, Cloudflare | `src/auth/captcha/`: while `app_config.captcha_site_key` is set, a bottom sheet with a locked-down WebView loads `web/captcha.html` from GitHub Pages (`pages.yml`), which renders Turnstile; its token goes with the password sign-in, the sign-up, a new sign-up code and the reset code, and Auth checks it with Cloudflare. Off by default. |
 | `share-intent` | Phone (Android) | A local native module that reads what another app shares to Dressing Room (a link or an image) from the `SEND` intents `app.json` registers; the app opens the add flow with it. |
-| Auth | Supabase | Email and password (8 characters or more; with "Confirm email" on, a new account's 6-digit code before its first session; with CAPTCHA on, the password sign-in, the sign-up, a new sign-up code and the reset code need a Turnstile token), Sign in with Apple and Sign in with Google through native ID tokens, a 6-digit password-reset code by email, and, signed in, a password change (with a 6-digit reauthentication code when the project asks) and an email change confirmed by a 6-digit code to each address, sent through Brevo's SMTP relay (Mailpit catches them locally). |
+| Auth | Supabase | Email and password (8 characters or more; with "Confirm email" on, a new account's 6-digit code before its first session; with CAPTCHA on, the password sign-in, the sign-up, a new sign-up code and the reset code need a Turnstile token), Sign in with Apple and Sign in with Google through native ID tokens (and, on Android while `apple_web_sign_in` is on, Sign in with Apple through Auth's own Apple page and a PKCE code), a 6-digit password-reset code by email, and, signed in, a password change (with a 6-digit reauthentication code when the project asks) and an email change confirmed by a 6-digit code to each address, sent through Brevo's SMTP relay (Mailpit catches them locally). |
 | Postgres 17 | Supabase | Profiles, garments, outfits, wears, the daily quota counters and their limits (`quota_limits`, read back by the app through `quota_status`), the AI result caches, the Apple refresh tokens, the opted-in phones' push tokens, the app's crash reports (30 days), the minimum app version and the public switches (`public_app_config`: the captcha site key and feature flags). RLS on every table. Garment writes are narrowed by column grants; the app creates outfits and wears through the `log_wear` and `save_outfit` RPCs (and changes a saved outfit through `update_saved_outfit`), and RLS limits any direct insert, a wear's photo update or delete, or a saved outfit's rename, to the caller's own rows. |
 | Storage | Supabase | The private `garments` bucket: `{user id}/{garment id}/full.webp` and `thumb.webp`, and the diary's outfit photos at `{user id}/wears/{wear id}/`, 2 MiB at most per object, with folder policies that match RLS. |
 | `extract-attributes` | Edge Function | Called by the garment insert trigger through `pg_net`, with a shared secret header. Sends the photo to Claude and writes back enum-only attributes and the fields Claude doubted; once the user's batch is done, at most hourly, pushes "N garments are ready to review" to opted-in phones. |
@@ -65,8 +67,8 @@ Open-Meteo, Apple and Expo push call goes to a mock on the host (`integration/mo
 | `resale-draft` | Edge Function | "Sell it": has Claude write a listing's title and two lines from one garment's enum attributes. Stores nothing. |
 | `import-link` | Edge Function | "Add from a store link": fetches a product page and its photo through an SSRF guard (https, public addresses only, re-checked redirects, a deadline and size caps), reads JSON-LD, Open Graph and the title without AI, and returns the product and the photo. Stores nothing. |
 | `stylist` | Edge Function | "Ask your stylist": a chat with Claude about the caller's closet. Sends an enum-only closet summary and runs three tools for the model (an outfit from the lucky rules, a garment search, today's weather) over the caller's own rows, in at most three rounds within 25 s. Stores nothing. |
-| `apple-token` | Edge Function | Exchanges a Sign in with Apple authorization code for the refresh token deletion needs, and stores it only when the token's Apple user is the caller. |
-| `delete-account` | Edge Function | Removes the caller's photos, revokes the Apple token and deletes the auth user, whose rows cascade. Safe to retry. |
+| `apple-token` | Edge Function | Exchanges an iOS Sign in with Apple authorization code for the refresh token deletion needs, or checks the one Android's web sign-in hands back, and stores it, tagged with its client id, only when the token's Apple user is the caller. |
+| `delete-account` | Edge Function | Removes the caller's photos, revokes the Apple token with the client id that issued it and deletes the auth user, whose rows cascade. Safe to retry. |
 | `export-data` | Edge Function | Returns the caller's profile, garments, outfits, wears, plans, saved trips, notification choices (never the push token) and 7-day signed photo URLs as one JSON document. |
 | Backup job | Owner's Mac | `pnpm backup` under launchd at 03:30: a database dump, every photo and a sha256 manifest, keeping the newest 14. |
 
@@ -162,6 +164,16 @@ gets the same answer as a new one and no email, so the screen's copy is conditio
 A password sign-in to an account that never confirmed lands on the same screen (its password is already
 the account's, so no update), and "Send a new code" is a covered `resend`, at most once a minute
 ([`app.md`](app.md#the-sign-up-code)).
+
+**Sign in with Apple on Android.** Only while `public_app_config()` says `apple_web_sign_in`. Welcome asks
+supabase-js, whose flow type is PKCE, for Auth's `/authorize` URL (a code challenge, the verifier kept on the
+phone) and opens it in a browser tab with `expo-web-browser`. Apple's page signs the user in under the
+Services ID, Auth's callback creates or finds the account, and the tab returns to
+`dressingroom://auth/apple?code=…`. The app exchanges the code with its verifier for the session (the
+guard moves on as after any sign-in), then hands Apple's refresh token to `apple-token`, which checks it
+with Apple and stores it as `web` for deletion's revoke. Android also hands the redirect to the router,
+whose `auth/apple` route goes back to the waiting Welcome, or finishes the sign-in itself if Android
+restarted the app meanwhile ([`app.md`](app.md#sign-in-with-apple-on-android)).
 
 **Feeling lucky (Today).** Today calls `lucky-list` with the date and the day's optional occasion,
 on focus and after a closet change (debounced). A closet without a top and bottom or one-piece,
@@ -335,6 +347,7 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | The sign-in check can't load (offline, GitHub Pages or Cloudflare down, the page not published) | The sheet says "The check didn't load" with Try again, after a load error, an HTTP error, a WebView renderer or content process ending, or 30 s ("The check couldn't start" for Turnstile's own error, a key or hostname problem); Try again reads the config again first. Cancel goes back to the form. While CAPTCHA is on, no password sign-in, sign-up, new sign-up code or reset code goes through meanwhile; Google, Apple and signed-in phones are unaffected. | Try again once the page loads. If Pages is down for long, the owner turns CAPTCHA off in the dashboard, then sets the key to null ([`owner-runbook.md`](owner-runbook.md#2-hosted-project)). |
 | The app reads no site key while CAPTCHA is on (a failed read, or the key set after the screen opened) | Auth answers `captcha_failed`; the app reads the config once more, shows the check and retries once. | Automatic; a second refusal shows "The check didn't go through. Try again." |
 | The sign-up code is right, but the password can't be saved (offline at that moment) | Nothing signs in yet: "Your email is confirmed, but your password couldn't be saved." with Try again (saves it again) and Continue (signs in without it). | Try again; after Continue, Profile → Change password. |
+| The Apple provider's client secret lapses (it lasts at most 6 months) | Android's Apple sign-in fails at Auth's callback: the tab comes back with an error and the app says "Apple didn't finish signing you in", with nothing else to warn. iOS and the functions are unaffected (they sign a fresh secret per call). | The owner renews it ([`owner-runbook.md`](owner-runbook.md#sign-in-with-apple-on-android)); `pnpm apple:secret-expiry` reads its date, and the runbook keeps it. |
 | A sign-up code doesn't arrive (spam, a typo in the address, the hourly email cap, Brevo down) | The code screen waits with no session; it says to check the spam folder and offers "Send a new code" after a minute (past the cap, "Too many emails sent. Try again in a while."). Back returns to the filled form to fix the address. | A new code, or sign-up again; an unconfirmed account stays harmless until a code confirms it. |
 
 ## Security and privacy
@@ -549,6 +562,14 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   to it would change the page and the Auth setting, not the screens. The check ships off: CAPTCHA and
   a 1.3.0 build can't coexist (that build sends no token), so the owner turns it on only after APK
   1.4.0 and a raised `min_app_version` ([`owner-runbook.md`](owner-runbook.md#2-hosted-project)).
+- **Sign in with Apple on Android through Supabase's web flow, with PKCE.** Android has no native Apple sign-in,
+  and Auth's OAuth flow is the supported path: a Custom Tab, not an in-app WebView, so the user signs in on
+  Apple's own page with the browser's session, and the one-time code is useless without this phone's verifier.
+  The whole client moved to the PKCE flow type for it; the email codes don't depend on it (the integration
+  suites run on it and Auth records their flows). The refresh token Auth returns is checked by `apple-token` with
+  Apple's refresh grant under the Services ID, since the app could hand in any string; a native and a web token
+  revoke with different client ids, hence `client_kind`. Ships off behind `apple_web_sign_in`; the dashboard's
+  client secret must be renewed every 6 months ([`owner-runbook.md`](owner-runbook.md#sign-in-with-apple-on-android)).
 - **A store link read without AI, and its photo proxied by the function.** JSON-LD, Open Graph and
   the title cover the shops users paste, for free and deterministically; a model would add cost and a
   prompt-injection surface for no gain. The product photo comes through the same function instead of

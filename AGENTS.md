@@ -5,7 +5,7 @@ Guidance for anyone, human or AI, working in this repository.
 ## Project
 
 Dressing Room is a digital closet and AI outfit rater for iPhone and Android, built as a portfolio demo with Expo (SDK 58) and Supabase.
-The app talks to one Supabase project (Auth, Postgres with RLS, a private photo bucket, fifteen Edge Functions), and in a release build to EAS Update for JavaScript-only updates; only the functions call Claude, Jev (TypeSafe), Open-Meteo, Apple, Expo's push service and, through `import-link`'s SSRF guard, the public store pages users paste or share. Auth sends email through Brevo, and, once the owner turns its CAPTCHA on, checks the sign-in check's Cloudflare Turnstile token, whose page the app loads from this repo's GitHub Pages site.
+The app talks to one Supabase project (Auth, Postgres with RLS, a private photo bucket, fifteen Edge Functions), and in a release build to EAS Update for JavaScript-only updates; only the functions call Claude, Jev (TypeSafe), Open-Meteo, Apple, Expo's push service and, through `import-link`'s SSRF guard, the public store pages users paste or share. Auth sends email through Brevo, and, once the owner turns its CAPTCHA on, checks the sign-in check's Cloudflare Turnstile token, whose page the app loads from this repo's GitHub Pages site. On Android, once the owner turns it on, Sign in with Apple opens Auth's Apple page in a browser tab and comes back with a PKCE code (the client's flow type, `src/lib/authFlow.ts`).
 What it does and what works now: [`README.md`](README.md). How it works: [`docs/architecture.md`](docs/architecture.md).
 
 ## Expo has changed — do not trust your training data
@@ -33,6 +33,7 @@ Docs for agents: `https://docs.expo.dev/llms.txt`
 - `pnpm perf:generate`, `pnpm perf:serve` and `EXPO_PUBLIC_PERF_FIXTURES_URL=<url>`: the closet-grid fixture mode ([`docs/performance-gate.md`](docs/performance-gate.md)).
 - `pnpm check:supply-chain`, `pnpm check:expo`, `EXPO_DOCTOR_SKIP_DEPENDENCY_VERSION_CHECK=1 pnpm exec expo-doctor`: supply-chain checks ([`CONTRIBUTING.md`](CONTRIBUTING.md#supply-chain-hardening)).
 - `pnpm calibrate export|collect|eval`, `pnpm backup` and `pnpm errors` (the newest crash reports and the drop counts): owner tools for the hosted project ([`docs/owner-runbook.md`](docs/owner-runbook.md)).
+- `pbpaste | pnpm apple:secret-expiry`: when the Apple provider's client-secret JWT expires, read from stdin or the one argument, never a file or the environment ([`docs/owner-runbook.md`](docs/owner-runbook.md#sign-in-with-apple-on-android)).
 - Diagrams: edit a `docs/diagrams/*.json` source, then regenerate its page and SVG with archify ([`docs/architecture.md`](docs/architecture.md#regenerating-the-diagrams)).
 
 ## Where things live

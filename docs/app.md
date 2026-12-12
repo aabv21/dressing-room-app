@@ -12,6 +12,8 @@ code (components, hooks, utils) stays outside `src/app/`.
   only by a sign-up or sign-in on this phone; [below](#the-sign-up-code)), each with
   [the sign-in check](#the-sign-in-check-srcauthcaptcha).
   `(onboarding)/`: the clothing, body and style steps.
+- `auth/apple.tsx`: the deep link Android hands the router after Auth's Apple redirect
+  (`dressingroom://auth/apple?code=…`), outside every guard; [below](#sign-in-with-apple-on-android).
 - `(tabs)/`: the five tabs. `index.tsx` is Today (it composes [`src/outfits/today/`](#outfits-srcoutfits)), `closet.tsx` the Closet, `build.tsx` Build,
   `for-you.tsx` For you and `profile.tsx` the Profile.
 - The root Stack in `_layout.tsx` registers, inside the signed-in guard and without the tab bar:
@@ -279,7 +281,7 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
 
 ## Auth (`src/auth/`)
 
-- `authService.ts`: a barrel over `emailAuth.ts` and `socialAuth.ts`. Both default their `client`
+- `authService.ts`: a barrel over `emailAuth.ts`, `socialAuth.ts` and `appleWebAuth.ts`. Both default their `client`
   parameter to `src/lib/supabase.ts`'s singleton; the `integration` Jest project maps that import to
   a stub (`integration/lib-supabase.stub.ts`).
 - `AuthProvider` (`useAuth`): the session, the signed-in email, the profile read once per sign-in
@@ -309,10 +311,44 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
 - `emailAuth.ts`'s `signOutLocally` is the sign-out after an account deletion: local scope, never
   failing, clearing the stored session directly when supabase-js can't finish;
   `storedSessionUserId` (no request) lets the deletion check it is still that user's session.
-- `socialAuth.ts`: Sign in with Apple (with a nonce, then the fire-and-forget `apple-token` call)
+- `socialAuth.ts`: Sign in with Apple on iOS (with a nonce, then the fire-and-forget `apple-token` call)
   and Google (no nonce; see [`red-team.md`](red-team.md#parked)). The two Google client ids are
   read as literal `process.env.EXPO_PUBLIC_*` members and `GoogleSignin.configure` runs lazily on
   first use; without them Google sign-in answers `auth.error.unknown`.
+- `appleToken.ts`: `sendToAppleToken`, the fire-and-forget `apple-token` call both Apple sign-ins make
+  (`{ code }` from iOS, `{ refreshToken }` from Android): never awaited, never failing the sign-in, and
+  only the outcome word logged in dev, never the code or token.
+- `appleWebAuth.ts` and `useAppleWebSignIn.ts`: Sign in with Apple on Android, [below](#sign-in-with-apple-on-android).
+
+### Sign in with Apple on Android
+
+Android has no native Apple sign-in, so Welcome offers it only through Supabase's web flow, and only while
+`public_app_config()` says `apple_web_sign_in` (off until the owner's steps,
+[`owner-runbook.md`](owner-runbook.md#sign-in-with-apple-on-android)). iOS keeps Apple's native button and
+`socialAuth.ts`.
+
+- `useAppleWebSignIn()`: one `public_app_config()` read per Welcome visit on Android, none elsewhere; false
+  until it answers and when it fails. Welcome shows the Apple button on iOS, or on Android while it's true.
+- `SocialButton` on Android draws Apple's black style to Apple's custom-button rules: black or white only
+  (`appleFill`, `onAppleFill`), the title "Continue with Apple" ("Continuar con Apple") in `fonts.button` at 43 %
+  of the 48 pt height (`fontSizes.appleTitle`), and the logo (`AppleLogo.tsx`, decorative, a CC0 trace until the
+  owner swaps in Apple's artwork). On iOS it's Apple's native button.
+- `signInWithAppleWeb()`: `signInWithOAuth({ provider: 'apple', options: { redirectTo: 'dressingroom://auth/apple',
+  skipBrowserRedirect: true } })` builds Auth's `/authorize` URL with a PKCE challenge (the client's flow type,
+  `src/lib/authFlow.ts`), then `expo-web-browser`'s `openAuthSessionAsync` opens it in a Custom Tab. On the redirect
+  it reads `code` (`codeFromRedirect`; an `error` in the query or fragment means none), exchanges it with
+  `exchangeCodeForSession(code, { flowId })` (that flow's verifier), and hands a non-empty
+  `session.provider_refresh_token` to `apple-token` without waiting. A closed tab is `auth.error.cancelled`, which
+  Welcome shows nothing for, as with the native sheets; an error in the redirect, no code, another tab result, or an
+  exchange failure with no copy of its own is `auth.error.appleIncomplete` ("Apple didn't finish signing you in. Try
+  again, or use another way to sign in."); offline and rate limits keep theirs. Apple sends the name only once, and
+  the app doesn't ask for it.
+- The route `auth/apple.tsx`: Android hands the same redirect to the router. While a sign-in is in flight
+  (`appleWebSignInInFlight()`, read once at mount), the route goes back to the waiting Welcome, whose promise owns
+  the code and shows the outcome. Otherwise Android restarted the app while the tab was open: the route finishes the
+  sign-in with `resumeAppleWebSignIn(code)` (no flow id survives, so auth-js uses the newest stored verifier) and
+  redirects to `/`, where the guard picks the group. A code from anyone else's flow fails the exchange: PKCE binds
+  it to this phone's verifier.
 
 ### The sign-up code
 
@@ -491,7 +527,10 @@ and the review screen's extraction note says the time from `resets_at`.
 
 - `supabase.ts`: SQLite-backed session storage, the request timeouts from `fetchWithTimeout.ts`
   (12 s, 45 s for functions, 60 s for uploads) and `readStoredSession`. It throws on a missing URL or
-  anon key.
+  anon key. Its flow type is `authFlow.ts`'s `AUTH_FLOW_TYPE`, PKCE, for
+  [Sign in with Apple on Android](#sign-in-with-apple-on-android): the email flows send a code challenge too, and
+  their 6-digit codes work all the same (`authFlow.ts` has no React Native import, so the integration suites' clients
+  use it).
 - `database.types.ts`: generated by `pnpm db:types`.
 - `requestResult.ts`: `runRequest` maps a write's outcome to `network` / `invalid` / `unknown`.
 - `localDate.ts`: the device's calendar day, sent with each function call and used for the days
