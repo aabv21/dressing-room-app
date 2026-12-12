@@ -89,6 +89,8 @@ export type AppleEnv = {
   privateKey: string;
   /** `APPLE_CLIENT_ID`, the app's bundle id: the client secret's `sub` and the `client_id`. */
   clientId: string;
+  /** `APPLE_SERVICES_ID`, the Services ID Android's web sign-in uses; null (that path refused) when unset. */
+  servicesId: string | null;
   /** `APPLE_BASE_URL`; Apple itself unless a mock is set locally. */
   baseUrl: string;
 };
@@ -97,14 +99,22 @@ export const APPLE_DEFAULT_BASE_URL = 'https://appleid.apple.com';
 
 const APPLE_REQUIRED = ['APPLE_TEAM_ID', 'APPLE_KEY_ID', 'APPLE_PRIVATE_KEY', 'APPLE_CLIENT_ID'] as const;
 
-/**
- * Null (the Apple calls are skipped, never failed) when a required variable is missing, blank or an
- * unresolved `env(...)` literal, which a bare `supabase start` passes through instead of leaving unset.
- */
+/** Missing, blank, or an unresolved `env(...)` literal, which a bare `supabase start` passes through instead of leaving unset. */
+const isUnset = (value: string): boolean => value === '' || value.startsWith('env(');
+
+/** Null (the Apple calls are skipped, never failed) when a required variable is unset. */
 export function appleEnvFrom(get: (name: string) => string | undefined): AppleEnv | null {
   const values = APPLE_REQUIRED.map((name) => get(name)?.trim() ?? '');
   const [teamId = '', keyId = '', privateKey = '', clientId = ''] = values;
-  if (values.some((value) => value === '' || value.startsWith('env('))) return null;
+  if (values.some(isUnset)) return null;
+  const servicesId = get('APPLE_SERVICES_ID')?.trim() ?? '';
   const baseUrl = get('APPLE_BASE_URL')?.trim() ?? '';
-  return { teamId, keyId, privateKey, clientId, baseUrl: trimSlash(baseUrl === '' ? APPLE_DEFAULT_BASE_URL : baseUrl) };
+  return {
+    teamId,
+    keyId,
+    privateKey,
+    clientId,
+    servicesId: isUnset(servicesId) ? null : servicesId,
+    baseUrl: trimSlash(baseUrl === '' ? APPLE_DEFAULT_BASE_URL : baseUrl),
+  };
 }

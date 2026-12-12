@@ -31,6 +31,7 @@ beforeAll(async () => {
     keyId: 'KEY1234567',
     privateKey: KeyObject.from(pair.privateKey).export({ type: 'pkcs8', format: 'pem' }),
     clientId: 'com.example.dressingroom',
+    servicesId: 'com.example.dressingroom.web',
     baseUrl: 'http://apple.test',
   };
 });
@@ -133,7 +134,8 @@ describe('apple-token', () => {
     expect(store?.headers.get('authorization')).toBe('Bearer service-role-test');
     expect(store?.headers.get('apikey')).toBe('service-role-test');
     expect(store?.headers.get('prefer')).toContain('resolution=merge-duplicates');
-    expect(JSON.parse(store?.body ?? '{}')).toEqual({ user_id: USER_ID, refresh_token: 'refresh-test' });
+    // Sent explicitly: the upsert only updates the columns it sends, so an earlier web row would stay `web`.
+    expect(JSON.parse(store?.body ?? '{}')).toEqual({ user_id: USER_ID, refresh_token: 'refresh-test', client_kind: 'native' });
 
     expect(logged()).not.toContain('code-test');
     expect(logged()).not.toContain('refresh-test');
@@ -218,6 +220,10 @@ describe('apple-token', () => {
     ['an empty code', { code: '' }],
     ['a code that is not a string', { code: 42 }],
     ['an absurdly long code', { code: 'x'.repeat(5000) }],
+    ['an empty refresh token', { refreshToken: '  ' }],
+    ['a refresh token that is not a string', { refreshToken: ['web-refresh'] }],
+    ['an absurdly long refresh token', { refreshToken: 'x'.repeat(5000) }],
+    ['a code and a refresh token together', { code: 'code-test', refreshToken: 'web-refresh' }],
   ])('answers 200 invalid for %s, without calling Apple', async (_name, body) => {
     const { fetch: fetchFn, calls } = fakeFetch();
 
@@ -241,6 +247,97 @@ describe('apple-token', () => {
     expect(missing.status).toBe(401);
     const get = await handleAppleToken(request(null, { method: 'GET' }), { env: ENV, apple, fetch: fetchFn });
     expect(get.status).toBe(405);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe('apple-token, Android\'s web sign-in ({ refreshToken })', () => {
+  const WEB_CLAIMS = { ...ID_CLAIMS, aud: 'com.example.dressingroom.web' };
+  const REFRESH_BODY = { access_token: 'access-test', token_type: 'Bearer', expires_in: 3600, id_token: idToken(WEB_CLAIMS) };
+  const webReplies = (replies: Replies = {}): Replies => ({ token: () => json(200, REFRESH_BODY), ...replies });
+
+  test('checks the token with Apple under the Services ID and stores it as web, never returning or logging it', async () => {
+    const { fetch: fetchFn, calls } = fakeFetch(webReplies());
+
+    const response = await handleAppleToken(request({ refreshToken: 'web-refresh' }), { env: ENV, apple, fetch: fetchFn, now: () => NOW });
+
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(JSON.parse(text)).toEqual({ outcome: 'stored' });
+    expect(text).not.toContain('web-refresh');
+    expect(calls.map(({ url, method }) => `${method} ${url.pathname}`)).toEqual([
+      'POST /auth/token',
+      `GET /auth/v1/admin/users/${USER_ID}`,
+      'POST /rest/v1/apple_tokens',
+    ]);
+    const [check, , store] = calls;
+    const form = new URLSearchParams(check?.body);
+    expect(form.get('grant_type')).toBe('refresh_token');
+    expect(form.get('refresh_token')).toBe('web-refresh');
+    expect(form.get('client_id')).toBe('com.example.dressingroom.web');
+    expect(JSON.parse(store?.body ?? '{}')).toEqual({ user_id: USER_ID, refresh_token: 'web-refresh', client_kind: 'web' });
+    expect(logged()).not.toContain('web-refresh');
+    expect(logged()).toContain('"kind":"web"');
+  });
+
+  test('without an id_token in Apple\'s answer, stores it when the caller has an Apple identity', async () => {
+    const { fetch: fetchFn, calls } = fakeFetch(webReplies({ token: () => json(200, { ...REFRESH_BODY, id_token: undefined }) }));
+
+    const response = await handleAppleToken(request({ refreshToken: 'web-refresh' }), { env: ENV, apple, fetch: fetchFn, now: () => NOW });
+
+    expect(await response.json()).toEqual({ outcome: 'stored' });
+    expect(calls.some(({ url }) => url.pathname === '/auth/revoke')).toBe(false);
+  });
+
+  test.each([
+    ['no id_token and no Apple identity', { token: () => json(200, { ...REFRESH_BODY, id_token: undefined }), adminUser: adminUser([]) }],
+    ['an id_token for another Apple user', { adminUser: adminUser([{ provider: 'apple', id: '009999.other.0001' }]) }],
+    ['an id_token for the bundle id, not the Services ID', { token: () => json(200, { ...REFRESH_BODY, id_token: idToken(ID_CLAIMS) }) }],
+  ] satisfies [string, Replies][])('stores nothing and revokes with the Services ID for %s', async (_name, replies) => {
+    const { fetch: fetchFn, calls } = fakeFetch(webReplies(replies));
+
+    const response = await handleAppleToken(request({ refreshToken: 'web-refresh' }), { env: ENV, apple, fetch: fetchFn, now: () => NOW });
+
+    expect(await response.json()).toEqual({ outcome: 'identity_mismatch' });
+    expect(calls.some(({ url }) => url.pathname === '/rest/v1/apple_tokens')).toBe(false);
+    const revoke = new URLSearchParams(calls.find(({ url }) => url.pathname === '/auth/revoke')?.body);
+    expect(revoke.get('token')).toBe('web-refresh');
+    expect(revoke.get('client_id')).toBe('com.example.dressingroom.web');
+  });
+
+  test.each([
+    ['refuses the token', () => json(400, { error: 'invalid_grant' })],
+    ['is unreachable', () => Promise.reject(new TypeError('fetch failed'))],
+  ] satisfies [string, Reply][])('stores and revokes nothing when Apple %s', async (_name, reply) => {
+    const { fetch: fetchFn, calls } = fakeFetch({ token: reply });
+
+    const response = await handleAppleToken(request({ refreshToken: 'web-refresh' }), { env: ENV, apple, fetch: fetchFn, now: () => NOW });
+
+    expect(await response.json()).toEqual({ outcome: 'exchange_failed' });
+    expect(calls.map(({ url }) => url.pathname)).toEqual(['/auth/token']);
+  });
+
+  test('is refused without a call when no Services ID is set', async () => {
+    const { fetch: fetchFn, calls } = fakeFetch(webReplies());
+
+    const response = await handleAppleToken(request({ refreshToken: 'web-refresh' }), {
+      env: ENV,
+      apple: { ...apple, servicesId: null },
+      fetch: fetchFn,
+      now: () => NOW,
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ outcome: 'web_unconfigured' });
+    expect(calls).toHaveLength(0);
+  });
+
+  test('skips without a call when the Apple env is missing', async () => {
+    const { fetch: fetchFn, calls } = fakeFetch(webReplies());
+
+    const response = await handleAppleToken(request({ refreshToken: 'web-refresh' }), { env: ENV, apple: null, fetch: fetchFn });
+
+    expect(await response.json()).toEqual({ outcome: 'skipped' });
     expect(calls).toHaveLength(0);
   });
 });

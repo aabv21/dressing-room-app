@@ -38,6 +38,11 @@ export default defineConfig(
     rules: { 'security/detect-non-literal-fs-filename': 'off' },
   },
   {
+    // `localSecret` builds its pattern from the suites' own secret names, never outside input.
+    files: ['integration/helpers.ts'],
+    rules: { 'security/detect-non-literal-regexp': 'off' },
+  },
+  {
     // Scans the repo's own `src/` files, listed by `readdirSync`.
     files: ['src/ui/__tests__/themeUsage.test.ts'],
     rules: { 'security/detect-non-literal-fs-filename': 'off' },

@@ -24,7 +24,7 @@ export type MockServices = {
   forecast(next: MockReply): void;
   /** Sets the reply for every following `GET /v1/search` (geocoding). */
   geocode(next: MockReply): void;
-  /** Sets the reply for every following Apple `POST /auth/token` (the authorization-code exchange). */
+  /** Sets the reply for every following Apple `POST /auth/token` (the code exchange and the refresh-token check). */
   appleToken(next: AppleReply): void;
   /** Sets the reply for every following Apple `POST /auth/revoke`. */
   appleRevoke(next: AppleReply): void;
@@ -71,16 +71,27 @@ export function mockAppleIdToken(clientId: string, sub: string): string {
   return `${segment({ alg: 'RS256', kid: 'mock' })}.${segment(claims)}.bW9jaw`;
 }
 
-const DEFAULT_APPLE_TOKEN: AppleReply = (form) => ({
-  status: 200,
-  body: {
-    access_token: 'mock-apple-access',
-    token_type: 'Bearer',
-    expires_in: 3600,
-    refresh_token: mockAppleRefreshToken(form.get('code') ?? ''),
-    id_token: mockAppleIdToken(form.get('client_id') ?? '', mockAppleSubject(form.get('code') ?? '')),
-  },
-});
+const MOCK_REFRESH_PREFIX = mockAppleRefreshToken('');
+
+/**
+ * A code exchange answers a refresh token and an id_token named after the code. A refresh-token check
+ * accepts only a token this mock handed out, naming the same Apple user, and, like Apple, issues no new one.
+ */
+const DEFAULT_APPLE_TOKEN: AppleReply = (form) => {
+  const clientId = form.get('client_id') ?? '';
+  const access = { access_token: 'mock-apple-access', token_type: 'Bearer', expires_in: 3600 };
+  if (form.get('grant_type') === 'refresh_token') {
+    const token = form.get('refresh_token') ?? '';
+    if (!token.startsWith(MOCK_REFRESH_PREFIX)) return { status: 400, body: { error: 'invalid_grant' } };
+    const code = token.slice(MOCK_REFRESH_PREFIX.length);
+    return { status: 200, body: { ...access, id_token: mockAppleIdToken(clientId, mockAppleSubject(code)) } };
+  }
+  const code = form.get('code') ?? '';
+  return {
+    status: 200,
+    body: { ...access, refresh_token: mockAppleRefreshToken(code), id_token: mockAppleIdToken(clientId, mockAppleSubject(code)) },
+  };
+};
 const DEFAULT_APPLE_REVOKE: AppleReply = { status: 200, body: {} };
 
 /** A mild, dry, clear day: (22 + 16) / 2 = 19 °C is `mild`, 10 % rain chance, WMO code 1. */

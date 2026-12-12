@@ -1,5 +1,5 @@
-// Sign in with Apple's server calls: the ES256 client secret, the code exchange (`/auth/token`) and
-// the revocation (`/auth/revoke`); why they exist: docs/database.md, "Account deletion and data export".
+// Sign in with Apple's server calls: the ES256 client secret, the code exchange and refresh check (`/auth/token`)
+// and the revocation (`/auth/revoke`); why they exist: docs/database.md, "Account deletion and data export".
 
 import type { AppleEnv } from './env.ts';
 import { isRecord } from './guards.ts';
@@ -103,7 +103,16 @@ export function appleSubject(idToken: unknown, clientId: string): string | null 
   }
 }
 
-/** `appleUserId` is null when the id_token doesn't say. */
+/** Which app a token was issued to: the iOS app (the bundle id) or Android's web sign-in (the Services ID). */
+export type AppleClientKind = 'native' | 'web';
+
+/** `env` signing and calling as `kind`'s client id, which Apple matches on every call; null for web without a Services ID. */
+export function appleClient(env: AppleEnv, kind: AppleClientKind): AppleEnv | null {
+  if (kind === 'native') return env;
+  return env.servicesId === null ? null : { ...env, clientId: env.servicesId };
+}
+
+/** `subject` is null when the id_token doesn't say. */
 export type AppleTokens = { refreshToken: string; subject: string | null };
 
 /** Exchanges a sign-in authorization code at `/auth/token`; null when Apple refuses or can't be reached. */
@@ -113,6 +122,22 @@ export async function exchangeCode(env: AppleEnv, fetchFn: typeof fetch, code: s
   const { refresh_token: refreshToken, id_token: idToken } = answer.body;
   if (typeof refreshToken !== 'string' || refreshToken === '') return null;
   return { refreshToken, subject: appleSubject(idToken, env.clientId) };
+}
+
+/** A refresh token Apple accepted: its id_token's Apple user (null when it names none), and whether one came back at all. */
+export type AppleRefreshCheck = { subject: string | null; idToken: boolean };
+
+/** Checks a refresh token with Apple's `refresh_token` grant; null when Apple refuses it or can't be reached. */
+export async function validateRefreshToken(
+  env: AppleEnv,
+  fetchFn: typeof fetch,
+  refreshToken: string,
+  now: number,
+): Promise<AppleRefreshCheck | null> {
+  const answer = await postForm(env, fetchFn, '/auth/token', { grant_type: 'refresh_token', refresh_token: refreshToken }, now);
+  if (answer === null || !answer.ok || !isRecord(answer.body)) return null;
+  const { id_token: idToken } = answer.body;
+  return { subject: appleSubject(idToken, env.clientId), idToken: idToken !== undefined && idToken !== null };
 }
 
 /** Revokes a refresh token; false when Apple refuses or can't be reached (callers carry on regardless). */

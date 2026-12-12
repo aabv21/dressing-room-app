@@ -39,14 +39,14 @@ export type Database = {
                   ]
                 },"apple_tokens": {
                   Row: {
-                    "created_at": string,"refresh_token": string,"user_id": string
+                    "client_kind": string,"created_at": string,"refresh_token": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"refresh_token": string,"user_id": string
+                    "client_kind"?: string,"created_at"?: string,"refresh_token": string,"user_id": string
                   }
                   Update: {
-                    "created_at"?: string,"refresh_token"?: string,"user_id"?: string
+                    "client_kind"?: string,"created_at"?: string,"refresh_token"?: string,"user_id"?: string
                   }
                   Relationships: [
                     

@@ -1,7 +1,7 @@
 // Deletes the caller's account; the steps (0–4) and why a retry is safe: docs/database.md,
 // "Account deletion and data export". The uid is always the verified JWT's `sub`. Logs carry outcome words only.
 
-import { revokeToken } from '../_shared/apple.ts';
+import { appleClient, revokeToken } from '../_shared/apple.ts';
 import type { AppleEnv, SupabaseEnv } from '../_shared/env.ts';
 import { isRecord } from '../_shared/guards.ts';
 import { callerOf, fetchWithDeadline, reply } from '../_shared/http.ts';
@@ -38,22 +38,27 @@ async function callerExists(env: SupabaseEnv, fetchFn: typeof fetch, auth: strin
   return true;
 }
 
-/** Revokes the caller's stored Apple token; never throws, so the deletion always goes on. */
+/**
+ * Revokes the caller's stored Apple token with the client id that issued it (Apple refuses any other); never
+ * throws, so the deletion always goes on. A web token without a Services ID can't be revoked.
+ */
 async function revokeApple(deps: DeleteAccountDeps, userId: string, now: number): Promise<Revoke> {
   if (deps.apple === null) return 'skipped';
-  let refreshToken: unknown;
+  let row: unknown;
   try {
-    const [row] = await restRows(
+    [row] = await restRows(
       deps.fetch,
-      `${deps.env.supabaseUrl}/rest/v1/apple_tokens?select=refresh_token&user_id=eq.${userId}`,
+      `${deps.env.supabaseUrl}/rest/v1/apple_tokens?select=refresh_token,client_kind&user_id=eq.${userId}`,
       serviceHeaders(deps.env),
     );
-    refreshToken = isRecord(row) ? row.refresh_token : undefined;
   } catch {
     return 'revoke_failed';
   }
+  const refreshToken = isRecord(row) ? row.refresh_token : undefined;
   if (typeof refreshToken !== 'string' || refreshToken === '') return 'no_token';
-  return (await revokeToken(deps.apple, deps.fetch, refreshToken, now)) ? 'revoked' : 'revoke_failed';
+  const client = appleClient(deps.apple, isRecord(row) && row.client_kind === 'web' ? 'web' : 'native');
+  if (client === null) return 'revoke_failed';
+  return (await revokeToken(client, deps.fetch, refreshToken, now)) ? 'revoked' : 'revoke_failed';
 }
 
 /** Deletes the auth user: true when this call deleted it, false on a 404 (an earlier attempt did). */

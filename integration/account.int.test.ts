@@ -13,10 +13,8 @@
 // and the deletion follow the token exchange, and the retry follows the deletion. A's Apple identity
 // is linked straight in `auth.identities` (through the CLI and `SUPABASE_DB_URL`).
 
-import { execFile } from 'node:child_process';
 import { createPublicKey, randomUUID, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { promisify } from 'node:util';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -25,7 +23,17 @@ import { garmentPhotoPath, uploadGarmentPhotoBytes } from '../src/closet/garment
 import type { Database } from '../src/lib/database.types';
 import { attachWearPhotoBytes, wearPhotoPath } from '../src/stats/wearsRepository';
 import { LOCAL_APPLE_KEY_PATH } from '../scripts/db-start.ts';
-import { anonClient, createUser, deleteUser, loadIntegrationEnv, serviceClient, uniqueEmail } from './helpers';
+import {
+  anonClient,
+  createUser,
+  deleteUser,
+  invokeFunction as invoke,
+  linkAppleIdentity,
+  loadIntegrationEnv,
+  localSecret,
+  serviceClient,
+  uniqueEmail,
+} from './helpers';
 import { mockAppleRefreshToken, mockAppleSubject, type MockServices, startMockServices } from './mockServices';
 
 loadIntegrationEnv();
@@ -39,9 +47,8 @@ const FUNCTION_TIMEOUT_MS = 60_000;
 // The Edge Runtime's `SUPABASE_URL`, which the signed export URLs start with locally (see the NOTE in
 // `supabase/functions/export-data/handler.ts`).
 const EDGE_SUPABASE_URL = 'http://kong:8000';
-// Fixed paths next to this file, the repo's config and the start script's key file, never user input.
+// Fixed paths next to this file and the start script's key file, never user input.
 const PHOTO = new Uint8Array(readFileSync(new URL('fixtures/garment.webp', import.meta.url)));
-const CONFIG_TOML = readFileSync(new URL('../supabase/config.toml', import.meta.url), 'utf8');
 
 /** The local Apple test key `scripts/db-start.ts` passed to the stack, as a PEM. */
 function localAppleKey(): string {
@@ -55,16 +62,6 @@ function localAppleKey(): string {
   }
 }
 
-/** A local `[edge_runtime.secrets]` value from `supabase/config.toml`. */
-function localSecret(name: string): string {
-  // `name` is one of this file's own literals below.
-  // eslint-disable-next-line security/detect-non-literal-regexp
-  const match = new RegExp(`^${name} = (?:"([^"]*)"|'([^']*)')`, 'm').exec(CONFIG_TOML);
-  const value = match?.[1] ?? match?.[2];
-  if (value === undefined) throw new Error(`supabase/config.toml has no ${name}`);
-  return value;
-}
-
 const APPLE = {
   teamId: localSecret('APPLE_TEAM_ID'),
   keyId: localSecret('APPLE_KEY_ID'),
@@ -73,39 +70,9 @@ const APPLE = {
   publicKey: createPublicKey(localAppleKey()),
 };
 
-const execFileAsync = promisify(execFile);
-
-/**
- * Links an Apple identity (`sub`) to `userId`, the row GoTrue writes when someone signs in with Apple.
- * `auth.identities` isn't reachable through the API, so this goes straight to the local database
- * (the CLI's default target) through the Supabase CLI. Every value is a uuid or a
- * `mockAppleSubject`, never user input.
- */
-async function linkAppleIdentity(userId: string, sub: string): Promise<void> {
-  const sql =
-    'insert into auth.identities (id, provider_id, user_id, identity_data, provider, created_at, updated_at) ' +
-    `values (gen_random_uuid(), '${sub}', '${userId}', jsonb_build_object('sub', '${sub}'), 'apple', now(), now())`;
-  await execFileAsync('pnpm', ['exec', 'supabase', 'db', 'query', sql]);
-}
-
 let mock: MockServices;
 let userA: SignedInUser;
 let userB: SignedInUser;
-
-type Invoked = { status: number | undefined; body: unknown };
-
-/** `functions.invoke` with the status and JSON body of any answer, 2xx or not. */
-async function invoke(
-  client: Client,
-  name: 'apple-token' | 'export-data' | 'delete-account',
-  body: Record<string, unknown>,
-): Promise<Invoked> {
-  const result = await client.functions.invoke<unknown>(name, { body });
-  const { response } = result;
-  if (result.error === null) return { status: response?.status, body: result.data };
-  const failed = response?.clone();
-  return { status: failed?.status, body: failed === undefined ? null : ((await failed.json()) as unknown) };
-}
 
 /** A reviewed garment with both photos, inserted the way the app does and given attributes with the service role. */
 async function addGarment(user: { id: string; client: Client }, attributes: GarmentUpdate): Promise<string> {
@@ -262,9 +229,9 @@ test('apple-token exchanges the code with Apple and stores the refresh token ser
   );
   expect(valid).toBe(true);
 
-  const stored = await serviceClient().from('apple_tokens').select('refresh_token').eq('user_id', userA.id);
+  const stored = await serviceClient().from('apple_tokens').select('refresh_token, client_kind').eq('user_id', userA.id);
   expect(stored.error).toBeNull();
-  expect(stored.data).toEqual([{ refresh_token: mockAppleRefreshToken(code) }]);
+  expect(stored.data).toEqual([{ refresh_token: mockAppleRefreshToken(code), client_kind: 'native' }]);
 
   // Server-only: the user's own client can't read it back.
   const own = await userA.client.from('apple_tokens').select('refresh_token');
