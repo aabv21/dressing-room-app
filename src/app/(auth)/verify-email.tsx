@@ -28,7 +28,7 @@ import { fontSizes, spacing } from '../../ui/theme';
 import { makeStyles } from '../../ui/useTheme';
 
 /** After a right code: the session, not yet the app's, and whether the account's password is settled. */
-type Verified = { session: Session; passwordSettled: boolean };
+type Verified = { session: Session; claimSettled: boolean };
 
 export default function VerifyEmailScreen(): React.JSX.Element {
   const styles = useStyles();
@@ -62,13 +62,13 @@ export default function VerifyEmailScreen(): React.JSX.Element {
   /** Settles the password (unless skipped), then hands the session over; `AuthProvider` and the guard take it from there. */
   async function finish(current: Verified, skipPassword: boolean): Promise<void> {
     const client = verifier.current;
-    if (!current.passwordSettled && !skipPassword && handoff?.from === 'signup' && client !== null) {
+    if (!current.claimSettled && !skipPassword && handoff?.from === 'signup' && client !== null) {
       const claimed = await claimSignUpPassword(handoff.password, client);
       if (!claimed.ok) {
         fail('auth.verify.passwordFailed');
         return;
       }
-      setVerified({ ...current, passwordSettled: true });
+      setVerified({ ...current, claimSettled: true });
     }
     const started = await startSession(current.session);
     if (!started.ok) fail(started.error);
@@ -98,7 +98,7 @@ export default function VerifyEmailScreen(): React.JSX.Element {
       return;
     }
     // A sign-in's password is already the account's: Auth answered `email_not_confirmed` only after it.
-    const current = { session: result.session, passwordSettled: !afterSignUp };
+    const current = { session: result.session, claimSettled: !afterSignUp };
     setVerified(current);
     await finish(current, false);
   }
@@ -154,7 +154,7 @@ export default function VerifyEmailScreen(): React.JSX.Element {
               void run(() => finish(verified, false));
             },
           },
-          ...(verified.passwordSettled
+          ...(verified.claimSettled
             ? {}
             : {
                 secondary: {
