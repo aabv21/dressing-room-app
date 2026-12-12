@@ -86,6 +86,7 @@ Docs for agents: `https://docs.expo.dev/llms.txt`
   - A stylesheet that reads a color goes through `makeStyles((c) => StyleSheet.create(…))` (`src/ui/useTheme.ts`).
   - A new file reads colors only through `useTheme()` or `makeStyles`, never by importing `colors`. The files in the test's `STATIC_COLOR_READERS` still read the static light palette inline or at module scope until the dark palette; the list only shrinks.
   - No color literal in `src/` outside `src/ui/theme.ts`. The garment palette's hex in `supabase/functions/_shared/catalog.ts` is data, not theme.
+  - Shadows are a `boxShadow` from `theme.ts`'s `shadows`, never `elevation` or `shadow*`: those paint under a see-through card too, where its background shows them.
 - Wear counts are spelled out ("never worn" / "1 wear" / "N wears"; es: "sin usar" / "1 uso" / "N usos"), never "N×".
 - CTAs are anchored pill buttons, 48 pt tall minimum, with 44 pt hit targets everywhere.
 - Comments:
