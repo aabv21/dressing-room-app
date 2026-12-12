@@ -77,11 +77,13 @@ function SwitchRow({
   hint,
   value,
   onChange,
+  testID,
 }: {
   label: string;
   hint: string;
   value: boolean;
   onChange: (next: boolean) => void;
+  testID: string;
 }): React.JSX.Element {
   const styles = useStyles();
   const c = useTheme();
@@ -94,6 +96,7 @@ function SwitchRow({
       <Switch
         accessibilityLabel={label}
         accessibilityHint={hint}
+        testID={testID}
         value={value}
         onValueChange={onChange}
         trackColor={{ true: c.accent, false: c.inkSoft }}
@@ -103,19 +106,21 @@ function SwitchRow({
 }
 
 /**
- * Records a working copy this editor made, to delete when it closes: every copy but the result it hands
- * back. Stable, so effects can depend on it.
+ * Records a working copy this editor made, to delete when it closes (every copy but the result it hands
+ * back); one that arrives after it closed is deleted at once. Stable, so effects can depend on it.
  */
 function useWorkingFiles(): (uri: string) => void {
-  const files = useRef(new Set<string>());
+  const files = useRef<Set<string> | null>(new Set<string>());
   useEffect(() => {
     const made = files.current;
     return () => {
-      for (const uri of made) deletePhoto(uri);
+      files.current = null;
+      if (made !== null) for (const uri of made) deletePhoto(uri);
     };
   }, []);
   return useCallback((uri: string) => {
-    files.current.add(uri);
+    if (files.current === null) deletePhoto(uri);
+    else files.current.add(uri);
   }, []);
 }
 
@@ -227,6 +232,11 @@ export function PhotoEditor({ request, onDone }: { request: EditRequest; onDone:
     try {
       const edit = { crop, color: colorAvailable ? color : NEUTRAL_COLOR };
       const uri = await renderEdit(request.source, edit, preview.width / preview.height);
+      // Left (Cancel, Android's back) while it rendered: nobody takes the edit.
+      if (!active.current) {
+        if (uri !== null) deletePhoto(uri);
+        return;
+      }
       onDone({ uri: uri ?? request.source.uri, cutOut });
     } catch {
       if (!active.current) return;
@@ -356,6 +366,7 @@ export function PhotoEditor({ request, onDone }: { request: EditRequest; onDone:
           ) : null}
           {mode === 'color' ? (
             <SwitchRow
+              testID="photo-edit-auto"
               label={t('photoEdit.auto')}
               hint={t('photoEdit.autoHint')}
               value={color.auto}
@@ -365,7 +376,13 @@ export function PhotoEditor({ request, onDone }: { request: EditRequest; onDone:
             />
           ) : null}
           {request.offerCutOut ? (
-            <SwitchRow label={t('photoEdit.cutOut')} hint={t('photoEdit.cutOutHint')} value={cutOut} onChange={setCutOut} />
+            <SwitchRow
+              testID="photo-edit-cut-out"
+              label={t('photoEdit.cutOut')}
+              hint={t('photoEdit.cutOutHint')}
+              value={cutOut}
+              onChange={setCutOut}
+            />
           ) : null}
         </ScrollView>
       )}

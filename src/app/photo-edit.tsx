@@ -2,7 +2,7 @@
 // photo in memory; a deep link with nothing to edit leaves at once.
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
@@ -14,6 +14,8 @@ import { makeStyles } from '../ui/useTheme';
 export default function PhotoEditScreen(): React.JSX.Element {
   const styles = useStyles();
   const [request] = useState(currentEditRequest);
+  // One way out: a late Done after Cancel must not go back a second screen.
+  const left = useRef(false);
 
   useEffect(() => {
     if (request === null) {
@@ -34,6 +36,8 @@ export default function PhotoEditScreen(): React.JSX.Element {
       <PhotoEditor
         request={request}
         onDone={(result) => {
+          if (left.current) return;
+          left.current = true;
           finishEdit(request, result);
           router.back();
         }}

@@ -1,6 +1,7 @@
 # Sign up as this run's fresh user, confirm the emailed code, onboard, add four garments from the
-# gallery, review them, wear the "feeling lucky" outfit and find it in Stats. The mock Claude reads
-# every photo as navy jeans, so review renames three of them: a T-shirt, a shirt and sneakers.
+# gallery, review them, fix one's photo in the photo editor, wear the "feeling lucky" outfit and find it
+# in Stats. The mock Claude reads every photo as navy jeans, so review renames three of them: a T-shirt,
+# a shirt and sneakers.
 appId: com.aabv21.dressingroom
 ---
 # A fresh install's state: no session, no language choice.
@@ -106,6 +107,9 @@ appId: com.aabv21.dressingroom
     visible: "You're all caught up"
     timeout: 15000
 - tapOn: "Back to closet"
+
+# The photo editor on a stored photo: auto white balance, saved as a replacement.
+- runFlow: ../subflows/edit-photo.yaml
 
 # Today: the "feeling lucky" outfit, worn.
 - tapOn: "Today"

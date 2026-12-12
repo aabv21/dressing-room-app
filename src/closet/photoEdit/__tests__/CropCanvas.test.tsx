@@ -28,8 +28,8 @@ type OnChange = jest.Mock<undefined, [CropRect]>;
 
 async function renderCanvas(rect: CropRect, onChange: OnChange = jest.fn<undefined, [CropRect]>()): Promise<OnChange> {
   await render(<CropCanvas uri="file:///photo.jpg" aspect={1} rect={rect} onChange={onChange} testID="crop" />);
-  // A 200 × 200 canvas: the square photo fills it, so a point is 1/200 of the photo.
-  await fireEvent(screen.getByTestId('crop'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 200, height: 200 } } });
+  // A 244 × 244 canvas: past the handles' 22 pt inset, the square photo is 200 pt, so a point is 1/200 of it.
+  await fireEvent(screen.getByTestId('crop'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 244, height: 244 } } });
   return onChange;
 }
 
@@ -83,7 +83,7 @@ test('a drag on a zoomed photo moves the edge by what the finger covered on the 
 
   await act(() => {
     // Twice the size, around the canvas center.
-    playGesture('crop-zoom', [{ scale: 2, focalX: 100, focalY: 100 }], { scale: 1, focalX: 100, focalY: 100 });
+    playGesture('crop-zoom', [{ scale: 2, focalX: 122, focalY: 122 }], { scale: 1, focalX: 122, focalY: 122 });
   });
   await act(() => {
     playGesture('crop-handle-left', [{ translationX: 40, translationY: 0 }]);

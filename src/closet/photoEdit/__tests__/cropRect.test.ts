@@ -104,6 +104,10 @@ describe('toPixelRect', () => {
   });
 });
 
+test('fitFrame keeps an inset free on every side, for the handles', () => {
+  expect(fitFrame({ width: 400, height: 300 }, 0.75, 20)).toEqual({ left: 102.5, top: 20, width: 195, height: 260 });
+});
+
 test('fitFrame centers a portrait image in a landscape box', () => {
   expect(fitFrame({ width: 400, height: 300 }, 0.75)).toEqual({ left: 87.5, top: 0, width: 225, height: 300 });
   expect(fitFrame({ width: 300, height: 400 }, 1.5)).toEqual({ left: 0, top: 100, width: 300, height: 200 });

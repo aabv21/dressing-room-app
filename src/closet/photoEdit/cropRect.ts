@@ -103,10 +103,14 @@ export function toPixelRect(rect: CropRect, width: number, height: number): { or
   return { originX, originY, width: right - originX, height: bottom - originY };
 }
 
-/** The photo's frame when it's fitted (contain) and centered in `container`; `aspect` is width / height. */
-export function fitFrame(container: { width: number; height: number }, aspect: number): Frame {
+/**
+ * The photo's frame when it's fitted (contain) and centered in `container`, `inset` points clear of every
+ * edge (room for the handles); `aspect` is width / height.
+ */
+export function fitFrame(container: { width: number; height: number }, aspect: number, inset = 0): Frame {
   'worklet';
-  const width = Math.min(container.width, container.height * aspect);
+  const room = { width: Math.max(0, container.width - 2 * inset), height: Math.max(0, container.height - 2 * inset) };
+  const width = Math.min(room.width, room.height * aspect);
   const height = width / aspect;
   return { left: (container.width - width) / 2, top: (container.height - height) / 2, width, height };
 }

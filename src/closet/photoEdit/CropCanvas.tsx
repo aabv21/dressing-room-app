@@ -197,7 +197,8 @@ export function CropCanvas({
   });
 
   useEffect(() => {
-    if (container !== null) frameValue.set(fitFrame(container, aspect));
+    // Inset by half a handle, so the handles on the photo's edges stay whole and touchable.
+    if (container !== null) frameValue.set(fitFrame(container, aspect, HIT / 2));
   }, [container, aspect, frameValue]);
 
   // A rect from outside (a Reset, a screen-reader step) moves the crop there; a full rect also unzooms.

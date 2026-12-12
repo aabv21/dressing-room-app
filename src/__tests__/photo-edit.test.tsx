@@ -79,6 +79,8 @@ test('the photo opens on a small copy, with every control labeled', async () => 
   expect(screen.getByLabelText('Tint')).toHaveAccessibilityValue({ text: 'Neutral' });
   expect(screen.getByLabelText('Exposure')).toHaveAccessibilityValue({ text: 'Neutral' });
   expect(screen.getByRole('switch', { name: 'Auto white balance' })).toBeOnTheScreen();
+  // The end-to-end flow taps the switch itself, not its row's text.
+  expect(screen.getByTestId('photo-edit-auto')).toHaveProp('accessibilityLabel', 'Auto white balance');
 });
 
 test('an old build has no color tab, only the crop', async () => {
@@ -214,6 +216,49 @@ test('Cancel, or leaving any other way, hands back nothing and deletes the worki
   await screen.unmount();
   await expect(result).resolves.toBeNull();
   expect(deletePhoto).toHaveBeenCalledWith('file:///cache/preview.jpg');
+});
+
+test('Cancel while saving leaves once, and the late render is deleted', async () => {
+  let finishRender: ((uri: string) => void) | undefined;
+  jest.mocked(renderEdit).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finishRender = resolve;
+      }),
+  );
+  await openEditor();
+  await fireEvent(screen.getByLabelText('Left edge'), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+  await expect(result).resolves.toBeNull();
+  await screen.unmount();
+  await act(async () => {
+    finishRender?.('file:///cache/late-edit.jpg');
+    await Promise.resolve();
+  });
+
+  expect(router.back).toHaveBeenCalledTimes(1);
+  expect(deletePhoto).toHaveBeenCalledWith('file:///cache/late-edit.jpg');
+});
+
+test('a working copy that arrives after the editor closed is deleted too', async () => {
+  let finishPreview: ((preview: { uri: string; width: number; height: number }) => void) | undefined;
+  jest.mocked(makePreview).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finishPreview = resolve;
+      }),
+  );
+  await openEditor();
+  await screen.unmount();
+
+  await act(async () => {
+    finishPreview?.({ uri: 'file:///cache/late-preview.jpg', width: 1024, height: 768 });
+    await Promise.resolve();
+  });
+
+  expect(deletePhoto).toHaveBeenCalledWith('file:///cache/late-preview.jpg');
 });
 
 test('a deep link with nothing to edit leaves at once', async () => {

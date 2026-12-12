@@ -39,9 +39,19 @@ class ColorFixTest {
   }
 
   @Test
-  fun clippedHighlightsAreIgnored() {
+  fun blownHighlightsAreIgnored() {
     val alone = ColorFix.grayWorldGains(image(casted))
-    assertGains(alone, ColorFix.grayWorldGains(image(argb(255, 255, 255, 240), casted)))
+    assertGains(alone, ColorFix.grayWorldGains(image(argb(255, 255, 252, 251), casted)))
+  }
+
+  @Test
+  fun theBrightestSurfaceSetsTheBalanceNotTheGarment() {
+    // A teal shirt on a sheet with a yellow cast, its red channel already at 255: the sheet comes out gray.
+    val sheet = argb(255, 255, 245, 170)
+    val gains = ColorFix.grayWorldGains(image(argb(255, 95, 168, 145), argb(255, 95, 168, 145), argb(255, 95, 168, 145), sheet, sheet))
+    val red = 255 * gains[0]
+    assertEquals(red, 245 * gains[1], red * 0.01f)
+    assertEquals(red, 170 * gains[2], red * 0.01f)
   }
 
   @Test
@@ -52,9 +62,9 @@ class ColorFixTest {
 
   @Test
   fun aSaturatedGarmentAloneIsOnlyNudged() {
+    // No near-neutral surface to read the light from: little confidence, so little change.
     val gains = ColorFix.grayWorldGains(image(argb(255, 200, 30, 30)))
-    for (gain in gains) assertTrue("gain $gain", gain >= 1 / ColorFix.MAX_GAIN - 1e-4f && gain <= ColorFix.MAX_GAIN + 1e-4f)
-    assertEquals(1 / ColorFix.MAX_GAIN, gains[0], 1e-4f)
+    for (gain in gains) assertEquals(1f, gain, 0.05f)
   }
 
   @Test

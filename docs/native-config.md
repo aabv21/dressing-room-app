@@ -181,3 +181,10 @@ version), then rebuild with `pnpm expo run:ios` / `pnpm expo run:android`; Fast 
 up native changes. The local modules `modules/garment-cutout` and `modules/share-intent` are
 documented in their READMEs ([garment-cutout](../modules/garment-cutout/README.md),
 [share-intent](../modules/share-intent/README.md)).
+
+`garment-cutout`'s `adjust` (the photo editor's color fix) is native and changes the fingerprint, so it
+needs APK 1.4.0; on an older build's module it's missing and the editor offers only the crop, which is
+JavaScript on libraries every build has (`react-native-gesture-handler`, `react-native-reanimated`,
+`expo-image-manipulator`). Both arrive with 1.4.0 anyway: no EAS Update reaches 1.3.0 any more
+([`owner-runbook.md`](owner-runbook.md#2-hosted-project)). The module's JVM tests add JUnit 4 as a
+`testImplementation` only, so nothing ships with it.

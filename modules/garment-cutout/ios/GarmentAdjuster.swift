@@ -28,18 +28,21 @@ func localFileURL(_ uri: String) -> URL? {
 }
 
 enum ColorMath {
-  /** Auto white balance never moves a channel by more than this factor, so a single-color garment is only nudged. */
-  static let maxGain: Float = 1.5
+  /** Auto white balance never moves a channel by more than this factor. */
+  static let maxGain: Double = 1.5
   private static let minAlpha = 16
-  private static let clipped = 250
+  private static let blown = 250
+  // The cast is read off the brightest fifth of the photo, where a near-neutral surface is most likely.
+  private static let brightShare = 0.2
+  // The mean weight at which those pixels look neutral enough to trust fully, as in ColorFix.kt.
+  private static let trustedWeight = 0.3
 
   /**
-   * Gray-world gains over non-premultiplied RGBA bytes, each pixel weighing its alpha times
-   * (1 − saturation)², as in ColorFix.kt. No usable pixel means no change.
+   * Gray-world gains over the brightest non-premultiplied RGBA pixels, each weighing its alpha times
+   * (1 − saturation)², clamped and scaled by how neutral they look, as in ColorFix.kt.
    */
   static func grayWorldGains(rgba: [UInt8]) -> [Float] {
-    var sums = [0.0, 0.0, 0.0]
-    var total = 0.0
+    var usable: [(r: Int, g: Int, b: Int, a: Int, luma: Int)] = []
     var index = 0
     while index + 3 < rgba.count {
       let r = Int(rgba[index])
@@ -47,26 +50,35 @@ enum ColorMath {
       let b = Int(rgba[index + 2])
       let a = Int(rgba[index + 3])
       index += 4
-      let brightest = max(r, g, b)
-      if a < minAlpha || brightest >= clipped { continue }
-      let saturation = brightest == 0 ? 0 : Double(brightest - min(r, g, b)) / Double(brightest)
-      let weight = Double(a) / 255 * (1 - saturation) * (1 - saturation)
-      sums[0] += weight * Double(r)
-      sums[1] += weight * Double(g)
-      sums[2] += weight * Double(b)
-      total += weight
+      if a < minAlpha || (r >= blown && g >= blown && b >= blown) { continue }
+      usable.append((r, g, b, a, (299 * r + 587 * g + 114 * b) / 1000))
     }
-    if total < 1 { return [1, 1, 1] }
+    if usable.isEmpty { return [1, 1, 1] }
+    let lumas = usable.map(\.luma).sorted()
+    let threshold = lumas[Int(Double(lumas.count - 1) * (1 - brightShare))]
+
+    var sums = [0.0, 0.0, 0.0]
+    var total = 0.0
+    var count = 0
+    for pixel in usable where pixel.luma >= threshold {
+      let brightest = max(pixel.r, pixel.g, pixel.b)
+      let saturation = brightest == 0 ? 0 : Double(brightest - min(pixel.r, pixel.g, pixel.b)) / Double(brightest)
+      let weight = Double(pixel.a) / 255 * (1 - saturation) * (1 - saturation)
+      sums[0] += weight * Double(pixel.r)
+      sums[1] += weight * Double(pixel.g)
+      sums[2] += weight * Double(pixel.b)
+      total += weight
+      count += 1
+    }
+    if count == 0 || total <= 0 { return [1, 1, 1] }
     let means = sums.map { $0 / total }
     if means.contains(where: { $0 < 1 }) { return [1, 1, 1] }
     let gray = means.reduce(0, +) / 3
-    return means.map { Float(gray / $0).clamped(1 / maxGain, maxGain) }
-  }
-}
-
-extension Float {
-  fileprivate func clamped(_ low: Float, _ high: Float) -> Float {
-    Swift.min(high, Swift.max(low, self))
+    let trust = min(1, total / Double(count) / trustedWeight)
+    return means.map { mean in
+      let gain = min(maxGain, max(1 / maxGain, gray / mean))
+      return Float(1 + (gain - 1) * trust)
+    }
   }
 }
 

@@ -1,0 +1,28 @@
+# From the closet's Items: open the first garment, turn on auto white balance in the photo editor and
+# save it, so the stored photo goes through the native color fix and comes back as a replacement.
+appId: com.aabv21.dressingroom
+---
+- tapOn:
+    id: "grid-thumb-.*"
+    index: 0
+- extendedWaitUntil:
+    visible: "Edit photo"
+    timeout: 15000
+- tapOn: "Edit photo"
+# Each handle reads as its name and how much it cuts ("Top left corner, 0% off the left, …").
+- extendedWaitUntil:
+    visible: "Top left corner.*"
+    timeout: 30000
+- tapOn: "Color"
+- tapOn:
+    id: "photo-edit-auto"
+- tapOn: "Done"
+# Back on the detail (the editor's title is also "Edit photo").
+- extendedWaitUntil:
+    visible: "Replace photo"
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: "Uploading the new photo…"
+    timeout: 60000
+- assertNotVisible: "The new photo couldn't upload.*"
+- tapOn: "Back"
