@@ -8,7 +8,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Alert, Animated, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { openPhotoEditor } from '../closet/photoEdit/editSession';
 import { ShotStrip } from '../closet/ShotStrip';
+import { deletePhoto } from '../closet/upload/preparePhoto';
 import { useGalleryImport } from '../closet/useGalleryImport';
 import { useUploadQueue } from '../closet/UploadQueueProvider';
 import { pluralKey, useI18n } from '../i18n';
@@ -149,6 +151,18 @@ function BurstCamera(): React.JSX.Element {
     }
   }, [t, flash]);
 
+  // The last shot goes through the editor and comes back in its place, if it's still there; the shot it
+  // replaces was never queued, so it's deleted.
+  const editLast = useCallback(async () => {
+    const index = uris.length - 1;
+    const shot = uris.at(index);
+    if (shot === undefined) return;
+    const result = await openPhotoEditor({ source: { uri: shot, alpha: false }, offerCutOut: false });
+    if (result === null || result.uri === shot) return;
+    setUris((current) => (current.at(index) === shot ? current.map((uri, at) => (at === index ? result.uri : uri)) : current));
+    deletePhoto(shot);
+  }, [uris]);
+
   const done = useCallback(() => {
     // `uris` is still non-empty, so the hook would otherwise block this `router.back()` with a Discard prompt.
     disablePrevention();
@@ -197,6 +211,9 @@ function BurstCamera(): React.JSX.Element {
           uris={uris}
           onRemoveLast={() => {
             setUris((current) => current.slice(0, -1));
+          }}
+          onEditLast={() => {
+            void editLast();
           }}
         />
         <Pressable

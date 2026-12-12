@@ -70,6 +70,7 @@ function item(overrides: Partial<QueueItem> = {}): QueueItem {
     failed: false,
     createdAt: 0,
     details: null,
+    cutOut: true,
     ...overrides,
   };
 }
@@ -191,8 +192,19 @@ test('enqueueReplacement stores the replacement, then runs the queue', async () 
     await Promise.resolve();
   });
 
-  expect(enqueueReplacement).toHaveBeenCalledWith('user-1', 'g-9', 'file:///new.jpg');
+  expect(enqueueReplacement).toHaveBeenCalledWith('user-1', 'g-9', 'file:///new.jpg', { cutOut: true });
   expect(mockedRunQueue).toHaveBeenCalledTimes(1);
+});
+
+test("enqueueReplacement passes on an edited photo's choice to skip the cut-out", async () => {
+  await renderProvider();
+
+  await act(async () => {
+    queue?.enqueueReplacement('g-9', 'file:///edited.png', { cutOut: false });
+    await Promise.resolve();
+  });
+
+  expect(enqueueReplacement).toHaveBeenCalledWith('user-1', 'g-9', 'file:///edited.png', { cutOut: false });
 });
 
 test("enqueuePrepared stores an imported garment's photos, then runs the queue", async () => {

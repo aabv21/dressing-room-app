@@ -30,7 +30,7 @@ interface UploadQueueContextValue {
   failed: number;
   /** Answers how many were queued: fewer than given when a copy failed (already alerted). `details` go into each garment's insert. */
   enqueue: (uris: readonly string[], details?: GarmentDetails | null) => number;
-  enqueueReplacement: (garmentId: string, uri: string) => void;
+  enqueueReplacement: (garmentId: string, uri: string, options?: { cutOut?: boolean }) => void;
   /** An imported garment's photos, ready to upload (docs/app.md#the-upload-queue-srcclosetupload); rejects when they can't be stored. */
   enqueuePrepared: (garmentId: string, photos: { full: Uint8Array; thumb: Uint8Array }) => Promise<void>;
   retryFailed: () => void;
@@ -226,12 +226,12 @@ export function UploadQueueProvider({ children }: { children: ReactNode }): Reac
   );
 
   const enqueueReplacement = useCallback(
-    (garmentId: string, uri: string) => {
+    (garmentId: string, uri: string, { cutOut = true }: { cutOut?: boolean } = {}) => {
       if (userId === null) {
         return;
       }
       try {
-        storeReplacement(userId, garmentId, uri);
+        storeReplacement(userId, garmentId, uri, { cutOut });
       } catch {
         Alert.alert(t('closet.addFailed'));
       }

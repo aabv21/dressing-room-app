@@ -23,6 +23,8 @@ export type QueueItem = {
   createdAt: number;
   /** What a store link found, inserted with the garment; null for a camera or gallery photo. */
   details: GarmentDetails | null;
+  /** Whether prepare removes the background first; false for an edited photo kept as it is. */
+  cutOut: boolean;
 };
 
 type QueueRow = {
@@ -39,13 +41,17 @@ type QueueRow = {
   created_at: number;
   /** JSON; absent from a row read through an older table shape. */
   details?: string | null;
+  /** 0 or 1; absent from a row read through an older table shape. */
+  cut_out?: number | null;
 };
 
 // NOTE: the database opens at import (tests mock expo-sqlite first); upgrade: open it lazily if a screen needs this module.
 const db = openDatabaseSync('upload-queue.db');
 
-/** The schema version in `PRAGMA user_version`: 2 added `details`. */
-const SCHEMA_VERSION = 2;
+/** The schema version in `PRAGMA user_version`: 2 added `details`, 3 `cut_out`. */
+const SCHEMA_VERSION = 3;
+
+const CUT_OUT_COLUMN = 'cut_out INTEGER NOT NULL DEFAULT 1 CHECK (cut_out IN (0, 1))';
 
 const tableExisted =
   db.getFirstSync<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'upload_queue'") !==
@@ -64,15 +70,20 @@ db.execSync(`
     next_attempt_at INTEGER NOT NULL,
     failed INTEGER NOT NULL CHECK (failed IN (0, 1)),
     created_at INTEGER NOT NULL,
-    details TEXT
+    details TEXT,
+    ${CUT_OUT_COLUMN}
   );
 `);
-// A queue from an older build may still hold photos: it gains the column in place, its rows reading no details.
-if (tableExisted && !db.getAllSync<{ name: string }>('PRAGMA table_info(upload_queue)').some((column) => column.name === 'details')) {
-  db.execSync('ALTER TABLE upload_queue ADD COLUMN details TEXT');
+// A queue from an older build may still hold photos: it gains each column in place, its rows reading no
+// details and cutting out as before.
+if (tableExisted) {
+  const columns = new Set(db.getAllSync<{ name: string }>('PRAGMA table_info(upload_queue)').map((column) => column.name));
+  if (!columns.has('details')) db.execSync('ALTER TABLE upload_queue ADD COLUMN details TEXT');
+  if (!columns.has('cut_out')) db.execSync(`ALTER TABLE upload_queue ADD COLUMN ${CUT_OUT_COLUMN}`);
 }
-// NOTE: a pre-v1 table (none released) gains the column but no CHECKs and stays at version 0; upgrade: rebuild it with its CHECKs in a v3 migration; trigger: a phone reporting user_version 0.
-if (!tableExisted || db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version === 1) {
+// NOTE: a pre-v1 table (none released) gains the columns but no CHECKs and stays at version 0; upgrade: rebuild it with its CHECKs in a migration; trigger: a phone reporting user_version 0.
+const version = tableExisted ? db.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version : undefined;
+if (!tableExisted || version === 1 || version === 2) {
   db.execSync(`PRAGMA user_version = ${String(SCHEMA_VERSION)}`);
 }
 
@@ -90,14 +101,15 @@ function rowToItem(row: QueueRow): QueueItem {
     failed: row.failed === 1,
     createdAt: row.created_at,
     details: parseStoredDetails(row.details ?? null),
+    cutOut: row.cut_out !== 0,
   };
 }
 
 function upsert(item: QueueItem): void {
   db.runSync(
     `INSERT INTO upload_queue
-       (garment_id, user_id, "replace", source_uri, stage, full_uri, thumb_uri, attempts, next_attempt_at, failed, created_at, details)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (garment_id, user_id, "replace", source_uri, stage, full_uri, thumb_uri, attempts, next_attempt_at, failed, created_at, details, cut_out)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(garment_id) DO UPDATE SET
        user_id = excluded.user_id,
        "replace" = excluded."replace",
@@ -109,7 +121,8 @@ function upsert(item: QueueItem): void {
        next_attempt_at = excluded.next_attempt_at,
        failed = excluded.failed,
        created_at = excluded.created_at,
-       details = excluded.details;`,
+       details = excluded.details,
+       cut_out = excluded.cut_out;`,
     [
       item.garmentId,
       item.userId,
@@ -123,6 +136,7 @@ function upsert(item: QueueItem): void {
       item.failed ? 1 : 0,
       item.createdAt,
       item.details === null ? null : JSON.stringify(item.details),
+      item.cutOut ? 1 : 0,
     ],
   );
 }
@@ -189,6 +203,7 @@ export function enqueuePhotos(
       failed: false,
       createdAt: now + index,
       details,
+      cutOut: true,
     };
     upsert(item);
     items.push(item);
@@ -228,12 +243,19 @@ export async function enqueuePrepared(userId: string, garmentId: string, photos:
     failed: false,
     createdAt: Date.now(),
     details: null,
+    cutOut: true,
   };
   upsert(item);
   return item;
 }
 
-export function enqueueReplacement(userId: string, garmentId: string, sourceUri: string): QueueItem {
+/** Queues a new photo for an existing garment; `cutOut: false` keeps an edited photo's own background. */
+export function enqueueReplacement(
+  userId: string,
+  garmentId: string,
+  sourceUri: string,
+  { cutOut = true }: { cutOut?: boolean } = {},
+): QueueItem {
   const previous = getRow(garmentId);
   const copiedUri = copyIntoUploads(garmentId, sourceUri);
   const item: QueueItem = {
@@ -249,6 +271,7 @@ export function enqueueReplacement(userId: string, garmentId: string, sourceUri:
     failed: false,
     createdAt: Date.now(),
     details: null,
+    cutOut,
   };
   upsert(item);
   // Only a `captured` or failed row's files are safe to delete: any other may have a worker mid-run,

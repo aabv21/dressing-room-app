@@ -41,6 +41,7 @@ function makeItem(overrides: Partial<QueueItem> = {}): QueueItem {
     failed: false,
     createdAt: 0,
     details: null,
+    cutOut: true,
     ...overrides,
   };
 }
@@ -89,7 +90,7 @@ type FakeSteps = {
 };
 
 function createSteps(): FakeSteps {
-  const prepare = jest.fn<Promise<{ fullUri: string; thumbUri: string }>, [string]>(() =>
+  const prepare = jest.fn<Promise<{ fullUri: string; thumbUri: string }>, [string, { cutOut: boolean }]>(() =>
     Promise.resolve({ fullUri: 'file:///full.webp', thumbUri: 'file:///thumb.webp' }),
   );
   const upload = jest.fn<Promise<void>, [QueueItem & { fullUri: string; thumbUri: string }]>(() =>
@@ -110,6 +111,16 @@ test('happy path calls prepare, upload and commit once each and empties the queu
   expect(steps.upload).toHaveBeenCalledTimes(1);
   expect(steps.commit).toHaveBeenCalledTimes(1);
   expect(store.all()).toHaveLength(0);
+});
+
+test("prepare gets the item's source and whether to cut it out", async () => {
+  const store = createFakeStore([makeItem({ garmentId: 'g-a' }), makeItem({ garmentId: 'g-b', sourceUri: 'file:///uploads/g-b-source.png', cutOut: false })]);
+  const steps = createSteps();
+
+  await runQueue('user-1', steps, store, () => 0);
+
+  expect(steps.prepare).toHaveBeenCalledWith('file:///uploads/garment-1-source.jpg', { cutOut: true });
+  expect(steps.prepare).toHaveBeenCalledWith('file:///uploads/g-b-source.png', { cutOut: false });
 });
 
 test("an imported garment's prepared photos are uploaded and committed with no prepare (no cut-out)", async () => {

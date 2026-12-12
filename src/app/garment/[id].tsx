@@ -1,9 +1,9 @@
 // A garment's detail: every attribute, the price, brand, size and notes editable, the status, replacing
-// the photo, deleting, and its history. Reuses Review's photo, chip editors and anchored CTA.
+// or editing the photo, deleting, and its history. Reuses Review's photo, chip editors and anchored CTA.
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
-import { Check, ImageIcon, Trash2 } from 'lucide-react-native';
+import { Check, Crop, ImageIcon, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
@@ -13,9 +13,12 @@ import { isLivePending, isSold, isSuggestable } from '../../closet/closetSelecto
 import { changedFields, FieldEditor, fieldValuesOf, type FieldValues } from '../../closet/GarmentFields';
 import { GarmentHistory } from '../../closet/GarmentHistory';
 import { GarmentPhoto } from '../../closet/GarmentPhoto';
+import { downloadGarmentPhoto } from '../../closet/garmentPhotoFile';
 import { deleteGarment, updateGarment, type Garment, type GarmentPatch } from '../../closet/garmentRepository';
 import { leaveToCloset } from '../../closet/leaveToCloset';
+import { openPhotoEditor } from '../../closet/photoEdit/editSession';
 import { costPerWear, currencyChoices, deviceCurrency, formatMoney, parsePrice, priceOf, priceText } from '../../closet/price';
+import { deletePhoto } from '../../closet/upload/preparePhoto';
 import { useUploadQueue } from '../../closet/UploadQueueProvider';
 import { useNow } from '../../closet/useNow';
 import { formatWearCount, useI18n } from '../../i18n';
@@ -299,6 +302,33 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
     setReplacedVersion(garment.photo_version);
   }, [enqueueReplacement, garment.id, garment.photo_version, t]);
 
+  // The stored full photo, edited on the phone and queued back as a replacement; the queue cuts it out
+  // again only when asked, since it usually already is one. Both cache copies go once queued.
+  const [openingEditor, setOpeningEditor] = useState(false);
+  const editPhoto = useCallback(async () => {
+    setOpeningEditor(true);
+    let stored: string | null;
+    try {
+      stored = await downloadGarmentPhoto(garment);
+    } catch {
+      stored = null;
+    }
+    setOpeningEditor(false);
+    if (stored === null) {
+      Alert.alert(t('garment.editPhotoFailed'));
+      return;
+    }
+    const result = await openPhotoEditor({ source: { uri: stored, alpha: true }, offerCutOut: true });
+    try {
+      if (result === null || (result.uri === stored && !result.cutOut)) return;
+      enqueueReplacement(garment.id, result.uri, { cutOut: result.cutOut });
+      setReplacedVersion(garment.photo_version);
+    } finally {
+      deletePhoto(stored);
+      if (result !== null && result.uri !== stored) deletePhoto(result.uri);
+    }
+  }, [enqueueReplacement, garment, t]);
+
   const title = garment.category === null ? t('garment.unnamed') : t(`garment.category.${garment.category}`);
   // A reviewed garment must keep a category: without one it drops out of the slots and suggestions.
   const missingCategory = values.category === null && !reading;
@@ -345,7 +375,22 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
             {t('garment.replaceFailed')}
           </Text>
         ) : null}
-        <GarmentPhoto garment={garment} />
+        <View>
+          <GarmentPhoto garment={garment} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('garment.editPhoto')}
+            accessibilityState={{ disabled: deleting || replacing || openingEditor }}
+            disabled={deleting || replacing || openingEditor}
+            onPress={() => {
+              void editPhoto();
+            }}
+            style={[styles.editPhoto, deleting || replacing || openingEditor ? styles.dimmed : null]}
+          >
+            <Crop size={16} color={colors.onFill} />
+            <Text style={styles.editPhotoLabel}>{t('garment.editPhoto')}</Text>
+          </Pressable>
+        </View>
         <Text style={styles.wears}>{formatWearCount(garment.wear_count, locale)}</Text>
         {priced === null ? null : (
           <Text style={styles.costPerWear}>
@@ -577,6 +622,24 @@ const useStyles = makeStyles((c) =>
     },
     dimmed: {
       opacity: 0.4,
+    },
+    // Over the photo's corner, a filled pill like the camera's controls.
+    editPhoto: {
+      position: 'absolute',
+      right: spacing.sm,
+      bottom: spacing.sm,
+      minHeight: layout.minHitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 14,
+      borderRadius: radii.pill,
+      backgroundColor: c.hud,
+    },
+    editPhotoLabel: {
+      color: c.onFill,
+      ...fonts.button,
+      fontSize: fontSizes.bodySmall,
     },
     wears: {
       color: c.muted,

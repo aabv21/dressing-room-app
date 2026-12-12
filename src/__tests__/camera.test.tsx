@@ -32,6 +32,8 @@ jest.mock('expo-camera', () => {
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import CameraScreen from '../app/camera';
+import { openPhotoEditor } from '../closet/photoEdit/editSession';
+import { deletePhoto } from '../closet/upload/preparePhoto';
 import { useUploadQueue } from '../closet/UploadQueueProvider';
 
 // `usePreventRemove`'s real implementation hooks into the navigator's `beforeRemove` event (back
@@ -54,6 +56,8 @@ jest.mock('expo-router', () => ({
 }));
 
 jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: jest.fn() }));
+jest.mock('../closet/photoEdit/editSession', () => ({ openPhotoEditor: jest.fn() }));
+jest.mock('../closet/upload/preparePhoto', () => ({ deletePhoto: jest.fn() }));
 
 const mockEnqueue = jest.fn();
 jest.mock('../closet/UploadQueueProvider', () => ({
@@ -92,6 +96,42 @@ beforeEach(() => {
 });
 
 describe('granted', () => {
+  test('the last shot opens in the photo editor, and its edit replaces it before Done', async () => {
+    mockTakePictureAsync.mockResolvedValueOnce({ uri: 'file:///a.jpg' }).mockResolvedValueOnce({ uri: 'file:///b.jpg' });
+    jest.mocked(openPhotoEditor).mockResolvedValue({ uri: 'file:///cache/edited.jpg', cutOut: false });
+    await render(<CameraScreen />);
+    await fireEvent.press(screen.getByTestId('camera-shutter'));
+    await fireEvent.press(screen.getByTestId('camera-shutter'));
+    await waitFor(() => {
+      expect(screen.getByText('2 photos')).toBeOnTheScreen();
+    });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Crop or fix the last photo' }));
+    expect(openPhotoEditor).toHaveBeenCalledWith({ source: { uri: 'file:///b.jpg', alpha: false }, offerCutOut: false });
+    await waitFor(() => {
+      expect(deletePhoto).toHaveBeenCalledWith('file:///b.jpg');
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Add 2 to closet' }));
+
+    expect(mockEnqueue).toHaveBeenCalledWith(['file:///a.jpg', 'file:///cache/edited.jpg']);
+  });
+
+  test('a cancelled or unchanged edit keeps the shot as it was', async () => {
+    jest.mocked(openPhotoEditor).mockResolvedValueOnce(null).mockResolvedValueOnce({ uri: 'file:///shot.jpg', cutOut: false });
+    await render(<CameraScreen />);
+    await fireEvent.press(screen.getByTestId('camera-shutter'));
+    await waitFor(() => {
+      expect(screen.getByText('1 photo')).toBeOnTheScreen();
+    });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Crop or fix the last photo' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Crop or fix the last photo' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Add 1 to closet' }));
+
+    expect(deletePhoto).not.toHaveBeenCalled();
+    expect(mockEnqueue).toHaveBeenCalledWith(['file:///shot.jpg']);
+  });
+
   test('tapping the shutter twice shows "2 photos" and "Add 2 to closet"', async () => {
     await render(<CameraScreen />);
 

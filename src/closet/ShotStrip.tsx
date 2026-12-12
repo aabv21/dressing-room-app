@@ -1,11 +1,12 @@
 import { Image } from 'expo-image';
+import { Crop } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n } from '../i18n';
 
 import { tapHaptic } from '../ui/feedback';
 import { fontSizes, layout } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 
 const TILE_SIZE = 34;
 const OVERLAP = -10;
@@ -14,9 +15,19 @@ const VISIBLE_SHOTS = 5;
 /**
  * The latest shots as overlapping 34 pt squares, newest on top (`zIndex`, against RN's paint order).
  * Only the last 5 show, since the strip doesn't scroll; older shots still count toward the total.
+ * `onRemoveLast` and `onEditLast` act on the newest shot, before it becomes a garment.
  */
-export function ShotStrip({ uris, onRemoveLast }: { uris: readonly string[]; onRemoveLast?: () => void }): React.JSX.Element {
+export function ShotStrip({
+  uris,
+  onRemoveLast,
+  onEditLast,
+}: {
+  uris: readonly string[];
+  onRemoveLast?: () => void;
+  onEditLast?: () => void;
+}): React.JSX.Element {
   const styles = useStyles();
+  const c = useTheme();
   const { t } = useI18n();
   const firstVisibleIndex = Math.max(0, uris.length - VISIBLE_SHOTS);
   const visible = uris.slice(firstVisibleIndex);
@@ -43,25 +54,43 @@ export function ShotStrip({ uris, onRemoveLast }: { uris: readonly string[]; onR
       })}
     </View>
   );
-  if (onRemoveLast === undefined || uris.length === 0) return strip;
-  // The newest tile doubles as an undo: a blurry or double shot comes off before it becomes a garment.
+  if (uris.length === 0 || (onRemoveLast === undefined && onEditLast === undefined)) return strip;
   return (
-    <View>
-      {strip}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t('camera.removeLast')}
-        onPress={() => {
-          tapHaptic('selection');
-          onRemoveLast();
-        }}
-        hitSlop={(layout.minHitTarget - TILE_SIZE) / 2}
-        style={styles.removeLast}
-      >
-        <View style={styles.removeBadge}>
-          <Text style={styles.removeBadgeText}>×</Text>
-        </View>
-      </Pressable>
+    <View style={styles.withActions}>
+      <View>
+        {strip}
+        {/* The newest tile doubles as an undo: a blurry or double shot comes off before it becomes a garment. */}
+        {onRemoveLast === undefined ? null : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('camera.removeLast')}
+            onPress={() => {
+              tapHaptic('selection');
+              onRemoveLast();
+            }}
+            hitSlop={(layout.minHitTarget - TILE_SIZE) / 2}
+            style={styles.removeLast}
+          >
+            <View style={styles.removeBadge}>
+              <Text style={styles.removeBadgeText}>×</Text>
+            </View>
+          </Pressable>
+        )}
+      </View>
+      {onEditLast === undefined ? null : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('camera.editLast')}
+          onPress={() => {
+            tapHaptic('selection');
+            onEditLast();
+          }}
+          hitSlop={(layout.minHitTarget - TILE_SIZE) / 2}
+          style={styles.editLast}
+        >
+          <Crop size={16} color={c.night} />
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -70,6 +99,19 @@ const useStyles = makeStyles((c) =>
   StyleSheet.create({
     row: {
       flexDirection: 'row',
+    },
+    withActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    editLast: {
+      width: TILE_SIZE,
+      height: TILE_SIZE,
+      borderRadius: TILE_SIZE / 2,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: c.surface,
     },
     tile: {
       width: TILE_SIZE,
