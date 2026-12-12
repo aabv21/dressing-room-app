@@ -20,7 +20,7 @@ import { dequeueWear, queuedWears } from '../outfits/wearQueue';
 import { useWears } from '../stats/useWears';
 import { deleteWear, type WearWithItems } from '../stats/wearsRepository';
 import { useLargeText } from '../ui/layout';
-import { colors, fontSizes, layout, radii, selectionRing, spacing, textScale } from '../ui/theme';
+import { colors, fonts, fontSizes, layout, radii, selectionRing, spacing, textScale } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 import { slotOf } from './catalog';
 import { useCloset } from './ClosetProvider';
@@ -581,7 +581,7 @@ const useStyles = makeStyles((c) =>
     monthTitle: {
       flexShrink: 1,
       fontSize: fontSizes.title,
-      fontWeight: '800',
+      ...fonts.heading,
       color: c.ink,
     },
     calendar: {
@@ -676,7 +676,7 @@ const useStyles = makeStyles((c) =>
     wearTitle: {
       flexShrink: 1,
       fontSize: fontSizes.body,
-      fontWeight: '800',
+      ...fonts.heading,
       color: c.ink,
     },
     wearBody: {

@@ -170,4 +170,4 @@ Per-user daily quotas (100 extractions, 50 ratings, 10 lucky lists, 1 For you, 5
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The brand font, Plus Jakarta Sans (titles, big numbers and main buttons), is by the Plus Jakarta Sans Project Authors under the [SIL Open Font License 1.1](https://openfontlicense.org), bundled from [`@expo-google-fonts/plus-jakarta-sans`](https://github.com/expo/google-fonts/tree/main/font-packages/plus-jakarta-sans).

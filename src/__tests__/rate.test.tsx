@@ -154,8 +154,7 @@ test('rates the outfit on mount and shows the score and label, with no confidenc
   expect(await screen.findByText('78%')).toBeOnTheScreen();
   expect(screen.getByText('Looks good')).toBeOnTheScreen();
   expect(screen.queryByText(/AI confidence|isn't very sure|estimate/)).toBeNull();
-  expect(screen.getByText('HOW DOES IT LOOK?')).toBeOnTheScreen();
-  expect(screen.getByRole('header', { name: 'How does it look?' })).toBeOnTheScreen();
+  expect(screen.getByRole('header', { name: 'How does it look?' })).toHaveTextContent('How does it look?', { exact: true });
   expect(mockedRate).toHaveBeenCalledTimes(1);
   expect(mockedRate).toHaveBeenCalledWith({
     garmentIds: [TOP, SKIRT, HEELS],

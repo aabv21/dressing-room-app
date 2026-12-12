@@ -3,7 +3,7 @@ import { router, useIsFocused } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n } from '../i18n';
-import { fontSizes, layout, radii, spacing } from '../ui/theme';
+import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 import { loggedDays, RECAP_MIN_DAYS, recapPeriod } from './recap';
 import { markRecapSeen, useRecapSeen } from './recapCardFlag';
@@ -67,7 +67,7 @@ const useStyles = makeStyles((c) =>
     title: {
       color: c.ink,
       fontSize: fontSizes.body,
-      fontWeight: '800',
+      ...fonts.heading,
     },
     // Wraps the two buttons onto two lines at a large text size instead of squeezing them.
     buttons: {
@@ -89,7 +89,7 @@ const useStyles = makeStyles((c) =>
     primaryLabel: {
       color: c.onFill,
       fontSize: fontSizes.body,
-      fontWeight: '700',
+      ...fonts.button,
     },
     secondary: {
       borderWidth: 1,

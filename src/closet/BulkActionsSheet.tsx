@@ -16,7 +16,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { pluralKey, useI18n, type MessageKey } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { BottomSheet } from '../ui/BottomSheet';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { colors, fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 import type { BulkAction } from './useBulkActions';
 
@@ -139,7 +139,7 @@ const useStyles = makeStyles((c) =>
     confirmText: {
       color: c.onFill,
       fontSize: fontSizes.body,
-      fontWeight: '700',
+      ...fonts.button,
     },
     cancel: {
       minHeight: layout.minHitTarget,

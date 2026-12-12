@@ -3,7 +3,7 @@ import { CalendarDays, Luggage, MessageCircle, ShoppingBag } from 'lucide-react-
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n } from '../../i18n';
-import { colors, fontSizes, layout, radii, spacing } from '../../ui/theme';
+import { colors, fonts, fontSizes, layout, radii, spacing } from '../../ui/theme';
 import { makeStyles } from '../../ui/useTheme';
 
 /**
@@ -53,7 +53,7 @@ const useStyles = makeStyles((c) =>
     moreIdeasHeading: {
       color: c.muted,
       fontSize: fontSizes.caption,
-      fontWeight: '800',
+      ...fonts.heading,
       letterSpacing: 1,
       textAlign: 'center',
     },

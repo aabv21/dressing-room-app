@@ -9,7 +9,7 @@ import { SLOTS, type Slot } from '../closet/catalog';
 import { pluralKey, useI18n, type MessageKey } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { BottomSheet } from '../ui/BottomSheet';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { colors, fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 import { saveProfile, type ProfilePatch } from './profileRepository';
 
@@ -307,7 +307,7 @@ const useStyles = makeStyles((c) =>
     doneLabel: {
       color: c.onFill,
       fontSize: fontSizes.body,
-      fontWeight: '700',
+      ...fonts.button,
     },
   }),
 );

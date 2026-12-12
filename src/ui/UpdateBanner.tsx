@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useI18n } from '../i18n';
 import { useUpdateReady } from '../lib/appUpdates';
-import { fontSizes, layout, radii, shadows, spacing } from './theme';
+import { fonts, fontSizes, layout, radii, shadows, spacing } from './theme';
 import { makeStyles } from './useTheme';
 
 export function UpdateBanner({ enabled }: { enabled?: boolean }): React.JSX.Element | null {
@@ -91,7 +91,7 @@ const useStyles = makeStyles((c) =>
     restartLabel: {
       color: c.onFill,
       fontSize: fontSizes.bodySmall,
-      fontWeight: '700',
+      ...fonts.button,
     },
   }),
 );

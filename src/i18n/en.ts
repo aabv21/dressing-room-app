@@ -350,7 +350,7 @@ export const en = {
   'perf.cacheCleared': 'Image cache cleared · stats reset',
   'perf.cacheClearFailed': "Couldn't clear the image cache",
 
-  'auth.welcome.title': 'DRESS\nWITHOUT DOUBT',
+  'auth.welcome.title': 'Dress\nwithout doubt',
   'auth.welcome.subtitle': 'Your closet in your pocket, and an AI that tells you how good it looks.',
   'auth.welcome.cta': 'Create account',
   'auth.social.google': 'Continue with Google',

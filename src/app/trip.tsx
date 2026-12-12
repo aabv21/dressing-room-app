@@ -30,7 +30,7 @@ import { androidRipple, tapHaptic } from '../ui/feedback';
 import { QuotaLine } from '../quota/QuotaLine';
 import { Screen } from '../ui/Screen';
 import { TextField } from '../ui/TextField';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { colors, fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 import { useDictation } from '../voice/dictation';
 import { MicButton } from '../voice/MicButton';
@@ -387,7 +387,7 @@ const useStyles = makeStyles((c) =>
     sectionTitle: {
       color: c.ink,
       fontSize: fontSizes.title,
-      fontWeight: '800',
+      ...fonts.heading,
     },
     group: {
       gap: 2,
@@ -395,7 +395,7 @@ const useStyles = makeStyles((c) =>
     groupTitle: {
       color: c.accentText,
       fontSize: fontSizes.bodySmall,
-      fontWeight: '700',
+      ...fonts.heading,
     },
     item: {
       minHeight: layout.minHitTarget,

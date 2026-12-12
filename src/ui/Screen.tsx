@@ -7,7 +7,7 @@ import { AnchoredCta } from './AnchoredCta';
 import { CtaBackdrop } from './CtaBackdrop';
 import { useBottomChrome } from './layout';
 import type { ScreenChrome } from './layout';
-import { colors, fontSizes, gradients, spacing, textScale } from './theme';
+import { colors, fonts, fontSizes, gradients, spacing, textScale } from './theme';
 import { makeStyles } from './useTheme';
 
 type ScreenProps = {
@@ -15,7 +15,7 @@ type ScreenProps = {
   chrome?: ScreenChrome;
   /** Rendered above the title (e.g. Welcome's LanguageToggle); a `scroll: false` screen renders its own header. */
   headerAccessory?: React.ReactNode;
-  /** 'hero': larger, not uppercased, keeps line breaks (Welcome's two-line "DRESS\nWITHOUT DOUBT"). */
+  /** 'hero': larger, keeps line breaks (Welcome's two-line "Dress\nwithout doubt"). */
   titleVariant?: 'default' | 'hero';
 } & (
   | {
@@ -55,10 +55,9 @@ export function ScreenTitle({
       </Text>
     );
   }
-  // Shown upper-cased, read as written: VoiceOver can spell a short all-caps word letter by letter.
   return (
-    <Text style={styles.title} accessibilityRole="header" accessibilityLabel={title}>
-      {title.toUpperCase()}
+    <Text style={styles.title} accessibilityRole="header">
+      {title}
     </Text>
   );
 }
@@ -126,19 +125,21 @@ const useStyles = makeStyles((c) =>
       paddingHorizontal: spacing.md,
       gap: spacing.sm,
     },
+    // Shrinks beside a back chevron or an accessory in a row, so a long title wraps instead of pushing them out.
     title: {
+      flexShrink: 1,
       color: c.ink,
-      fontWeight: '900',
-      fontSize: fontSizes.title,
-      letterSpacing: 1,
+      ...fonts.display,
+      fontSize: fontSizes.display,
+      letterSpacing: -0.5,
     },
-    // No uppercase: the catalog's "\n" forces the two-line break. `letterSpacing` is 0.05em at 22pt.
+    // The catalog's "\n" forces the two-line break; the tracking is the title's, about -0.02em.
     heroTitle: {
       color: c.ink,
-      fontWeight: '900',
-      fontSize: fontSizes.headline,
-      lineHeight: 26,
-      letterSpacing: 1.1,
+      ...fonts.display,
+      fontSize: fontSizes.hero,
+      lineHeight: 42,
+      letterSpacing: -0.7,
     },
     // No justifyContent: callers align their accessory (Welcome's toggle flex-end, a back chevron
     // flex-start) with a full-width row of their own.

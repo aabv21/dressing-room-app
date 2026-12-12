@@ -17,7 +17,7 @@ import { useWearLog, type WearLog } from '../outfits/useWearLog';
 import { wearableToday } from '../outfits/wornToday';
 import { isCompleteOutfit } from '../../supabase/functions/_shared/outfitRules.ts';
 import { ChipGroup } from '../ui/ChipGroup';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { colors, fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 import { type Occasion, slotOf } from './catalog';
 import { useCloset } from './ClosetProvider';
@@ -314,7 +314,7 @@ const useStyles = makeStyles((c) =>
     },
     title: {
       fontSize: fontSizes.body,
-      fontWeight: '800',
+      ...fonts.heading,
       color: c.ink,
     },
     rename: {

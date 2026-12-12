@@ -41,6 +41,11 @@ export default defineConfig(
     rules: { 'security/detect-non-literal-fs-filename': 'off' },
   },
   {
+    // Reads the repo's own `app.json` and the font files it names.
+    files: ['src/ui/__tests__/theme.test.ts'],
+    rules: { 'security/detect-non-literal-fs-filename': 'off' },
+  },
+  {
     // Reads the repo's own `web/` pages, by fixed names.
     files: ['src/auth/captcha/__tests__/webPage.test.ts'],
     rules: { 'security/detect-non-literal-fs-filename': 'off' },

@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { formatWearCount, pluralKey, useI18n } from '../i18n';
 import { pieceLabel } from '../outfits/outfitDisplay';
-import { fontSizes, radii, spacing } from '../ui/theme';
+import { fonts, fontSizes, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 import type { Recap, RecapPeriod } from './recap';
 import { RecapPhoto } from './RecapPhoto';
@@ -102,12 +102,12 @@ const useStyles = makeStyles((c) =>
     brand: {
       color: c.accentText,
       fontSize: fontSizes.body,
-      fontWeight: '800',
+      ...fonts.heading,
     },
     period: {
       color: c.ink,
       fontSize: fontSizes.headline,
-      fontWeight: '900',
+      ...fonts.display,
     },
     row: {
       flexDirection: 'row',
@@ -123,7 +123,7 @@ const useStyles = makeStyles((c) =>
     figureValue: {
       color: c.ink,
       fontSize: fontSizes.display,
-      fontWeight: '900',
+      ...fonts.display,
     },
     figureLabel: {
       color: c.inkSoft,
@@ -136,7 +136,7 @@ const useStyles = makeStyles((c) =>
     heading: {
       color: c.ink,
       fontSize: fontSizes.body,
-      fontWeight: '800',
+      ...fonts.heading,
     },
     piece: {
       flex: 1,

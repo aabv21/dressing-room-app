@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
+import { fonts } from '../../theme';
 import { HorizontalBars } from '../HorizontalBars';
 import { KpiTile } from '../KpiTile';
 import { ProportionBar } from '../ProportionBar';
@@ -231,6 +233,12 @@ describe('KpiTile', () => {
     await render(<KpiTile value="62%" label="of your closet worn this month" />);
     expect(screen.getByText('62%')).toBeOnTheScreen();
     expect(screen.getByText('of your closet worn this month')).toBeOnTheScreen();
+  });
+
+  test('the value is a big number in the brand display face; the label stays in the system face', async () => {
+    await render(<KpiTile value="62%" label="outfits logged" />);
+    expect(StyleSheet.flatten(screen.getByText('62%').props.style)).toMatchObject(fonts.display);
+    expect(StyleSheet.flatten(screen.getByText('outfits logged').props.style)).not.toHaveProperty('fontFamily');
   });
 
   test('beside another tile at the default text size, a full row at a large one', async () => {
