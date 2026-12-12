@@ -146,6 +146,30 @@ installed on the phone. On an iPhone in silent mode it makes no sound.
   `android:launchMode="singleTask"` and gains both filters; `./gradlew :share-intent:compileDebugKotlin`
   (Java 17) builds the module.
 
+## Fonts
+
+- **The brand face.** `expo-font`'s config plugin embeds two static faces of Plus Jakarta Sans, Bold (700) and
+  ExtraBold (800), from `@expo-google-fonts/plus-jakarta-sans`, pinned exactly (0.4.2) because `app.json` names files
+  inside it. Only those two of its fourteen files reach the app. Plus Jakarta Sans is by the Plus Jakarta Sans Project
+  Authors under the SIL Open Font License 1.1 (the package's `LICENSE_FONT`; its code is MIT). Which text uses it:
+  [`app.md`](app.md#shared-ui-srcui).
+- **Embedded, not loaded.** Built into the binary, the faces are there at the first frame: no `useFonts`, no splash
+  wait and no flash of the system font.
+- **One family and two weights on both platforms.** Android: `android.fonts`' object form declares one family,
+  `Plus Jakarta Sans`, with a definition per weight; prebuild writes it as an XML font family
+  (`res/font/xml_plus_jakarta_sans.xml`) and registers it with `ReactFontManager` in `MainApplication`, so
+  `fontWeight` picks the 700 or the 800 file. iOS: `ios.fonts` lists the same two files, iOS reads the family name
+  from them ("Plus Jakarta Sans", their typographic family), and React Native picks the face of that family closest to
+  `fontWeight` (the PostScript names end in `-Bold` and `-ExtraBold`). So one style, `theme.ts`'s
+  `{ fontFamily: 'Plus Jakarta Sans', fontWeight: '800' }`, renders the real ExtraBold on both. A weight with no file
+  gets the nearest embedded face, never the system font; `theme.test.ts` keeps the roles and the embedded faces in step.
+- **Verified** on Android with `pnpm expo prebuild -p android --clean` and a debug build on an emulator: the XML family
+  lists both files, `MainApplication` registers it, and a line set in each role measures its own face's advance
+  widths (the ExtraBold line is wider than the Bold one by what the two files predict, so it isn't a thickened Bold).
+  Not yet checked on iOS.
+- **A new native build.** The plugin changes the native fingerprint: the fonts reach phones with APK 1.4.0, never
+  through an EAS Update to 1.3.0.
+
 ## Native dependencies
 
 Add a package with native code with `pnpm expo install <package>` (it resolves the SDK-compatible

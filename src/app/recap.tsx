@@ -27,7 +27,7 @@ import { KpiTile } from '../ui/charts/KpiTile';
 import { ChipGroup } from '../ui/ChipGroup';
 import { LinkText } from '../ui/LinkText';
 import { Screen } from '../ui/Screen';
-import { colors, fontSizes, radii, shadows, spacing } from '../ui/theme';
+import { colors, fonts, fontSizes, radii, shadows, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 
 const KINDS: readonly RecapKind[] = ['lastMonth', 'thisMonth', 'year'];
@@ -260,7 +260,7 @@ const useStyles = makeStyles((c) =>
       marginTop: spacing.xs,
       color: c.ink,
       fontSize: fontSizes.headline,
-      fontWeight: '900',
+      ...fonts.display,
     },
     figures: {
       flexDirection: 'row',
@@ -279,7 +279,7 @@ const useStyles = makeStyles((c) =>
     cardTitle: {
       color: c.ink,
       fontSize: fontSizes.body,
-      fontWeight: '800',
+      ...fonts.heading,
     },
     piece: {
       flexDirection: 'row',

@@ -20,7 +20,7 @@ import { Screen } from '../../ui/Screen';
 import { useWaitStage } from '../../ui/useWaitStage';
 import { ListenButton } from '../../voice/ListenButton';
 import { ideaSpeech } from '../../voice/speechText';
-import { colors, fontSizes, layout, radii, shadows, spacing } from '../../ui/theme';
+import { colors, fonts, fontSizes, layout, radii, shadows, spacing } from '../../ui/theme';
 import { makeStyles } from '../../ui/useTheme';
 
 type Translate = ReturnType<typeof useI18n>['t'];
@@ -271,7 +271,7 @@ const useStyles = makeStyles((c) =>
       flex: 1,
       color: c.ink,
       fontSize: fontSizes.body,
-      fontWeight: '800',
+      ...fonts.heading,
     },
     combines: {
       color: c.muted,

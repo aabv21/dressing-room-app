@@ -4,7 +4,7 @@ import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, Vie
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { fontSizes, radii, spacing } from './theme';
+import { fonts, fontSizes, radii, spacing } from './theme';
 import { makeStyles } from './useTheme';
 
 export function BottomSheet({
@@ -77,7 +77,7 @@ const useStyles = makeStyles((c) =>
     title: {
       color: c.ink,
       fontSize: fontSizes.title,
-      fontWeight: '800',
+      ...fonts.heading,
     },
     subtitle: {
       color: c.muted,

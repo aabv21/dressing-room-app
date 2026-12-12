@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { OpenSettingsLink } from '../ui/OpenSettingsLink';
-import { fontSizes, layout, radii, spacing } from '../ui/theme';
+import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 import { turnOnReminder } from './dailyReminder';
 import { markReminderPromptAsked, useReminderPromptDue } from './reminderPrompt';
@@ -102,7 +102,7 @@ const useStyles = makeStyles((c) =>
     title: {
       color: c.ink,
       fontSize: fontSizes.body,
-      fontWeight: '800',
+      ...fonts.heading,
     },
     body: {
       color: c.ink,
@@ -134,7 +134,7 @@ const useStyles = makeStyles((c) =>
     primaryLabel: {
       color: c.onFill,
       fontSize: fontSizes.body,
-      fontWeight: '700',
+      ...fonts.button,
     },
     secondary: {
       alignSelf: 'flex-end',

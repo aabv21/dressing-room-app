@@ -7,7 +7,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from
 import { useI18n, type MessageKey } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { BottomSheet } from '../ui/BottomSheet';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { colors, fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 import { shareOutfitImage } from './shareOutfit';
 
@@ -143,7 +143,7 @@ const useStyles = makeStyles((c) =>
     sendLabel: {
       color: c.onFill,
       fontSize: fontSizes.body,
-      fontWeight: '700',
+      ...fonts.button,
     },
     dimmed: {
       opacity: 0.5,

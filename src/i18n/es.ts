@@ -352,7 +352,7 @@ export const es: Record<MessageKey, string> = {
   'perf.cacheCleared': 'Caché de imágenes vaciada · estadísticas reiniciadas',
   'perf.cacheClearFailed': 'No se pudo vaciar la caché de imágenes',
 
-  'auth.welcome.title': 'VÍSTETE\nSIN DUDAR',
+  'auth.welcome.title': 'Vístete\nsin dudar',
   'auth.welcome.subtitle': 'Tu clóset en el bolsillo y una IA que te dice qué tan bien se ve.',
   'auth.welcome.cta': 'Crear cuenta',
   'auth.social.google': 'Continuar con Google',

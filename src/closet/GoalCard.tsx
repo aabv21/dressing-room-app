@@ -2,7 +2,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { useI18n, type MessageKey } from '../i18n';
-import { fontSizes, gradients, radii, shadows, spacing } from '../ui/theme';
+import { fonts, fontSizes, gradients, radii, shadows, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 import type { FirstOutfitProgress } from './closetSelectors';
 
@@ -96,7 +96,7 @@ const useStyles = makeStyles((c) =>
       flexShrink: 1,
       color: c.ink,
       fontSize: fontSizes.body,
-      fontWeight: '700',
+      ...fonts.heading,
     },
     muted: {
       color: c.muted,

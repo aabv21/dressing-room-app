@@ -43,13 +43,20 @@ handling. `ctaAboveKeyboard`, set by Welcome, Sign in, Verify email and Forgot p
 on Android, without the tab bar, the CTA stays inside the keyboard-avoiding view, so it rides above the
 keyboard as the iOS auth screens' own avoiding view lifts it, and while the keyboard is up the scroll view
 ends above the CTA, so the field Android scrolls to stays visible. Every other screen keeps its CTA where it
-was, under the Android keyboard, since a long form's lower fields would end behind a riding CTA; `ScreenTitle` shows the title upper-cased but gives screen readers the words as written), `AnchoredCta`, `ChipGroup`, `GlassTabBar`, `OptionCard`, `TextField`, `layout.ts`
+was, under the Android keyboard, since a long form's lower fields would end behind a riding CTA; `ScreenTitle` shows the title as written, in the brand display face, and shrinks beside a back chevron or an
+accessory so a long title wraps), `AnchoredCta`, `ChipGroup`, `GlassTabBar`, `OptionCard`, `TextField`, `layout.ts`
 (`useBottomChrome`, `useLargeText`), `BottomSheet` (React Native's `Modal` sliding up, or fading in with Reduce Motion on, with a title over a `scrim`, at most 90% of the screen tall; a tap outside or the back button closes it; on iOS it rises above the keyboard for a sheet with a field; For you's stores, the share sheet, Rate's save sheet and Saved's Rename use it), `SheetChoice` (a sheet's full-width 48 pt choice), `MiniButton` (a row's small action with a 44 pt target: Stats' pieces and the wishlist), `LinkText` (a 44 pt text link, or with `role="button"` a text action), `ActionNotice` and `UndoNotice` (an action's error, queued note or Undo button above the
 anchored buttons), `a11y.ts` (iOS screen-reader announcements; Android hears the live regions) and
 `theme.ts`: the color tokens (no color literal lives anywhere else in `src/`, so a dark palette can follow;
 `OTHER_SWATCH` is Stats' "other" colors swatch, a data color like the garment palette's hex in
 `supabase/functions/_shared/catalog.ts`), the
-`fontSizes` type scale (11 pt at the smallest, 15 pt body) and the shadows. `useTheme.ts` holds `useTheme()`, the
+`fontSizes` type scale (11 pt at the smallest, 15 pt body), the `fonts` roles and the shadows. The roles are the
+brand face, Plus Jakarta Sans, embedded by `expo-font` ([`native-config.md`](native-config.md#fonts)): `display`
+(ExtraBold 800) for screen titles and big numbers (the score ring, the KPI tiles, the recap and the share cards),
+`heading` (Bold 700) for card, sheet and section titles, and `button` (Bold 700) for the anchored CTAs and the filled
+pill buttons. A style spreads its role (`...fonts.heading`) next to its own size and color; everything else, body text,
+captions, wear counts, chips, segments, the tab bar, fields, list rows and links, keeps the system font. No
+`fontFamily` lives outside `theme.ts`. `useTheme.ts` holds `useTheme()`, the
 palette for the phone's color scheme (React Native's `useColorScheme`; `null` reads as light), and
 `makeStyles((c) => StyleSheet.create(…))`, a hook that builds a stylesheet once per scheme and shares it with every
 caller: every stylesheet that reads a color goes through it, so none is frozen at import. Both schemes answer the

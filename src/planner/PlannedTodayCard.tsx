@@ -15,7 +15,7 @@ import { wearableToday } from '../outfits/wornToday';
 import { isCompleteOutfit } from '../../supabase/functions/_shared/outfitRules.ts';
 import { ActionNotice, UndoNotice } from '../ui/ActionNotice';
 import { androidRipple, tapHaptic } from '../ui/feedback';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { colors, fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 import type { PlannedOutfit } from './plannedOutfits';
 
@@ -131,11 +131,12 @@ const useStyles = makeStyles((c) =>
       fontSize: fontSizes.bodySmall,
       fontWeight: '700',
     },
+    // The card's title, sized like the lucky card's "Feeling lucky".
     title: {
       flexShrink: 1,
       color: c.accentText,
-      fontSize: fontSizes.bodySmall,
-      fontWeight: '700',
+      fontSize: fontSizes.body,
+      ...fonts.heading,
     },
     muted: {
       color: c.muted,
@@ -155,7 +156,7 @@ const useStyles = makeStyles((c) =>
     wearLabel: {
       color: c.onFill,
       fontSize: fontSizes.body,
-      fontWeight: '700',
+      ...fonts.button,
     },
     dimmed: {
       opacity: 0.4,

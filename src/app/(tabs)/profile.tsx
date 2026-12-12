@@ -19,7 +19,7 @@ import type { BodyField } from '../../profile/validation';
 import { announceForAccessibility } from '../../ui/a11y';
 import { ActionNotice } from '../../ui/ActionNotice';
 import { Screen } from '../../ui/Screen';
-import { colors, fontSizes, layout, radii, spacing } from '../../ui/theme';
+import { colors, fonts, fontSizes, layout, radii, spacing } from '../../ui/theme';
 import { makeStyles } from '../../ui/useTheme';
 import { LanguageToggle } from '../../ui/LanguageToggle';
 import type { RequestError } from '../../lib/requestResult';
@@ -524,7 +524,7 @@ const useStyles = makeStyles((c) =>
       marginTop: spacing.md,
       color: c.ink,
       fontSize: fontSizes.bodySmall,
-      fontWeight: '900',
+      ...fonts.heading,
       letterSpacing: 1,
     },
     card: {

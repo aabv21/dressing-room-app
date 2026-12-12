@@ -19,7 +19,7 @@ import type { AnchoredCta, CtaAction } from '../ui/AnchoredCta';
 import { BackChevron } from '../ui/BackChevron';
 import { Screen } from '../ui/Screen';
 import { TextField } from '../ui/TextField';
-import { colors, fontSizes, radii, spacing } from '../ui/theme';
+import { colors, fonts, fontSizes, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 
 type Cta = ComponentProps<typeof AnchoredCta>;
@@ -237,7 +237,7 @@ const useStyles = makeStyles((c) =>
     name: {
       color: c.ink,
       fontSize: fontSizes.title,
-      fontWeight: '800',
+      ...fonts.heading,
       lineHeight: 24,
       textAlign: 'center',
     },

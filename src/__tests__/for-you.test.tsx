@@ -112,7 +112,7 @@ describe('the ideas', () => {
     await render(<ForYouScreen />);
 
     expect(await screen.findByText('Blazer · Camel')).toBeOnTheScreen();
-    expect(screen.getByText('FOR YOU')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'For you' })).toBeOnTheScreen();
     expect(screen.getByText('Combines with 8 of your items (+14 outfits)')).toBeOnTheScreen();
     expect(screen.getByText('A camel blazer dresses up every pair of jeans you own.')).toBeOnTheScreen();
     expect(screen.getByText('Sneakers · White')).toBeOnTheScreen();
@@ -132,7 +132,7 @@ describe('the ideas', () => {
     await renderIn('es');
 
     expect(await screen.findByText('Combina con 8 de tus prendas (+14 outfits)')).toBeOnTheScreen();
-    expect(screen.getByText('PARA TI')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Para ti' })).toBeOnTheScreen();
     expect(screen.getByText('Ponla sobre los outfits que ya usas para completarlos.')).toBeOnTheScreen();
     expect(mockedFetch).toHaveBeenCalledWith({ language: 'es', date: '2026-11-20' });
 

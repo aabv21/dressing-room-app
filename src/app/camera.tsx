@@ -14,7 +14,7 @@ import { useUploadQueue } from '../closet/UploadQueueProvider';
 import { pluralKey, useI18n } from '../i18n';
 import { AnchoredCta } from '../ui/AnchoredCta';
 import { tapHaptic } from '../ui/feedback';
-import { colors, fontSizes, layout } from '../ui/theme';
+import { colors, fonts, fontSizes, layout } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 
 const JPEG_QUALITY = 0.8;
@@ -175,8 +175,8 @@ function BurstCamera(): React.JSX.Element {
         <Pressable accessibilityRole="button" accessibilityLabel={t('camera.close')} onPress={close} style={styles.closeButton}>
           <X size={20} color={colors.onFill} />
         </Pressable>
-        <Text style={styles.title} accessibilityRole="header" accessibilityLabel={t('camera.title')}>
-          {t('camera.title').toUpperCase()}
+        <Text style={styles.title} accessibilityRole="header">
+          {t('camera.title')}
         </Text>
       </View>
 
@@ -270,7 +270,7 @@ const useStyles = makeStyles((c) =>
     },
     settingsLabel: {
       color: c.night,
-      fontWeight: '700',
+      ...fonts.button,
       fontSize: fontSizes.body,
     },
     titleRow: {
@@ -306,11 +306,13 @@ const useStyles = makeStyles((c) =>
       justifyContent: 'center',
       marginLeft: -10,
     },
+    // Set like `ScreenTitle`, in white on the camera's dark screen.
     title: {
+      flexShrink: 1,
       color: c.onFill,
-      fontWeight: '900',
-      fontSize: fontSizes.title,
-      letterSpacing: 1,
+      ...fonts.display,
+      fontSize: fontSizes.display,
+      letterSpacing: -0.5,
     },
     viewfinder: {
       height: 330,

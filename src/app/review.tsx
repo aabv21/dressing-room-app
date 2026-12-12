@@ -28,7 +28,7 @@ import { BackChevron } from '../ui/BackChevron';
 import { CtaBackdrop } from '../ui/CtaBackdrop';
 import { ScreenTitle, useScreenContentInsets } from '../ui/Screen';
 import { SheetChoice } from '../ui/SheetChoice';
-import { colors, fontSizes, gradients, radii, spacing } from '../ui/theme';
+import { colors, fonts, fontSizes, gradients, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 
 const CLOCK_TICK_MS = 30_000;
@@ -541,7 +541,7 @@ const useStyles = makeStyles((c) =>
     caughtUpTitle: {
       color: c.ink,
       fontSize: fontSizes.headline,
-      fontWeight: '800',
+      ...fonts.heading,
       textAlign: 'center',
     },
     caughtUpBody: {

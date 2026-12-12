@@ -134,7 +134,7 @@ describe('Clothing step', () => {
   test('Next stays disabled until a type is chosen; choosing one saves it and moves to Body', async () => {
     const router = await launch();
 
-    expect(await screen.findByText('WHAT CLOTHES DO YOU WEAR?')).toBeTruthy();
+    expect(await screen.findByRole('header', { name: 'What clothes do you wear?' })).toBeTruthy();
     expect(router.getPathname()).toBe('/clothing');
     expect(screen.getByRole('progressbar', { name: 'Step 1 of 3' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
@@ -151,7 +151,7 @@ describe('Clothing step', () => {
 
   test('has a sign-out link, so onboarding is not a dead end', async () => {
     await launch();
-    await screen.findByText('WHAT CLOTHES DO YOU WEAR?');
+    await screen.findByRole('header', { name: 'What clothes do you wear?' });
 
     await fireEvent.press(screen.getByRole('link', { name: 'Sign out' }));
 
@@ -161,7 +161,7 @@ describe('Clothing step', () => {
   test('a network failure shows profile.error.network, keeps the choice and stays put', async () => {
     mockedSaveProfile.mockResolvedValueOnce({ ok: false, error: 'profile.error.network' });
     const router = await launch();
-    await screen.findByText('WHAT CLOTHES DO YOU WEAR?');
+    await screen.findByRole('header', { name: 'What clothes do you wear?' });
 
     await fireEvent.press(screen.getByRole('radio', { name: /^Feminine/ }));
     await fireEvent.press(screen.getByRole('button', { name: 'Next' }));
@@ -176,7 +176,7 @@ describe('Clothing step', () => {
 describe('Body step', () => {
   async function openBody(clothing: Profile['clothing_type'] = 'feminine', overrides: Partial<Profile> = {}) {
     const router = await launch(profileRow({ clothing_type: clothing, ...overrides }));
-    await screen.findByText('YOUR BODY');
+    await screen.findByRole('header', { name: 'Your body' });
     return router;
   }
 
@@ -288,9 +288,9 @@ describe('Body step', () => {
 describe('Style step', () => {
   async function openStyle() {
     const router = await launch(profileRow({ clothing_type: 'feminine' }));
-    await screen.findByText('YOUR BODY');
+    await screen.findByRole('header', { name: 'Your body' });
     await fireEvent.press(screen.getByRole('button', { name: 'Skip' }));
-    await screen.findByText('YOUR STYLE');
+    await screen.findByRole('header', { name: 'Your style' });
     return router;
   }
 
@@ -423,7 +423,7 @@ describe('Relaunch mid-onboarding', () => {
       profileRow({ clothing_type: 'feminine', height_cm: 172, body_type: 'pear', chest_cm: 88, age_group: '35_44' }),
     );
 
-    expect(await screen.findByText('YOUR BODY')).toBeTruthy();
+    expect(await screen.findByRole('header', { name: 'Your body' })).toBeTruthy();
     expect(router.getSegments()).toContain('(onboarding)');
     expect(router.getPathname()).toBe('/body');
     expect(screen.getByTestId('body-height-value')).toHaveTextContent('1.72 m');
@@ -434,14 +434,14 @@ describe('Relaunch mid-onboarding', () => {
     expect(screen.getByRole('radio', { name: '35–44' })).toBeSelected();
 
     await testRouter.back('/clothing');
-    expect(await screen.findByText('WHAT CLOTHES DO YOU WEAR?')).toBeTruthy();
+    expect(await screen.findByRole('header', { name: 'What clothes do you wear?' })).toBeTruthy();
     expect(screen.getByRole('radio', { name: /^Feminine/ })).toBeSelected();
   });
 
   test('without a saved clothing type it starts at Clothing', async () => {
     const router = await launch(profileRow());
 
-    await screen.findByText('WHAT CLOTHES DO YOU WEAR?');
+    await screen.findByRole('header', { name: 'What clothes do you wear?' });
     expect(router.getPathname()).toBe('/clothing');
   });
 });
@@ -452,13 +452,13 @@ describe('Never clobbering a finished profile', () => {
     await renderRouter({ appDir: 'src/app', overrides: {} }, { initialUrl: '/' });
 
     expect(await screen.findByText(translate('en', 'onboarding.loadError'))).toBeTruthy();
-    expect(screen.queryByText('WHAT CLOTHES DO YOU WEAR?')).toBeNull();
+    expect(screen.queryByRole('header', { name: 'What clothes do you wear?' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Sign out' })).toBeTruthy();
 
     mockedGetProfile.mockResolvedValueOnce(profileRow({ clothing_type: 'masculine', height_cm: 190 }));
     await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
 
-    expect(await screen.findByText('YOUR BODY')).toBeTruthy();
+    expect(await screen.findByRole('header', { name: 'Your body' })).toBeTruthy();
     expect(screen.getByTestId('body-height-value')).toHaveTextContent('1.90 m');
     expect(mockedSaveProfile).not.toHaveBeenCalled();
   });
@@ -469,8 +469,8 @@ describe('Never clobbering a finished profile', () => {
     await waitFor(() => {
       expect(refreshProfile).toHaveBeenCalledTimes(1);
     });
-    expect(screen.queryByText('YOUR BODY')).toBeNull();
-    expect(screen.queryByText('WHAT CLOTHES DO YOU WEAR?')).toBeNull();
+    expect(screen.queryByRole('header', { name: 'Your body' })).toBeNull();
+    expect(screen.queryByRole('header', { name: 'What clothes do you wear?' })).toBeNull();
     expect(mockedSaveProfile).not.toHaveBeenCalled();
     expect(mockedCompleteOnboarding).not.toHaveBeenCalled();
   });
@@ -487,7 +487,7 @@ describe('Edge cases across the steps', () => {
   test('in Spanish, the hips answers agree with "caderas" (feminine), the shoulder answers with "hombros"', async () => {
     kvSet('locale-preference', 'es');
     await launch(profileRow({ clothing_type: 'feminine' }));
-    await screen.findByText('TU CUERPO');
+    await screen.findByRole('header', { name: 'Tu cuerpo' });
 
     await fireEvent.press(screen.getByRole('button', { name: /¿No sabes\?/ }));
 
@@ -501,7 +501,7 @@ describe('Edge cases across the steps', () => {
 
   test('deselecting a saved silhouette saves body_type as null', async () => {
     await launch(profileRow({ clothing_type: 'feminine', body_type: 'pear', height_cm: 160 }));
-    await screen.findByText('YOUR BODY');
+    await screen.findByRole('header', { name: 'Your body' });
 
     await fireEvent.press(screen.getByRole('radio', { name: 'Pear' }));
     expect(screen.getByRole('radio', { name: 'Pear' })).not.toBeSelected();
@@ -514,9 +514,9 @@ describe('Edge cases across the steps', () => {
 
   test('switching clothing type to a set without the saved silhouette clears body_type', async () => {
     const router = await launch(profileRow({ clothing_type: 'feminine', body_type: 'hourglass' }));
-    await screen.findByText('YOUR BODY');
+    await screen.findByRole('header', { name: 'Your body' });
     await testRouter.back('/clothing');
-    await screen.findByText('WHAT CLOTHES DO YOU WEAR?');
+    await screen.findByRole('header', { name: 'What clothes do you wear?' });
 
     await fireEvent.press(screen.getByRole('radio', { name: /^Masculine/ }));
     await fireEvent.press(screen.getByRole('button', { name: 'Next' }));
@@ -529,9 +529,9 @@ describe('Edge cases across the steps', () => {
 
   test('switching to a clothing type that still offers the saved silhouette keeps it', async () => {
     await launch(profileRow({ clothing_type: 'feminine', body_type: 'rectangle' }));
-    await screen.findByText('YOUR BODY');
+    await screen.findByRole('header', { name: 'Your body' });
     await testRouter.back('/clothing');
-    await screen.findByText('WHAT CLOTHES DO YOU WEAR?');
+    await screen.findByRole('header', { name: 'What clothes do you wear?' });
 
     await fireEvent.press(screen.getByRole('radio', { name: /^Masculine/ }));
     await fireEvent.press(screen.getByRole('button', { name: 'Next' }));
@@ -544,7 +544,7 @@ describe('Edge cases across the steps', () => {
   test('a failed sign-out is shown instead of silently doing nothing', async () => {
     jest.mocked(signOut).mockResolvedValueOnce({ ok: false, error: 'auth.error.unknown' });
     await launch();
-    await screen.findByText('WHAT CLOTHES DO YOU WEAR?');
+    await screen.findByRole('header', { name: 'What clothes do you wear?' });
 
     await fireEvent.press(screen.getByRole('link', { name: 'Sign out' }));
 
@@ -554,9 +554,9 @@ describe('Edge cases across the steps', () => {
   test('Start shows a message (and stays on Style) when the post-completion refresh fails', async () => {
     refreshProfile.mockResolvedValueOnce(false);
     const router = await launch(profileRow({ clothing_type: 'feminine' }));
-    await screen.findByText('YOUR BODY');
+    await screen.findByRole('header', { name: 'Your body' });
     await fireEvent.press(screen.getByRole('button', { name: 'Skip' }));
-    await screen.findByText('YOUR STYLE');
+    await screen.findByRole('header', { name: 'Your style' });
 
     await fireEvent.press(screen.getByRole('button', { name: 'Start' }));
 
@@ -576,9 +576,9 @@ describe('Edge cases across the steps', () => {
       }),
     );
     await launch(profileRow({ clothing_type: 'feminine' }));
-    await screen.findByText('YOUR BODY');
+    await screen.findByRole('header', { name: 'Your body' });
     await fireEvent.press(screen.getByRole('button', { name: 'Skip' }));
-    await screen.findByText('YOUR STYLE');
+    await screen.findByRole('header', { name: 'Your style' });
 
     await fireEvent.press(screen.getByRole('button', { name: 'use my location' }));
     await fireEvent.changeText(screen.getByLabelText('Your city, for the weather'), 'Cali');
@@ -600,7 +600,7 @@ describe('Edge cases across the steps', () => {
   describe('height slider', () => {
     test('in range, the thumb, the label and the spoken value agree, in metres', async () => {
       await launch(profileRow({ clothing_type: 'feminine', height_cm: 172 }));
-      await screen.findByText('YOUR BODY');
+      await screen.findByRole('header', { name: 'Your body' });
 
       const slider = screen.getByTestId('body-height-slider');
       expect(slider.props.value).toBe(172);
@@ -617,7 +617,7 @@ describe('Edge cases across the steps', () => {
       [225, 210, '2.25'],
     ])('a saved %i cm shows its true value, rests the thumb at %i and explains why', async (saved, thumb, meters) => {
       await launch(profileRow({ clothing_type: 'feminine', height_cm: saved }));
-      await screen.findByText('YOUR BODY');
+      await screen.findByRole('header', { name: 'Your body' });
 
       const slider = screen.getByTestId('body-height-slider');
       expect(slider.props.value).toBe(thumb);
@@ -638,7 +638,7 @@ describe('Edge cases across the steps', () => {
 
     test('moving the thumb from an out-of-range height replaces it and hides the note', async () => {
       await launch(profileRow({ clothing_type: 'feminine', height_cm: 125 }));
-      await screen.findByText('YOUR BODY');
+      await screen.findByRole('header', { name: 'Your body' });
 
       await fireEvent(screen.getByTestId('body-height-slider'), 'valueChange', 150);
 

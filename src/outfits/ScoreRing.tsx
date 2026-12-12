@@ -5,7 +5,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 import Svg, { Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 
 import { useI18n } from '../i18n';
-import { colors, fontSizes, gradients, textScale } from '../ui/theme';
+import { colors, fonts, fontSizes, gradients, textScale } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 
 const SIZE = 112;
@@ -184,7 +184,7 @@ const useStyles = makeStyles((c) =>
     number: {
       color: c.ink,
       fontSize: fontSizes.display,
-      fontWeight: '900',
+      ...fonts.display,
       lineHeight: NUMBER_LINE,
     },
     caption: {
