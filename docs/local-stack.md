@@ -58,7 +58,9 @@ function directory is only found at start: until `pnpm db:stop && pnpm db:start`
   (`confirmation.html`), an email change (`email_change.html`, one code to each address with
   `double_confirm_changes`) and a password change's reauthentication (`reauthentication.html`).
   `config.toml` points Auth at all four; a template or Auth setting change needs
-  `pnpm db:stop && pnpm db:start`. Since Auth doesn't auto-confirm, an email change needs both codes,
+  `pnpm db:stop && pnpm db:start`. For about ten seconds after a start, Auth can't fetch the templates
+  yet (from the stack's own gateway) and sends its default emails, a link with no code: give it a moment,
+  or `pnpm db:reset`, before `pnpm test:int`. Since Auth doesn't auto-confirm, an email change needs both codes,
   as the hosted gate wants. `app_config.email_change_enabled` stays false here too and Profile shows no
   "Change email"; to try the screen, `update app_config set email_change_enabled = true;` in Studio
   (`pnpm db:reset` turns it off again).

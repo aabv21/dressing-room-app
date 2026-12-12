@@ -368,7 +368,8 @@ Accounts, onboarding and the profile:
 
 - `src/__tests__/auth-guards.test.tsx` — the root guard: no route and the splash screen while the
   session loads, signed out to Welcome (a deep link too), the code screen part of the signed-out group
-  with its address, and signed in to onboarding or the tabs.
+  after a sign-up hand-off, a link to it with nothing handed over landing on Welcome, and signed in to
+  onboarding or the tabs.
 - `src/__tests__/root-layout-loading.test.tsx` — a later loading state keeps the auth screens
   mounted instead of unmounting the navigator.
 - `src/__tests__/error-boundary.test.tsx` — the root `ErrorBoundary`: "Something went wrong" with Try
@@ -383,9 +384,10 @@ Accounts, onboarding and the profile:
   Supabase client.
 - `src/__tests__/auth-screens.test.tsx` — Welcome, Sign in and Forgot password: field validation
   before any call, the social buttons (no Apple on Android, cancel shows nothing, disabled while one
-  runs), service errors (an email in use under the email field), a sign-up without a session opening
-  the code screen for the trimmed address (and one with a session opening nothing), a sign-in Auth
-  answers `email_not_confirmed` opening it too with no error, the reset code's two steps
+  runs), service errors (an email in use under the email field), a sign-up without a session handing the
+  trimmed address and the password to the code screen in memory and opening it (and one with a session
+  opening nothing), a sign-in Auth answers `email_not_confirmed` handing over the address alone and
+  opening it with no error, the reset code's two steps
   (format, invalid code, resend, change email, "Too many codes sent" under the email field), and Welcome's privacy policy link in the app's
   language. Its "the sign-in check" block: with no site key each call goes out with no token and no
   sheet; with one, sign-up and sign-in wait for the check and send its token; a cancel leaves the form
@@ -394,16 +396,21 @@ Accounts, onboarding and the profile:
   calls; the reset code and each "Send a new code" get their own token, and a cancel on either step
   shows nothing. The auth screen suites stand `src/lib/publicAppConfig.ts` in with
   `src/test/publicAppConfigMock.ts` (no site key) and Reanimated with `src/test/reanimatedMock.ts`.
-- `src/__tests__/verify-email.test.tsx` — the sign-up code screen, on fake timers: after sign-up, the
-  conditional copy ("If {email} is new here…"), the spam hint, "Already have an account? Sign in" and
-  "Send a new code in 60 s" counting down to an enabled "Send a new code"; a code that isn't 6 digits
-  refused before a request, 6 digits confirming without navigating (the guard does), a wrong code under
-  the field; after a sign-in, its own copy, a new code offered at once and no sign-in link; a new code's
-  note and the wait starting again, "Too many emails sent" past the cap; with a site key, the check's
-  token on "Send a new code", and a closed check showing nothing; no address, a malformed one or
-  several redirecting to Welcome with no request. `src/auth/__tests__/useResendCooldown.test.tsx`: 60
-  whole seconds down to zero, `restart`, time away read from the clock, the interval cleared on unmount.
-  `CodeField.test.tsx`: the one code field's number pad, autofill, 6-character limit and label.
+- `src/__tests__/verify-email.test.tsx` — the sign-up code screen, on fake timers, with the Auth steps
+  mocked: after sign-up, the conditional copy ("If {email} is new here…"), the spam hint, "Already have
+  an account? Sign in" and "Send a new code in 60 s" counting down to an enabled "Send a new code"; a code
+  that isn't 6 digits refused before a request; 6 digits checked on a verifier of its own, the typed
+  password claimed on it before the session is handed over, and no navigation (the guard does it); a
+  password that can't be saved signing nothing in, with Try again claiming it again and Continue
+  signing in without it; a wrong code under the field with nothing else called; a session that fails to
+  start retried without the spent code; after a sign-in, its own copy, no password claim, a new code
+  offered at once and no sign-in link; a new code's note and the wait starting again, "Too many emails
+  sent" past the cap; with a site key, the check's token on "Send a new code", and a closed check
+  showing nothing; a link's params ignored, the password gone from the hand-off once the screen opens,
+  and nothing handed over redirecting to Welcome with no request. `src/auth/__tests__/useResendCooldown.test.tsx`:
+  60 whole seconds down to zero, `restart`, time away read from the clock, the interval cleared on
+  unmount. `CodeField.test.tsx`: the one code field's number pad, autofill, 6-character limit and
+  label. `signUpHandoff.test.ts`: nothing until a hand-off, read until cleared, the newest one kept.
 - `src/auth/captcha/__tests__/` — the sign-in check ([`red-team.md`](red-team.md#sign-up-and-sign-in-captcha)):
   `runWithCaptcha.test.ts` (no key: no check and no token; a key: the check's token; a cancel calls
   nothing; a refusal re-reads once and retries once, never a third call; each run solves its own
@@ -477,8 +484,11 @@ Accounts, onboarding and the profile:
   rating, the stylist's input, the buy check, the trip form, Profile under About, the review's
   extraction reset time) and that it hides beside a screen's own over-quota message.
 - `src/auth/__tests__/authService.test.ts` — sign-up, sign-in (`email_not_confirmed` read as
-  `emailNotConfirmed`), the sign-up code (`verifyOtp` type `email`, a wrong code `invalidCode`) and a new
-  one (`resend` type `signup`, its captcha token only when given, `captcha` and `network` answers),
+  `emailNotConfirmed`), the sign-up code (`verifyOtp` type `email` on the verifier, a wrong code
+  `invalidCode`, an answer without a session never a sign-in), the password claim (`updateUser` on the
+  verifier, `same_password` as done, other failures back), the session handed to the app's client
+  (`setSession` with the tokens) and a new code (`resend` type `signup`, its captcha token only when given,
+  `captcha` and `network` answers),
   sign-out (offline falls back to a local sign-out), the password-reset request (no account and GoTrue's resend window answer ok; its
   hourly cap and any other `over_email_send_rate_limit` wording answer `tooManyCodes`) and its confirmation, against a fake client; sign-up, sign-in and the reset request send a captcha token in their options only when given one, and a `captcha_failed` answer comes back as `auth.error.captcha`. `errors.test.ts` maps Auth and native errors to
   message keys (`captcha_failed`, and an older Auth's 500 naming the captcha, to `captcha`), `nonce.test.ts` checks the Apple nonce and its SHA-256, and
@@ -490,7 +500,8 @@ Accounts, onboarding and the profile:
 - `src/__tests__/auth-keyboard.test.tsx` — Welcome, Sign in, Forgot password and Verify email avoid the
   keyboard once on Android: only `Screen` sets a `KeyboardAvoidingView` behavior (`padding`); and on
   both platforms each one's anchored button sits inside a `padding` avoiding view, so it rides above
-  the keyboard (the screen's own on Android, the outer one on iOS).
+  the keyboard (the screen's own on Android, where these four opt in with `ctaAboveKeyboard`, the outer
+  one on iOS).
 - `src/__tests__/onboarding.test.tsx` and `onboarding-arrival.test.tsx` — each step's saves, skips
   and errors, the body-type helper and height slider, a relaunch mid-onboarding, never overwriting
   a finished profile, and landing on the Closet after the last step.
@@ -769,8 +780,10 @@ Shared UI, the app shell and helpers:
   caller, and a dark scheme gets its own sheet), `useWaitStage.test.tsx`
   (the wait's stages at 6 and 20 s, starting over for each wait, its timers cleared on unmount), `Screen.test.tsx`
   (the status-bar scrim above scrolled content, the CTA backdrop with no chrome, the upper-cased
-  title read in mixed case, and on Android without the tab bar the anchored button and its backdrop
-  inside the keyboard-avoiding view, outside it on iOS and under the tab bar) and
+  title read in mixed case; on Android without the tab bar the anchored button stays outside the
+  keyboard-avoiding view unless the screen sets `ctaAboveKeyboard`, which puts it and its backdrop
+  inside, outside it still on iOS and under the tab bar; and, opted in, the scroll view ending above the
+  button while the keyboard is up, from `keyboardDidShow` to `keyboardDidHide`) and
   `feedback.test.ts` (`tapHaptic`: a light impact for a commit, a selection tick for a choice, a
   success notification for a result, and
   a device that rejects haptics neither throws nor leaves the rejection unhandled).
@@ -905,7 +918,9 @@ installs lazy globals (`fetch`, `structuredClone`, …) that conflict with a `sc
   address, `JAVA_HOME` (an existing one kept, Homebrew's `openjdk@17` used when it's unset or empty,
   a message naming `brew install openjdk@17` when there's neither), the `maestro` arguments (the
   account and `MAILPIT_URL`, which must be `config.toml`'s `[local_smtp] port`) and the
-  `simctl addmedia` ones, an `addmedia` timeout reported apart from a non-zero exit, the
+  `simctl addmedia` ones, `.maestro/scripts/signUpCode.js` run in a VM with Maestro's globals faked
+  (the newest code for the run's address, half-second pauses while Mailpit has none, a named failure
+  after 15 s), an `addmedia` timeout reported apart from a non-zero exit, the
   booted simulators read from `simctl list -j` and the one picked (the only booted one, or
   `E2E_SIMULATOR` by UDID or name; several booted with none named is an error), the stack check
   (`supabase status -o json` failed, unreadable or without an API URL, and `.env.local` pointing the app elsewhere),
@@ -1145,14 +1160,18 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
 `integration/*.int.test.ts`, also plain Node, exercising real behavior against a running local
 Supabase stack:
 
-- `auth.int.test.ts` — with confirmations on, as locally: sign-up answers no session and emails
-  "Your Dressing Room sign-up code" with a 6-digit code and no link (via Mailpit; see below); a
-  password sign-in before confirming is `emailNotConfirmed`, a wrong password still `invalidCredentials`;
-  a wrong code is refused, the right one signs in, and sign-out and sign-in follow. A confirmed address
-  signing up again gets the answer a new one gets, no email, and keeps its password (a new code for it
-  sends nothing either); a new code inside the window reads as sent (pins GoTrue's wording), and after
-  it the newest code confirms while the first is refused; a second sign-up for an address still waiting
-  sends a new code and keeps the first password; a new code for an unknown address sends nothing. The
+- `auth.int.test.ts` — with confirmations on, as locally, a code confirmed the way the code screen does
+  it (`confirmAsTheApp`: the code on a verifier client, the sign-up password claimed there, the session
+  handed to the app's client): sign-up answers no session and emails "Your Dressing Room sign-up code"
+  with a 6-digit code and no link (via Mailpit; see below); a password sign-in before confirming is
+  `emailNotConfirmed`, a wrong password still `invalidCredentials`; a wrong code is refused, the right one
+  signs in, and sign-out and sign-in follow. A confirmed address signing up again gets the answer a new
+  one gets, no email, and keeps its password (a new code for it sends nothing either); a new code inside
+  the window reads as sent (pins GoTrue's wording), and after it the newest code confirms while the
+  first is refused. Auth alone keeps a waiting address's first password when it's signed up again; an
+  attacker's sign-up first and the victim's sign-up and confirmation in the app leave only the victim's
+  password working, the victim's session still refreshing; the code's session reaches the app's client
+  only once handed over. A new code for an unknown address sends nothing. The
   server's 8-character password minimum, and the password-reset code flow with a second request
   inside the window still reading as sent (the hourly cap never applies locally). With CAPTCHA off, as
   locally and on the hosted project until the owner turns it on, a captcha token on sign-up, a new code,
@@ -1554,11 +1573,11 @@ the in-app language choice, and the app follows the device.
   T-shirt outfit then offers the shirt, and the swapped outfit "Looks great".
 - **Sign-up.** Email confirmation is on locally (`[auth.email] enable_confirmations = true`), so
   "Create account" opens the code screen. `subflows/confirm-sign-up.yaml` reads the code from Mailpit
-  itself: Maestro's `evalScript` runs on the host, where `http.get` reaches `${MAILPIT_URL}` (the
-  emulator's own `127.0.0.1` couldn't), takes the newest message to `${EMAIL}` inside a `retry` (Mailpit
-  can record it a beat after Auth answers), and types the code. The runner can't hand the code over as
-  an env var: it exists only once the flow has signed up. The script has no braces, since Maestro reads
-  `}` as the end of the expression. The password field is switched to plain text before typing, since
+  itself: `runScript` runs `.maestro/scripts/signUpCode.js` in Maestro's JavaScript on the host, where
+  `http.get` reaches `${MAILPIT_URL}` (the emulator's own `127.0.0.1` couldn't). It reads the newest
+  message to `${EMAIL}` every half second for up to 15 s, since Mailpit can record it a beat after Auth
+  answers (Maestro's JavaScript has no timer, so the pause is a busy wait), and the flow types the code.
+  The runner can't hand the code over as an env var: it exists only once the flow has signed up. The password field is switched to plain text before typing, since
   typing into a secure field can drop characters. The flows then tap "Create account", "Confirm email"
   and "Sign in" with the keyboard still up, which checks that the anchored button rides above it.
 - **Dev warnings.** Every flow (re)starts the app through `.maestro/subflows/launch.yaml`, and in a
@@ -1601,7 +1620,8 @@ simulator, and a macOS runner with a simulator and the stack in Docker is slow a
   Run workflow), and pull requests into `develop` that touch what the flows depend on: `.maestro/`,
   `e2e.yml`, `src/lib/e2eLaunch.ts`, `src/i18n/en.ts` (every selector matches its copy), the scripts
   the job runs (`scripts/e2e.ts`, `db-start.ts`, `env-local.ts`), the local Auth settings and email
-  templates the sign-up step reads (`supabase/config.toml`, `supabase/templates/`), the mocks' e2e modes
+  templates the sign-up step reads (`supabase/config.toml`, `supabase/templates/`), the screen layout
+  and hand-off the sign-up taps rely on (`src/ui/Screen.tsx`, `src/auth/signUpHandoff.ts`), the mocks' e2e modes
   (`integration/mockServices.ts`, `mockAnthropic.ts`), or `package.json`, `pnpm-lock.yaml` and
   `app.json` (an SDK upgrade).
   A `Scope` job decides from the pull request's changed files, because a `paths` filter would apply
