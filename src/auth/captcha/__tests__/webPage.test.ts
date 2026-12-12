@@ -13,8 +13,9 @@ const PAGE = 'https://aabv21.github.io/dressing-room-app/captcha.html';
 const API = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoad';
 
 const inner = (pattern: RegExp, source: string): string[] => [...source.matchAll(pattern)].map((match) => match[1] ?? '');
-const scripts = (source: string): string[] => inner(/<script>([\s\S]*?)<\/script>/g, source);
-const styles = (source: string): string[] => inner(/<style>([\s\S]*?)<\/style>/g, source);
+// Any case and any attributes, so a second tag (`<SCRIPT>`, `<script src>`) fails the one-of-each check.
+const scripts = (source: string): string[] => inner(/<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/gi, source);
+const styles = (source: string): string[] => inner(/<style\b[^>]*>([\s\S]*?)<\/style\b[^>]*>/gi, source);
 const hashOf = (text: string): string => `'sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}'`;
 const cspOf = (source: string): string | undefined =>
   /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(source)?.[1];
