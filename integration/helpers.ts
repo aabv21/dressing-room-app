@@ -244,8 +244,11 @@ export async function linkAppleIdentity(userId: string, sub: string): Promise<vo
 export async function pkceFlowsOf(userId: string): Promise<string[]> {
   const sql = `select authentication_method from auth.flow_state where user_id = '${userId}' order by created_at`;
   const { stdout } = await execFileAsync('pnpm', ['exec', 'supabase', 'db', 'query', '--output-format', 'json', sql]);
-  const parsed = JSON.parse(stdout.slice(stdout.indexOf('{'))) as { rows?: { authentication_method?: unknown }[] };
-  return (parsed.rows ?? []).flatMap((row) => (typeof row.authentication_method === 'string' ? [row.authentication_method] : []));
+  // The CLI prints a bare array of rows, as on CI, but wraps them in `{ boundary, rows, warning }` when it
+  // detects an AI agent (`CLAUDECODE`, `AI_AGENT`, …), so both shapes are read.
+  const parsed = JSON.parse(stdout) as unknown;
+  const rows = (Array.isArray(parsed) ? parsed : ((parsed as { rows?: unknown[] }).rows ?? [])) as { authentication_method?: unknown }[];
+  return rows.flatMap((row) => (typeof row.authentication_method === 'string' ? [row.authentication_method] : []));
 }
 
 export type Invoked = { status: number | undefined; body: unknown };
