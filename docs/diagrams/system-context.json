@@ -25,7 +25,7 @@
       "type": "external",
       "label": "Apple · Google",
       "sublabel": "sign-in ID tokens",
-      "row": 2,
+      "row": 3,
       "col": 0,
       "size": [
         150,
@@ -37,7 +37,7 @@
       "type": "frontend",
       "label": "Dressing Room app",
       "sublabel": "Expo · upload queue",
-      "row": 1,
+      "row": 2,
       "col": 0,
       "size": [
         150,
@@ -49,7 +49,7 @@
       "type": "external",
       "label": "GitHub Actions",
       "sublabel": "keepalive.yml, daily",
-      "row": 3,
+      "row": 4,
       "col": 0,
       "size": [
         150,
@@ -61,7 +61,7 @@
       "type": "security",
       "label": "API gateway",
       "sublabel": "user JWT",
-      "row": 1,
+      "row": 2,
       "col": 1,
       "size": [
         150,
@@ -73,7 +73,7 @@
       "type": "security",
       "label": "Auth",
       "sublabel": "password · ID tokens",
-      "row": 0,
+      "row": 1,
       "col": 1,
       "size": [
         150,
@@ -86,6 +86,18 @@
       "label": "Brevo",
       "sublabel": "SMTP relay",
       "row": 0,
+      "col": 1,
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "turnstile",
+      "type": "external",
+      "label": "Cloudflare Turnstile",
+      "sublabel": "check page on GitHub Pages",
+      "row": 1,
       "col": 0,
       "size": [
         150,
@@ -97,7 +109,7 @@
       "type": "backend",
       "label": "Edge Functions",
       "sublabel": "15 · quotas · caches",
-      "row": 1,
+      "row": 2,
       "col": 2,
       "size": [
         150,
@@ -109,7 +121,7 @@
       "type": "database",
       "label": "Storage",
       "sublabel": "private garments bucket",
-      "row": 0,
+      "row": 1,
       "col": 2,
       "size": [
         150,
@@ -121,7 +133,7 @@
       "type": "database",
       "label": "Postgres 17",
       "sublabel": "RLS · pg_cron jobs",
-      "row": 2,
+      "row": 3,
       "col": 2,
       "size": [
         150,
@@ -134,7 +146,7 @@
       "type": "external",
       "label": "Owner's Mac",
       "sublabel": "launchd backup, 03:30",
-      "row": 3,
+      "row": 4,
       "col": 2,
       "size": [
         150,
@@ -146,7 +158,7 @@
       "type": "external",
       "label": "Anthropic",
       "sublabel": "Claude Haiku 5.5",
-      "row": 0,
+      "row": 1,
       "col": 4,
       "size": [
         150,
@@ -159,7 +171,7 @@
       "type": "external",
       "label": "TypeSafe",
       "sublabel": "Jev ratings",
-      "row": 1,
+      "row": 2,
       "col": 4,
       "size": [
         150,
@@ -171,7 +183,7 @@
       "type": "external",
       "label": "Open-Meteo",
       "sublabel": "forecast · geocoding",
-      "row": 2,
+      "row": 3,
       "col": 4,
       "size": [
         150,
@@ -183,7 +195,7 @@
       "type": "external",
       "label": "Apple ID",
       "sublabel": "token exchange · revoke",
-      "row": 3,
+      "row": 4,
       "col": 4,
       "size": [
         150,
@@ -195,7 +207,7 @@
       "type": "external",
       "label": "Expo Push",
       "sublabel": "FCM · APNs",
-      "row": 0,
+      "row": 1,
       "col": 3,
       "size": [
         150,
@@ -207,7 +219,7 @@
       "type": "external",
       "label": "Store sites",
       "sublabel": "pasted product pages",
-      "row": 4,
+      "row": 5,
       "col": 4,
       "size": [
         150,
@@ -240,6 +252,14 @@
       "labelDy": 24
     },
     {
+      "id": "check",
+      "from": "app",
+      "to": "turnstile",
+      "label": "sign-in check",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
       "id": "api",
       "from": "app",
       "to": "gateway",
@@ -268,6 +288,16 @@
       "from": "auth",
       "to": "brevo",
       "label": "reset code",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "labelDx": 60
+    },
+    {
+      "id": "siteverify",
+      "from": "auth",
+      "to": "turnstile",
+      "label": "siteverify",
+      "variant": "dashed",
       "fromSide": "left",
       "toSide": "right"
     },
@@ -408,7 +438,8 @@
         "Claude: a 784 px cut-out and enum values",
         "Jev: height, age and body buckets, never photos",
         "Brevo: the reset email; Open-Meteo: the city; Expo: opt-in notices",
-        "Store sites: a GET for the pasted page and photo, nothing about the user"
+        "Store sites: a GET for the pasted page and photo, nothing about the user",
+        "Cloudflare: the sign-in check's token, once the owner turns it on"
       ]
     }
   ]

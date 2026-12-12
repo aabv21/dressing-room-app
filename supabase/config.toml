@@ -219,6 +219,8 @@ token_verifications = 30
 web3 = 30
 
 # Configure one of the supported captcha providers: `hcaptcha`, `turnstile`.
+# Off locally: app_config.captcha_site_key is null, so the app sends no token and the Maestro flows
+# show no check. A manual check with Cloudflare's test keys: docs/testing.md.
 # [auth.captcha]
 # enabled = true
 # provider = "hcaptcha"

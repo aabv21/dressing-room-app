@@ -76,6 +76,16 @@ jest.mock('expo-updates', () => ({
   reloadAsync: jest.fn(() => Promise.resolve()),
 }));
 jest.mock('expo-application', () => ({ nativeApplicationVersion: null, nativeBuildVersion: null }));
+// react-native-webview's native view is absent under Jest: a plain View (testID `webview`) carrying every
+// prop, so a suite reads `source` or calls `onShouldStartLoadWithRequest`, and fires `message` or `error`.
+jest.mock('react-native-webview', () => {
+  const { View } = jest.requireActual<typeof import('react-native')>('react-native');
+  const { createElement } = jest.requireActual<typeof import('react')>('react');
+  function WebView(props: Record<string, unknown>): React.JSX.Element {
+    return createElement(View, { testID: 'webview', ...props });
+  }
+  return { __esModule: true, WebView, default: WebView };
+});
 jest.mock('expo-haptics', () => ({
   selectionAsync: jest.fn(() => Promise.resolve()),
   impactAsync: jest.fn(() => Promise.resolve()),

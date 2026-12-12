@@ -56,6 +56,10 @@ function directory is only found at start: until `pnpm db:stop && pnpm db:start`
   Studio (`pnpm db:reset` turns it off again).
 - Passwords need at least 8 characters on the server too (`minimum_password_length`); the hosted
   project mirrors it.
+- CAPTCHA stays off (`[auth.captcha]` commented out in `config.toml`) and `app_config.captcha_site_key`
+  null, so the sign-in screens show no check and send no token, as the Maestro flows expect. GoTrue
+  would ask Cloudflare's `siteverify` about every token, so there is no mock; a manual check with
+  Cloudflare's test keys is in [`testing.md`](testing.md#the-sign-in-check-by-hand-cloudflares-test-keys).
 - GoTrue answers `over_email_send_rate_limit` both inside an address's resend window and at the
   project-wide hourly cap (`[auth.rate_limit].email_sent`, 2 locally; 30 an hour hosted,
   [`owner-runbook.md`](owner-runbook.md#3-secrets-keys-and-spend-caps)); `requestPasswordReset`

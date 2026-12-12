@@ -4,6 +4,7 @@ import type { TextInputInstance } from 'react-native';
 import { KeyboardAvoidingView, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 
 import { signInWithApple, signInWithGoogle, signUpWithEmail } from '../../auth/authService';
+import { useCaptcha } from '../../auth/captcha/useCaptcha';
 import { isValidEmail, MIN_PASSWORD_LENGTH } from '../../auth/validation';
 import { useI18n } from '../../i18n';
 import { privacyPolicyUrl } from '../../lib/links';
@@ -29,6 +30,7 @@ export default function WelcomeScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [socialSubmitting, setSocialSubmitting] = useState(false);
   const passwordRef = useRef<TextInputInstance>(null);
+  const captcha = useCaptcha();
 
   function showFieldError(field: 'email' | 'password', message: string): void {
     (field === 'email' ? setEmailError : setPasswordError)(message);
@@ -54,8 +56,10 @@ export default function WelcomeScreen() {
     }
     setSubmitting(true);
     try {
-      const result = await signUpWithEmail(trimmedEmail, password);
+      const result = await captcha.run((token) => signUpWithEmail(trimmedEmail, password, undefined, token));
       if (!result.ok) {
+        // A closed check is a dismissal, like a cancelled Apple or Google sheet.
+        if (result.error === 'auth.error.cancelled') return;
         showFieldError(result.error === 'auth.error.emailInUse' ? 'email' : 'password', t(result.error));
         return;
       }
@@ -222,6 +226,7 @@ export default function WelcomeScreen() {
           </LinkText>
         </View>
       </Screen>
+      {captcha.sheet}
     </KeyboardAvoidingView>
   );
 }

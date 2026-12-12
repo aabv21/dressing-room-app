@@ -123,12 +123,14 @@ A daily `pg_cron` job prunes the caches ([Server-started work](#server-started-w
 | `POST /rest/v1/rpc/report_client_error` | `src/lib/errorReport.ts` (the root `ErrorBoundary`, the global error handler, the launch flush) | Anon key or user JWT | message, stack?, route?, app version?, update id?, platform? | 204, nothing (stored or dropped alike) | 400 for a body PostgREST can't take (a NUL or a lone surrogate, which the app removes first; it drops a report refused this way instead of retrying it) |
 | `POST /rest/v1/rpc/min_app_version` | `src/lib/minVersion.ts` (at launch) | Anon key or user JWT | `{}` | the minimum version, `"X.Y.Z"` | — |
 | `POST /rest/v1/rpc/email_change_enabled` | `src/auth/accountSecurity.ts` `fetchEmailChangeEnabled` (Profile, the change-email screen) | Anon key or user JWT | `{}` | `true` / `false` (a failure counts as `false`) | — |
+| `POST /rest/v1/rpc/public_app_config` | `src/lib/publicAppConfig.ts` `fetchPublicAppConfig` (the sign-in screens, once per visit) | Anon key or user JWT | `{}` | the captcha site key and five flags (a failure counts as all off) | — |
 | `POST /rest/v1/rpc/consume_quota` | The functions | Service role | user, kind, day (null for extraction) | `true` / `false` | — |
 | `POST /rest/v1/rpc/register_push_token` | `src/push/pushRegistration.ts` `setPushPreferences` | User JWT | token, platform, both choices, device secret | — | `22023`, `42501` |
 | `POST /rest/v1/rpc/claim_review_push`, `weekly_summary_targets` | `extract-attributes`, `weekly-summary` | Service role | user / `{}` | rows | — |
 | `/rest/v1/profiles`, `garments`, `wears`, `outfits`, `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items`, `push_tokens` | The repositories | User JWT + RLS | select, update, insert, delete | rows | `42501`, `23514` |
 | `/storage/v1/object/garments/…` | Upload queue, `garmentRepository.ts`, functions, backup | User JWT or service role | upload, sign, remove, download | — | Storage error statuses ([Storage](#storage)) |
-| `/auth/v1/*` | `src/auth/emailAuth.ts`, `socialAuth.ts`, `accountSecurity.ts`, `accountClient.ts` | Anon key or session | sign-up, sign-in, recovery, ID tokens, password and email changes | session | Auth error codes |
+| `/auth/v1/*` | `src/auth/emailAuth.ts`, `socialAuth.ts`, `accountSecurity.ts`, `accountClient.ts` | Anon key or session | sign-up, sign-in, recovery (the first three with a captcha token while a site key is set), ID tokens, password and email changes | session | Auth error codes, `captcha_failed` included |
+| `https://aabv21.github.io/dressing-room-app/captcha.html` | `src/auth/captcha/CaptchaSheet.tsx`, in a WebView | none (a public page from `web/`) | `?sitekey=…&theme=light\|dark` | the Turnstile widget, which posts the token back | the sheet's retryable message |
 
 ## Edge Functions
 
@@ -494,6 +496,7 @@ never waits for it.
 | `report_client_error` | `(p_message text, p_stack text default null, p_route text default null, p_app_version text default null, p_update_id text default null, p_platform text default null) returns void` | `anon`, `authenticated` | `security definer`. Stores a crash report for `auth.uid()` (null signed out), each field cut to its limit (message 500, stack 4000, route 200, version and platform 40, update id 64); a blank message stores nothing. Two pools, each advisory-locked before it's counted: signed-out callers share 30 an hour; signed-in users get 20 an hour each under 2,000 an hour together. A full pool adds 1 to `client_error_drops` for the hour and reason. Void either way ([`database.md`](database.md#crash-reports)) |
 | `min_app_version` | `() returns text` | `anon`, `authenticated` | `security definer`, `stable`. The oldest supported app version, `app_config.min_app_version` ([`database.md`](database.md#minimum-app-version)) |
 | `email_change_enabled` | `() returns boolean` | `anon`, `authenticated` | `security definer`, `stable`. `app_config.email_change_enabled`, false without a row: whether the app offers "Change email" ([`database.md`](database.md#publicapp_config)) |
+| `public_app_config` | `() returns jsonb` | `anon`, `authenticated` | `security definer`, `stable`. `{ captcha_site_key, apple_web_sign_in, studio_photo, try_on, connector, household }` from `app_config`: the Turnstile site key (text or null) and five booleans, all off and the key null without a row. The sign-in screens read it once per visit; a failed read means all off ([`database.md`](database.md#publicapp_config)) |
 | `garment_slot` | `(p_category garment_category) returns text` | `service_role` | `immutable`. The catalog slot of a category, for the laundry thresholds; only the drift check in `integration/laundry.int.test.ts` calls it |
 | `consume_quota` | `(p_user_id uuid, p_kind quota_kind, p_day date default null) returns boolean` | `service_role` | The limit from `quota_limits` (no row: `false`); `p_day` when within one day of the UTC date, else (or null) the UTC day (`20261212120000_quota_status.sql`) |
 | `consume_quota` | `(p_user_id uuid, p_kind quota_kind, p_limit integer)`, `(…, p_limit integer, p_day date)` | `service_role` | The limit as an argument; kept only for functions deployed before `20261212120000_quota_status.sql`, to drop in the next migration |
@@ -570,9 +573,9 @@ All through supabase-js against `/auth/v1/`; the session is stored in SQLite (`s
 
 | Call | Module | Notes |
 | --- | --- | --- |
-| `signUp({ email, password })` | `emailAuth.ts` | 8 characters minimum on the server too; email confirmation is off locally and a hosted decision ([`owner-runbook.md`](owner-runbook.md)). With it on, `over_email_send_rate_limit` inside the address's resend window is `auth.error.rateLimited`, any other (the hourly cap, no email sent) `auth.error.tooManyEmails` |
-| `signInWithPassword` | `emailAuth.ts` | |
-| `resetPasswordForEmail(email)` | `emailAuth.ts` | Sends the 6-digit recovery code (`supabase/templates/recovery.html`); `over_email_send_rate_limit` inside the address's resend window is reported as sent, any other (the hourly cap) as `auth.error.tooManyCodes`. Mailpit catches it locally (`http://127.0.0.1:54424`); hosted, Brevo sends it from `hello.aabv21@gmail.com` |
+| `signUp({ email, password })` | `emailAuth.ts` | With `options: { captchaToken }` while `captcha_site_key` is set ([below](#the-captcha-token)). 8 characters minimum on the server too; email confirmation is off locally and a hosted decision ([`owner-runbook.md`](owner-runbook.md)). With it on, `over_email_send_rate_limit` inside the address's resend window is `auth.error.rateLimited`, any other (the hourly cap, no email sent) `auth.error.tooManyEmails` |
+| `signInWithPassword({ email, password })` | `emailAuth.ts` | With `options: { captchaToken }` while `captcha_site_key` is set |
+| `resetPasswordForEmail(email)` | `emailAuth.ts` | With `{ captchaToken }` as its second argument while `captcha_site_key` is set, a fresh token for each send and resend. Sends the 6-digit recovery code (`supabase/templates/recovery.html`); `over_email_send_rate_limit` inside the address's resend window is reported as sent, any other (the hourly cap) as `auth.error.tooManyCodes`. Mailpit catches it locally (`http://127.0.0.1:54424`); hosted, Brevo sends it from `hello.aabv21@gmail.com` |
 | `verifyOtp({ email, token, type: 'recovery' })`, then `updateUser({ password })` | `emailAuth.ts` | The reset's second step; a failed update signs out locally |
 | `getUser()`, else `getSession()` offline | `accountSecurity.ts` `loadSecurityState` | Profile's "Sign-in and security": the identities (an `email` one may change its password and email) and `new_email` (a change waiting for its code) |
 | `updateUser({ password })`, then `reauthenticate()` and `updateUser({ password, nonce })` | `accountSecurity.ts` | "Change password". `reauthentication_needed` only with "Secure password change" on (local `secure_password_change = false`) and a session over 24 h old; the code uses `supabase/templates/reauthentication.html`. `same_password` → `auth.error.samePassword` |
@@ -582,6 +585,21 @@ All through supabase-js against `/auth/v1/`; the session is stored in SQLite (`s
 | `signInWithIdToken({ provider: 'google', token })` | `socialAuth.ts` | No nonce, so `skip_nonce_check` is on (see [`red-team.md`](red-team.md#parked)) |
 | `getSession()` | `queueSteps.ts`, `accountClient.ts` | The session check before a queued step or a deletion |
 | `getUser(token)` | `accountClient.ts` | `user_not_found` proves a deletion; never refreshes |
+
+### The captcha token
+
+With CAPTCHA on in the hosted Auth (Attack Protection), GoTrue checks a Turnstile token on `/signup`
+(anonymous sign-ins too), `/token?grant_type=password`, `/otp`, `/magiclink`, `/recover`, `/resend` and
+`/sso`, and not on the `id_token`, `pkce` or `refresh_token` grants, `/verify`, `/authorize`, `/user`
+or `/reauthenticate` (`internal/api/api.go` and `middleware.go` in `github.com/supabase/auth`; the
+docs name only sign-in, sign-up and password reset). So of the calls above, `signUp`,
+`signInWithPassword` and `resetPasswordForEmail` carry one; the Apple and Google sign-ins, the code
+checks, refreshing a session and the account changes don't. A missing or refused token answers `400`
+with code `captcha_failed` (an older release answered a missing one with a `500` "captcha
+verification process failed"); both read as `auth.error.captcha`, and the app re-reads
+`public_app_config` once, shows the check and retries once
+([`app.md`](app.md#the-sign-in-check-srcauthcaptcha)). With CAPTCHA off, as locally, a token is
+ignored. GoTrue sends the token to Cloudflare's `siteverify` with the caller's IP.
 
 The functions also call Auth: `GET /auth/v1/user` with the caller's token (`delete-account`), and the
 admin API with the service role (`GET` and `DELETE /auth/v1/admin/users/{uid}`, in `apple-token` and
@@ -612,10 +630,14 @@ hosted, the URLs stay unset and default to the real hosts.
 | Apple | `POST /auth/token`, `POST /auth/revoke` | `https://appleid.apple.com` | `mockServices.ts`, 54498 |
 | Expo push service | `POST /--/api/v2/push/send` (`EXPO_PUSH_URL`; `Authorization: Bearer <EXPO_ACCESS_TOKEN>` only when Expo's enhanced push security is on) | `https://exp.host/--/api/v2/push/send` | `mockServices.ts`, 54498 |
 | Brevo (Auth's SMTP) | SMTP `smtp-relay.brevo.com:587` | hosted Auth only | Mailpit, port 54424 |
+| Cloudflare Turnstile (Auth's CAPTCHA) | `POST /turnstile/v0/siteverify` | `https://challenges.cloudflare.com`, hosted Auth only while CAPTCHA is on | none: CAPTCHA stays off locally; a manual check uses Cloudflare's test keys ([`testing.md`](testing.md#the-sign-in-check-by-hand-cloudflares-test-keys)) |
 
 How to run the mocks: [`local-stack.md`](local-stack.md#mocks).
 
-The app itself calls one outside service besides Supabase: **EAS Update**
+While `captcha_site_key` is set, the sign-in sheet's WebView also loads `web/captcha.html` from
+**GitHub Pages** and Turnstile's widget from **`challenges.cloudflare.com`** ([above](#the-captcha-token)).
+
+Besides Supabase and that check, the app calls one outside service: **EAS Update**
 (`https://u.expo.dev/<extra.eas.projectId>`), through `expo-updates` in a release build only (off in
 dev builds, so it has no local mock). It asks for the newest update on its build's channel and
 runtime version, at launch and back in the foreground at most every 30 minutes

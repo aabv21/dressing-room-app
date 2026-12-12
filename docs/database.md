@@ -439,7 +439,7 @@ always-true key allows exactly one row. `min_app_version` is the oldest app vers
 supports, seeded `1.0.0` (every build before 1.2.0 reports it), so no installed app is blocked until
 the owner raises it ([`owner-runbook.md`](owner-runbook.md#raising-the-minimum-version)). RLS with no
 policies and `revoke all` from `anon` and `authenticated`; clients read it only through
-`min_app_version()` and `email_change_enabled()`.
+`min_app_version()`, `email_change_enabled()` and `public_app_config()`.
 
 `email_change_enabled boolean not null default false` (`20261212140000_email_change_flag.sql`) decides
 whether the app offers "Change email"; it stays false until the hosted Auth refuses a change confirmed
@@ -447,6 +447,23 @@ by the new address's code alone ([`owner-runbook.md`](owner-runbook.md#2-hosted-
 [`red-team.md`](red-team.md#parked)). `public.email_change_enabled() returns boolean` reads it like
 `min_app_version()`: `stable`, `security definer`, `search_path = ''`, executable by `anon` and
 `authenticated`, false without a row. pgTAP: `email_change_flag.test.sql`.
+
+`20261216120000_public_app_config.sql` adds the third pass's public switches, each off until the owner
+sets it from the SQL editor:
+
+- `captcha_site_key text`, null by default, `check (captcha_site_key ~ '^[0-9A-Za-z_-]{10,100}$')`
+  (so an empty or space-filled paste is refused): Cloudflare Turnstile's **site** key, which anyone can
+  read. Null means the app sends no captcha token, so Auth's CAPTCHA must stay off
+  ([`owner-runbook.md`](owner-runbook.md#2-hosted-project), [`app.md`](app.md#the-sign-in-check-srcauthcaptcha)).
+- `apple_web_sign_in`, `studio_photo`, `try_on`, `connector`, `household`: `boolean not null default
+  false`: Sign in with Apple on Android, the studio photo, virtual try-on, the closet connector and
+  household mode, none built yet, so nothing reads them.
+- `public.public_app_config() returns jsonb`: the six as one object (`captcha_site_key` text or null,
+  the five booleans), all off and the key null without a row. `stable`, `security definer`,
+  `search_path = ''`, owned by `postgres`, `execute` revoked from `public` and granted to `anon` and
+  `authenticated`, so the signed-out sign-in screens read it. New flags go here, not in one function
+  each; `min_app_version()` and `email_change_enabled()` stay for the builds that call them.
+  pgTAP: `public_app_config.test.sql`; integration: `integration/appConfig.int.test.ts`.
 
 ## RLS and storage rules
 
@@ -649,7 +666,7 @@ grant revoke before RLS is even consulted.
 
 RLS is enabled with **zero policies** on all three, and `revoke all` from `anon` and `authenticated`.
 Clients reach them only through `security definer` functions: `report_client_error()` writes the first
-two, `min_app_version()` reads the third. pgTAP: `client_errors.test.sql`, `app_config.test.sql`.
+two; `min_app_version()`, `email_change_enabled()` and `public_app_config()` read the third. pgTAP: `client_errors.test.sql`, `app_config.test.sql`.
 
 ### `public.usage_counters`
 

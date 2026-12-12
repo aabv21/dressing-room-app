@@ -30,6 +30,21 @@ test('anyone reads the minimum version, signed in or not', async () => {
   }
 });
 
+test('anyone reads public_app_config, every flag off and no captcha site key, signed in or not', async () => {
+  for (const client of [anonClient(), signedIn]) {
+    const { data, error } = await client.rpc('public_app_config');
+    expect(error).toBeNull();
+    expect(data).toEqual({
+      captcha_site_key: null,
+      apple_web_sign_in: false,
+      studio_photo: false,
+      try_on: false,
+      connector: false,
+      household: false,
+    });
+  }
+});
+
 test('no client can read or change app_config', async () => {
   const read = await signedIn.from('app_config').select('*');
   expect(read.error?.code).toBe('42501');

@@ -6,6 +6,7 @@ import { BackHandler, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Tex
 
 import { confirmPasswordReset, requestPasswordReset } from '../../auth/authService';
 import type { Result } from '../../auth/authService';
+import { useCaptcha } from '../../auth/captcha/useCaptcha';
 import { isValidEmail, newPasswordProblem } from '../../auth/validation';
 import { useI18n } from '../../i18n';
 import { announceForAccessibility } from '../../ui/a11y';
@@ -35,13 +36,17 @@ export default function ForgotPasswordScreen() {
   const [resending, setResending] = useState(false);
   const newPasswordRef = useRef<TextInputInstance>(null);
   const confirmPasswordRef = useRef<TextInputInstance>(null);
+  const captcha = useCaptcha();
 
   function announce(message: string): void {
     announceForAccessibility(message);
   }
 
-  /** For the first send and the resend; returns the outcome because each step shows errors elsewhere. */
-  async function sendCode(): Promise<{ ok: true } | { ok: false; message: string }> {
+  /**
+   * For the first send and the resend; returns the outcome because each step shows errors elsewhere.
+   * `message: null` is a closed sign-in check: nothing to show.
+   */
+  async function sendCode(): Promise<{ ok: true } | { ok: false; message: string | null }> {
     const trimmedEmail = email.trim();
     if (trimmedEmail === '') {
       return { ok: false, message: t('auth.error.emailRequired') };
@@ -49,9 +54,9 @@ export default function ForgotPasswordScreen() {
     if (!isValidEmail(trimmedEmail)) {
       return { ok: false, message: t('auth.error.emailInvalid') };
     }
-    const result: Result = await requestPasswordReset(trimmedEmail);
+    const result: Result = await captcha.run((token) => requestPasswordReset(trimmedEmail, undefined, token));
     if (!result.ok) {
-      return { ok: false, message: t(result.error) };
+      return { ok: false, message: result.error === 'auth.error.cancelled' ? null : t(result.error) };
     }
     return { ok: true };
   }
@@ -62,8 +67,10 @@ export default function ForgotPasswordScreen() {
     try {
       const outcome = await sendCode();
       if (!outcome.ok) {
-        setEmailError(outcome.message);
-        announce(outcome.message);
+        if (outcome.message !== null) {
+          setEmailError(outcome.message);
+          announce(outcome.message);
+        }
         return;
       }
       setStep('code');
@@ -80,8 +87,10 @@ export default function ForgotPasswordScreen() {
     try {
       const outcome = await sendCode();
       if (!outcome.ok) {
-        setCodeError(outcome.message);
-        announce(outcome.message);
+        if (outcome.message !== null) {
+          setCodeError(outcome.message);
+          announce(outcome.message);
+        }
         return;
       }
       setCodeSent(true);
@@ -211,6 +220,7 @@ export default function ForgotPasswordScreen() {
             {t('auth.forgotPassword.backToSignIn')}
           </LinkText>
         </Screen>
+        {captcha.sheet}
       </KeyboardAvoidingView>
     );
   }
@@ -308,6 +318,7 @@ export default function ForgotPasswordScreen() {
           </LinkText>
         </View>
       </Screen>
+      {captcha.sheet}
     </KeyboardAvoidingView>
   );
 }

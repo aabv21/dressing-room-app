@@ -25,14 +25,14 @@ export type Database = {
           Tables: {
             "app_config": {
                   Row: {
-                    "email_change_enabled": boolean,"id": boolean,"min_app_version": string
+                    "apple_web_sign_in": boolean,"captcha_site_key": string | null,"connector": boolean,"email_change_enabled": boolean,"household": boolean,"id": boolean,"min_app_version": string,"studio_photo": boolean,"try_on": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "email_change_enabled"?: boolean,"id"?: boolean,"min_app_version": string
+                    "apple_web_sign_in"?: boolean,"captcha_site_key"?: string | null,"connector"?: boolean,"email_change_enabled"?: boolean,"household"?: boolean,"id"?: boolean,"min_app_version": string,"studio_photo"?: boolean,"try_on"?: boolean
                   }
                   Update: {
-                    "email_change_enabled"?: boolean,"id"?: boolean,"min_app_version"?: string
+                    "apple_web_sign_in"?: boolean,"captcha_site_key"?: string | null,"connector"?: boolean,"email_change_enabled"?: boolean,"household"?: boolean,"id"?: boolean,"min_app_version"?: string,"studio_photo"?: boolean,"try_on"?: boolean
                   }
                   Relationships: [
                     
@@ -410,6 +410,9 @@ isOneToOne: false
                            },
 "prune_expired_caches":
 { Args: Record<PropertyKey, never>; Returns: undefined
+                           },
+"public_app_config":
+{ Args: Record<PropertyKey, never>; Returns: Json
                            },
 "push_claim_attempt":
 { Args: { "p_nonce_hash": string,"p_token": string,"p_user_id": string }; Returns: string

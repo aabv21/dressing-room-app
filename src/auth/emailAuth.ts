@@ -23,13 +23,17 @@ export const RESEND_WINDOW = /only request this after/i;
  * No Apple/Google imports (unlike `socialAuth.ts`), so this module loads under plain Node in the
  * `integration` Jest project. `client` defaults to the `supabase` singleton; tests pass their own.
  * The hourly email cap sends no confirmation and lasts a while; the resend window passes in seconds.
+ * `captchaToken`, here and on the next two, is one fresh Turnstile token (`src/auth/captcha/`), or none.
  */
 export async function signUpWithEmail(
   email: string,
   password: string,
   client: Client = supabase,
+  captchaToken?: string,
 ): Promise<SignUpResult> {
-  const { data, error } = await client.auth.signUp({ email, password });
+  const { data, error } = await client.auth.signUp(
+    captchaToken === undefined ? { email, password } : { email, password, options: { captchaToken } },
+  );
   if (error !== null) {
     if (error.code === 'over_email_send_rate_limit' && !RESEND_WINDOW.test(error.message)) {
       return { ok: false, error: 'auth.error.tooManyEmails' };
@@ -39,8 +43,15 @@ export async function signUpWithEmail(
   return { ok: true, needsConfirmation: data.session === null };
 }
 
-export async function signInWithEmail(email: string, password: string, client: Client = supabase): Promise<Result> {
-  const { error } = await client.auth.signInWithPassword({ email, password });
+export async function signInWithEmail(
+  email: string,
+  password: string,
+  client: Client = supabase,
+  captchaToken?: string,
+): Promise<Result> {
+  const { error } = await client.auth.signInWithPassword(
+    captchaToken === undefined ? { email, password } : { email, password, options: { captchaToken } },
+  );
   if (error !== null) {
     return { ok: false, error: toAuthErrorKey(error) };
   }
@@ -53,8 +64,10 @@ export async function signInWithEmail(email: string, password: string, client: C
  * hourly cap `[auth.rate_limit].email_sent`, when nothing goes out: that, or any wording this app
  * doesn't know, says too many codes. Other failures, e.g. `over_request_rate_limit`, surface.
  */
-export async function requestPasswordReset(email: string, client: Client = supabase): Promise<Result> {
-  const { error } = await client.auth.resetPasswordForEmail(email);
+export async function requestPasswordReset(email: string, client: Client = supabase, captchaToken?: string): Promise<Result> {
+  const { error } = await (captchaToken === undefined
+    ? client.auth.resetPasswordForEmail(email)
+    : client.auth.resetPasswordForEmail(email, { captchaToken }));
   if (error === null || error.code === 'user_not_found') return { ok: true };
   if (error.code === 'over_email_send_rate_limit') {
     return RESEND_WINDOW.test(error.message) ? { ok: true } : { ok: false, error: 'auth.error.tooManyCodes' };

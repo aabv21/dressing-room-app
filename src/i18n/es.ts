@@ -387,6 +387,14 @@ export const es: Record<MessageKey, string> = {
   'auth.forgotPassword.backToEmail': 'Cambiar correo',
   'auth.forgotPassword.backToSignIn': 'Volver a entrar',
 
+  'auth.captcha.title': 'Una verificación rápida',
+  'auth.captcha.subtitle': 'Esto mantiene a los bots fuera de Dressing Room.',
+  'auth.captcha.loading': 'Cargando la verificación',
+  'auth.captcha.failed': 'La verificación no cargó. Revisa tu internet e intenta de nuevo.',
+  'auth.captcha.failedStart': 'La verificación no pudo empezar. Intenta de nuevo en un momento.',
+  'auth.captcha.retry': 'Reintentar',
+  'auth.captcha.cancel': 'Cancelar',
+
   'auth.error.invalidCredentials': 'Ese correo o contraseña no coinciden.',
   'auth.error.emailInUse': 'Ese correo ya está en uso.',
   'auth.error.weakPassword': 'Usa al menos 8 caracteres.',
@@ -397,6 +405,7 @@ export const es: Record<MessageKey, string> = {
   'auth.error.tooManyEmails': 'Se enviaron demasiados correos. Intenta de nuevo más tarde.',
   'auth.error.network': 'No se pudo conectar. Revisa tu internet e intenta de nuevo.',
   'auth.error.cancelled': 'Se canceló el inicio de sesión.',
+  'auth.error.captcha': 'La verificación no se completó. Intenta de nuevo.',
   'auth.error.unknown': 'Algo salió mal. Intenta de nuevo.',
   'auth.error.passwordMismatch': 'Las contraseñas no coinciden.',
   'auth.error.samePassword': 'Elige una contraseña distinta de la actual.',

@@ -1,9 +1,10 @@
 # AI red team: attack surface, defenses and the tests that pin them
 
 This page covers what a hostile user, or a manipulated model, can put in front of Dressing Room's AI
-calls and its data, and what stops it. It has six parts: prompt injection through garment photos,
+calls and its data, and what stops it. It has eight parts: prompt injection through garment photos,
 free-text fields and the stylist chat, the enum-bounded outputs and their sanitizers, quota abuse, the
-link import's server-side fetch (SSRF), crash-report abuse, and cross-user access. Every row names the defense and the test that pins it, as `file: test name`.
+sign-up and sign-in CAPTCHA and its WebView, the link import's server-side fetch (SSRF), the closet
+import, crash-report abuse, and cross-user access. Every row names the defense and the test that pins it, as `file: test name`.
 
 The audit behind this page was static: prompts, schemas, parsers, Edge Function handlers,
 migrations and policies, with no live model calls. So every guard listed here is verified by a
@@ -139,7 +140,59 @@ URL-encoded (`src/outfits/storeLinks.ts`), so no query can point a link elsewher
 | One kind's budget spent through another | Each `quota_kind` counts on its own | `supabase/tests/ai_caches.test.sql`: "lucky consume_quota is independent of the exhausted rating budget"; `usage_quota.test.sql`: "a different user is tracked independently" |
 
 Not capped by this repo, and accepted at 4 users (see "Parked" below): new accounts each get their
-own quotas, and the photo bucket has no per-user total.
+own quotas (the CAPTCHA below makes scripting them harder once it's on), and the photo bucket has no
+per-user total.
+
+## Sign-up and sign-in CAPTCHA
+
+Every new account gets its own daily AI quotas, so scripted sign-ups are the cheap way to multiply
+them. While `app_config.captcha_site_key` is set and the hosted Auth has CAPTCHA on, each covered Auth
+call needs a fresh Cloudflare Turnstile token, which the app gets from `web/captcha.html` in a WebView
+([`app.md`](app.md#the-sign-in-check-srcauthcaptcha)). It ships off: the key is null until the owner's
+steps ([`owner-runbook.md`](owner-runbook.md#2-hosted-project)).
+
+**What Auth checks.** Read from `github.com/supabase/auth` (`internal/api/api.go`, the routes behind
+`verifyCaptcha`, and `middleware.go`, `isIgnoreCaptchaRoute`), not from the docs, which name only
+sign-in, sign-up and password reset; the hosted project may run an older release.
+
+| Covered: needs a token | Exempt |
+| --- | --- |
+| `/signup` (email sign-up, and anonymous sign-in, which the app doesn't use) | `/token?grant_type=id_token`: Google, and Apple on iOS |
+| `/token?grant_type=password`: password sign-in | `/token?grant_type=refresh_token`: a signed-in phone refreshing its session |
+| `/recover`: the reset code, and its "Send a new code" | `/token?grant_type=pkce` |
+| `/resend`, `/otp`, `/magiclink`, `/sso` (the app uses none yet; a future "Resend" for a sign-up code will be covered) | `/verify`, `/authorize`, `/user` (password and email changes), `/reauthenticate`, `/logout` |
+
+So the app sends a token with `signUp`, `signInWithPassword` and `resetPasswordForEmail` only. Google
+and Apple never show the check, and a tester who stays signed in never meets it.
+
+**The WebView boundary.** The sheet's WebView runs a page from GitHub Pages and Cloudflare's widget
+inside it, so it's treated as untrusted:
+
+| Attack | Defense | Pinned by |
+| --- | --- | --- |
+| A frame or page steering the WebView somewhere else (a look-alike sign-in page inside the sheet), or handing an `intent:`, `market:` or `tel:` link to the phone | `onShouldStartLoadWithRequest` allows only `https://aabv21.github.io/dressing-room-app/`, `https://challenges.cloudflare.com/` and the `about:blank` and `about:srcdoc` frames Cloudflare's mobile guide asks for; `originWhitelist={['*']}` sends every navigation to that check instead of react-native-webview's hand-off to the phone (`Linking.openURL`); no new windows (`setSupportMultipleWindows={false}`, `javaScriptCanOpenWindowsAutomatically={false}`), so a `target=_blank` link meets the same check | `src/auth/captcha/__tests__/captchaPage.test.ts`: "blocks %s", "lets %s load"; `CaptchaSheet.test.tsx`: "only the page and Cloudflare challenges may load; anything else is blocked", "the WebView is locked down: no injected script, nothing handed to the OS, no extra windows or files" |
+| A forged token: a message from Cloudflare's frame or any other page, or a message of another shape | A message counts only from the page: its URL (iOS, older Android WebViews) or exactly its origin `https://aabv21.github.io` (Android's message listener names only the posting frame's origin, so Cloudflare's frame reports its own and is refused). On the legacy Android bridge (WebViews without `WEB_MESSAGE_LISTENER`), `addJavascriptInterface` reports the top page's URL for every frame, so a message from Cloudflare's frame would pass there; Cloudflare is trusted for that frame, and only old WebViews are affected. It must be a token-shaped string (16 to 2,048 characters of `[A-Za-z0-9_.+/=-]`) or a typed `{ type: 'token' \| 'error' \| 'expired' }`; the first token closes the sheet. A forged token only buys a call that Auth refuses after `siteverify` | `captchaPage.test.ts`: "nothing from %s", "nothing for %s", "from Android's WebView, which names only the posting frame's origin"; `CaptchaSheet.test.tsx`: "a message from anywhere else, or one of the wrong shape, is ignored", "the page's token is handed over once" |
+| The page reaching into the app | No `injectedJavaScript`, `injectedJavaScriptBeforeContentLoaded` or `injectedJavaScriptObject`; no file access (`allowFileAccess`, `allowFileAccessFromFileURLs`, `allowUniversalAccessFromFileURLs` false); `mixedContentMode="never"`. The bridge carries strings into the app only, and the app parses them as above | `CaptchaSheet.test.tsx`: "the WebView is locked down: no injected script, nothing handed to the OS, no extra windows or files" |
+| A script added to the page (a tampered commit, an injected parameter) | Its CSP: `default-src 'none'`; scripts only its own inline script, pinned by sha256, and `challenges.cloudflare.com`; its inline style by sha256; frames and connections only to Cloudflare's challenges; no `<base>`, no forms. The site key must match `^[0-9A-Za-z_-]{10,100}$` and the theme `light` or `dark` before use. `pages.yml` publishes only `web/` from `main` | `webPage.test.ts`: "allows only its own pinned code and Cloudflare challenges, nothing else", "one inline script and one inline style, no external script tag and no inline handlers or styles", "a missing or malformed site key (%s) posts an error and loads nothing" |
+| A check that never finishes (offline, the page not published, Cloudflare down, the WebView's renderer or content process gone) holding the user | A load error, an HTTP error, the page's own error, Android's renderer crash (`onRenderProcessGone`), iOS's content process ending (`onContentProcessDidTerminate`) or 30 s without a token show a retryable message at once ("The check didn't load", or "couldn't start" for Turnstile's own error); Try again reads the config again, so a rotated or removed key recovers in place; Cancel, the back button and a tap outside always close it, back to the form with nothing shown | `CaptchaSheet.test.tsx`: "%s shows the retryable "check your internet" message at once", "%s (a key or hostname problem) says the check couldn't start, not to check the internet", "no token within the timeout shows the retryable message instead of hanging", "Cancel and the back button both cancel"; `useCaptcha.test.tsx`: "Try again reads the config again and reloads the check with the key it finds", "Try again after the owner removed the key goes ahead without a token"; `src/__tests__/auth-screens.test.tsx`: "cancelling the check returns to the form with no error and the button enabled" |
+| Auth refusing every token, to loop the app | One new read of the config and one retry, then the refusal is shown | `runWithCaptcha.test.ts`: "a second refusal is answered, never looped: two calls and one re-read at most"; `auth-screens.test.tsx`: "a refusal that persists shows its message under the password, once" |
+| A token replayed across calls | Each covered call solves its own; the sheet is rebuilt per call | `runWithCaptcha.test.ts`: "each run solves its own token: a token is never reused"; `auth-screens.test.tsx`: "the reset code and each "Send a new code" get a fresh token of their own" |
+| A blank or mistyped site key turning on a check that can't pass | `app_config_captcha_site_key_check`; the app treats any other shape as no key | `supabase/tests/public_app_config.test.sql`: "an empty site key is refused, so a blank paste never turns the check on"; `src/lib/__tests__/publicAppConfig.test.ts`: "a malformed site key (%p) reads as none" |
+
+Ceilings, accepted:
+- Android asks the app about each navigation over a lock that waits 250 ms for the JavaScript thread
+  (`RNCWebViewClient`'s `SHOULD_OVERRIDE_URL_LOADING_TIMEOUT` in react-native-webview 14), and on a
+  timeout it lets the navigation through. The message check and the page's CSP still hold, and the
+  sheet shows only while the user waits on it. Upgrade path: a native allowlist if the library adds one.
+- On Android the source is an origin, so any page the owner serves from `aabv21.github.io` would count
+  as the page; the navigation check keeps the WebView on this repo's site.
+- Cloudflare's frame runs Cloudflare's code; the app trusts it for that frame only, and Cloudflare
+  sees the phone's IP and browser signals (both privacy policies).
+- A CAPTCHA stops scripts, not paid human solvers. GoTrue's rate limits and each account's quotas still
+  bound the rest.
+- Server on with the key still null refuses every password sign-in, sign-up and reset code, and a
+  1.3.0 build never sends a token; hence the owner's order: APK 1.4.0, `min_app_version`, the page,
+  the key, then the switch ([`owner-runbook.md`](owner-runbook.md#2-hosted-project)).
 
 ## Link import: SSRF
 
@@ -271,9 +324,10 @@ Owner decisions or accepted limits, not code changes:
   password once Auth can check it.
 
 - **Sign-up and per-account quotas.** Each new account gets its own daily quotas. Locally, sign-up
-  is open with no email confirmation, and GoTrue limits sign-ups and sign-ins to 30 per IP per
-  5 minutes. On the hosted project, email confirmation, a CAPTCHA, or closing sign-ups to the
-  owner's household are dashboard settings for the owner.
+  is open with no email confirmation and no CAPTCHA, and GoTrue limits sign-ups and sign-ins to 30 per
+  IP per 5 minutes. On the hosted project the CAPTCHA is built and waits for the owner's steps
+  ([above](#sign-up-and-sign-in-captcha)); email confirmation and closing sign-ups to the
+  owner's household are the other levers.
 - **Google sign-in has no nonce replay protection.** `@react-native-google-signin/google-signin`
   v17's free `signIn()` sends no nonce on Android and a hidden one on iOS that the library doesn't
   expose; sending a custom one made every sign-in fail GoTrue's OIDC check. So `signInWithIdToken`
@@ -286,7 +340,7 @@ Owner decisions or accepted limits, not code changes:
   row. Accepted at 4 users on the free tier's 1 GB. Upgrade path: a per-folder object count in the
   insert policy, or an upload Edge Function that checks one.
 - **Crash-report capacity across many accounts.** The signed-in ceiling is 2,000 reports an hour,
-  so filling it takes 100 accounts each at its own 20 (sign-ups aren't hardened yet, above); the
+  so filling it takes 100 accounts each at its own 20 (until the CAPTCHA is on, above); the
   drops then show up in `pnpm errors`. At the size limits that's about 9 MB an hour, which held for
   days would fill the free plan's 500 MB before the 30-day cleanup. Accepted at 4 users with the drop
   counts as the alarm. Upgrade path: a lower ceiling or a cap on the table's total size, or the
