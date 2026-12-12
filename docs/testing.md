@@ -651,7 +651,8 @@ Outfits, Stats and Diary:
 - `src/outfits/__tests__/ShareOutfitSheet.test.tsx` — "Share image" disabled until every
   thumbnail has loaded or failed (a piece with no thumbnail waits for nothing, no thumbnails is
   ready at once, 3 s is enough without them), and the card inside the sheet's scroll view.
-- `src/ui/__tests__/BottomSheet.test.tsx` — the sheet slides up, or fades in with Reduce Motion on.
+- `src/ui/__tests__/BottomSheet.test.tsx` — the sheet slides up, or fades in with Reduce Motion on, and its title
+  is a header in the brand heading face.
 - `src/__tests__/wornToday.test.tsx` and `src/outfits/__tests__/wornToday.test.ts` — "Logged ✓"
   shared by Today and the rating per user and day, also after a restart, and cleared for a deleted
   wear.
@@ -682,7 +683,7 @@ Outfits, Stats and Diary:
   `storedForYou.test.ts` and `storedSaved.test.ts` (the offline copies), `OutfitStack.test.tsx` (a piece label wraps at
   a large text size, a thumbnail's neutral fill and border) and `ScoreRing.test.tsx` (one progressbar named "Score" valued at the final
   score, the number counting up to it, the number and caption capped for large text with the ring
-  growing with them).
+  growing with them, the number in the brand display face).
 - `src/__tests__/closet-stats.test.tsx` — the segments, a failed history read and its retry, the KPIs per period ("1 outfit logged",
   "2 outfits logged"), most worn, a color opening the filtered closet, the balance, the unused list
   (Suggest tomorrow, Donate and Sell it, its row's layout at the default and the largest text sizes), Donate's Undo (the previous
@@ -738,10 +739,13 @@ Outfits, Stats and Diary:
 Shared UI, the app shell and helpers:
 
 - `src/ui/__tests__/` — `AnchoredCta.test.tsx` and `ChipGroup.test.tsx` (roles, states and the CTA
-  label's cap), `ActionNotice.test.tsx` (an error is an alert, both notes are live regions, Undo is a named button), `GlassTabBar.test.tsx` (48 pt tabs) and `SegmentTabs.test.tsx` (tablists, selection, the
+  label's cap; both CTA labels in the brand button face), `ActionNotice.test.tsx` (an error is an alert, both notes are live regions, Undo is a named button), `GlassTabBar.test.tsx` (48 pt tabs) and `SegmentTabs.test.tsx` (tablists, selection, the
   large content viewer and the violet selected style, shared with the chips), `OptionCard.test.tsx` (the emoji's cap), `layout.test.ts`
-  (`useBottomChrome` and `useLargeText`), `theme.test.ts` (text contrast, including the selected label), `themeUsage.test.ts` (no component
-  hard-codes a font size; no color literal, a hex or an `rgb(a)`/`hsl(a)` call in any string or JSX text, outside `theme.ts`,
+  (`useBottomChrome` and `useLargeText`), `theme.test.ts` (text contrast, including the selected label; the brand roles' weights, ExtraBold for
+  `display` and Bold for `heading` and `button`, each a face `app.json`'s `expo-font` embeds, by family and weight on
+  Android and by file on iOS, with the file present and no embedded face left unused), `themeUsage.test.ts` (no component
+  hard-codes a font size; no `fontFamily` key outside `theme.ts`, written out, quoted or as a shorthand, so a style
+  gets the brand face only by spreading a `fonts` role; no color literal, a hex or an `rgb(a)`/`hsl(a)` call in any string or JSX text, outside `theme.ts`,
   parsed with the TypeScript compiler so comments and doc anchors never match; no `colors.` read inside a
   `StyleSheet.create`, so every themed sheet goes through `makeStyles`; no file outside the frozen
   `STATIC_COLOR_READERS` list imports the value `colors` (by name or alias, the whole module, a re-export or a
@@ -753,15 +757,16 @@ Shared UI, the app shell and helpers:
   scheme read as light, `makeStyles` hands the factory the palette, builds one sheet per scheme shared by every
   caller, and a dark scheme gets its own sheet), `useWaitStage.test.tsx`
   (the wait's stages at 6 and 20 s, starting over for each wait, its timers cleared on unmount), `Screen.test.tsx`
-  (the status-bar scrim above scrolled content, the CTA backdrop with no chrome, the upper-cased
-  title read in mixed case) and
+  (the status-bar scrim above scrolled content, the CTA backdrop with no chrome, the title shown as written
+  in the brand display face and read as a header, the hero's line break and its 2x text-size cap, and the title
+  shrinking in a row so a long one wraps) and
   `feedback.test.ts` (`tapHaptic`: a light impact for a commit, a selection tick for a choice, a
   success notification for a result, and
   a device that rejects haptics neither throws nor leaves the rejection unhandled).
 - `src/ui/charts/__tests__/charts.test.tsx` — `HorizontalBars` (rows as buttons, selection, the
   columns growing with the text and the stacked rows above the large-text threshold),
   `ProportionBar` (widths, each color read once, 44 pt targets) and `KpiTile` (a full row at a large
-  text size). `reducedMotion.test.tsx` — with Reduce Motion on, the bars and the score ring (arc and
+  text size, the value in the brand display face and the label in the system one). `reducedMotion.test.tsx` — with Reduce Motion on, the bars and the score ring (arc and
   number) render their final state without animating.
 - `src/i18n/__tests__/` — `i18n.test.ts` (es has exactly the en keys, every reason and label the
   functions send has a message, neutral Spanish statuses, the app never speaking as "I" or "we", the

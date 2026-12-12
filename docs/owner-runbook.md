@@ -356,6 +356,9 @@ init`, the OAuth clients and the store records.
 - **Nothing to deploy.** Wave 10b (the Maestro flows in CI): no migration, function, secret or native change. Its one
   app change, Android's e2e launch link in `src/lib/e2eLaunch.ts`, acts only in a dev build, so the next EAS Update
   carries it with no check of its own. The optional required-check step is in [section 9](#9-end-to-end-flows).
+- **Nothing to deploy.** The brand font (Plus Jakarta Sans on titles, big numbers and the main buttons): no migration,
+  function or secret. The `expo-font` plugin in `app.json` is native, so it ships with APK 1.4.0, never an EAS Update to
+  1.3.0 ([`native-config.md`](native-config.md#fonts)); check it on the phone then ([section 5](#5-live-checks-on-the-phone)).
 - **Pending (after merge).** Wave 10a (the export as a ZIP with its photos, and "Import a closet"): a migration,
   `export-data` and a native module. **From this merge on, no EAS Update reaches the 1.3.0 APK:** `expo-document-picker`
   changes the native fingerprint on purpose, so 10a's app side, and every JavaScript change merged after it, ships in APK
@@ -591,6 +594,10 @@ project:
   must be sharp, with its photos, and readable in the chat's preview without opening it; try it with the phone in Spanish and
   with a large text size, which must not change the image. In airplane mode it opens with its offline note. From the 1st to
   the 7th of a month, Today offers last month's recap under the outfit, and "No, thanks" ends it for that month.
+- **Pending (after APK 1.4.0).** The brand font, in English and Spanish and at a large text size: screen titles
+  (sentence case, a long one wrapping beside the back chevron), card and sheet titles, the score ring and the Stats
+  numbers, and the anchored buttons, all in Plus Jakarta Sans with nothing clipped; body text, chips and the tab bar
+  stay in the phone's font.
 - **Pending.** The cache cleanup job: `select status, return_message from cron.job_run_details
   where jobid = (select jobid from cron.job where jobname = 'prune-expired-caches') order by
   start_time desc limit 1;` shows `succeeded`.
