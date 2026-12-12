@@ -34,6 +34,9 @@ environment. `jest.setup.ts` mocks:
   mock the module themselves.
 - `Dimensions` — the window and the screen report `fontScale` 1, since React Native's Jest preset
   reports 2, which would render every large-text layout. A suite that tests large text mocks it.
+- `react-native-webview` — a plain `View` (testID `webview`) carrying every prop, since the native view
+  is absent under Jest: a suite reads `source` and the hardening props, calls
+  `onShouldStartLoadWithRequest`, and fires `message`, `error` or `httpError` on it.
 
 Uses `@testing-library/react-native` v14: `await render(...)` and `await fireEvent...` (both are
 async in v14).
@@ -381,7 +384,30 @@ Accounts, onboarding and the profile:
   before any call, the social buttons (no Apple on Android, cancel shows nothing, disabled while one
   runs), service errors (an email in use under the email field), the reset code's two steps
   (format, invalid code, resend, change email, "Too many codes sent" under the email field), and Welcome's privacy policy link in the app's
-  language.
+  language. Its "the sign-in check" block: with no site key each call goes out with no token and no
+  sheet; with one, sign-up and sign-in wait for the check and send its token; a cancel leaves the form
+  as it was with no error; a `captcha_failed` answer with no key known re-reads the config once, shows the
+  check and retries once, and a refusal that persists shows "The check didn't go through" after two
+  calls; the reset code and each "Send a new code" get their own token, and a cancel on either step
+  shows nothing. The auth screen suites stand `src/lib/publicAppConfig.ts` in with
+  `src/test/publicAppConfigMock.ts` (no site key) and Reanimated with `src/test/reanimatedMock.ts`.
+- `src/auth/captcha/__tests__/` — the sign-in check ([`red-team.md`](red-team.md#sign-up-and-sign-in-captcha)):
+  `runWithCaptcha.test.ts` (no key: no check and no token; a key: the check's token; a cancel calls
+  nothing; a refusal re-reads once and retries once, never a third call; each run solves its own
+  token); `captchaPage.test.ts` (the page URL with the key encoded; navigation allowed only to this
+  repo's Pages site, `https://challenges.cloudflare.com/` and the two blank frames, and blocked for
+  look-alike hosts, `@` tricks, `http`, `intent:`, `javascript:`, `file:` and `data:`; a message accepted
+  only from the page's URL or, as Android reports it, its origin, and only as a token-shaped string or a
+  typed token, error or expiry); `webPage.test.ts` (`web/captcha.html`: one inline script and style,
+  each pinned by its sha256 in the CSP, which allows nothing else but Cloudflare's challenges; its
+  script, run in `node:vm` against a fake window, loads `api.js` explicitly, renders with the key,
+  the theme, no retry and no feedback form, posts the three messages, reports a failed `api.js` load,
+  and refuses a malformed key; `index.html` runs nothing); `CaptchaSheet.test.tsx` (the URL and
+  theme, the hardening props and no injected script, a token handed over once and only from the page,
+  a load error, a 404, a page error, a renderer crash or the 30 s timeout showing "The check didn't load" with Try
+  again, Cancel and the back button cancelling); `useCaptcha.test.tsx` (one read per visit, the sheet
+  only with a key, the token reaching the call, a cancel, the re-read on a refusal, and leaving the
+  screen while the check is open).
 - `src/profile/__tests__/AboutSection.test.tsx` — Profile's About: the version alone, "built-in" on
   the build's own bundle, the channel and a short update id once an update runs, an unknown version, the policy per language, the contact
   `mailto:`, and 44 pt link rows whose text isn't clamped.
@@ -435,8 +461,8 @@ Accounts, onboarding and the profile:
   extraction reset time) and that it hides beside a screen's own over-quota message.
 - `src/auth/__tests__/authService.test.ts` — sign-up, sign-in, sign-out (offline falls back to a
   local sign-out), the password-reset request (no account and GoTrue's resend window answer ok; its
-  hourly cap and any other `over_email_send_rate_limit` wording answer `tooManyCodes`) and its confirmation, against a fake client. `errors.test.ts` maps Auth and native errors to
-  message keys, `nonce.test.ts` checks the Apple nonce and its SHA-256, and
+  hourly cap and any other `over_email_send_rate_limit` wording answer `tooManyCodes`) and its confirmation, against a fake client; sign-up, sign-in and the reset request send a captcha token in their options only when given one, and a `captcha_failed` answer comes back as `auth.error.captcha`. `errors.test.ts` maps Auth and native errors to
+  message keys (`captcha_failed`, and an older Auth's 500 naming the captcha, to `captcha`), `nonce.test.ts` checks the Apple nonce and its SHA-256, and
   `signOutOffline.test.ts` signs out offline with an expired session and clears only the session's
   storage keys. `emailCap.test.ts` runs sign-up and the reset request on a real supabase-js client
   whose fetch answers GoTrue's 429 bodies: the hourly cap says `tooManyEmails` and `tooManyCodes`, the
@@ -761,6 +787,9 @@ Shared UI, the app shell and helpers:
   and between checks, never runs during the native startup check, and stops once ready; an update or a
   rollback is fetched and offered, nothing new or a failed check or fetch offers nothing;
   `checkOnMount` checks at once; `restart` reloads; the banner's Restart and Later.
+- `src/lib/__tests__/publicAppConfig.test.ts` — `fetchPublicAppConfig`: the key and the five flags
+  mapped; an error answer, a throw, `null`, an array or a string turning everything off; a flag that
+  isn't exactly `true` off; a malformed site key read as none.
 - `src/lib/__tests__/minVersion.test.tsx` — `fetchMinAppVersion` (null on an error, a throw or a
   non-string), `useMinVersionGate` (ok while pending, blocked only for a lower version, never for a
   failed check or an unknown installed version) and `updatePageUrl` (the default, an https
@@ -1096,7 +1125,9 @@ Supabase stack:
 - `auth.int.test.ts` — email/password sign-up and sign-in, the server's 8-character password
   minimum, the password-reset code flow (via Mailpit; see below), and a second request inside
   GoTrue's resend window still reading as sent (pins GoTrue's wording; the hourly cap never applies
-  locally).
+  locally). With CAPTCHA off, as locally and on the hosted project until the owner turns it on, a
+  captcha token on sign-up, a password sign-in and a reset request is ignored and each still goes
+  through, so setting the site key before the server switch breaks nothing.
 - `account.int.test.ts` — the account functions end to end through the gateway: `apple-token`
   exchanges a code with the mock Apple and stores the refresh token (and stores nothing for a code
   whose Apple user isn't the caller's); `export-data` returns the
@@ -1149,8 +1180,8 @@ Supabase stack:
 - `clientErrors.int.test.ts` — `report_client_error` through the API: anon and a signed-in user
   report (nothing answered), the rows carry the caller's id or none, no client reads
   `client_errors` or `client_error_drops`, and a 21st report in an hour adds only a `user_cap` drop.
-- `appConfig.int.test.ts` — `min_app_version` answers `1.0.0` to anon and a signed-in user, who can
-  neither read nor change `app_config`.
+- `appConfig.int.test.ts` — `min_app_version` answers `1.0.0`, and `public_app_config` every flag off
+  with no site key, to anon and a signed-in user, who can neither read nor change `app_config`.
 - `push.int.test.ts` — server push with the Expo mock in `mockServices.ts`: `push_tokens` through the
   API (own rows only, no direct writes, the hash unreadable); another phone's secret refused and the
   same phone's new account taking the token over; `push-unregister` with the anon key (a wrong secret
@@ -1286,6 +1317,11 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
 - `email_change_flag.test.sql` — `app_config.email_change_enabled`: off by default, never null, no
   client read or write; `email_change_enabled()` stable, `security definer`, readable as off by anon
   and a signed-in user, and on once the owner sets it.
+- `public_app_config.test.sql` — `app_config.captcha_site_key` null to start, an empty or malformed key
+  refused; the five flags boolean, never null, false by default; `public_app_config()` stable,
+  `security definer`, `search_path = ''`, `jsonb`, executable by anon and authenticated only, answering
+  all off with no key, then the owner's key and flags; no client read or write; all off without the row;
+  `min_app_version()` and `email_change_enabled()` still answering for older builds.
 - `quota_status.test.sql` — `quota_limits`: one row per `quota_kind` with the seeded limits, a limit
   under 1 refused, unreadable to clients; the stored-limit `consume_quota`: five buy checks then a
   refusal, no day and a far day counting on the UTC day, a lowered limit applying at once, a kind
@@ -1559,6 +1595,45 @@ simulator, and a macOS runner with a simulator and the stack in Docker is slow a
 
   Start from the failing step's screenshot: a missing element is usually a copy change
   (`src/i18n/en.ts`), a keyboard or a system dialog over it, or a timeout on a slow step.
+
+## The sign-in check by hand (Cloudflare's test keys)
+
+No automated test turns Auth's CAPTCHA on: GoTrue checks every token with Cloudflare's `siteverify`,
+so such a test would need Cloudflare's network, and the local stack and CI keep it off. The suites
+above pin the app's side with the WebView mocked; this check runs the real page and, optionally, a local
+GoTrue with CAPTCHA on. Cloudflare's test keys work on any hostname, `localhost` included
+(https://developers.cloudflare.com/turnstile/troubleshooting/testing/):
+
+| Site key | Widget |
+|---|---|
+| `1x00000000000000000000AA` | visible, always passes |
+| `2x00000000000000000000AB` | visible, always fails |
+| `1x00000000000000000000BB` | invisible, always passes |
+| `2x00000000000000000000BB` | invisible, always fails |
+| `3x00000000000000000000FF` | forces an interactive challenge |
+
+| Secret key | `siteverify` |
+|---|---|
+| `1x0000000000000000000000000000000AA` | always passes |
+| `2x0000000000000000000000000000000AA` | always fails |
+| `3x0000000000000000000000000000000AA` | "token already spent" (`timeout-or-duplicate`) |
+
+A test site key answers the dummy token `XXXX.DUMMY.TOKEN.XXXX`, which only the test secrets accept.
+
+1. **The page.** From `web/`, `python3 -m http.server 8766 --bind 127.0.0.1`, then open
+   `http://127.0.0.1:8766/captcha.html?sitekey=1x00000000000000000000AA&theme=dark` in a desktop
+   browser with a stand-in bridge (`window.ReactNativeWebView = { postMessage: console.log }` from the
+   console, then reload, or a Playwright init script). Expect `{"type":"token","token":"XXXX.DUMMY.TOKEN.XXXX"}`,
+   `{"type":"error"}` with the `2x…AB` key or with `challenges.cloudflare.com` blocked, and no CSP
+   violation in the console.
+2. **Auth with CAPTCHA on (optional).** In `supabase/config.toml`, uncomment `[auth.captcha]` with
+   `enabled = true`, `provider = "turnstile"` and the `1x…AA` secret, then `pnpm db:stop && pnpm db:start`.
+   A sign-in without a token answers `captcha_failed`; one with `XXXX.DUMMY.TOKEN.XXXX` passes.
+   Restore the file and restart the stack afterwards.
+3. **In the app.** Only once the page is live on GitHub Pages: set the local key with
+   `update public.app_config set captcha_site_key = '1x00000000000000000000AA';` in the local SQL
+   editor, open Sign in in a dev build, and expect the sheet, the widget's "Success!" and the
+   sign-in. Set it back to `null` before running the Maestro flows, which expect no sheet.
 
 ## Which tests need Docker
 

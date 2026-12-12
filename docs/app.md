@@ -8,8 +8,8 @@ What each client module does and how the pieces fit. The endpoints they call are
 Expo Router routes: every file is a screen, and `_layout.tsx` files define navigators. Non-route
 code (components, hooks, utils) stays outside `src/app/`.
 
-- `(auth)/`: Welcome, Sign in and Forgot password. `(onboarding)/`: the clothing, body and style
-  steps.
+- `(auth)/`: Welcome, Sign in and Forgot password, each with [the sign-in check](#the-sign-in-check-srcauthcaptcha).
+  `(onboarding)/`: the clothing, body and style steps.
 - `(tabs)/`: the five tabs. `index.tsx` is Today (it composes [`src/outfits/today/`](#outfits-srcoutfits)), `closet.tsx` the Closet, `build.tsx` Build,
   `for-you.tsx` For you and `profile.tsx` the Profile.
 - The root Stack in `_layout.tsx` registers, inside the signed-in guard and without the tab bar:
@@ -297,6 +297,39 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   read as literal `process.env.EXPO_PUBLIC_*` members and `GoogleSignin.configure` runs lazily on
   first use; without them Google sign-in answers `auth.error.unknown`.
 
+### The sign-in check (`src/auth/captcha/`)
+
+A Cloudflare Turnstile check before every password sign-in, sign-up and reset code, shown only while
+`app_config.captcha_site_key` is set; with it null (the default, and locally) the screens behave
+exactly as before and send no token. Why Turnstile and how the owner turns it on:
+[`architecture.md`](architecture.md#design-decisions-and-their-trade-offs),
+[`owner-runbook.md`](owner-runbook.md#2-hosted-project); the trust boundary:
+[`red-team.md`](red-team.md#sign-up-and-sign-in-captcha).
+
+- `useCaptcha()`: what Welcome, Sign in and Forgot password use. It reads the config once per visit,
+  and its `run(call)` wraps one covered call, handing it a fresh token (or `undefined` with no key);
+  `sheet` is rendered anywhere in the screen. A closed check answers `auth.error.cancelled`, which the
+  screens show nothing for, as with a cancelled Apple or Google sheet; the form keeps what was typed.
+- `runWithCaptcha.ts`: the rule. A key: the check, then the call with its token. Auth answering
+  `captcha_failed` (`auth.error.captcha`; the screen read no key, or the owner set one meanwhile): one
+  new read of the config, the check, and one retry. Never more than two calls, and a refusal that
+  persists shows "The check didn't go through. Try again." where the screen shows its other errors.
+  Tokens are single-use, so each call, Forgot password's "Send a new code" included, solves its own.
+- `CaptchaSheet.tsx`: the app's `BottomSheet` ("One quick check", "This keeps bots out of Dressing
+  Room.") around a `react-native-webview` that loads `web/captcha.html` from GitHub Pages with the
+  site key and the phone's color scheme. A load error (offline), an HTTP error (the page not published
+  yet), the page's own error, a crashed WebView renderer, or no token within 30 s (`CAPTCHA_TIMEOUT_MS`) shows "The check didn't
+  load. Check your internet and try again." with Try again, which loads the page afresh. Cancel, the
+  back button and a tap outside close it.
+- `captchaPage.ts`: the page's URL, where the WebView may go and which messages count as the page's.
+- The covered calls are `signUpWithEmail`, `signInWithEmail` and `requestPasswordReset`
+  (`emailAuth.ts`, each taking an optional `captchaToken` after `client`). Change password
+  asks for no current password, only, when Auth wants it, an emailed code (`reauthenticate`), which
+  Auth's check doesn't cover, and the app makes
+  no anonymous sign-in, magic link or `resend`. A future covered call (a "Resend" for a sign-up code) takes a `captchaToken` the same way and goes through `run`.
+- One implementation, no provider interface: switching to hCaptcha would change `web/captcha.html`
+  (and the hosted Auth setting), not the app.
+
 ### Sign-in and security (`src/auth/`)
 
 Profile's "Sign-in and security" (`src/profile/SecuritySection.tsx`, under Account) reads
@@ -402,6 +435,11 @@ and the review screen's extraction note says the time from `resets_at`.
   the closet, the upload queue and the wear queue catch up through it.
 - `e2eLaunch.ts`: `quietDevToastsForE2e` hides LogBox's toasts in a dev build Maestro launched: with
   `-e2e 1` on iOS, or from the `dressingroom://?e2e=1` link on Android.
+- `publicAppConfig.ts`: `fetchPublicAppConfig` reads `public_app_config()`
+  ([`database.md`](database.md#publicapp_config)): the captcha site key and the five feature flags.
+  Like `min_app_version()` and `email_change_enabled()`, it isn't cached: whoever needs it reads it
+  (the sign-in screens once per visit). A failed read, a malformed answer, a flag that isn't exactly
+  `true` and a site key of the wrong shape all read as off.
 - `errorReport.ts`, `appVersion.ts`, `appUpdates.ts`, `minVersion.ts`: crash reports, the build's
   version, over-the-air updates and the minimum-version check (the two sections below). `links.ts`:
   the privacy policy per language, the contact address and the update page.

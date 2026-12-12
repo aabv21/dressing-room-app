@@ -5,7 +5,7 @@ Guidance for anyone, human or AI, working in this repository.
 ## Project
 
 Dressing Room is a digital closet and AI outfit rater for iPhone and Android, built as a portfolio demo with Expo (SDK 58) and Supabase.
-The app talks to one Supabase project (Auth, Postgres with RLS, a private photo bucket, fifteen Edge Functions), and in a release build to EAS Update for JavaScript-only updates; only the functions call Claude, Jev (TypeSafe), Open-Meteo, Apple, Expo's push service and, through `import-link`'s SSRF guard, the public store pages users paste or share. Auth sends email through Brevo.
+The app talks to one Supabase project (Auth, Postgres with RLS, a private photo bucket, fifteen Edge Functions), and in a release build to EAS Update for JavaScript-only updates; only the functions call Claude, Jev (TypeSafe), Open-Meteo, Apple, Expo's push service and, through `import-link`'s SSRF guard, the public store pages users paste or share. Auth sends email through Brevo, and, once the owner turns its CAPTCHA on, checks the sign-in check's Cloudflare Turnstile token, whose page the app loads from this repo's GitHub Pages site.
 What it does and what works now: [`README.md`](README.md). How it works: [`docs/architecture.md`](docs/architecture.md).
 
 ## Expo has changed — do not trust your training data
@@ -44,8 +44,9 @@ Docs for agents: `https://docs.expo.dev/llms.txt`
 - `modules/garment-cutout/`: the local native background-removal module ([its README](modules/garment-cutout/README.md)). `modules/share-intent/`: the local Android module that reads what other apps share ([its README](modules/share-intent/README.md)).
 - `integration/`: Jest suites and mocks against the live local stack ([`docs/testing.md`](docs/testing.md#integration)).
 - `scripts/`: repo tooling in TypeScript, run with Node's type stripping. `calibration/`: calibration fixtures; real `*.local.json` labels are gitignored.
+- `web/`: the public pages the app opens, published to GitHub Pages by `.github/workflows/pages.yml`: `captcha.html`, the sign-in check ([`docs/app.md`](docs/app.md#the-sign-in-check-srcauthcaptcha)).
 - `.maestro/`: the end-to-end flows. `docs/`: the documents below; `docs/diagrams/` the archify sources and outputs; `docs/screenshots/` the README's screenshots.
-- `locales/`: the localized iOS usage strings ([`docs/native-config.md`](docs/native-config.md)). `.github/`: CI, end-to-end, CodeQL, keep-alive and release workflows.
+- `locales/`: the localized iOS usage strings ([`docs/native-config.md`](docs/native-config.md)). `.github/`: CI, end-to-end, CodeQL, keep-alive, Pages and release workflows.
 
 ## Guardrails
 
@@ -68,6 +69,7 @@ Docs for agents: `https://docs.expo.dev/llms.txt`
 - `runtimeVersion` stays `{ "policy": "fingerprint" }`: an EAS Update only reaches builds with the same native code. A JavaScript-only change can ship with `eas update` after merge; a new native module or a native `app.json` change needs a new build ([`docs/owner-runbook.md`](docs/owner-runbook.md#shipping-a-js-only-fix)).
 - Crash reports reach the server only through `report_client_error`; a suite that renders the root layout mocks `src/lib/errorReport.ts` and `src/lib/minVersion.ts` (`src/test/`), so it never loads the Supabase client.
 - Nothing is deployed to the hosted project before the owner merges, and no `eas update` is published from an unmerged branch.
+- The sign-in check's WebView (`src/auth/captcha/`) gains no allowed origin, injected script or file access, and `web/` no third-party script, without a [`docs/red-team.md`](docs/red-team.md#sign-up-and-sign-in-captcha) entry. An edit to `web/captcha.html`'s inline script or style updates its CSP hash (`webPage.test.ts` fails until it does).
 
 ## Conventions
 

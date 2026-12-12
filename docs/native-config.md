@@ -109,6 +109,10 @@ installed on the phone. On an iPhone in silent mode it makes no sound.
 - `@react-native-google-signin/google-signin`'s plugin sets `iosUrlScheme` to the iOS OAuth client's
   reversed id. A new iOS client means a new scheme and a native rebuild.
 - `expo-apple-authentication` provides Sign in with Apple on iOS.
+- `react-native-webview` (14.0.1, the SDK 58 version; no config plugin) shows the sign-in check's page
+  ([`app.md`](app.md#the-sign-in-check-srcauthcaptcha)). It's native, so it changed the fingerprint:
+  the app side of the check reaches phones only with a new build (APK 1.4.0), never an EAS Update to
+  1.3.0.
 
 ## Share sheet
 

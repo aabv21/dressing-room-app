@@ -4,7 +4,7 @@ This page follows a garment from the camera to a rated outfit, then covers the o
 paths, the data model, failures, security, scaling and costs, the reasons behind each design
 choice, and how to regenerate the diagrams.
 
-![System context: the Expo app talks only to the Supabase project through its API gateway; the Edge Functions reach Postgres and Storage with the user's token or the service role and call Anthropic, TypeSafe, Open-Meteo, Apple and Expo's push service and fetch the public store pages users paste or share, a garment insert starts the extraction function and a weekly cron job the summary function, Auth mails through Brevo, GitHub Actions calls the keep-alive daily, and the owner's Mac backs up the database and photos](diagrams/system-context.svg)
+![System context: the Expo app talks only to the Supabase project through its API gateway; the Edge Functions reach Postgres and Storage with the user's token or the service role and call Anthropic, TypeSafe, Open-Meteo, Apple and Expo's push service and fetch the public store pages users paste or share, a garment insert starts the extraction function and a weekly cron job the summary function, Auth mails through Brevo and checks the sign-in check's token with Cloudflare Turnstile, whose page the app loads from GitHub Pages, GitHub Actions calls the keep-alive daily, and the owner's Mac backs up the database and photos](diagrams/system-context.svg)
 
 System context: [interactive page](diagrams/system-context.html) · [source](diagrams/system-context.json)
 
@@ -33,7 +33,9 @@ It runs in three places, and fetches public store pages from one of them:
   only take part in sign-in, and Apple once more when an account is deleted. Auth sends its emails
   (the password-reset code) through Brevo's SMTP relay, and the functions send the opted-in push
   notices through Expo's push service, which hands them to FCM and APNs. The app itself also asks
-  EAS Update for JavaScript-only updates of its build ([`app.md`](app.md#updates-and-the-minimum-version)).
+  EAS Update for JavaScript-only updates of its build ([`app.md`](app.md#updates-and-the-minimum-version)),
+  and, once the owner turns the sign-in check on, loads its page from GitHub Pages and Cloudflare
+  Turnstile's widget, whose token Auth checks with Cloudflare ([`app.md`](app.md#the-sign-in-check-srcauthcaptcha)).
 
 Locally, the same Supabase stack runs in Docker (`pnpm db:start`), and every Claude, Jev,
 Open-Meteo, Apple and Expo push call goes to a mock on the host (`integration/mockAnthropic.ts`,
@@ -46,9 +48,10 @@ Open-Meteo, Apple and Expo push call goes to a mock on the host (`integration/mo
 | Expo app | Phone | Five tabs (Today, Closet, Build, For you, Profile) plus the camera, review, garment detail, rating and city screens. Keeps the closet, today's lucky list, the last For you ideas and the last fetched wear history in a key-value store for offline reading. A root error boundary and a global handler report JavaScript errors to `report_client_error`; `expo-updates` fetches JavaScript-only updates; a launch check against `min_app_version` asks a build the server no longer supports to update. |
 | Upload queue | Phone | `src/closet/upload/`: a SQLite queue that takes each photo through prepare, upload and commit, saving the stage reached before the next starts. Two items at a time, backoff from 5 s doubling to 10 min, 8 attempts. |
 | `garment-cutout` | Phone | A local native module: iOS 17+ Vision foreground masks and Android ML Kit subject segmentation remove the photo's background. Without it, the original photo is kept. |
+| Sign-in check | Phone, GitHub Pages, Cloudflare | `src/auth/captcha/`: while `app_config.captcha_site_key` is set, a bottom sheet with a locked-down WebView loads `web/captcha.html` from GitHub Pages (`pages.yml`), which renders Turnstile; its token goes with the password sign-in, the sign-up and the reset code, and Auth checks it with Cloudflare. Off by default. |
 | `share-intent` | Phone (Android) | A local native module that reads what another app shares to Dressing Room (a link or an image) from the `SEND` intents `app.json` registers; the app opens the add flow with it. |
-| Auth | Supabase | Email and password (8 characters or more), Sign in with Apple and Sign in with Google through native ID tokens, a 6-digit password-reset code by email, and, signed in, a password change (with a 6-digit reauthentication code when the project asks) and an email change confirmed by a 6-digit code to each address, sent through Brevo's SMTP relay (Mailpit catches them locally). |
-| Postgres 17 | Supabase | Profiles, garments, outfits, wears, the daily quota counters and their limits (`quota_limits`, read back by the app through `quota_status`), the AI result caches, the Apple refresh tokens, the opted-in phones' push tokens, the app's crash reports (30 days) and the minimum app version. RLS on every table. Garment writes are narrowed by column grants; the app creates outfits and wears through the `log_wear` and `save_outfit` RPCs (and changes a saved outfit through `update_saved_outfit`), and RLS limits any direct insert, a wear's photo update or delete, or a saved outfit's rename, to the caller's own rows. |
+| Auth | Supabase | Email and password (8 characters or more; with CAPTCHA on, the password sign-in, the sign-up and the reset code need a Turnstile token), Sign in with Apple and Sign in with Google through native ID tokens, a 6-digit password-reset code by email, and, signed in, a password change (with a 6-digit reauthentication code when the project asks) and an email change confirmed by a 6-digit code to each address, sent through Brevo's SMTP relay (Mailpit catches them locally). |
+| Postgres 17 | Supabase | Profiles, garments, outfits, wears, the daily quota counters and their limits (`quota_limits`, read back by the app through `quota_status`), the AI result caches, the Apple refresh tokens, the opted-in phones' push tokens, the app's crash reports (30 days), the minimum app version and the public switches (`public_app_config`: the captcha site key and feature flags). RLS on every table. Garment writes are narrowed by column grants; the app creates outfits and wears through the `log_wear` and `save_outfit` RPCs (and changes a saved outfit through `update_saved_outfit`), and RLS limits any direct insert, a wear's photo update or delete, or a saved outfit's rename, to the caller's own rows. |
 | Storage | Supabase | The private `garments` bucket: `{user id}/{garment id}/full.webp` and `thumb.webp`, and the diary's outfit photos at `{user id}/wears/{wear id}/`, 2 MiB at most per object, with folder policies that match RLS. |
 | `extract-attributes` | Edge Function | Called by the garment insert trigger through `pg_net`, with a shared secret header. Sends the photo to Claude and writes back enum-only attributes and the fields Claude doubted; once the user's batch is done, at most hourly, pushes "N garments are ready to review" to opted-in phones. |
 | `weekly-summary` | Edge Function | Called by a Sunday `pg_cron` job through `pg_net`, with its own secret header. Pushes each opted-in phone its week: outfits logged and pieces unused for 6 months, in the profile language. |
@@ -315,6 +318,8 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | An update check or download fails | Nothing shows; launch never waited for it. | The native check at the next launch, or the next foreground after 30 minutes. |
 | A published update breaks the app | Only a fatal error early in its first launch (before its first screen, or within about 10 seconds of it) makes `expo-updates` fall back to the previous update by itself. A screen that throws while rendering is caught by the error screen, which isn't fatal, so nothing rolls back. | A forward fix: a new update, or Republish of the previous one. The native check at every launch downloads it whatever state the JavaScript is in, and the error screen looks for it too and offers "Restart to update". |
 | The minimum-version check fails or can't compare | The app opens as usual; only a clean lower version blocks. | The next launch. |
+| The sign-in check can't load (offline, GitHub Pages or Cloudflare down, the page not published) | The sheet says "The check didn't load" with Try again, after a load error, an HTTP error or 30 s; Cancel goes back to the form. While CAPTCHA is on, no password sign-in, sign-up or reset code goes through meanwhile; Google, Apple and signed-in phones are unaffected. | Try again once the page loads. If Pages is down for long, the owner turns CAPTCHA off in the dashboard, then sets the key to null ([`owner-runbook.md`](owner-runbook.md#2-hosted-project)). |
+| The app reads no site key while CAPTCHA is on (a failed read, or the key set after the screen opened) | Auth answers `captcha_failed`; the app reads the config once more, shows the check and retries once. | Automatic; a second refusal shows "The check didn't go through. Try again." |
 
 ## Security and privacy
 
@@ -361,6 +366,9 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
   location (when-in-use permission) and kept as a city name with coordinates rounded to two
   decimals. The [privacy policy](privacy-policy.md)
   ([español](privacy-policy.es.md)) lists every processor.
+- **The sign-in check** is a WebView kept to this repo's Pages site and Cloudflare's challenges, with
+  no injected script and no file access; a token counts only from the page, and the page's CSP pins its
+  own script by hash ([`red-team.md`](red-team.md#sign-up-and-sign-in-captcha)).
 - **Crash reports** are scrubbed of emails and credential-shaped text on the phone, written only
   through `report_client_error` (two rate-limit pools, so anon spam can't silence signed-in users),
   never readable by a client, and deleted after 30 days ([`red-team.md`](red-team.md#crash-report-abuse)).
@@ -505,6 +513,16 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   whichever rule the project applies. What the flag can't close: a stolen access token can call
   `PUT /auth/v1/user` directly, which was true before the screen existed
   ([`red-team.md`](red-team.md#parked)).
+- **Cloudflare Turnstile in a WebView on a GitHub Pages page, for the sign-in check.** Turnstile is free
+  and usually asks nothing of the user, and Supabase Auth supports it. It doesn't run natively, so the
+  app loads a page, and a Turnstile widget is bound to the hostnames it lists (any hostname is an
+  Enterprise feature), so the page is served from a real one, `aabv21.github.io`, rather than inline
+  HTML. Edge Functions can't serve HTML on the default domain, and GitHub Pages is free and lives in
+  this repo (`web/`, the same site later pages can use). hCaptcha's React Native package needs no
+  hosted page and stays the fallback; there is one implementation and no provider interface, so moving
+  to it would change the page and the Auth setting, not the screens. The check ships off: CAPTCHA and
+  a 1.3.0 build can't coexist (that build sends no token), so the owner turns it on only after APK
+  1.4.0 and a raised `min_app_version` ([`owner-runbook.md`](owner-runbook.md#2-hosted-project)).
 - **A store link read without AI, and its photo proxied by the function.** JSON-LD, Open Graph and
   the title cover the shops users paste, for free and deterministically; a model would add cost and a
   prompt-injection surface for no gain. The product photo comes through the same function instead of
