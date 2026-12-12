@@ -44,16 +44,24 @@ function directory is only found at start: until `pnpm db:stop && pnpm db:start`
 
 ## Auth and email
 
-- Mailpit catches local email (sign-up confirmations, which are off, and reset codes) instead of
-  sending it ([`testing.md`](testing.md#reading-reset-codes-from-mailpit)).
-- Password reset uses a 6-digit code (`{{ .Token }}` in `supabase/templates/recovery.html`), not a
-  link, and so do an email change (`email_change.html`, one code to each address with
+- Mailpit catches local email (sign-up codes and every other code) instead of sending it
+  ([`testing.md`](testing.md#reading-codes-from-mailpit)).
+- Email confirmation is on (`[auth.email] enable_confirmations = true`), as the hosted project will
+  be: a sign-up gets no session until its 6-digit code (`{{ .Token }}` in
+  `supabase/templates/confirmation.html`) is entered on the app's code screen. Read it at
+  `http://127.0.0.1:54424`. `[auth.sms] enable_confirmations` is on too, though SMS is off: while either
+  auto-confirms, Auth answers a sign-up for an already confirmed email "already registered" instead of
+  the answer a new address gets ([`api.md`](api.md#auth-calls-the-app-makes)). The users the integration
+  tests make with `createUser` (the admin API, `email_confirm: true`) are confirmed already, and pgTAP's
+  rows in `auth.users` never sign in.
+- Password reset uses a 6-digit code (`recovery.html`), not a link, and so do sign-up
+  (`confirmation.html`), an email change (`email_change.html`, one code to each address with
   `double_confirm_changes`) and a password change's reauthentication (`reauthentication.html`).
-  `config.toml` points Auth at all three; a template change needs `pnpm db:stop && pnpm db:start`.
-  The local Auth auto-confirms (`enable_confirmations = false`), and then either email-change code
-  alone finishes the change, so `app_config.email_change_enabled` stays false here too and Profile
-  shows no "Change email"; to try the screen, `update app_config set email_change_enabled = true;` in
-  Studio (`pnpm db:reset` turns it off again).
+  `config.toml` points Auth at all four; a template or Auth setting change needs
+  `pnpm db:stop && pnpm db:start`. Since Auth doesn't auto-confirm, an email change needs both codes,
+  as the hosted gate wants. `app_config.email_change_enabled` stays false here too and Profile shows no
+  "Change email"; to try the screen, `update app_config set email_change_enabled = true;` in Studio
+  (`pnpm db:reset` turns it off again).
 - Passwords need at least 8 characters on the server too (`minimum_password_length`); the hosted
   project mirrors it.
 - CAPTCHA stays off (`[auth.captcha]` commented out in `config.toml`) and `app_config.captcha_site_key`
@@ -63,9 +71,11 @@ function directory is only found at start: until `pnpm db:stop && pnpm db:start`
 - GoTrue answers `over_email_send_rate_limit` both inside an address's resend window and at the
   project-wide hourly cap (`[auth.rate_limit].email_sent`, 2 locally; 30 an hour hosted,
   [`owner-runbook.md`](owner-runbook.md#3-secrets-keys-and-spend-caps)); `requestPasswordReset`
-  reads the window as sent and the cap as "Too many codes sent", and sign-up reads the cap as "Too
-  many emails sent". Locally the cap never applies:
-  GoTrue skips it while email confirmations are off.
+  reads the window as sent and the cap as "Too many codes sent", sign-up reads the cap as "Too
+  many emails sent", and "Send a new code" the window as sent and the cap as "Too many emails sent".
+  Locally the cap never applies: without `[auth.email.smtp]` the CLI ignores `email_sent` and gives
+  GoTrue 360000 an hour. The per-address window is `max_frequency`, 1 s here (so tests can ask again)
+  and 60 s hosted.
 
 ## Function secrets
 

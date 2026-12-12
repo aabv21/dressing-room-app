@@ -65,7 +65,7 @@ init`, the OAuth clients and the store records.
 
 ## 2. Hosted project
 
-**Status (2026-12-11): Done through wave 9 and wave 10c (2026-12-11); Pending: waves 10a and 11a; wave 10b has nothing to deploy. The live checks in section 5 are pending.**
+**Status (2026-12-12): Done through wave 9 and wave 10c (2026-12-11); Pending: waves 10a, 11a and 11b; wave 10b has nothing to deploy. The live checks in section 5 are pending.**
 
 - **Done.** Create the project, then `pnpm exec supabase login`,
   `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
@@ -233,8 +233,8 @@ init`, the OAuth clients and the store records.
        change, and Profile shows it on the next visit, but the app's code field can't use it.
      - **Blocking gate for "Change email".** `app_config.email_change_enabled` stays `false`, and the
        app shows no "Change email" row, until all three hold:
-       1. **Confirm email** is ON. That needs a sign-up confirmation step the app doesn't have yet,
-          so it waits for the parked sign-up hardening ([section 3](#3-secrets-keys-and-spend-caps)).
+       1. **Confirm email** is ON. The app's sign-up code (wave 11b, below) must be on every phone first,
+          with APK 1.4.0; wave 11b's step 4 turns it on and then comes back here.
        2. **Secure email change** is ON.
        3. A test on the hosted project refuses the new address's code alone: change a test
           account's email, enter only the code sent to the new address, and see "One confirmed…"
@@ -443,6 +443,54 @@ init`, the OAuth clients and the store records.
   - A 1.4.0 app with the key set before the page is published: the sheet says "The check didn't load" (a 404) with Try
     again. Hence step 5.3 before 5.5.
   - A 1.4.0 app on the old schema (before step 1): `public_app_config()` is missing, which reads as no key, so no check.
+- **Pending (after merge).** Wave 11b (a new email account confirms its address with a 6-digit code, then "Change
+  email" can open): JavaScript only, plus the local `config.toml` (confirmations on), a new email template
+  (`supabase/templates/confirmation.html`) and the Maestro flows. Nothing changes for anyone until step 4.1. The order
+  matters: with "Confirm email" on, sign-up answers no session, and APK 1.3.0 has no code screen.
+  1. No migration, no function deploy, no new secret.
+  2. No EAS Update: no EAS Update reaches 1.3.0 since 10a, so the code screen arrives with APK 1.4.0
+     ([section 4](#4-eas-project-and-builds)). Check on the phone then: sign up a throwaway address, find the code
+     (spam too), enter it, onboard, and delete the account.
+  3. The privacy policies changed in one place: Cloudflare's row also names asking for a new sign-up code (the same
+     data). Publish both with the rest of the third pass ([section 8](#8-privacy-policy-and-store-forms)); Brevo
+     already sends "confirmation and password-reset codes" there.
+  4. The owner-only steps, strictly in this order, once APK 1.4.0 is on every phone and `min_app_version` is `1.4.0`
+     (wave 11a's steps 5.1 and 5.2 above; once covers both waves):
+     1. Supabase dashboard → Authentication → Sign In / Providers → Email: **Confirm email** on. Leave "Minimum
+        interval between emails" at 60 s (the app's "Send a new code" waits that long).
+     2. Right after it, Authentication → Emails → Templates → **Confirm signup**: subject `Your Dressing Room sign-up
+        code`, body `supabase/templates/confirmation.html`. Between 4.1 and 4.2 a sign-up gets Supabase's default
+        email, a link the app can't open: the link still confirms the address and a password sign-in then works, but
+        the code screen waits for a code that never comes. Pasting the template before 4.1 is just as safe, since
+        nothing sends it while the switch is off.
+     3. One hosted test account made before 4.1 (your own email account will do): sign out and sign in with its
+        password. It must sign in as before; existing accounts were confirmed when Auth auto-confirmed them (read in
+        Auth's source, not its docs). If it answers "Confirm your email" (the code screen), turn **Confirm email**
+        off again and stop: that account's `email_confirmed_at` is empty. Then, on a 1.4.0 phone, create a throwaway
+        account: the code screen, the email "Your Dressing Room sign-up code" with the code, the code, onboarding;
+        delete the account after. Signing up again with the test account's address shows the code screen and sends
+        no email, or, if the project auto-confirms phones (Providers → Phone → Confirm phone off), "That email is
+        already in use."; both are fine.
+     4. The three-step gate for "Change email" (the "Blocking gate" in wave 7c's step 3 above): its first condition
+        now holds; turn on **Secure email change** and run its hosted test. Only then, in the SQL editor:
+        `update app_config set email_change_enabled = true;`
+
+  **Warning:** the sender is `hello.aabv21@gmail.com` through Brevo, which can't pass DMARC alignment
+  ([section 3](#3-secrets-keys-and-spend-caps)), so some codes land in spam, and a sign-up code in spam blocks the
+  sign-up entirely (the code screen says to check the spam folder). Owner question 5, an owned sender domain, is still
+  open: decide it before the public release, ideally before step 4.1.
+
+  To turn it off: **Confirm email** off. New sign-ups get a session at once again. An account left waiting for its code
+  still answers "Confirm your email" to a password sign-in, and the 1.4.0 app's code screen sends it a new code that
+  works; a second sign-up for its address signs it in.
+
+  Incompatible combinations:
+  - APK 1.3.0 with **Confirm email** on: its sign-up says "Check your email to confirm your account before signing in."
+    with no way to enter the code, and a password sign-in to that account says "Something went wrong." Hence 4.1 only
+    after `min_app_version` is `1.4.0`.
+  - **Confirm email** on with Supabase's default template: a link, not a code (4.2's note).
+  - `email_change_enabled = true` before **Confirm email** and **Secure email change** are both on: the new address's
+    code alone finishes a change ([`red-team.md`](red-team.md#parked)). Hence the gate last.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -454,7 +502,7 @@ init`, the OAuth clients and the store records.
 
 ## 3. Secrets, keys and spend caps
 
-**Status (2026-12-11): Blocked on Apple; Pending: the TypeSafe rate-limit check and the sign-up hardening (the CAPTCHA's steps); the rest Done.**
+**Status (2026-12-12): Blocked on Apple; Pending: the TypeSafe rate-limit check and the sign-up hardening (the CAPTCHA's and the sign-up code's steps); the rest Done.**
 
 - **Done.** Hosted secrets: the Vault secrets `extract_attributes_url` (the deployed
   `extract-attributes` URL) and `extract_webhook_secret` (a random secret), and the function secrets
@@ -510,9 +558,10 @@ init`, the OAuth clients and the store records.
   messages land in spam; upgrade path: an owned domain authenticated in Brevo (DKIM, DMARC) or moved
   to Resend, changing only the four SMTP fields and the sender.
 - **Pending (owner).** Hosted sign-up hardening. Each new account gets its own daily AI quotas. The CAPTCHA
-  (Cloudflare Turnstile) is built and off: its steps are wave 11a's entry in [section 2](#2-hosted-project), and owner
-  question 6 (a free Cloudflare account) is open. Email confirmation and closing sign-ups once the household's
-  accounts exist are the other levers ([`red-team.md`](red-team.md#sign-up-and-sign-in-captcha)).
+  (Cloudflare Turnstile) and the sign-up code ("Confirm email") are built and off: their steps are waves 11a's and
+  11b's entries in [section 2](#2-hosted-project); owner questions 6 (a free Cloudflare account) and 5 (an owned sender
+  domain, since a code in spam blocks sign-up) are open. Closing sign-ups once the household's accounts exist is the
+  other lever ([`red-team.md`](red-team.md#sign-up-and-sign-in-captcha)).
 
 ## 4. EAS project and builds
 
@@ -897,7 +946,8 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
 - **Pending (near the end of the third pass).** Republish both files once for the third pass's policy changes, starting
   with wave 10a: the export as a ZIP with photo files (one-hour links when photos can't be saved) and "Import a closet".
   Deploy `export-data` (wave 10a, [section 2](#2-hosted-project)) the same day. Wave 11a adds Cloudflare (Turnstile)
-  and GitHub (Pages) as processors while the sign-in check is on; the republish comes before its step 5.5.
+  and GitHub (Pages) as processors while the sign-in check is on; the republish comes before its step 5.5. Wave 11b
+  adds "ask for a new sign-up code" to Cloudflare's row.
 - **Pending.** Store privacy forms: App Store Connect's privacy policy URL and App Privacy answers,
   and Play Console's Data safety form and policy URL (declare crash logs: collected, not shared,
   not for tracking).

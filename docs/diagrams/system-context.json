@@ -287,7 +287,7 @@
       "id": "smtp",
       "from": "auth",
       "to": "brevo",
-      "label": "reset code",
+      "label": "email codes",
       "fromSide": "top",
       "toSide": "bottom",
       "labelDx": 60
@@ -437,7 +437,7 @@
       "items": [
         "Claude: a 784 px cut-out and enum values",
         "Jev: height, age and body buckets, never photos",
-        "Brevo: the reset email; Open-Meteo: the city; Expo: opt-in notices",
+        "Brevo: the emailed codes; Open-Meteo: the city; Expo: opt-in notices",
         "Store sites: a GET for the pasted page and photo, nothing about the user",
         "Cloudflare: the sign-in check's token, once the owner turns it on"
       ]
