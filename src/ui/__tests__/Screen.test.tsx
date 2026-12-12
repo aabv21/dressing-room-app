@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react-native';
+import { render, screen, within } from '@testing-library/react-native';
 import { Platform, StyleSheet, Text } from 'react-native';
 
 import { Screen } from '../Screen';
@@ -70,4 +70,34 @@ test('an upper-cased title reads in mixed case, so a screen reader says the word
   );
   expect(screen.getByText('YOUR BODY')).toBeOnTheScreen();
   expect(screen.getByRole('header', { name: 'Your body' })).toBeOnTheScreen();
+});
+
+// Android draws edge to edge, so only the keyboard-avoiding view shrinks for the keyboard: an anchored
+// button outside it stays at the bottom of the screen, under the keyboard.
+test('on Android a chrome-none screen keeps its anchored button inside the keyboard-avoiding view', async () => {
+  Platform.OS = 'android';
+  await render(
+    <Screen title="Sign in" chrome="none" cta={{ primary: { label: 'Go', tone: 'commit', onPress: jest.fn() } }}>
+      <Text>Email</Text>
+    </Screen>,
+  );
+
+  const avoider = screen.getByTestId('screen-keyboard-avoider');
+  expect(within(avoider).getByRole('button', { name: 'Go' })).toBeOnTheScreen();
+  expect(within(avoider).getByTestId('cta-backdrop')).toBeOnTheScreen();
+});
+
+test.each([
+  ['ios', 'none'],
+  ['android', 'tabs'],
+] as const)('on %s with chrome %s the anchored button stays outside it', async (os, chrome) => {
+  Platform.OS = os;
+  await render(
+    <Screen title="Today" chrome={chrome} cta={{ primary: { label: 'Go', tone: 'commit', onPress: jest.fn() } }}>
+      <Text>Outfit</Text>
+    </Screen>,
+  );
+
+  expect(within(screen.getByTestId('screen-keyboard-avoider')).queryByRole('button', { name: 'Go' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Go' })).toBeOnTheScreen();
 });

@@ -3,7 +3,9 @@
 export type { Client, Result, SignUpResult } from './emailAuth';
 export {
   confirmPasswordReset,
+  confirmSignUp,
   requestPasswordReset,
+  resendSignUpCode,
   signInWithEmail,
   signOut,
   signOutLocally,

@@ -27,7 +27,9 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
 
 import {
   confirmPasswordReset,
+  confirmSignUp,
   requestPasswordReset,
+  resendSignUpCode,
   signInWithApple,
   signInWithEmail,
   signOut,
@@ -42,6 +44,7 @@ type FakeAuth = {
   signOut: jest.Mock;
   resetPasswordForEmail: jest.Mock;
   verifyOtp: jest.Mock;
+  resend: jest.Mock;
   updateUser: jest.Mock;
   signInWithIdToken: jest.Mock;
 };
@@ -61,6 +64,7 @@ function fakeClient(): { auth: FakeAuth } {
       signOut: jest.fn(() => Promise.resolve({ error: null })),
       resetPasswordForEmail: jest.fn(() => Promise.resolve({ data: {}, error: null })),
       verifyOtp: jest.fn(() => Promise.resolve({ data: {}, error: null })),
+      resend: jest.fn(() => Promise.resolve({ data: {}, error: null })),
       updateUser: jest.fn(() => Promise.resolve({ data: {}, error: null })),
       signInWithIdToken: jest.fn(() => Promise.resolve({ data: {}, error: null })),
     },
@@ -129,6 +133,19 @@ describe('signInWithEmail', () => {
       password: 'hunter22',
     });
     expect(result).toEqual({ ok: true });
+  });
+
+  test('an account that never confirmed its address answers emailNotConfirmed', async () => {
+    const client = fakeClient();
+    client.auth.signInWithPassword.mockResolvedValue({
+      data: {},
+      error: new AuthError('Email not confirmed', 400, 'email_not_confirmed'),
+    });
+
+    expect(await signInWithEmail('new@example.com', 'hunter22', asClient(client))).toEqual({
+      ok: false,
+      error: 'auth.error.emailNotConfirmed',
+    });
   });
 
   test('maps an invalid-credentials error', async () => {
@@ -344,6 +361,53 @@ describe('requestPasswordReset', () => {
     const result = await requestPasswordReset('user@example.com', asClient(client));
 
     expect(result).toEqual({ ok: false, error: 'auth.error.rateLimited' });
+  });
+});
+
+describe('confirmSignUp', () => {
+  test("verifies the sign-up code as an email OTP, which starts the account's session", async () => {
+    const client = fakeClient();
+
+    const result = await confirmSignUp('new@example.com', '123456', asClient(client));
+
+    expect(client.auth.verifyOtp).toHaveBeenCalledWith({ email: 'new@example.com', token: '123456', type: 'email' });
+    expect(result).toEqual({ ok: true });
+  });
+
+  test('a wrong or expired code answers invalidCode', async () => {
+    const client = fakeClient();
+    client.auth.verifyOtp.mockResolvedValue({ data: {}, error: new AuthError('Token has expired or is invalid', 403, 'otp_expired') });
+
+    expect(await confirmSignUp('new@example.com', '000000', asClient(client))).toEqual({ ok: false, error: 'auth.error.invalidCode' });
+  });
+});
+
+describe('resendSignUpCode', () => {
+  test("asks Auth for a new sign-up code for the address", async () => {
+    const client = fakeClient();
+
+    expect(await resendSignUpCode('new@example.com', asClient(client))).toEqual({ ok: true });
+    expect(client.auth.resend).toHaveBeenCalledWith({ type: 'signup', email: 'new@example.com' });
+  });
+
+  test('sends the check\'s token in options, and only when there is one', async () => {
+    const client = fakeClient();
+    await resendSignUpCode('new@example.com', asClient(client), 'XXXX.DUMMY.TOKEN.XXXX');
+
+    expect(client.auth.resend).toHaveBeenCalledWith({
+      type: 'signup',
+      email: 'new@example.com',
+      options: { captchaToken: 'XXXX.DUMMY.TOKEN.XXXX' },
+    });
+  });
+
+  test('a refused token answers captcha, and a network failure network', async () => {
+    const client = fakeClient();
+    client.auth.resend.mockResolvedValueOnce({ data: {}, error: new AuthError('captcha protection: request disallowed', 400, 'captcha_failed') });
+    client.auth.resend.mockResolvedValueOnce({ data: {}, error: new AuthRetryableFetchError('Failed to fetch', 0) });
+
+    expect(await resendSignUpCode('new@example.com', asClient(client))).toEqual({ ok: false, error: 'auth.error.captcha' });
+    expect(await resendSignUpCode('new@example.com', asClient(client))).toEqual({ ok: false, error: 'auth.error.network' });
   });
 });
 

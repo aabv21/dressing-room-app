@@ -8,7 +8,7 @@ jest.mock('../../lib/supabase', () => ({
 import { createClient } from '@supabase/supabase-js';
 
 import type { Database } from '../../lib/database.types';
-import { requestPasswordReset, signUpWithEmail } from '../emailAuth';
+import { requestPasswordReset, resendSignUpCode, signUpWithEmail } from '../emailAuth';
 
 // GoTrue's `internal/api/mail.go`: the hourly cap (`[auth.rate_limit].email_sent`) and the
 // per-address resend window (`[auth.email].max_frequency`) share the code.
@@ -51,6 +51,21 @@ describe('sign-up', () => {
       ok: false,
       error: 'auth.error.rateLimited',
     });
+  });
+});
+
+describe('a new sign-up code', () => {
+  test('at the hourly email cap, which sends nothing, says too many emails like sign-up', async () => {
+    const { client, paths } = clientAnswering(CAP);
+
+    expect(await resendSignUpCode('ana@example.com', client)).toEqual({ ok: false, error: 'auth.error.tooManyEmails' });
+    expect(paths).toEqual(['/auth/v1/resend']);
+  });
+
+  test("inside the address's resend window, reads as sent: a code went out moments ago", async () => {
+    const { client } = clientAnswering(WINDOW);
+
+    expect(await resendSignUpCode('ana@example.com', client)).toEqual({ ok: true });
   });
 });
 

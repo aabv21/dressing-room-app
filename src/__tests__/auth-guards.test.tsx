@@ -61,6 +61,8 @@ jest.mock('../auth/authService', () => ({
   signInWithEmail: jest.fn(),
   requestPasswordReset: jest.fn(),
   confirmPasswordReset: jest.fn(),
+  confirmSignUp: jest.fn(),
+  resendSignUpCode: jest.fn(),
   signInWithApple: jest.fn(),
   signInWithGoogle: jest.fn(),
   signOut: jest.fn(),
@@ -134,6 +136,15 @@ test('a deep link to /closet while signed out lands on /welcome instead', async 
   const result = await renderAt('/closet');
 
   expect(result.getPathname()).toBe('/welcome');
+});
+
+test('signed out, the code screen is part of the (auth) group and keeps its address', async () => {
+  mockedUseAuth.mockReturnValue(authState({ status: 'signedOut' }));
+  const result = await renderAt('/verify-email?email=new%40example.com&from=signup');
+
+  expect(result.getPathname()).toBe('/verify-email');
+  expect(result.getSegments()).toContain('(auth)');
+  expect(await result.findByText('If new@example.com is new here, a 6-digit code is on its way. Enter it to finish creating your account.')).toBeTruthy();
 });
 
 test('signedIn with incomplete onboarding resolves into the (onboarding) group', async () => {

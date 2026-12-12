@@ -7,7 +7,8 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet, Text, Vi
 import { changeEmail, confirmEmailChange, fetchEmailChangeEnabled, loadSecurityState } from '../auth/accountSecurity';
 import { useAuth } from '../auth/AuthProvider';
 import type { AuthErrorKey } from '../auth/errors';
-import { isValidEmail } from '../auth/validation';
+import { CodeField } from '../auth/CodeField';
+import { isCodeFormat, isValidEmail } from '../auth/validation';
 import { type MessageKey, useI18n } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { BackChevron } from '../ui/BackChevron';
@@ -16,8 +17,6 @@ import { Screen } from '../ui/Screen';
 import { TextField } from '../ui/TextField';
 import { colors, fontSizes, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
-
-const CODE_LENGTH = 6;
 
 type Step =
   | { kind: 'loading' }
@@ -113,7 +112,7 @@ export default function ChangeEmailScreen(): React.JSX.Element {
   async function confirm(next: string): Promise<void> {
     if (busy) return;
     reset();
-    if (code.length !== CODE_LENGTH || !/^\d+$/.test(code)) {
+    if (!isCodeFormat(code)) {
       fail('auth.error.invalidCodeFormat');
       return;
     }
@@ -216,15 +215,9 @@ export default function ChangeEmailScreen(): React.JSX.Element {
         ) : (
           <>
             <Text style={styles.subtitle}>{t('security.email.codeIntro', { next, current })}</Text>
-            <TextField
-              label={t('auth.field.code')}
-              placeholder={t('auth.field.codePlaceholder')}
+            <CodeField
               value={code}
               onChangeText={setCode}
-              keyboardType="number-pad"
-              autoComplete="one-time-code"
-              textContentType="oneTimeCode"
-              maxLength={CODE_LENGTH}
               returnKeyType="done"
               onSubmitEditing={() => {
                 void confirm(next);

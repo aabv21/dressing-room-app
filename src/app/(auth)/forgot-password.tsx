@@ -7,7 +7,8 @@ import { BackHandler, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Tex
 import { confirmPasswordReset, requestPasswordReset } from '../../auth/authService';
 import type { Result } from '../../auth/authService';
 import { useCaptcha } from '../../auth/captcha/useCaptcha';
-import { isValidEmail, newPasswordProblem } from '../../auth/validation';
+import { CodeField } from '../../auth/CodeField';
+import { isCodeFormat, isValidEmail, newPasswordProblem } from '../../auth/validation';
 import { useI18n } from '../../i18n';
 import { announceForAccessibility } from '../../ui/a11y';
 import { LinkText } from '../../ui/LinkText';
@@ -15,8 +16,6 @@ import { Screen } from '../../ui/Screen';
 import { colors, fontSizes } from '../../ui/theme';
 import { makeStyles } from '../../ui/useTheme';
 import { TextField } from '../../ui/TextField';
-
-const CODE_LENGTH = 6;
 
 type Step = 'email' | 'code';
 
@@ -103,7 +102,7 @@ export default function ForgotPasswordScreen() {
   async function handleConfirm(): Promise<void> {
     setCodeError(undefined);
     setPasswordError(undefined);
-    if (code.length !== CODE_LENGTH || !/^\d+$/.test(code)) {
+    if (!isCodeFormat(code)) {
       const message = t('auth.error.invalidCodeFormat');
       setCodeError(message);
       announce(message);
@@ -243,16 +242,10 @@ export default function ForgotPasswordScreen() {
         }}
       >
         <Text style={styles.subtitle}>{t('auth.forgotPassword.step2.subtitle')}</Text>
-        <TextField
-          label={t('auth.field.code')}
-          placeholder={t('auth.field.codePlaceholder')}
+        <CodeField
           showLabel={false}
           value={code}
           onChangeText={setCode}
-          keyboardType="number-pad"
-          autoComplete="one-time-code"
-          textContentType="oneTimeCode"
-          maxLength={CODE_LENGTH}
           returnKeyType="next"
           onSubmitEditing={() => {
             newPasswordRef.current?.focus();

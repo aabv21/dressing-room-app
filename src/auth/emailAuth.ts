@@ -8,9 +8,9 @@ import type { AuthErrorKey } from './errors';
 export type Result = { ok: true } | { ok: false; error: AuthErrorKey };
 
 /**
- * With email confirmations off (local dev), `signUp` returns a session that `AuthProvider` picks up.
- * With them on, there is no session until the link is clicked, so `needsConfirmation` makes the screen
- * show "check your email" instead of waiting with no feedback.
+ * With email confirmations off, `signUp` returns a session that `AuthProvider` picks up. With them on,
+ * there is none until the emailed code is entered (`confirmSignUp`), so `needsConfirmation` sends the
+ * screen to the code; an address already confirmed gets the same answer and no email.
  */
 export type SignUpResult = { ok: true; needsConfirmation: boolean } | { ok: false; error: AuthErrorKey };
 
@@ -23,7 +23,7 @@ export const RESEND_WINDOW = /only request this after/i;
  * No Apple/Google imports (unlike `socialAuth.ts`), so this module loads under plain Node in the
  * `integration` Jest project. `client` defaults to the `supabase` singleton; tests pass their own.
  * The hourly email cap sends no confirmation and lasts a while; the resend window passes in seconds.
- * `captchaToken`, here and on the next two, is one fresh Turnstile token (`src/auth/captcha/`), or none.
+ * `captchaToken`, here and on the other covered calls, is one fresh Turnstile token (`src/auth/captcha/`), or none.
  */
 export async function signUpWithEmail(
   email: string,
@@ -71,6 +71,27 @@ export async function requestPasswordReset(email: string, client: Client = supab
   if (error === null || error.code === 'user_not_found') return { ok: true };
   if (error.code === 'over_email_send_rate_limit') {
     return RESEND_WINDOW.test(error.message) ? { ok: true } : { ok: false, error: 'auth.error.tooManyCodes' };
+  }
+  return { ok: false, error: toAuthErrorKey(error) };
+}
+
+/** The sign-up code from the email; on success Auth answers with the account's first session. */
+export async function confirmSignUp(email: string, code: string, client: Client = supabase): Promise<Result> {
+  const { error } = await client.auth.verifyOtp({ email, token: code, type: 'email' });
+  return error === null ? { ok: true } : { ok: false, error: toAuthErrorKey(error) };
+}
+
+/**
+ * A new sign-up code. Read like the reset: an unknown or already confirmed address and the resend window
+ * answer ok (Auth sends nothing, or sent one moments ago); the hourly cap is `tooManyEmails`, as at sign-up.
+ */
+export async function resendSignUpCode(email: string, client: Client = supabase, captchaToken?: string): Promise<Result> {
+  const { error } = await client.auth.resend(
+    captchaToken === undefined ? { type: 'signup', email } : { type: 'signup', email, options: { captchaToken } },
+  );
+  if (error === null) return { ok: true };
+  if (error.code === 'over_email_send_rate_limit') {
+    return RESEND_WINDOW.test(error.message) ? { ok: true } : { ok: false, error: 'auth.error.tooManyEmails' };
   }
   return { ok: false, error: toAuthErrorKey(error) };
 }

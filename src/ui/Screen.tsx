@@ -68,6 +68,15 @@ export function Screen(props: ScreenProps): React.JSX.Element {
   const { cta, chrome = 'tabs', headerAccessory, titleVariant = 'default' } = props;
   const contentInsets = useScreenContentInsets(chrome);
   const { top: statusBar } = useSafeAreaInsets();
+  // Only the avoiding view shrinks for the Android keyboard, so a button anchored outside it stays under
+  // the keyboard. Under the tab bar it stays put, as on iOS (whose auth screens lift the whole screen).
+  const ctaRidesKeyboard = Platform.OS === 'android' && chrome === 'none';
+  const anchored = cta ? (
+    <>
+      {chrome === 'none' ? <CtaBackdrop /> : null}
+      <AnchoredCta {...cta} chrome={chrome} />
+    </>
+  ) : null;
 
   return (
     <LinearGradient colors={gradients.background} style={styles.fill}>
@@ -76,24 +85,32 @@ export function Screen(props: ScreenProps): React.JSX.Element {
       ) : (
         // Android draws edge to edge, so the window no longer resizes for the keyboard: the padding
         // behavior shrinks the scroll view instead. iOS insets the scroll view itself (below).
-        <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'android' ? 'padding' : undefined}>
-          <ScrollView
-            style={styles.fill}
-            testID="screen-scroll"
-            keyboardShouldPersistTaps="handled"
-            // The fields below the focused one stay reachable above the keyboard, and a drag dismisses
-            // it: a number pad has no return key.
-            automaticallyAdjustKeyboardInsets
-            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-            contentContainerStyle={[
-              styles.content,
-              { paddingTop: contentInsets.top, paddingBottom: contentInsets.bottom },
-            ]}
-          >
-            {headerAccessory ? <View style={styles.headerRow}>{headerAccessory}</View> : null}
-            <ScreenTitle title={props.title} variant={titleVariant} />
-            {props.children}
-          </ScrollView>
+        <KeyboardAvoidingView
+          style={styles.fill}
+          behavior={Platform.OS === 'android' ? 'padding' : undefined}
+          testID="screen-keyboard-avoider"
+        >
+          {/* The padding moves in-flow children only; the absolute anchored button needs a box that shrinks. */}
+          <View style={styles.fill}>
+            <ScrollView
+              style={styles.fill}
+              testID="screen-scroll"
+              keyboardShouldPersistTaps="handled"
+              // The fields below the focused one stay reachable above the keyboard, and a drag dismisses
+              // it: a number pad has no return key.
+              automaticallyAdjustKeyboardInsets
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+              contentContainerStyle={[
+                styles.content,
+                { paddingTop: contentInsets.top, paddingBottom: contentInsets.bottom },
+              ]}
+            >
+              {headerAccessory ? <View style={styles.headerRow}>{headerAccessory}</View> : null}
+              <ScreenTitle title={props.title} variant={titleVariant} />
+              {props.children}
+            </ScrollView>
+            {ctaRidesKeyboard ? anchored : null}
+          </View>
         </KeyboardAvoidingView>
       )}
       {props.scroll === false ? null : (
@@ -105,8 +122,7 @@ export function Screen(props: ScreenProps): React.JSX.Element {
           testID="status-scrim"
         />
       )}
-      {cta && chrome === 'none' ? <CtaBackdrop /> : null}
-      {cta ? <AnchoredCta {...cta} chrome={chrome} /> : null}
+      {ctaRidesKeyboard && props.scroll !== false ? null : anchored}
     </LinearGradient>
   );
 }

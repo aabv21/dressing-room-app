@@ -48,7 +48,10 @@ export default function SignInScreen() {
       // On success, `AuthProvider`'s `onAuthStateChange` flips `status` and the root layout's
       // guard navigates — this screen does nothing further itself.
       const result = await captcha.run((token) => signInWithEmail(trimmedEmail, password, undefined, token));
-      if (!result.ok && result.error !== 'auth.error.cancelled') {
+      if (!result.ok && result.error === 'auth.error.emailNotConfirmed') {
+        // Auth says so only after the right password: the code screen, not an error.
+        router.push({ pathname: '/verify-email', params: { email: trimmedEmail, from: 'signin' } });
+      } else if (!result.ok && result.error !== 'auth.error.cancelled') {
         showError(t(result.error));
       }
     } finally {

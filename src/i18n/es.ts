@@ -369,7 +369,6 @@ export const es: Record<MessageKey, string> = {
   'auth.signIn.subtitle': 'Entra para continuar donde lo dejaste.',
   'auth.signIn.cta': 'Entrar',
   'auth.signIn.noAccount': 'Crear una cuenta',
-  'auth.checkEmail': 'Revisa tu correo para confirmar tu cuenta antes de entrar.',
 
   'auth.forgotPassword.title': 'Restablece tu contraseña',
   'auth.forgotPassword.step1.subtitle': 'Recibirás un código de 6 dígitos en tu correo.',
@@ -386,6 +385,16 @@ export const es: Record<MessageKey, string> = {
   'auth.forgotPassword.codeSent': 'Un nuevo código va en camino.',
   'auth.forgotPassword.backToEmail': 'Cambiar correo',
   'auth.forgotPassword.backToSignIn': 'Volver a entrar',
+
+  'auth.verify.title': 'Confirma tu correo',
+  'auth.verify.sentIntro': 'Si {email} es nuevo aquí, te llegará un código de 6 dígitos. Ingrésalo para terminar de crear tu cuenta.',
+  'auth.verify.signInIntro': '{email} aún no está confirmado. Ingresa el código de 6 dígitos del correo de registro o pide uno nuevo.',
+  'auth.verify.spam': '¿No lo encuentras? Revisa la carpeta de spam.',
+  'auth.verify.cta': 'Confirmar correo',
+  'auth.verify.resend': 'Enviar un nuevo código',
+  'auth.verify.resendIn': 'Enviar un nuevo código en {seconds} s',
+  'auth.verify.codeSent': 'Si esta dirección aún necesita confirmación, va en camino un nuevo código.',
+  'auth.verify.signInInstead': '¿Ya tienes cuenta? Entra',
 
   'auth.captcha.title': 'Una verificación rápida',
   'auth.captcha.subtitle': 'Esto mantiene a los bots fuera de Dressing Room.',
@@ -406,6 +415,7 @@ export const es: Record<MessageKey, string> = {
   'auth.error.network': 'No se pudo conectar. Revisa tu internet e intenta de nuevo.',
   'auth.error.cancelled': 'Se canceló el inicio de sesión.',
   'auth.error.captcha': 'La verificación no se completó. Intenta de nuevo.',
+  'auth.error.emailNotConfirmed': 'Primero confirma tu correo.',
   'auth.error.unknown': 'Algo salió mal. Intenta de nuevo.',
   'auth.error.passwordMismatch': 'Las contraseñas no coinciden.',
   'auth.error.samePassword': 'Elige una contraseña distinta de la actual.',

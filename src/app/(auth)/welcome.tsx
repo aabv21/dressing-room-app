@@ -26,7 +26,6 @@ export default function WelcomeScreen() {
   const [emailError, setEmailError] = useState<string | undefined>(undefined);
   const [passwordError, setPasswordError] = useState<string | undefined>(undefined);
   const [socialError, setSocialError] = useState<string | undefined>(undefined);
-  const [checkEmail, setCheckEmail] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [socialSubmitting, setSocialSubmitting] = useState(false);
   const passwordRef = useRef<TextInputInstance>(null);
@@ -40,7 +39,6 @@ export default function WelcomeScreen() {
   async function handleCreateAccount(): Promise<void> {
     setEmailError(undefined);
     setPasswordError(undefined);
-    setCheckEmail(false);
     const trimmedEmail = email.trim();
     if (trimmedEmail === '') {
       showFieldError('email', t('auth.error.emailRequired'));
@@ -65,8 +63,7 @@ export default function WelcomeScreen() {
       }
       // With email confirmations off, `signUp` already returns a session and the root guard navigates.
       if (result.needsConfirmation) {
-        setCheckEmail(true);
-        announceForAccessibility(t('auth.checkEmail'));
+        router.push({ pathname: '/verify-email', params: { email: trimmedEmail, from: 'signup' } });
       }
     } finally {
       setSubmitting(false);
@@ -191,11 +188,6 @@ export default function WelcomeScreen() {
           hint={t('auth.field.passwordHint')}
           testID="welcome-password"
         />
-        {checkEmail ? (
-          <Text style={styles.checkEmail} accessibilityLiveRegion="polite">
-            {t('auth.checkEmail')}
-          </Text>
-        ) : null}
 
         <View style={styles.footerRow}>
           <LinkText
@@ -284,11 +276,6 @@ const useStyles = makeStyles((c) =>
       color: c.muted,
       fontSize: fontSizes.caption,
       textDecorationLine: 'underline',
-    },
-    checkEmail: {
-      color: c.accent,
-      fontSize: fontSizes.bodySmall,
-      fontWeight: '600',
     },
     socialError: {
       color: c.error,
