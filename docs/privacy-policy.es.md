@@ -17,7 +17,9 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   sesión con Apple, el servidor guarda además un token de actualización, que se usa solo para
   revocar el acceso de la app cuando eliminas tu cuenta. En Android, Iniciar sesión con Apple abre la
   página de Apple en una pestaña del navegador: inicias sesión ahí, con Apple, y la app nunca ve tu
-  contraseña de Apple.
+  contraseña de Apple. En lugar de un token de identidad, la app recibe entonces por un momento los
+  tokens de acceso y de actualización de Apple, que guarda en su sesión hasta que esta se renueva, y
+  envía el token de actualización al servidor, que lo guarda como se indica arriba.
 - **Tu perfil.** El tipo de ropa que usas (femenina, masculina o de todo un poco) y, solo si los
   indicas: tu tipo de cuerpo, tu estatura, tus medidas de pecho, cintura y cadera, tus tallas de ropa
   y de calzado, tu rango de edad, los estilos y ocasiones que te gustan, tu ciudad y tu idioma. Tu

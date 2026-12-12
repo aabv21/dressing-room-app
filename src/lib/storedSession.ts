@@ -27,8 +27,9 @@ export function authStorageKeyFor(supabaseUrl: string): string {
 }
 
 /**
- * Removes every entry supabase-js persists for a session under `storageKey` (the session, its
- * split-off user, and the PKCE code verifier), the same set its own sign-out removes.
+ * Removes the entries that keep a session under `storageKey`: the session, its split-off user and the legacy
+ * PKCE verifier. supabase-js's own sign-out also removes each flow's `-flow-<id>-code-verifier` slot and their
+ * index; the local `signOut` retried right after this (`emailAuth.ts`) clears those.
  */
 export function clearPersistedAuthIn(storage: { removeItem: (key: string) => void }, storageKey: string): void {
   for (const key of [storageKey, `${storageKey}-user`, `${storageKey}-code-verifier`]) {

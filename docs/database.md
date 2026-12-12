@@ -329,13 +329,16 @@ cron.job where jobname = 'prune-expired-caches') order by start_time desc limit 
 
 ### `public.apple_tokens` (Plan 5)
 
-Server-only: one row per user who signed in with Apple, holding the refresh token account deletion
-revokes with Apple before removing the `auth.users` row. `(user_id uuid primary key references
+Server-only: one row per user who signed in with Apple and the app it signed into, holding the refresh
+token account deletion revokes with Apple before removing the `auth.users` row. `(user_id uuid references
 auth.users on delete cascade, refresh_token text not null, created_at timestamptz not null default
-now(), client_kind text not null default 'native')`. `client_kind`
+now(), client_kind text not null default 'native', primary key (user_id, client_kind))`. `client_kind`
 (`20261217120000_apple_token_client_kind.sql`, checked by `apple_tokens_client_kind_check`) names the
 Apple client id that issued the token, since Apple revokes only with that one: `native`, the bundle id
-(iOS, and every row before it existed), or `web`, the Services ID (Android's web sign-in). RLS is enabled with **no policies at all** and `revoke all` from both `anon` and
+(iOS, and every row before it existed), or `web`, the Services ID (Android's web sign-in). The same
+migration moved the primary key from `user_id` to `(user_id, client_kind)`, so a user who signs in on an
+iPhone and on Android keeps both tokens and deletion revokes both; every existing row, one per user, became
+that user's `native` row. RLS is enabled with **no policies at all** and `revoke all` from both `anon` and
 `authenticated` — same server-only pattern as the caches above; only `service_role` (the
 `apple-token` and `delete-account` Edge Functions) ever touches it. See "Account deletion and data
 export" below for how the row is written and used.
@@ -1171,9 +1174,9 @@ inside them, never in `src/`.
   (`iss`) for this app (`aud` = `APPLE_CLIENT_ID`), and its `sub` must be one of the caller's
   `auth.identities` with provider `apple` (read with the service role through
   `GET /auth/v1/admin/users/{uid}`). Only then does it upsert `public.apple_tokens (user_id,
-  refresh_token, client_kind)` with the service role, `client_kind` always sent (the upsert updates only
-  the columns it's given, so a native sign-in after a web one would otherwise keep `web`); otherwise it
-  stores nothing and revokes the new token, best effort. It answers 200 with an outcome word
+  refresh_token, client_kind)` with the service role, on the primary key `(user_id, client_kind)`: a new
+  sign-in replaces only its own platform's token; otherwise it stores nothing and revokes the new token,
+  best effort. It answers 200 with an outcome word
   ([`api.md`](api.md#apple-token)); the token never leaves the server.
 
   Android's web sign-in sends instead the `provider_refresh_token` Auth returned with its session
@@ -1194,10 +1197,10 @@ inside them, never in `src/`.
   1. with the service role, lists every object under `garments/{uid}/` at any depth, outfit photos
      included (Storage's list, 1000 entries a page, the garment folders 5 at a time) and only then
      removes them, 1000 paths per call;
-  2. revokes the `apple_tokens` refresh token with Apple, if there is one, with the client id its
+  2. revokes every `apple_tokens` refresh token the user has with Apple, each with the client id its
      `client_kind` names (the bundle id, or the Services ID for `web`; anything else reads as native) —
-     a failed revoke, a failed read of the row, or a `web` row without `APPLE_SERVICES_ID` is logged as
-     `revoke_failed` and never blocks the deletion;
+     a failed revoke, a failed read of the rows, or a `web` row without `APPLE_SERVICES_ID` makes the logged
+     outcome `revoke_failed`, stops neither the other rows' revokes nor the deletion;
   3. with the service role, `DELETE /auth/v1/admin/users/{uid}`, after which every public table cascades away:
      `profiles`, `garments` (and through them `outfit_items`), `outfits`, `wears`,
      `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items`, `push_tokens`, `push_claims`, `push_claim_starts`, `client_errors`, `usage_counters`, `rating_cache`,

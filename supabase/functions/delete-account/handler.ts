@@ -39,14 +39,15 @@ async function callerExists(env: SupabaseEnv, fetchFn: typeof fetch, auth: strin
 }
 
 /**
- * Revokes the caller's stored Apple token with the client id that issued it (Apple refuses any other); never
- * throws, so the deletion always goes on. A web token without a Services ID can't be revoked.
+ * Revokes each of the caller's stored Apple tokens (one per client kind) with the client id that issued it, since
+ * Apple refuses any other. Never throws, so the deletion always goes on; one token that can't be revoked (a web one
+ * without a Services ID, a refusal) doesn't stop the others and makes the outcome `revoke_failed`.
  */
 async function revokeApple(deps: DeleteAccountDeps, userId: string, now: number): Promise<Revoke> {
   if (deps.apple === null) return 'skipped';
-  let row: unknown;
+  let rows: unknown[];
   try {
-    [row] = await restRows(
+    rows = await restRows(
       deps.fetch,
       `${deps.env.supabaseUrl}/rest/v1/apple_tokens?select=refresh_token,client_kind&user_id=eq.${userId}`,
       serviceHeaders(deps.env),
@@ -54,11 +55,17 @@ async function revokeApple(deps: DeleteAccountDeps, userId: string, now: number)
   } catch {
     return 'revoke_failed';
   }
-  const refreshToken = isRecord(row) ? row.refresh_token : undefined;
-  if (typeof refreshToken !== 'string' || refreshToken === '') return 'no_token';
-  const client = appleClient(deps.apple, isRecord(row) && row.client_kind === 'web' ? 'web' : 'native');
-  if (client === null) return 'revoke_failed';
-  return (await revokeToken(client, deps.fetch, refreshToken, now)) ? 'revoked' : 'revoke_failed';
+  let revoked = 0;
+  let failed = 0;
+  for (const row of rows) {
+    const refreshToken = isRecord(row) ? row.refresh_token : undefined;
+    if (typeof refreshToken !== 'string' || refreshToken === '') continue;
+    const client = appleClient(deps.apple, isRecord(row) && row.client_kind === 'web' ? 'web' : 'native');
+    if (client !== null && (await revokeToken(client, deps.fetch, refreshToken, now))) revoked += 1;
+    else failed += 1;
+  }
+  if (failed > 0) return 'revoke_failed';
+  return revoked > 0 ? 'revoked' : 'no_token';
 }
 
 /** Deletes the auth user: true when this call deleted it, false on a 404 (an earlier attempt did). */

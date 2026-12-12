@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import type { TextInputInstance } from 'react-native';
 import { KeyboardAvoidingView, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 
+import { takeAppleWebError } from '../../auth/appleWebHandoff';
 import { signInWithApple, signInWithAppleWeb, signInWithGoogle, signUpWithEmail } from '../../auth/authService';
 import { useCaptcha } from '../../auth/captcha/useCaptcha';
 import { handOffToCodeScreen } from '../../auth/signUpHandoff';
@@ -27,13 +28,18 @@ export default function WelcomeScreen() {
   const [password, setPassword] = useState('');
   const [emailError, setEmailError] = useState<string | undefined>(undefined);
   const [passwordError, setPasswordError] = useState<string | undefined>(undefined);
-  const [socialError, setSocialError] = useState<string | undefined>(undefined);
+  // A sign-in the Apple redirect route finished on its own and Auth refused says so here (`auth/apple.tsx`).
+  const [socialError, setSocialError] = useState<string | undefined>(() => {
+    const handedOff = takeAppleWebError();
+    return handedOff === null ? undefined : t(handedOff);
+  });
   const [submitting, setSubmitting] = useState(false);
   const [socialSubmitting, setSocialSubmitting] = useState(false);
   const passwordRef = useRef<TextInputInstance>(null);
   const captcha = useCaptcha();
-  // iOS always offers Apple natively; Android only through the browser tab, once the owner turns it on.
-  const appleOffered = useAppleWebSignIn() || Platform.OS === 'ios';
+  // iOS always offers Apple natively, first; Android only through the browser tab, once the owner turns it on, and
+  // below Google, so its late arrival (after the flag read) never moves Google under a finger.
+  const appleOnAndroid = useAppleWebSignIn();
 
   function showFieldError(field: 'email' | 'password', message: string): void {
     (field === 'email' ? setEmailError : setPasswordError)(message);
@@ -105,6 +111,16 @@ export default function WelcomeScreen() {
     }
   }
 
+  const appleButton = (
+    <SocialButton
+      provider="apple"
+      disabled={socialSubmitting || submitting}
+      onPress={() => {
+        void handleApple();
+      }}
+    />
+  );
+
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen
@@ -133,15 +149,7 @@ export default function WelcomeScreen() {
         <Text style={styles.subtitle}>{t('auth.welcome.subtitle')}</Text>
 
         <View testID="welcome-social-section" style={styles.socialSection}>
-          {appleOffered ? (
-            <SocialButton
-              provider="apple"
-              disabled={socialSubmitting || submitting}
-              onPress={() => {
-                void handleApple();
-              }}
-            />
-          ) : null}
+          {Platform.OS === 'ios' ? appleButton : null}
           <SocialButton
             provider="google"
             disabled={socialSubmitting || submitting}
@@ -149,6 +157,7 @@ export default function WelcomeScreen() {
               void handleGoogle();
             }}
           />
+          {appleOnAndroid ? appleButton : null}
           {socialError !== undefined ? (
             <Text style={styles.socialError} accessibilityLiveRegion="polite">
               {socialError}

@@ -58,6 +58,7 @@ import {
 import ForgotPasswordScreen from '../app/(auth)/forgot-password';
 import SignInScreen from '../app/(auth)/sign-in';
 import WelcomeScreen from '../app/(auth)/welcome';
+import { handOffAppleWebError, takeAppleWebError } from '../auth/appleWebHandoff';
 import { clearCodeScreenHandoff, readCodeScreenHandoff } from '../auth/signUpHandoff';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { kvRemove } from '../lib/kv';
@@ -164,6 +165,14 @@ describe('WelcomeScreen', () => {
     expect(openURL).toHaveBeenLastCalledWith('https://aabv21.github.io/dressing-room-privacy/es');
     kvRemove('locale-preference');
     openURL.mockRestore();
+  });
+
+  test('on iOS, Apple comes first, above Google', async () => {
+    Platform.OS = 'ios';
+    await render(<WelcomeScreen />);
+
+    const buttons = within(screen.getByTestId('welcome-social-section')).getAllByRole('button');
+    expect(buttons.map((button) => button.props.accessibilityLabel as string)).toEqual(['Continue with Apple', 'Continue with Google']);
   });
 
   test('hides Continue with Apple on Android', async () => {
@@ -869,9 +878,23 @@ describe('Sign in with Apple on Android', () => {
       expect(mockedSignInWithAppleWeb).toHaveBeenCalledTimes(1);
     });
     expect(mockedSignInWithApple).not.toHaveBeenCalled();
-    // Apple first, as on iOS.
+  });
+
+  test('puts Apple below Google, so its late arrival never moves Google under a finger', async () => {
+    await render(<WelcomeScreen />);
+    await screen.findByRole('button', { name: 'Continue with Apple' });
+
     const buttons = within(screen.getByTestId('welcome-social-section')).getAllByRole('button');
-    expect(buttons.map((button) => button.props.accessibilityLabel as string)).toEqual(['Continue with Apple', 'Continue with Google']);
+    expect(buttons.map((button) => button.props.accessibilityLabel as string)).toEqual(['Continue with Google', 'Continue with Apple']);
+  });
+
+  test("an Apple sign-in the redirect route couldn't finish is said once, on the next Welcome", async () => {
+    handOffAppleWebError('auth.error.appleIncomplete');
+    await render(<WelcomeScreen />);
+    const message = "Apple didn't finish signing you in. Try again, or use another way to sign in.";
+    expect(within(screen.getByTestId('welcome-social-section')).getByText(message)).toBeTruthy();
+    // Read once: the next Welcome finds nothing to say.
+    expect(takeAppleWebError()).toBeNull();
   });
 
   test('a closed tab shows nothing', async () => {

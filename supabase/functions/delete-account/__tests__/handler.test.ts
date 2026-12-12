@@ -56,11 +56,15 @@ type Step =
   | { kind: 'revoke'; token: string | null; clientId: string | null }
   | { kind: 'deleteUser'; id: string };
 
+type TokenRow = { refresh_token: string; client_kind: string };
+
+const native = (token: string): TokenRow => ({ refresh_token: token, client_kind: 'native' });
+const web = (token: string): TokenRow => ({ refresh_token: token, client_kind: 'web' });
+
 type World = {
   objects: Set<string>;
-  tokens: Map<string, string>;
-  /** Each stored token's `client_kind`; a user missing here reads as `native`. */
-  tokenKinds?: Map<string, string>;
+  /** Each user's `apple_tokens` rows: one per kind. */
+  tokens: Map<string, TokenRow[]>;
   users: Set<string>;
   failRemoveAt?: number;
   failList?: boolean;
@@ -146,9 +150,7 @@ function fakeFetch(world: World): { fetch: typeof fetch; steps: Step[] } {
       steps.push({ kind: 'token', select: url.searchParams.get('select') });
       if (world.tokenRead !== undefined) return world.tokenRead();
       const userId = url.searchParams.get('user_id')?.replace(/^eq\./, '') ?? '';
-      const stored = world.tokens.get(userId);
-      const clientKind = world.tokenKinds?.get(userId) ?? 'native';
-      return json(200, stored === undefined ? [] : [{ refresh_token: stored, client_kind: clientKind }]);
+      return json(200, world.tokens.get(userId) ?? []);
     }
     if (url.origin === 'http://apple.test' && url.pathname === '/auth/revoke' && method === 'POST') {
       const form = new URLSearchParams(body);
@@ -173,8 +175,8 @@ function world(overrides: Partial<World> = {}): World {
   return {
     objects: new Set([...photoPaths(USER_ID, 3), ...photoPaths(OTHER_ID, 2)]),
     tokens: new Map([
-      [USER_ID, 'refresh-user'],
-      [OTHER_ID, 'refresh-other'],
+      [USER_ID, [native('refresh-user')]],
+      [OTHER_ID, [native('refresh-other')]],
     ]),
     users: new Set([USER_ID, OTHER_ID]),
     ...overrides,
@@ -294,7 +296,7 @@ describe('delete-account', () => {
   });
 
   test('revokes a token from Android\'s web sign-in with the Services ID, the client id that issued it', async () => {
-    const state = world({ tokenKinds: new Map([[USER_ID, 'web']]) });
+    const state = world({ tokens: new Map([[USER_ID, [web('refresh-user')]]]) });
     const { fetch: fetchFn, steps } = fakeFetch(state);
 
     const response = await handleDeleteAccount(request(), { env: ENV, apple, fetch: fetchFn, now: () => NOW });
@@ -309,7 +311,7 @@ describe('delete-account', () => {
   });
 
   test('never revokes a web token with the bundle id: without a Services ID it reports revoke_failed and still deletes', async () => {
-    const state = world({ tokenKinds: new Map([[USER_ID, 'web']]) });
+    const state = world({ tokens: new Map([[USER_ID, [web('refresh-user')]]]) });
     const { fetch: fetchFn, steps } = fakeFetch(state);
 
     const response = await handleDeleteAccount(request(), {
@@ -325,8 +327,59 @@ describe('delete-account', () => {
     expect(state.users.has(USER_ID)).toBe(false);
   });
 
+  test('revokes every token the user has, each with the client id that issued it', async () => {
+    const state = world({ tokens: new Map([[USER_ID, [native('refresh-ios'), web('refresh-android')]]]) });
+    const { fetch: fetchFn, steps } = fakeFetch(state);
+
+    const response = await handleDeleteAccount(request(), { env: ENV, apple, fetch: fetchFn, now: () => NOW });
+
+    expect(await response.json()).toEqual({ outcome: 'deleted' });
+    expect(steps.filter((step) => step.kind === 'revoke')).toEqual([
+      { kind: 'revoke', token: 'refresh-ios', clientId: 'com.example.dressingroom' },
+      { kind: 'revoke', token: 'refresh-android', clientId: 'com.example.dressingroom.web' },
+    ]);
+    expect(loggedLines()).toContain('"revoke":"revoked"');
+    expect(kinds(steps).filter((kind) => kind !== 'list').at(-1)).toBe('deleteUser');
+  });
+
+  test('one token that cannot be revoked stops neither the others nor the deletion', async () => {
+    const state = world({ tokens: new Map([[USER_ID, [web('refresh-android'), native('refresh-ios')]]]) });
+    const { fetch: fetchFn, steps } = fakeFetch(state);
+
+    const response = await handleDeleteAccount(request(), {
+      env: ENV,
+      apple: { ...apple, servicesId: null },
+      fetch: fetchFn,
+      now: () => NOW,
+    });
+
+    expect(await response.json()).toEqual({ outcome: 'deleted' });
+    expect(steps.filter((step) => step.kind === 'revoke')).toEqual([
+      { kind: 'revoke', token: 'refresh-ios', clientId: 'com.example.dressingroom' },
+    ]);
+    expect(loggedLines()).toContain('"revoke":"revoke_failed"');
+    expect(state.users.has(USER_ID)).toBe(false);
+  });
+
+  test('Apple refusing one revoke still tries the next', async () => {
+    const state = world({
+      tokens: new Map([[USER_ID, [native('refresh-ios'), web('refresh-android')]]]),
+      revoke: () => json(400, { error: 'invalid_grant' }),
+    });
+    const { fetch: fetchFn, steps } = fakeFetch(state);
+
+    await handleDeleteAccount(request(), { env: ENV, apple, fetch: fetchFn, now: () => NOW });
+
+    expect(steps.flatMap((step) => (step.kind === 'revoke' ? [step.token] : []))).toEqual([
+      'refresh-ios',
+      'refresh-android',
+    ]);
+    expect(loggedLines()).toContain('"revoke":"revoke_failed"');
+    expect(state.users.has(USER_ID)).toBe(false);
+  });
+
   test('reads an unknown client kind as native', async () => {
-    const state = world({ tokenKinds: new Map([[USER_ID, 'something-else']]) });
+    const state = world({ tokens: new Map([[USER_ID, [{ refresh_token: 'refresh-user', client_kind: 'something-else' }]]]) });
     const { fetch: fetchFn, steps } = fakeFetch(state);
 
     await handleDeleteAccount(request(), { env: ENV, apple, fetch: fetchFn, now: () => NOW });

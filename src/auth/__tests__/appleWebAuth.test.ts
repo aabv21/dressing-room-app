@@ -1,8 +1,9 @@
 import { AuthError, AuthRetryableFetchError } from '@supabase/supabase-js';
+import * as WebBrowser from 'expo-web-browser';
 
 // Native ESM Jest mode: factories are literal objects, never outer-scope references (see authService.test.ts).
 jest.mock('../../lib/supabase', () => ({ supabase: {} }));
-jest.mock('expo-web-browser', () => ({ openAuthSessionAsync: jest.fn() }));
+jest.mock('expo-web-browser', () => ({ openAuthSessionAsync: jest.fn(), WebBrowserResultType: { CANCEL: 'cancel' } }));
 
 import {
   APPLE_WEB_REDIRECT,
@@ -82,6 +83,15 @@ describe('signInWithAppleWeb', () => {
       options: { redirectTo: 'dressingroom://auth/apple', skipBrowserRedirect: true },
     });
     expect(open).toHaveBeenCalledWith(AUTHORIZE_URL, 'dressingroom://auth/apple');
+  });
+
+  test("by default it's expo-web-browser's auth session (a Custom Tab on Android), never a WebView of the app's", async () => {
+    const client = fakeClient();
+    jest.mocked(WebBrowser.openAuthSessionAsync).mockResolvedValue({ type: WebBrowser.WebBrowserResultType.CANCEL });
+
+    await signInWithAppleWeb(asClient(client));
+
+    expect(WebBrowser.openAuthSessionAsync).toHaveBeenCalledWith(AUTHORIZE_URL, 'dressingroom://auth/apple');
   });
 
   test("exchanges the code with this flow's verifier and hands Apple's refresh token to apple-token without waiting", async () => {

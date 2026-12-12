@@ -318,7 +318,8 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
 - `appleToken.ts`: `sendToAppleToken`, the fire-and-forget `apple-token` call both Apple sign-ins make
   (`{ code }` from iOS, `{ refreshToken }` from Android): never awaited, never failing the sign-in, and
   only the outcome word logged in dev, never the code or token.
-- `appleWebAuth.ts` and `useAppleWebSignIn.ts`: Sign in with Apple on Android, [below](#sign-in-with-apple-on-android).
+- `appleWebAuth.ts`, `appleWebHandoff.ts` and `useAppleWebSignIn.ts`: Sign in with Apple on Android,
+  [below](#sign-in-with-apple-on-android).
 
 ### Sign in with Apple on Android
 
@@ -328,7 +329,9 @@ Android has no native Apple sign-in, so Welcome offers it only through Supabase'
 `socialAuth.ts`.
 
 - `useAppleWebSignIn()`: one `public_app_config()` read per Welcome visit on Android, none elsewhere; false
-  until it answers and when it fails. Welcome shows the Apple button on iOS, or on Android while it's true.
+  until it answers and when it fails. Welcome shows the Apple button on iOS, first, or on Android while it's
+  true, below Google: it appears only once the read answers, and above Google it would push Google down under a
+  finger already on its way.
 - `SocialButton` on Android draws Apple's black style to Apple's custom-button rules: black or white only
   (`appleFill`, `onAppleFill`), the title "Continue with Apple" ("Continuar con Apple") in `fonts.button` at 43 %
   of the 48 pt height (`fontSizes.appleTitle`), and the logo (`AppleLogo.tsx`, decorative, a CC0 trace until the
@@ -345,10 +348,13 @@ Android has no native Apple sign-in, so Welcome offers it only through Supabase'
   the app doesn't ask for it.
 - The route `auth/apple.tsx`: Android hands the same redirect to the router. While a sign-in is in flight
   (`appleWebSignInInFlight()`, read once at mount), the route goes back to the waiting Welcome, whose promise owns
-  the code and shows the outcome. Otherwise Android restarted the app while the tab was open: the route finishes the
-  sign-in with `resumeAppleWebSignIn(code)` (no flow id survives, so auth-js uses the newest stored verifier) and
-  redirects to `/`, where the guard picks the group. A code from anyone else's flow fails the exchange: PKCE binds
-  it to this phone's verifier.
+  the code and shows the outcome. Otherwise, only on Android and only signed out (`useAuth().status`), Android
+  restarted the app while the tab was open: the route shows a spinner, finishes the sign-in with
+  `resumeAppleWebSignIn(code)` (no flow id survives, so auth-js uses the newest stored verifier), then redirects to
+  `/`, where the guard picks the group. A refusal (a stale or crafted code: PKCE binds a code to the verifier of
+  the flow that started it) goes to the next Welcome through `appleWebHandoff.ts`, in memory and read once, which
+  shows it in the social section. Signed in, on iOS, or with no code, the link goes straight to `/` and never
+  reaches Auth or the stored verifier.
 
 ### The sign-up code
 

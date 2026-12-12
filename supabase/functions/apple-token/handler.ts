@@ -90,7 +90,7 @@ async function keepIfOwned(
   const owned = await belongsToCaller(env, fetchFn, userId, owns);
   if (owned === null) return 'lookup_failed';
   if (!owned) return 'identity_mismatch';
-  // `client_kind` always sent: the upsert updates only the columns it's given.
+  // The key is (user_id, client_kind): a sign-in replaces only its own platform's token, and deletion revokes both.
   const row = { user_id: userId, refresh_token: token.refreshToken, client_kind: token.kind };
   return (await upsert(env, fetchFn, 'apple_tokens', row)) ? 'stored' : 'store_failed';
 }

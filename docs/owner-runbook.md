@@ -507,8 +507,9 @@ init`, the OAuth clients and the store records.
      secret now.
   3. No EAS Update: `expo-web-browser` is native, so Android's Apple button reaches phones only with APK 1.4.0
      ([section 4](#4-eas-project-and-builds)). Check on the phone then that a password sign-in, a reset code, a sign-up
-     code and Google sign-in still work: from 1.4.0 the app's Auth flow type is PKCE (`pnpm test:int` covers the codes
-     locally; Google's ID-token sign-in doesn't use a flow type).
+     (a session at once while "Confirm email" is off) and Google sign-in still work: from 1.4.0 the app's Auth flow
+     type is PKCE. `pnpm test:int` covers the codes locally, where confirmations are on; Google's ID-token sign-in
+     doesn't use a flow type.
   4. The privacy policies changed in one place: on Android, Apple's page opens in a browser tab. Publish both with the
      rest of the third pass ([section 8](#8-privacy-policy-and-store-forms)), before the flag goes on.
   5. The Apple steps, once Apple enrollment works: [Sign in with Apple on Android](#sign-in-with-apple-on-android).

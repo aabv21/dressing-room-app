@@ -24,7 +24,7 @@
       "id": "idp",
       "type": "external",
       "label": "Apple · Google",
-      "sublabel": "sign-in ID tokens",
+      "sublabel": "ID tokens · Android: tab",
       "row": 3,
       "col": 0,
       "size": [
@@ -194,7 +194,7 @@
       "id": "appleid",
       "type": "external",
       "label": "Apple ID",
-      "sublabel": "token exchange · revoke",
+      "sublabel": "check · revoke per client id",
       "row": 4,
       "col": 4,
       "size": [

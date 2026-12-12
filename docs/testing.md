@@ -369,10 +369,11 @@ Accounts, onboarding and the profile:
 - `src/__tests__/auth-guards.test.tsx` — the root guard: no route and the splash screen while the
   session loads, signed out to Welcome (a deep link too), the code screen part of the signed-out group
   after a sign-up hand-off, a link to it with nothing handed over landing on Welcome, and signed in to
-  onboarding or the tabs. The Apple redirect route (`/auth/apple`): with no sign-in in flight it finishes one
-  with the link's code (`resumeAppleWebSignIn`) and lands on Welcome; while Welcome's own sign-in is in flight
-  it leaves the code alone and goes back to that same Welcome (what was typed there survives); a redirect
-  without a code finishes nothing; signed in, a stale one lands on Today.
+  onboarding or the tabs. The Apple redirect route (`/auth/apple`): signed out on Android with no sign-in in
+  flight it finishes one with the link's code (`resumeAppleWebSignIn`) and lands on Welcome, and a code Auth
+  refuses is said there; while Welcome's own sign-in is in flight it leaves the code alone and goes back to that
+  same Welcome (what was typed there survives); a redirect without a code finishes nothing; signed in (it lands on
+  Today) and on iOS a link never reaches `resumeAppleWebSignIn`.
 - `src/__tests__/root-layout-loading.test.tsx` — a later loading state keeps the auth screens
   mounted instead of unmounting the navigator.
 - `src/__tests__/error-boundary.test.tsx` — the root `ErrorBoundary`: "Something went wrong" with Try
@@ -503,7 +504,8 @@ Accounts, onboarding and the profile:
 - `src/auth/__tests__/appleWebAuth.test.ts` — Sign in with Apple on Android against a fake client and a fake
   auth session: `codeFromRedirect` (the query's code; none with an error in the query or fragment, no code, an
   empty one or no URL); `signInWithOAuth` with `dressingroom://auth/apple` and `skipBrowserRedirect`, the tab
-  opened with that URL and redirect; the code exchanged with that flow's id, and Apple's refresh token sent to
+  opened with that URL and redirect (by default through `expo-web-browser`'s `openAuthSessionAsync`, the mocked
+  module); the code exchanged with that flow's id, and Apple's refresh token sent to
   `apple-token` without waiting (only the outcome word logged, never the code or token; no call without a
   token; a failed call still signed in); a closed or dismissed tab a cancel and another result `appleIncomplete`,
   both with no exchange; a redirect with an error or no code `appleIncomplete`; the exchange's failures (offline
@@ -512,8 +514,9 @@ Accounts, onboarding and the profile:
   `resumeAppleWebSignIn` exchanging without a flow id, and a code with no verifier on this phone changing nothing.
   `useAppleWebSignIn.test.tsx`: no read off Android; on Android the flag after one read, off when it's off, when the
   read fails, and never set after unmount. Welcome on Android (`auth-screens.test.tsx`, "Sign in with Apple on
-  Android"): Continue with Apple once the flag is on, above Google, calling the web sign-in and not the native one;
-  a closed tab shows nothing; Apple not finishing shows its copy in the social section.
+  Android"): Continue with Apple once the flag is on, below Google, calling the web sign-in and not the native one;
+  a closed tab shows nothing; Apple not finishing shows its copy in the social section; an error the redirect
+  route handed over shows once. On iOS, Apple comes first.
 - `src/__tests__/auth-keyboard.test.tsx` — Welcome, Sign in, Forgot password and Verify email avoid the
   keyboard once on Android: only `Screen` sets a `KeyboardAvoidingView` behavior (`padding`); and on
   both platforms each one's anchored button sits inside a `padding` avoiding view, so it rides above
@@ -1193,8 +1196,9 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   failed read or signing answering 500, and a log of only an outcome word.
 - `supabase/functions/delete-account/__tests__/handler.test.ts` — the order (photos, Apple revoke,
   user; the token read with its `client_kind`, the revoke with the bundle id), a `web` token revoked with the
-  Services ID and never with the bundle id (`revoke_failed` without one, the deletion going on), an unknown
-  kind read as native, outfit photos two folders down swept too, paging and chunks, the caller check (only `user_not_found` means already deleted), a
+  Services ID and never with the bundle id (`revoke_failed` without one, the deletion going on), every row a
+  user has revoked, each with its own client id, one that can't be revoked or that Apple refuses stopping
+  neither the next nor the deletion, an unknown kind read as native, outfit photos two folders down swept too, paging and chunks, the caller check (only `user_not_found` means already deleted), a
   retry after the user is gone sweeping only the caller's folder (photos that landed while the
   answer was lost), a 404 from the user deletion sweeping again, the final best-effort sweep after
   the deletion (a photo uploaded meanwhile is removed; a failed sweep still answers `deleted`),
@@ -1224,7 +1228,9 @@ Supabase stack:
   key before the server switch breaks nothing. Every anon client here runs the app's PKCE flow type
   (`helpers.ts`, `src/lib/authFlow.ts`): the sign-up and reset tests pin that Auth recorded a PKCE flow
   (`email/signup`, `recovery`; `pkceFlowsOf` reads `auth.flow_state` through the CLI), and their 6-digit
-  codes work all the same.
+  codes work all the same. A PKCE sign-up is covered only with confirmations on, as locally: the hosted
+  project's sign-up with "Confirm email" off (a session at once) runs on PKCE untested until the phone check
+  ([`owner-runbook.md`](owner-runbook.md#2-hosted-project), wave 11c's step 3).
 - `account.int.test.ts` — the account functions end to end through the gateway: `apple-token`
   exchanges a code with the mock Apple and stores the refresh token (and stores nothing for a code
   whose Apple user isn't the caller's); `export-data` returns the
@@ -1235,7 +1241,12 @@ Supabase stack:
 - `appleWeb.int.test.ts` — Android's web path through the gateway, against the mock's `refresh_token` grant:
   a refresh token of the caller's own Apple user checked under the local Services ID (distinct from the
   client id) and stored as `web`; one for another Apple user not stored and revoked with the Services ID; one
-  Apple doesn't accept neither stored nor revoked; the owner's deletion revoking with the Services ID.
+  Apple doesn't accept neither stored nor revoked (each test reads only its own token's revokes, so it passes
+  alone with `-t`); the owner's deletion revoking with the Services ID. One account signing in on an iPhone and
+  on Android, in either order, keeps both tokens, and its deletion revokes each with its own client id. A real
+  PKCE code from another flow (a password reset's emailed link, followed by hand: GoTrue's `pkce_` token hash)
+  is refused with this phone's verifier and leaves no session, a client with no verifier never asks Auth, and
+  the flow's own verifier turns it into a session.
 - `rls.int.test.ts` — the cross-user RLS boundary: user A can never read, update, list or delete
   user B's `profiles` row, storage objects or `dismissed_outfits` rows (nor dismiss one for B). Also: A can't insert a profile row or delete their own,
   and uploads outside the three image MIME types or over 2 MiB are rejected.
@@ -1514,7 +1525,8 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   `for_you` quota kind, the server-only `for_you_cache` and `apple_tokens`, and that every public
   table with a `user_id` cascades from `auth.users` (deleting a user empties them all).
 - `apple_token_client_kind.test.sql` — `apple_tokens.client_kind`: text, never null, `native` for a row written
-  without one, `web` accepted and anything else refused, and no client grant on it.
+  without one; the key `(user_id, client_kind)`, so a user keeps a web row beside a native one but never two of a
+  kind; anything else refused; no client grant on it; deleting the user removes both rows.
 - `garment_extraction_trigger.test.sql` — the garments insert trigger's shape and privileges, the
   pg_net request it queues, and that an insert still succeeds with the Vault secrets missing or when
   queueing the request fails.

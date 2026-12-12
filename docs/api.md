@@ -451,8 +451,8 @@ couldn't delete, with or without a session.
 Sent right after Sign in with Apple; the app never waits for it. iOS sends the credential's one-time
 authorization code, which the function exchanges under the bundle id. Android's web sign-in sends
 the provider refresh token Auth handed back, which the function checks with Apple's `refresh_token`
-grant under the Services ID. Either way the row records which client id it belongs to
-([`database.md`](database.md#account-deletion-and-data-export-plan-5)).
+grant under the Services ID. Either way the row records which client id it belongs to, one row per
+user and client id ([`database.md`](database.md#account-deletion-and-data-export-plan-5)).
 
 - Request: `POST { "code": "<authorization code>" }` or `POST { "refreshToken": "<Apple refresh token>" }`,
   exactly one, at most 2,048 characters.
@@ -467,7 +467,9 @@ grant under the Services ID. Either way the row records which client id it belon
 ### `delete-account`
 
 - Request: `POST {}` with the session's token set explicitly in `Authorization`.
-- Response: 200 `{ outcome: 'deleted' }`, also for a retry after the user is already gone.
+- Response: 200 `{ outcome: 'deleted' }`, also for a retry after the user is already gone. Every stored Apple
+  token is revoked first, each with its own client id; the log's `revoke` word is `revoked`, `no_token`,
+  `skipped` or, when any one failed, `revoke_failed`.
 - 405 and 401 as above; 500 `{ error: 'internal' }` when the caller check, the listing, the removal,
   the user deletion or a sweep fails, with the user still there (or already gone, swept again next
   time). Steps and retries: [`database.md`](database.md#account-deletion-and-data-export-plan-5).

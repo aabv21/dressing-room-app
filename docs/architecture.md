@@ -68,7 +68,7 @@ Open-Meteo, Apple and Expo push call goes to a mock on the host (`integration/mo
 | `import-link` | Edge Function | "Add from a store link": fetches a product page and its photo through an SSRF guard (https, public addresses only, re-checked redirects, a deadline and size caps), reads JSON-LD, Open Graph and the title without AI, and returns the product and the photo. Stores nothing. |
 | `stylist` | Edge Function | "Ask your stylist": a chat with Claude about the caller's closet. Sends an enum-only closet summary and runs three tools for the model (an outfit from the lucky rules, a garment search, today's weather) over the caller's own rows, in at most three rounds within 25 s. Stores nothing. |
 | `apple-token` | Edge Function | Exchanges an iOS Sign in with Apple authorization code for the refresh token deletion needs, or checks the one Android's web sign-in hands back, and stores it, tagged with its client id, only when the token's Apple user is the caller. |
-| `delete-account` | Edge Function | Removes the caller's photos, revokes the Apple token with the client id that issued it and deletes the auth user, whose rows cascade. Safe to retry. |
+| `delete-account` | Edge Function | Removes the caller's photos, revokes each stored Apple token (an iPhone's and an Android one) with the client id that issued it and deletes the auth user, whose rows cascade. Safe to retry. |
 | `export-data` | Edge Function | Returns the caller's profile, garments, outfits, wears, plans, saved trips, notification choices (never the push token) and 7-day signed photo URLs as one JSON document. |
 | Backup job | Owner's Mac | `pnpm backup` under launchd at 03:30: a database dump, every photo and a sha256 manifest, keeping the newest 14. |
 
@@ -172,8 +172,9 @@ Services ID, Auth's callback creates or finds the account, and the tab returns t
 `dressingroom://auth/apple?code=…`. The app exchanges the code with its verifier for the session (the
 guard moves on as after any sign-in), then hands Apple's refresh token to `apple-token`, which checks it
 with Apple and stores it as `web` for deletion's revoke. Android also hands the redirect to the router,
-whose `auth/apple` route goes back to the waiting Welcome, or finishes the sign-in itself if Android
-restarted the app meanwhile ([`app.md`](app.md#sign-in-with-apple-on-android)).
+whose `auth/apple` route goes back to the waiting Welcome, or, signed out on Android only, finishes the
+sign-in itself if Android restarted the app meanwhile, a refusal shown on Welcome
+([`app.md`](app.md#sign-in-with-apple-on-android)).
 
 **Feeling lucky (Today).** Today calls `lucky-list` with the date and the day's optional occasion,
 on focus and after a closet change (debounced). A closet without a top and bottom or one-piece,
@@ -568,7 +569,8 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   The whole client moved to the PKCE flow type for it; the email codes don't depend on it (the integration
   suites run on it and Auth records their flows). The refresh token Auth returns is checked by `apple-token` with
   Apple's refresh grant under the Services ID, since the app could hand in any string; a native and a web token
-  revoke with different client ids, hence `client_kind`. Ships off behind `apple_web_sign_in`; the dashboard's
+  revoke with different client ids, hence `client_kind`, and the key `(user_id, client_kind)` keeps both when one
+  account signs in on both platforms, so deletion revokes both. Ships off behind `apple_web_sign_in`; the dashboard's
   client secret must be renewed every 6 months ([`owner-runbook.md`](owner-runbook.md#sign-in-with-apple-on-android)).
 - **A store link read without AI, and its photo proxied by the function.** JSON-LD, Open Graph and
   the title cover the shops users paste, for free and deterministically; a model would add cost and a
