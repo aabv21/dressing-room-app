@@ -73,6 +73,21 @@ test('no stylesheet freezes theme colors at import: they go through makeStyles',
   expect(filesWhere(readsColorsInSheet)).toEqual([]);
 });
 
+// Android's elevation, and iOS's shadow* on a see-through card, paint the shadow under the card too, where its
+// translucent background shows it; `boxShadow` (theme.ts `shadows`) paints only outside the box.
+const LEGACY_SHADOW = new Set(['elevation', 'shadowColor', 'shadowOpacity', 'shadowRadius', 'shadowOffset']);
+
+test('no style uses elevation or shadow* props: shadows are a boxShadow from theme.ts', () => {
+  expect(
+    filesWhere(
+      (node) =>
+        ts.isPropertyAssignment(node) &&
+        (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) &&
+        LEGACY_SHADOW.has(node.name.text),
+    ),
+  ).toEqual([]);
+});
+
 test('the type scale never goes below 11 pt', () => {
   expect(Math.min(...Object.values(fontSizes))).toBeGreaterThanOrEqual(11);
 });
