@@ -9,6 +9,7 @@ jest.mock('../ClosetProvider', () => ({
 jest.mock('../upload/queueStore', () => ({
   enqueuePhotos: jest.fn(() => ({ items: [], failed: 0 })),
   enqueueReplacement: jest.fn(),
+  enqueuePrepared: jest.fn(() => Promise.resolve()),
   listQueue: jest.fn(() => []),
   resetFailed: jest.fn(),
   removeItem: jest.fn(),
@@ -43,6 +44,7 @@ import { dropQueuePurgeRequest, queuePurgeRequests, requestQueuePurge } from '..
 import {
   clearQueue,
   enqueuePhotos,
+  enqueuePrepared,
   enqueueReplacement,
   listQueue,
   removeItem,
@@ -190,6 +192,19 @@ test('enqueueReplacement stores the replacement, then runs the queue', async () 
   });
 
   expect(enqueueReplacement).toHaveBeenCalledWith('user-1', 'g-9', 'file:///new.jpg');
+  expect(mockedRunQueue).toHaveBeenCalledTimes(1);
+});
+
+test("enqueuePrepared stores an imported garment's photos, then runs the queue", async () => {
+  await renderProvider();
+  mockedRunQueue.mockClear();
+  const photos = { full: new Uint8Array([1]), thumb: new Uint8Array([2]) };
+
+  await act(async () => {
+    await queue?.enqueuePrepared('g-9', photos);
+  });
+
+  expect(enqueuePrepared).toHaveBeenCalledWith('user-1', 'g-9', photos);
   expect(mockedRunQueue).toHaveBeenCalledTimes(1);
 });
 

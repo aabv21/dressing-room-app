@@ -2,7 +2,7 @@
 
 [English](privacy-policy.md)
 
-Última actualización: 10 de diciembre de 2026
+Última actualización: 11 de diciembre de 2026
 
 Dressing Room es una app de clóset digital: fotografías tu ropa y la app te sugiere outfits,
 califica los outfits que armas y lleva la cuenta de lo que usas. Esta página explica qué datos
@@ -190,12 +190,21 @@ Cada proveedor de arriba aplica sus propias reglas de conservación a lo que rec
 
 ## Tus opciones: exportar y eliminar
 
-- **Exportar.** Perfil → Privacidad → "Exportar mis datos" te da un archivo con tu perfil (incluida tu zona
-  horaria), tus prendas (con los precios, marcas, tallas y notas que hayas escrito), tus outfits, tus usos, tus outfits planeados, tus viajes guardados, tu lista de deseos, las combinaciones que marcaste con "No es para mí"
-  y tus preferencias de avisos (sin el token push), más enlaces a las fotos de tus prendas, outfits y lista de deseos que
-  funcionan durante 7 días. Los reportes de errores no van en el archivo: se guardan solo para corregir errores y se
-  borran a los 30 días, aunque un mensaje puede citar algo que escribiste y la dirección de la
+- **Exportar.** Perfil → Privacidad → "Exportar mis datos" te da un archivo ZIP con tu perfil (incluidas tu zona
+  horaria y tus medidas), tus prendas (con los precios, marcas, tallas y notas que hayas escrito), tus outfits, tus usos,
+  tus outfits planeados, tus viajes guardados, tu lista de deseos, las combinaciones que marcaste con "No es para mí" y tus
+  preferencias de avisos (sin el token push), más las fotos de tus prendas, outfits y lista de deseos como archivos de
+  imagen. El teléfono arma el archivo y lo pasa al menú de compartir; la app guarda solo el más reciente, en su caché, y
+  lo borra con tu cuenta. Si una foto no se puede descargar, recibes solo los datos, con enlaces a tus fotos que funcionan
+  durante una hora. Guarda el archivo en un lugar privado. Los reportes de errores no van en el archivo: se guardan solo
+  para corregir errores y se borran a los 30 días, aunque un mensaje puede citar algo que escribiste y la dirección de la
   pantalla puede llevar el id de una prenda; para pedir los tuyos, escribe a la dirección de abajo.
+- **Importar.** Perfil → Privacidad → "Importar un clóset" agrega a la cuenta con la que iniciaste sesión las prendas,
+  outfits, usos, planes, viajes guardados, lista de deseos, combinaciones y fotos de un archivo así, como filas nuevas
+  tuyas. Tu perfil y tus preferencias de avisos no cambian. El archivo se lee en tu teléfono; solo se envía lo que agrega,
+  al mismo servidor que todo lo demás que guardas, y ninguna parte va a un proveedor de IA. La app borra su copia del
+  archivo cuando la importación termina o falla; en un iPhone el sistema también guarda una copia temporal, que
+  iOS borra por su cuenta.
 - **Eliminar tu cuenta.** Perfil → Privacidad → "Eliminar cuenta", confirmado dos veces, borra tus
   fotos, revoca Iniciar sesión con Apple si lo usaste, y elimina tu cuenta y cada fila que le
   pertenece. Después la app borra su copia de tus datos en ese teléfono y cierra tu sesión.

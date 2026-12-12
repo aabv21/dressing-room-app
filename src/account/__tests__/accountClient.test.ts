@@ -226,6 +226,10 @@ describe('exportData', () => {
     ['a document without its saved trips', { data: { ...EXPORT, savedTrips: undefined }, error: null }, 'unknown'],
     ['a document without its notification preferences (an older function)', { data: { ...EXPORT, pushPreferences: undefined }, error: null }, 'unknown'],
     ['a document without its outfit photos (an older function)', { data: { ...EXPORT, wearPhotos: undefined }, error: null }, 'unknown'],
+    ['a document without its wishlist', { data: { ...EXPORT, wishlistItems: undefined }, error: null }, 'unknown'],
+    ['a document without its wishlist photos', { data: { ...EXPORT, wishlistPhotos: undefined }, error: null }, 'unknown'],
+    ['a wear photo of another shape', { data: { ...EXPORT, wearPhotos: [{ wearId: 1, full: null, thumb: null }] }, error: null }, 'unknown'],
+    ['a wishlist photo of another shape', { data: { ...EXPORT, wishlistPhotos: [{ itemId: 'a', full: 3, thumb: null }] }, error: null }, 'unknown'],
   ] as const)('%s is a failure', async (_label, answer, expected) => {
     const { client } = fakeClient(() => Promise.resolve(answer));
 
@@ -236,5 +240,9 @@ describe('exportData', () => {
 describe('exportFileName', () => {
   test("names the file after the device's local day", () => {
     expect(exportFileName(new Date(2026, 0, 5, 23, 59))).toBe('dressing-room-export-2026-01-05.json');
+  });
+
+  test('names the ZIP the same way', () => {
+    expect(exportFileName(new Date(2026, 0, 5, 23, 59), 'zip')).toBe('dressing-room-export-2026-01-05.zip');
   });
 });

@@ -43,6 +43,7 @@ function garment(overrides: Partial<Garment> = {}): Garment {
     counted_since: '2026-01-01',
     suggest: true,
     sold: false,
+    source_id: null,
     price: null,
     brand: null,
     size: null,

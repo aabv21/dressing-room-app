@@ -21,7 +21,8 @@ code (components, hooks, utils) stays outside `src/app/`.
   from that check), `sell/[id]` ("Sell it", pushed from Stats' unused pieces and the garment detail) and `stylist` ("Ask your stylist",
   pushed from the same two), `laundry` (Laundry day, pushed from the closet's banner and from
   Today's laundry cause), `recap` ([the recap](#the-recap), pushed from Stats and Today's card), `change-password` and `change-email` (pushed from Profile's
-  [Sign-in and security](#sign-in-and-security-srcauth)), and `add-link` ("Add from a store link",
+  [Sign-in and security](#sign-in-and-security-srcauth)), `import` ("Import a closet", pushed from Profile's Privacy section;
+  [below](#account-privacy-srcaccount)), and `add-link` ("Add from a store link",
   pushed from the closet's "Add from…" and by the share sheet, which hands it the shared text in memory;
   [below](#add-from-a-store-link-srclinkimport)), and `add-shared` (a photo shared from another app,
   shown before it's added; [below](#the-share-sheet-srcshare)).
@@ -238,7 +239,10 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
 ### The upload queue (`src/closet/upload/`)
 
 - `queueStore.ts`: SQLite persistence, schema version 2 in `PRAGMA user_version`, with CHECKs on the
-  stage and flags. New garments and photo replacements; a burst is stamped one millisecond apart so
+  stage and flags. New garments and photo replacements, and an imported garment's photos
+  (`enqueuePrepared`: both WebPs written to `uploads/` and queued `prepared` with `replace`, so the queue
+  skips the cut-out and its commit only bumps `photo_version`, or removes the photos of a garment deleted
+  meanwhile); a burst is stamped one millisecond apart so
   it uploads in order; a photo that can't be copied is reported while the rest still queue;
   `clearQueue` drops one user's rows and copies. Version 2 added `details` (JSON, null for a camera
   or gallery photo): the price, currency, brand and notes a store link found, which the commit
@@ -1011,7 +1015,15 @@ the card could show, and never change Stats' stored history.
 ## Account privacy (`src/account/`)
 
 - `accountClient.ts`: `deleteAccount`, `verifyAccount` (Auth's view of the session token; no
-  function call) and `exportData`, plus `exportFileName` (`dressing-room-export-YYYY-MM-DD.json`).
+  function call) and `exportData`, plus `exportFileName` (`dressing-room-export-YYYY-MM-DD.zip`, or
+  `.json` for the export without photos).
+- The export file ([`architecture.md`](architecture.md#exporting-and-importing-a-closet)):
+  `zipWriter.ts` (`crc32` and `ZipWriter`, stored entries appended as they come), `zipReader.ts`
+  (`openArchive`, the import's strict reader, with `ARCHIVE_LIMITS`), `archiveManifest.ts` (format
+  version 2, the entry names, `buildManifest`), `exportArchive.ts` (`writeExportArchive`: each download tried twice, a photo let go once appended; the manifest,
+  then each photo, four downloads in flight) and `archiveFiles.ts` (the expo-file-system side:
+  `writeExportFile` through a `FileHandle`, each photo downloaded to `export-photos/` and deleted once
+  appended, nothing left behind on a failure; `openPickedArchive` reads a picked file by range).
 - `deletionMarker.ts`: the kv marker `account.deleting.<id>` (`deleting:<ms>` or `reauth:<ms>`) and
   `forgetInterruptedDeletions`.
 - `deletionFlow.ts`: `runDeletion` (only from the user's tap) and `confirmPendingDeletion` (the
@@ -1024,10 +1036,27 @@ the card could show, and never change Stats' stored history.
   `push.pendingUnregister`, `push.pendingClaim` and `errorReports.pending` have no user id in the
   key, so they stay (each queued crash report names its account, and a flush drops another
   account's instead of sending it).
-- `deviceFiles.ts`: `removeExports` and `forgetDeviceFiles` (the exports plus expo-image's caches).
-- `usePrivacyActions.ts`: one flow at a time. Export checks the share sheet, replaces earlier exports
-  and shares as `public.json`; delete asks twice, then runs `runDeletion`. Profile's Sign out stays
-  disabled while either runs.
+- `deviceFiles.ts`: `removeExports` (the JSON and ZIP exports and the export's photo folder),
+  `removeImportCopies` (expo-document-picker's `DocumentPicker/` copies) and `forgetDeviceFiles` (both,
+  plus expo-image's caches).
+- The import ([`architecture.md`](architecture.md#exporting-and-importing-a-closet)): `importManifest.ts`
+  (`parseManifest`, the manifest read row by row against the columns' rules, and `previewCounts`),
+  `closetImport.ts` (`runImport`: new ids, the lookup by `source_id`, own id or the file row's source id
+  (a round trip), the steps in order, each recorded done, a wear of an outfit already here matched by
+  day, a photo it can't read stopping the run, and a report counting what the preview counts: added,
+  already there or skipped, saved outfits only), `importStore.ts` (the `ImportStore` interface and
+  `supabaseImportStore`, the user's own client; each write ignores a row already there),
+  `importState.ts` (the id map in kv `closetImport.<id>`, keyed to the file and cleared when a run
+  finishes, so account deletion clears it too) and `useClosetImport.ts` (the screen's flow:
+  `expo-document-picker` with a cache copy, the reader, the preview, the run with the upload queue's
+  `enqueuePrepared`, the report; one run at a time across screens; the copy is deleted when it ends,
+  fails or the screen closes, and a failed run keeps the file for Import again). The `import` screen
+  blocks leaving (`usePreventRemove`, its back chevron disabled) while a run goes.
+- `usePrivacyActions.ts`: one flow at a time. Export checks the share sheet, replaces earlier exports,
+  writes the ZIP with the photos (showing "Saving photos (n of N)") and shares it as
+  `public.zip-archive`; when any photo fails it writes the function's JSON instead, shares it as
+  `public.json` and says the photo links work for one hour. Delete asks twice, then runs
+  `runDeletion`. Profile's Sign out stays disabled while either runs.
 
 ### Account deletion on the device
 

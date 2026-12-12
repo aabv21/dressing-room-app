@@ -112,6 +112,18 @@ test('happy path calls prepare, upload and commit once each and empties the queu
   expect(store.all()).toHaveLength(0);
 });
 
+test("an imported garment's prepared photos are uploaded and committed with no prepare (no cut-out)", async () => {
+  const store = createFakeStore([makeItem({ stage: 'prepared', replace: true, fullUri: 'file:///full.webp', thumbUri: 'file:///thumb.webp' })]);
+  const steps = createSteps();
+
+  const result = await runQueue('user-1', steps, store, () => 0);
+
+  expect(result).toEqual({ committed: 1, failed: 0, waiting: 0 });
+  expect(steps.prepare).not.toHaveBeenCalled();
+  expect(steps.upload).toHaveBeenCalledWith(expect.objectContaining({ fullUri: 'file:///full.webp', thumbUri: 'file:///thumb.webp' }));
+  expect(steps.commit).toHaveBeenCalledWith(expect.objectContaining({ replace: true }));
+});
+
 test('an interrupted commit resumes from uploaded without repeating prepare or upload', async () => {
   const store = createFakeStore([makeItem()]);
   const steps = createSteps();

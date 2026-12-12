@@ -55,6 +55,12 @@ jest.mock('../account/accountClient', () => ({
   exportFileName: jest.fn(() => 'dressing-room-export-2026-11-09.json'),
 }));
 
+// The import screen's own flow is covered by its suites; here it only has to open.
+jest.mock('../account/useClosetImport', () => ({ useClosetImport: () => ({ phase: { kind: 'idle' }, choose: jest.fn(), start: jest.fn(), reset: jest.fn() }) }));
+
+// The ZIP and its photo downloads; the JSON fallback below still goes through the expo-file-system mock.
+jest.mock('../account/archiveFiles', () => ({ writeExportFile: jest.fn() }));
+
 jest.mock('expo-sharing', () => ({
   isAvailableAsync: jest.fn(() => Promise.resolve(true)),
   shareAsync: jest.fn(() => Promise.resolve()),
@@ -135,12 +141,14 @@ jest.mock('expo-location', () => ({
 }));
 
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { File } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { Alert } from 'react-native';
 import type { AlertButton } from 'react-native';
 import { renderRouter } from 'expo-router/testing-library';
 
 import { deleteAccount, exportData } from '../account/accountClient';
+import { writeExportFile } from '../account/archiveFiles';
 import type { DataExport } from '../account/accountClient';
 import { deletionState } from '../account/deletionMarker';
 import { signOut, signOutLocally, storedSessionUserId } from '../auth/authService';
@@ -152,6 +160,8 @@ import { LAUNDRY_DEFAULTS } from '../test/profileFixture';
 const mockedDeleteAccount = jest.mocked(deleteAccount);
 const mockedExportData = jest.mocked(exportData);
 const mockedShare = jest.mocked(Sharing.shareAsync);
+const mockedWriteExportFile = jest.mocked(writeExportFile);
+const ZIP = new File('file:///cache/dressing-room-export-2026-11-09.zip');
 const mockedSignOutLocally = jest.mocked(signOutLocally);
 const mockedSessionUser = jest.mocked(storedSessionUserId);
 
@@ -241,6 +251,7 @@ beforeEach(() => {
   // A deletion refuses the user's later writes for the process; each test starts from a live account.
   allowUserKeys(USER_ID);
   for (const key of USER_KEYS) kvSet(key, 'x');
+  mockedWriteExportFile.mockResolvedValue(ZIP);
 });
 
 afterEach(() => {
@@ -254,6 +265,20 @@ test('shows the privacy note, Export my data and a destructive Delete account', 
   expect(screen.getByText(/visible only to you/)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Export my data' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Delete account' })).toBeTruthy();
+});
+
+test('Import a closet opens its screen', async () => {
+  await openProfile();
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Import a closet' }));
+
+  expect(await screen.findByRole('header', { name: 'Import a closet' })).toBeTruthy();
+});
+
+test('says what the export file holds, body measurements included', async () => {
+  await openProfile();
+
+  expect(screen.getByText(/ZIP with your closet, outfits, diary, plans, trips and wishlist, their photos, and your profile, body measurements included/)).toBeTruthy();
 });
 
 describe('Export my data', () => {
@@ -280,9 +305,9 @@ describe('Export my data', () => {
     });
   });
 
-  test('replaces earlier exports in the cache directory and opens the share sheet', async () => {
+  test('replaces earlier exports in the cache directory, writes the ZIP with the photos and shares it', async () => {
     mockedExportData.mockResolvedValue({ ok: true, result: EXPORT });
-    mockCacheNames.push('dressing-room-export-2026-11-01.json', 'other.json');
+    mockCacheNames.push('dressing-room-export-2026-11-01.json', 'dressing-room-export-2026-11-02.zip', 'other.json');
     await openProfile();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Export my data' }));
@@ -290,11 +315,37 @@ describe('Export my data', () => {
     await waitFor(() => {
       expect(mockedShare).toHaveBeenCalledTimes(1);
     });
+    expect(mockedWriteExportFile).toHaveBeenCalledWith(EXPORT, expect.any(Function));
+    expect(mockWrite).not.toHaveBeenCalled();
+    expect(mockedShare).toHaveBeenCalledWith(ZIP.uri, { mimeType: 'application/zip', UTI: 'public.zip-archive' });
+    expect(mockDeleted).toEqual(['dressing-room-export-2026-11-01.json', 'dressing-room-export-2026-11-02.zip']);
+    expect(screen.queryByText(/photos couldn't be saved/)).toBeNull();
+  });
+
+  test("when the photos can't be saved, shares the JSON without them and says so", async () => {
+    mockedExportData.mockResolvedValue({ ok: true, result: EXPORT });
+    mockedWriteExportFile.mockRejectedValueOnce(new Error('UnableToDownload 400'));
+    await openProfile();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Export my data' }));
+
+    expect(await screen.findByText("Your photos couldn't be saved, so this file has your data with photo links that work for one hour.")).toBeTruthy();
     expect(mockWrite).toHaveBeenCalledWith(JSON.stringify(EXPORT, null, 2));
-    const [uri, options] = mockedShare.mock.calls[0] ?? [];
-    expect(uri).toBe('file:///cache/dressing-room-export-2026-11-09.json');
-    expect(options).toEqual({ mimeType: 'application/json', UTI: 'public.json' });
-    expect(mockDeleted).toEqual(['dressing-room-export-2026-11-01.json']);
+    expect(mockedShare).toHaveBeenCalledWith('file:///cache/dressing-room-export-2026-11-09.json', { mimeType: 'application/json', UTI: 'public.json' });
+    expect(screen.queryByText(/Couldn't export your data/)).toBeNull();
+  });
+
+  test('shows how far the photos have got while they download', async () => {
+    mockedExportData.mockResolvedValue({ ok: true, result: EXPORT });
+    mockedWriteExportFile.mockImplementationOnce((_data, onProgress) => {
+      onProgress(2, 7);
+      return new Promise(() => undefined);
+    });
+    await openProfile();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Export my data' }));
+
+    expect(await screen.findByText('Saving photos (2 of 7)…')).toBeTruthy();
   });
 
   test('without a share sheet on the device, says so and exports nothing', async () => {
@@ -310,6 +361,7 @@ describe('Export my data', () => {
 
   test('a file that cannot be written shows the export message and opens no share sheet', async () => {
     mockedExportData.mockResolvedValue({ ok: true, result: EXPORT });
+    mockedWriteExportFile.mockRejectedValueOnce(new Error('disk full'));
     mockWrite.mockRejectedValueOnce(new Error('disk full'));
     await openProfile();
 

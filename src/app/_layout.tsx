@@ -154,6 +154,8 @@ function Guards() {
         <Stack.Screen name="buy-check" />
         <Stack.Screen name="wishlist" />
         <Stack.Screen name="stylist" />
+        {/* "Import a closet", pushed from Profile's Privacy section. */}
+        <Stack.Screen name="import" />
         <Stack.Screen name="change-password" />
         <Stack.Screen name="change-email" />
         {/* Today's city: a sheet over the tabs, so closing it lands back on Today. */}

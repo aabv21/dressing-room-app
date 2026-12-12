@@ -287,7 +287,7 @@ describe('export-data', () => {
     expect(read?.url.searchParams.get('select')?.split(',')).not.toContain('token');
   });
 
-  test('reads the rows with the caller token and signs only paths under the caller, for 7 days, with the service role', async () => {
+  test('reads the rows with the caller token and signs only paths under the caller, for one hour, with the service role', async () => {
     const { fetch: fetchFn, calls } = fakeFetch(world());
 
     await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW });
@@ -305,11 +305,11 @@ describe('export-data', () => {
 
     const signs = calls.filter(({ url }) => url.pathname.startsWith('/storage/'));
     expect(signs.length).toBeGreaterThan(0);
-    expect(SIGNED_URL_TTL_S).toBe(7 * 24 * 60 * 60);
+    expect(SIGNED_URL_TTL_S).toBe(60 * 60);
     for (const sign of signs) {
       expect(sign.headers.get('authorization')).toBe('Bearer service-role-test');
       const { expiresIn, paths } = JSON.parse(sign.body) as { expiresIn: number; paths: string[] };
-      expect(expiresIn).toBe(SIGNED_URL_TTL_S);
+      expect(expiresIn).toBe(3600);
       expect(paths.length).toBeGreaterThan(0);
       for (const path of paths) expect(path.startsWith(`${USER_ID}/`)).toBe(true);
     }

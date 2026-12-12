@@ -200,9 +200,8 @@ reply is sanitized; the outfit is the server's own suggestion, filtered to the c
 garments, and the app shows it with "Rate it" and "I'll wear it". Dictation and Listen run on the
 phone. Nothing is stored ([`ai.md`](ai.md#ask-your-stylist)).
 
-**Data export.** Profile → "Export my data" calls `export-data`, which reads the caller's rows
-with the caller's token, signs each photo URL for 7 days with the service role, and returns one
-JSON document that the app hands to the share sheet.
+**Data export and import.** Profile → "Export my data" writes a ZIP of the caller's rows and photos,
+and "Import a closet" rebuilds a closet from one ([below](#exporting-and-importing-a-closet)).
 
 **Account deletion.** Profile → "Delete account" asks twice, writes a device marker, pauses the
 upload queue and calls `delete-account`. The function confirms the caller with Auth, lists and
@@ -212,6 +211,57 @@ deleted only on that answer, or when Auth says the same token's user is gone; th
 queue, signs out on the device, and removes every per-user key, the data exports and the image
 caches. Any other failure keeps the marker and the paused queue, and the next launch, foreground or
 reconnect only asks Auth whether the account still exists.
+
+## Exporting and importing a closet
+
+**Export.** `export-data` reads the caller's rows with the caller's token and signs each photo for one
+hour with the service role. The app then builds `dressing-room-export-<day>.zip` itself
+(`src/account/exportArchive.ts`, `archiveFiles.ts`):
+
+1. `manifest.json` first: the function's document with `formatVersion: 2` and each photo link replaced
+   by its entry name (`photos/<garment>/full.webp`, `photos/wears/<wear>/…`, `photos/wishlist/<item>/…`).
+2. Then each photo, four downloads at a time into `export-photos/` in the cache, appended in order to
+   the ZIP through a `FileHandle` and deleted once appended. A failed download is tried once more.
+   Only the downloads in flight are held in memory: a photo is let go once appended, never the whole
+   closet.
+3. The central directory and the end record, then the share sheet (`public.zip-archive`).
+
+If any photo still fails (a link that expired, the network, a photo over 2 MiB), the partial ZIP and the
+downloads are deleted and the app shares the function's JSON instead, saying its photo links work for
+an hour. The entries are stored, not compressed: WebP doesn't shrink, and a stored ZIP needs no
+inflater on either side. The writer states version 2.0, no flags, no extra fields and no comment.
+
+**Import.** Profile → "Import a closet" opens the system picker (`expo-document-picker`, copied into the
+cache). The reader (`zipReader.ts`) is the trust boundary ([`red-team.md`](red-team.md#closet-import)):
+it takes only what the writer makes, and the manifest is read row by row against the columns' own
+rules (`importManifest.ts`), dropping and counting any row that fails. The screen shows the counts
+before anything is written. Then `runImport` (`closetImport.ts`), through the user's own client:
+
+1. Gives every row a new id and saves the map in kv `closetImport.<uid>`, keyed to the file (its
+   manifest's CRC and size).
+2. Looks up garments and outfits whose `source_id` or own id is in the file, or whose own id is a file
+   row's `source_id`: a re-import, an import into the account it came from, or a round trip (A to B and
+   back to A) maps to those rows and writes nothing of theirs again.
+3. Inserts the garments with their source ids; an imported garment is never `pending`, so the
+   extraction trigger never fires and no AI use is spent ([`database.md`](database.md#importing-a-closet)).
+   Their photos go to the upload queue as `prepared` items, so the queue skips the cut-out and only
+   uploads them.
+4. Inserts the outfits, their items and the wears (each wear's photo uploaded first). An outfit already
+   in the account keeps the wears it has, matched by day, and gains the ones it lacks (a newer export).
+   The wear trigger rebuilds every garment's wear count and last-worn day.
+5. Inserts the plans still in the planner's window, the trips and the wishlist (both skipped when the
+   account already holds the same one), with every garment id inside them remapped, and the dismissed
+   combinations.
+
+Every write is an upsert that ignores a row already there, and each finished step is recorded, so a
+run cut off by the network resumes from the same map with Import again, and nothing doubles. A photo
+the run can't read (anything but a damaged entry, which is skipped and counted) stops it the same way,
+so no garment is left without its photo. A finished run clears its map, so the same file imported
+again starts over and finds its rows already there. While a run is going the screen can't be left (the
+back button, gesture and hardware back wait), and only one run goes at a time. Not imported: the
+profile (the account has its own from onboarding), push choices, caches and quota counters. The app
+deletes its copy of the picked file when the import ends or fails, or the screen closes; on iOS the
+system also keeps a copy in the app's temporary folder, which iOS clears by itself.
 
 ## What gets stored where
 
@@ -235,7 +285,7 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | `public.apple_tokens` | The Sign in with Apple refresh token, for revocation | Until the account is deleted |
 | `public.push_tokens` | Per opted-in phone: its Expo push token, platform, the two choices, the SHA-256 of its device secret and the last "ready to review" push time | Until both notices are turned off, the user signs out on that phone, Expo reports the token gone, or the account is deleted |
 | `public.push_claims` | A token reclaim in flight: the SHA-256 of the pushed code | 10 minutes (the daily job deletes expired ones) |
-| Phone | The session, the upload queue and its photo copies, offline copies of the closet, lucky list, For you ideas, wear history and plans, a trip's packing check-offs, cached images, the daily reminder's time and its scheduled notification, the notices' choices and push token, the device secret | Copies go after upload; the rest until sign-out or deletion clears it (sign-out turns the reminder off and keeps its time, and deletes the push token); the device secret stays with the app's data |
+| Phone | The session, the upload queue and its photo copies, the newest data export and the picked copy of a file being imported (both in the cache), an import's id map, offline copies of the closet, lucky list, For you ideas, wear history and plans, a trip's packing check-offs, cached images, the daily reminder's time and its scheduled notification, the notices' choices and push token, the device secret | Copies go after upload; the rest until sign-out or deletion clears it (sign-out turns the reminder off and keeps its time, and deletes the push token); the device secret stays with the app's data |
 | `~/dressing-room-backups/` | Nightly dumps and photos on the owner's Mac | The newest 14 complete backups |
 
 ## What happens when something fails
@@ -254,6 +304,8 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | The network fails on Today or For you | The app shows the last good answer with an offline note. | The next focus or reconnect refetches. |
 | "I'll wear it" without a connection (Today or the rating) | The wear goes to an on-device queue, the outfit shows Logged ✓ with "Logged — it syncs when you're back online.", and Stats and Diary count it. The queue is sent on the next launch, foreground or reconnect; the client wear id makes a resend harmless. A wear the server refuses (a garment deleted meanwhile) is dropped. | Automatic. Every other write (saving an outfit, garment edits and status changes, Donate, the "Suggest tomorrow" pin, a Diary delete of a sent wear) needs the connection and shows its error instead: the owner's 2026-11-11 decision, so no edit can conflict with a later one. |
 | The network fails on Stats or Diary | Both show the stored wear history with an "Offline — your history as of …" note; Diary's Delete is disabled meanwhile. A Diary month older than the stored range shows the load error. The recap uses the same copy, and can't be shared from one too old to have the whole period. | The next focus refetches. |
+| A photo can't be downloaded during an export (an expired link, the network), twice | The partial ZIP and the downloaded photos are deleted, and the export falls back to the function's JSON, whose photo links work for an hour; the app says so. | The user exports again. |
+| An import is cut off (offline, the app killed, a photo it can't read) or the database refuses a row | A network failure or an unreadable photo stops the run with the id map and the finished steps saved in kv; a refused row (a plan for a past day, a full trip or wishlist list, a value outside a check) is skipped and counted, and the rest go in. | Import again with the same file resumes; nothing is written twice. |
 | A deletion answer is lost | The marker stays, uploads stay paused, and the app says the deletion couldn't be confirmed. | The next check asks Auth: gone means the local cleanup; still there after 10 minutes lifts the marker. |
 | Expo's push service fails or times out (5 s) | The notice is dropped and logged as `push: 'failed'`; the extraction's own result is written all the same. A `DeviceNotRegistered` ticket deletes the token. | The next batch, at most an hour later; the next Sunday. |
 | Sign-out can't reach the server | The phone keeps the push token in a device-wide pending list. | The next launch or sign-in sends it to `push-unregister` with the device secret. |
@@ -372,6 +424,13 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   image-processing server to run.
 - **A server-triggered extraction, over the app calling Claude.** The insert trigger starts it, so
   extraction finishes even when the app closes right after the upload.
+- **The export's ZIP built on the phone, stored and append-only, over one built by a function.** A
+  function has 2 s of CPU per request, too little for CRC-32 over tens of MB, and the phone already
+  has the photos' links. Stored entries need no deflater or inflater: WebP doesn't shrink anyway. The
+  same file rebuilds a closet, so the reader accepts only what the writer makes and nothing else.
+- **Import through the user's own client, over a privileged restore.** RLS and the column grants
+  still apply to every imported row; the only new grants are on columns a client could already update
+  one statement later, plus `source_id` and `created_at`.
 - **Stats and Diary on the device.** They're arithmetic over rows the app already has, so they cost
   no AI call and work offline.
 - **Quotas and caches before any paid call.** Each function checks its cache, then the per-user
