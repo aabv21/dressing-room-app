@@ -88,6 +88,32 @@ test('no style uses elevation or shadow* props: shadows are a boxShadow from the
   ).toEqual([]);
 });
 
+/** A `fontFamily` key, written out, quoted or as a shorthand: the brand face reaches a style only through `fonts`. */
+const setsFontFamily = (node: ts.Node): boolean =>
+  (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) &&
+  (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) &&
+  node.name.text === 'fontFamily';
+
+function sourceSetsFontFamily(text: string): boolean {
+  const source = ts.createSourceFile('Example.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const visit = (node: ts.Node): boolean => setsFontFamily(node) || (ts.forEachChild(node, visit) ?? false);
+  return visit(source);
+}
+
+test('the fontFamily check sees a key written out, quoted or as a shorthand, not a token spread', () => {
+  expect(sourceSetsFontFamily("const s = StyleSheet.create({ t: { fontFamily: 'Plus Jakarta Sans' } });")).toBe(true);
+  expect(sourceSetsFontFamily("const s = { 'fontFamily': family };")).toBe(true);
+  expect(sourceSetsFontFamily('const s = { fontFamily };')).toBe(true);
+  expect(sourceSetsFontFamily('<Text style={{ fontFamily: family }} />')).toBe(true);
+
+  expect(sourceSetsFontFamily('const s = StyleSheet.create({ t: { ...fonts.display, fontSize: 28 } });')).toBe(false);
+  expect(sourceSetsFontFamily('// fontFamily: comments are not code')).toBe(false);
+});
+
+test('no fontFamily outside theme.ts: styles take the brand face from its fonts roles', () => {
+  expect(filesWhere(setsFontFamily)).toEqual([]);
+});
+
 test('the type scale never goes below 11 pt', () => {
   expect(Math.min(...Object.values(fontSizes))).toBeGreaterThanOrEqual(11);
 });

@@ -3,6 +3,7 @@ import { Check, Shuffle } from 'lucide-react-native';
 import { Platform, processColor, StyleSheet, Text } from 'react-native';
 
 import { AnchoredCta } from '../AnchoredCta';
+import { fonts } from '../theme';
 
 test('renders primary and secondary as accessible buttons and fires presses', async () => {
   const wear = jest.fn();
@@ -97,4 +98,16 @@ test('the AI gradient button draws its Android ripple above the gradient, which 
   } finally {
     Platform.OS = os;
   }
+});
+
+// The brand face runs wider than the system one, so a Spanish label wraps more often: it stays centered.
+test('both labels take the brand button face, centered when they wrap', async () => {
+  await render(
+    <AnchoredCta
+      primary={{ label: 'Me lo pongo', tone: 'commit', onPress: jest.fn() }}
+      secondary={{ label: 'Otro', tone: 'ghost', onPress: jest.fn() }}
+    />,
+  );
+  expect(StyleSheet.flatten(screen.getByText('Me lo pongo').props.style)).toMatchObject({ ...fonts.button, textAlign: 'center' });
+  expect(StyleSheet.flatten(screen.getByText('Otro').props.style)).toMatchObject({ ...fonts.button, textAlign: 'center' });
 });

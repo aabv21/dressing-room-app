@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react-native';
 import { Platform, StyleSheet, Text } from 'react-native';
 
-import { Screen } from '../Screen';
+import { Screen, ScreenTitle } from '../Screen';
+import { fonts, textScale } from '../theme';
 
 // A notch: 47 pt of status bar.
 jest.mock('react-native-safe-area-context', () => {
@@ -62,12 +63,28 @@ test('Screen with chrome none and a cta renders the backdrop', async () => {
   expect(screen.queryByTestId('cta-backdrop')).toBeNull();
 });
 
-test('an upper-cased title reads in mixed case, so a screen reader says the words', async () => {
+test('the title shows as written, in the brand display face, and reads as a header', async () => {
   await render(
     <Screen title="Your body" chrome="none">
       <Text>Hips</Text>
     </Screen>,
   );
-  expect(screen.getByText('YOUR BODY')).toBeOnTheScreen();
-  expect(screen.getByRole('header', { name: 'Your body' })).toBeOnTheScreen();
+  const title = screen.getByRole('header', { name: 'Your body' });
+  expect(title).toHaveTextContent('Your body', { exact: true });
+  expect(screen.queryByText('YOUR BODY')).toBeNull();
+  expect(StyleSheet.flatten(title.props.style)).toMatchObject(fonts.display);
+});
+
+test('the hero title keeps its line break and the display face, capped for large text', async () => {
+  await render(<ScreenTitle title={'Dress\nwithout doubt'} variant="hero" />);
+  const title = screen.getByRole('header', { name: 'Dress\nwithout doubt' });
+  expect(title).toHaveTextContent('Dress\nwithout doubt', { exact: true });
+  expect(StyleSheet.flatten(title.props.style)).toMatchObject(fonts.display);
+  expect(title).toHaveProp('maxFontSizeMultiplier', textScale.hero);
+});
+
+// Beside a back chevron or an accessory, a long title wraps instead of pushing them off the row.
+test('the title shrinks in a row, so a long one wraps', async () => {
+  await render(<ScreenTitle title="Pregúntale a tu estilista" />);
+  expect(StyleSheet.flatten(screen.getByRole('header').props.style)).toMatchObject({ flexShrink: 1 });
 });

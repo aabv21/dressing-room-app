@@ -8,7 +8,7 @@ import { pluralKey, useI18n } from '../i18n';
 import { pieceLabel } from '../outfits/outfitDisplay';
 import { announceForAccessibility } from '../ui/a11y';
 import { useLargeText } from '../ui/layout';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { colors, fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 import { bulkOutcomeText } from './bulkOutcome';
 import { useCloset } from './ClosetProvider';
@@ -140,6 +140,7 @@ const useStyles = makeStyles((c) =>
     },
     primaryText: {
       color: c.onFill,
+      ...fonts.button,
     },
   }),
 );

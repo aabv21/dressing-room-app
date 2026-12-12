@@ -6,7 +6,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import type { Garment } from '../closet/garmentRepository';
 import { useI18n } from '../i18n';
-import { fontSizes, radii, spacing } from '../ui/theme';
+import { fonts, fontSizes, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 import { orderPieces } from './outfitDisplay';
 
@@ -89,7 +89,7 @@ const useStyles = makeStyles((c) =>
     scoreValue: {
       color: c.accentText,
       fontSize: fontSizes.headline,
-      fontWeight: '800',
+      ...fonts.display,
     },
     scoreLabel: {
       color: c.muted,
@@ -106,7 +106,7 @@ const useStyles = makeStyles((c) =>
     footer: {
       color: c.muted,
       fontSize: fontSizes.caption,
-      fontWeight: '700',
+      ...fonts.heading,
       letterSpacing: 0.5,
     },
   }),

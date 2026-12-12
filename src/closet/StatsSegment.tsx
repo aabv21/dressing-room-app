@@ -31,7 +31,7 @@ import { ProportionBar } from '../ui/charts/ProportionBar';
 import { ChipGroup } from '../ui/ChipGroup';
 import { useLargeText } from '../ui/layout';
 import { MiniButton } from '../ui/MiniButton';
-import { colors, fontSizes, layout, radii, shadows, spacing } from '../ui/theme';
+import { colors, fonts, fontSizes, layout, radii, shadows, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 import type { GarmentColor } from './catalog';
 import { useCloset } from './ClosetProvider';
@@ -789,7 +789,7 @@ const useStyles = makeStyles((c) =>
     cardTitle: {
       flexShrink: 1,
       fontSize: fontSizes.body,
-      fontWeight: '800',
+      ...fonts.heading,
       color: c.ink,
     },
     cardAside: {

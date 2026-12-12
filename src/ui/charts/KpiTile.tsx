@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import { useLargeText } from '../layout';
-import { fontSizes, radii, spacing } from '../theme';
+import { fonts, fontSizes, radii, spacing } from '../theme';
 import { makeStyles } from '../useTheme';
 
 /** Two to a row; above `LARGE_TEXT_FONT_SCALE` a tile takes the whole row so words don't break mid-word. */
@@ -39,7 +39,7 @@ const useStyles = makeStyles((c) =>
     },
     value: {
       fontSize: fontSizes.headline,
-      fontWeight: '900',
+      ...fonts.display,
       lineHeight: 22,
       color: c.ink,
     },

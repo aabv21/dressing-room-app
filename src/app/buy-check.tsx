@@ -23,7 +23,7 @@ import { BackChevron } from '../ui/BackChevron';
 import { LinkText } from '../ui/LinkText';
 import { Screen } from '../ui/Screen';
 import { SheetChoice } from '../ui/SheetChoice';
-import { colors, fontSizes, radii, spacing } from '../ui/theme';
+import { colors, fonts, fontSizes, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 import { SaveWishlistSheet } from '../wishlist/SaveWishlistSheet';
 
@@ -256,7 +256,7 @@ const useStyles = makeStyles((c) =>
     verdict: {
       color: c.ink,
       fontSize: fontSizes.title,
-      fontWeight: '800',
+      ...fonts.heading,
       lineHeight: 24,
     },
     count: {
@@ -267,7 +267,7 @@ const useStyles = makeStyles((c) =>
     sectionTitle: {
       color: c.ink,
       fontSize: fontSizes.body,
-      fontWeight: '800',
+      ...fonts.heading,
     },
     pressed: {
       opacity: 0.6,
