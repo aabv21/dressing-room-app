@@ -1,5 +1,9 @@
 import {
   CROP_HANDLES,
+  doubleTapView,
+  rectFromScreen,
+  snapBox,
+  visibleRect,
   cropDecodeSide,
   cutOff,
   fitFrame,
@@ -158,4 +162,48 @@ describe('cropDecodeSide', () => {
   test('never decodes past 4096 px', () => {
     expect(cropDecodeSide({ x: 0, y: 0, width: 0.25, height: 0.25 }, 4 / 3)).toBe(4096);
   });
+});
+
+describe('a zoomed crop', () => {
+  const frame = { left: 0, top: 0, width: 200, height: 100 };
+  const zoomed = { scale: 2, x: -100, y: -50 };
+
+  test('the visible part of the photo is the whole of it unzoomed, its middle at 2×', () => {
+    expect(visibleRect(IDENTITY_VIEW, frame)).toEqual(FULL_RECT);
+    expectRect(visibleRect(zoomed, frame), { x: 0.25, y: 0.25, width: 0.5, height: 0.5 });
+  });
+
+  test('rectFromScreen undoes rectOnScreen, and clips to the photo', () => {
+    const rect = { x: 0.3, y: 0.35, width: 0.3, height: 0.2 };
+    expectRect(rectFromScreen(rectOnScreen(rect, zoomed, frame), zoomed, frame), rect);
+    expectRect(rectFromScreen({ left: -50, top: -20, width: 400, height: 300 }, IDENTITY_VIEW, frame), FULL_RECT);
+  });
+
+  test('zooming 2× on the whole photo keeps the box on screen: the crop becomes the visible middle', () => {
+    const rect = rectFromScreen(rectOnScreen(FULL_RECT, IDENTITY_VIEW, frame), zoomed, frame);
+    expectRect(rect, { x: 0.25, y: 0.25, width: 0.5, height: 0.5 });
+    // Every handle stays on the canvas: the crop's box is still the frame.
+    expect(rectOnScreen(rect, zoomed, frame)).toEqual(frame);
+  });
+
+  test('a handle stops at the edge of what is visible', () => {
+    const bounds = visibleRect(zoomed, frame);
+    const start = { x: 0.25, y: 0.25, width: 0.5, height: 0.5 };
+    expectRect(resizeRect(start, 'left', -0.3, 0, bounds), start);
+    expectRect(moveRect({ x: 0.3, y: 0.3, width: 0.2, height: 0.2 }, 0.5, 0.5, bounds), { x: 0.55, y: 0.55, width: 0.2, height: 0.2 });
+  });
+
+  test('a double tap zooms 2× around the tap, and back out', () => {
+    expect(doubleTapView(IDENTITY_VIEW, { x: 100, y: 50 }, frame)).toEqual(zoomed);
+    expect(doubleTapView(zoomed, { x: 10, y: 10 }, frame)).toEqual(IDENTITY_VIEW);
+  });
+});
+
+test('snapBox puts every edge on a device pixel, so the scrim panes meet without a seam', () => {
+  const box = snapBox({ left: 10.2, top: 20.3333, width: 100.4, height: 50.25 }, 3);
+  for (const edge of [box.left, box.top, box.left + box.width, box.top + box.height]) {
+    expect(Math.abs(edge * 3 - Math.round(edge * 3))).toBeLessThan(1e-9);
+  }
+  expect(box.left).toBeCloseTo(10.3333, 3);
+  expect(box.left + box.width).toBeCloseTo(110.6667, 3);
 });

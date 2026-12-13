@@ -12,9 +12,12 @@ export type EditResult = { uri: string; cutOut: boolean };
 
 let held: { request: EditRequest; resolve: (result: EditResult | null) => void } | null = null;
 
-/** Opens the editor on `request`; resolves its result, or null once it's left without Done. */
+/**
+ * Opens the editor on `request`; resolves its result, or null once it's left without Done. While another
+ * request is held (a double tap) it opens nothing and resolves null at once: one editor at a time.
+ */
 export function openPhotoEditor(request: EditRequest): Promise<EditResult | null> {
-  if (held !== null) finishEdit(held.request, null);
+  if (held !== null) return Promise.resolve(null);
   return new Promise((resolve) => {
     held = { request, resolve };
     router.push('/photo-edit');

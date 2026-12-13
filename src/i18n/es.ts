@@ -355,7 +355,7 @@ export const es: Record<MessageKey, string> = {
   'photoEdit.loading': 'Abriendo la foto…',
   'photoEdit.loadFailed': 'No se pudo abrir esta foto.',
   'photoEdit.saveFailed': 'No se pudo guardar la edición. Intenta de nuevo.',
-  'photoEdit.previewFailed': 'No se pudo mostrar este cambio. Igual se guarda con Listo.',
+  'photoEdit.previewFailed': 'No se pudo mostrar este cambio. Intenta de nuevo o restablece.',
   'photoEdit.colorPreview': 'La foto con sus colores',
   'photoEdit.warmth': 'Calidez',
   'photoEdit.tint': 'Tinte',

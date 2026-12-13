@@ -220,14 +220,17 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
 - **`GarmentFields.tsx`**: the per-field chip editors (`FieldEditor`, which can be disabled), the
   read-only `ConfirmedRow` and `changedFields` (the save patch: only the fields that differ), used by
   the review queue (`src/app/review.tsx`) and the garment detail (`src/app/garment/[id].tsx`).
-- **`GarmentPhoto.tsx`**: the full photo over a checkerboard, signed on demand and again whenever
-  `photo_version` changes. **`leaveToCloset.ts`**: the shared back action (back, or the closet when a
+- **`GarmentPhoto.tsx`**: the full photo over a checkerboard (`Checkerboard.tsx`, which the photo editor
+  shares), signed on demand and again whenever `photo_version` changes; its id carries the version
+  (`garment-photo-v2`), which the end-to-end flow waits for. **`leaveToCloset.ts`**: the shared back action (back, or the closet when a
   deep link left no history). **`useNow`**: the clock for render-time derivations such as a pending
   garment turning stale after 10 minutes.
 - **Capture:** `src/app/camera.tsx` is the burst camera, with `ShotStrip` showing the latest shots,
   an undo on the newest and "Crop or fix the last photo", which opens [the photo
-  editor](#the-photo-editor-srcclosetphotoedit) on it before it's queued; the edited copy takes its place in
-  the strip (if it's still the last shot) and the original, never queued, is deleted. `useGalleryImport`
+  editor](#the-photo-editor-srcclosetphotoedit) on it before it's queued (one editor however fast the taps);
+  the edited copy takes its place in the strip (if it's still the last shot) and the original, never queued,
+  is deleted. The camera runs only while its screen is in front (`active` follows `useIsFocused`), so it stops
+  under the editor. `useGalleryImport`
   picks up to 30 photos and hands them to the queue (the camera and the Closet share it).
 - **`price.ts`**: the optional price. `parsePrice` reads either decimal style ("12,50" and "12.50"
   are 12.5; one separator followed by exactly three digits groups thousands, so "250.000" is
@@ -269,35 +272,46 @@ Crop and color for one photo, at capture and from a garment's detail; the route 
 - **`editSession.ts`:** `openPhotoEditor({ source: { uri, alpha }, offerCutOut })` holds the request in
   memory, pushes `/photo-edit` and resolves `{ uri, cutOut }` on Done, or `null` on Cancel, Android's back
   or any other way out. Never a route param, so a deep link can't point the editor at a file; one with
-  nothing to edit leaves at once. A second open cancels the first. `alpha` says the photo may be
+  nothing to edit leaves at once. One editor at a time: an open while a request is held (a double tap)
+  opens nothing and answers `null`. `alpha` says the photo may be
   transparent (a cut-out), so every save is a PNG; a camera shot is a JPEG.
 - **`CropCanvas.tsx`:** image in, rect out, for any screen that crops (several boxes on one photo, later,
   can reuse it). The photo is fitted in the canvas, inset by half a handle so the handles on its edges stay
-  whole, with the crop's eight handles (44 pt each) and its area over a scrim;
-  a handle drag resizes, a drag inside moves, a pinch zooms up to 4× around the fingers (moving them pans).
-  The gestures run on the UI thread (Gesture Handler 3's `usePanGesture`/`usePinchGesture` and Reanimated
-  shared values) and commit one rect each when they end. Every handle is an adjustable control: its label
+  whole, with the crop's eight handles (44 pt each) and its area over a scrim (its edges snapped to device
+  pixels, so the panes meet without a seam), on the checkerboard when the photo may be transparent;
+  a handle drag resizes, a drag inside moves, a pinch zooms up to 4× around the fingers (moving them pans),
+  and a double tap zooms 2× around the tap or back out (the one-finger way). A zoom or pan keeps the crop's
+  box where it is on screen and crops what's under it, and a drag stops at the edge of what shows, so no
+  handle ever leaves the canvas. The gestures run on the UI thread (Gesture Handler 3's
+  `usePanGesture`/`usePinchGesture`/`useTapGesture` and Reanimated shared values) and commit one rect each
+  when they end. Every handle is an adjustable control: its label
   names it ("Top left corner"), its value says how much it cuts ("10% off the left, 20% off the top"), and
   increment or decrement cuts 5 % more or less on its sides. A rect from outside (Reset) animates there, or
   jumps with Reduce Motion on. `cropRect.ts` holds the geometry, all worklets: a rect in fractions of the
-  photo (at least 10 % a side), the zoom, and `toPixelRect`, which keeps origin plus size inside the bitmap
-  (Android's crop checks them apart).
-- **`renderEdit.ts`:** the editor works on a copy decoded at most 1024 px (`makePreview`), and the Color tab
-  on that copy cut to the crop (`cropPreview`). Done renders once: the source decoded just large enough
-  for the crop to keep up to 2048 px (the cut-out's own cap), and never past 4096 px (`cropDecodeSide`),
-  cropped, capped at 2048 px, saved as a JPEG at 0.92 or a PNG; then the color fix on that crop, which is
-  deleted once fixed. No change answers `null` and the caller keeps its photo.
+  photo (at least 10 % of what shows a side), the zoom and what it shows, a box mapped back from the screen,
+  and `toPixelRect`, which keeps origin plus size inside the bitmap (Android's crop checks them apart).
+- **`renderEdit.ts`:** the editor works on a copy at most 1024 px (`makePreview`), and the Color tab on that
+  copy cut to the crop (`cropPreview`). Done renders once: the crop at most 2048 px (the cut-out's own cap),
+  then the color fix on that crop, which is deleted once fixed; color alone fixes the source. No change
+  answers `null` and the caller keeps its photo. The copy and the crop come from `garment-cutout`'s native
+  `crop` (`nativeCrop.ts`), which decodes only the region, so memory follows the crop, not the photo
+  ([its README](../modules/garment-cutout/README.md)). A build without it falls back to expo-image-manipulator:
+  the source decoded just large enough for the crop to keep 2048 px and never past 4096 (`cropDecodeSide`),
+  cropped, capped at 2048 px, saved as a JPEG at 0.92 or, when it may be transparent, a PNG.
 - **`colorFix.ts`:** the only caller of `garment-cutout`'s `adjust` (warmth, tint and exposure from -1 to 1,
   and auto white balance; [its README](../modules/garment-cutout/README.md)). `canFixColor()` is false on
   a build from before APK 1.4.0, whose module has no `adjust`: the editor then shows the crop only, and a
-  call would reject `AdjustUnavailableError`.
+  call would reject `NativeUnavailableError`.
 - **`PhotoEditor.tsx`:** Cancel, the title and Reset (back to the whole photo and neutral color), the
-  Crop and Color tabs, Warmth, Tint and Exposure sliders (-100 to 100, each read as "Warmer, 30" or
-  "Neutral"), the "Auto white balance" switch, and, when offered, "Remove the background again". The color
-  preview is recolored 150 ms after the settings rest; a result for older settings is dropped, and a
-  failure says so under the photo (Done still applies the change). Done says "Saving…", and a failed save
+  Crop and Color tabs (`SegmentTabs`' dark tone), Warmth, Tint and Exposure sliders (-100 to 100, each read
+  as "Warmer, 30" or "Neutral"; bipolar, so neither end is filled, and a tap seeks on iOS), the "Auto white
+  balance" switch, and, when offered, "Remove the background again". Each switch row is one 44 pt control
+  (role switch, its label and hint; a tap anywhere on it toggles), with the switch themed (white thumb,
+  accent or dark track). The color preview sits on the checkerboard when the photo may be transparent, so a
+  dark cut-out shows on the dark screen. It's recolored 150 ms after the settings rest; a result for older
+  settings is dropped, and a failure says so under the photo. Done says "Saving…", and a failed save
   stays with its message. Every working copy is deleted when the editor closes, even one that arrives
-  after; leaving while Done renders drops the render, and the route goes back only once.
+  after; leaving while Done renders deletes the render, and the route goes back only once.
 
 ### The upload queue (`src/closet/upload/`)
 

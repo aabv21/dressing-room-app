@@ -520,9 +520,9 @@ init`, the OAuth clients and the store records.
     `web_unconfigured` and keeps no token, so a later deletion can't revoke Apple. Hence the secret before the flag.
   - APK 1.3.0 never shows the button and never sends a web token, whatever the flag says.
 - **Nothing to deploy.** Wave 12b (the photo editor: crop, and warmth, tint, exposure and auto white balance, at
-  capture and from a garment's "Edit photo"): no migration, function, secret or flag. `garment-cutout`'s new `adjust`
-  is native, so the color fix arrives with APK 1.4.0 ([section 4](#4-eas-project-and-builds)); the crop is JavaScript
-  but rides the same APK, since no EAS Update reaches 1.3.0. No privacy-policy change: the photo is edited on the phone
+  capture and from a garment's "Edit photo"): no migration, function, secret or flag. `garment-cutout`'s new `crop`
+  and `adjust` are native, so the bounded crop and the color fix arrive with APK 1.4.0 ([section 4](#4-eas-project-and-builds)), and the
+  rest of the editor rides the same APK, since no EAS Update reaches 1.3.0. No privacy-policy change: the photo is edited on the phone
   and only the edited one is uploaded, as before. Check it on the phone then ([section 5](#5-live-checks-on-the-phone)).
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
@@ -737,7 +737,9 @@ project:
 - **Pending.** The burst camera on both platforms: the localized permission prompt, several shots,
   Done, and the Discard / Keep shooting confirm on close and on Android's back gesture.
 - **Pending (after APK 1.4.0).** The photo editor, on an iPhone and an Android phone: on the camera, "Crop or fix the
-  last photo", drag a corner and an edge, pinch to zoom, Done, and the strip shows the edit; on a garment, "Edit
+  last photo", drag a corner and an edge, pinch to zoom and double-tap to zoom (the crop's box and handles stay on
+  screen), a tight crop of a full-resolution shot (no crash, and the result upright), Done, and the strip shows the
+  edit; on a garment, "Edit
   photo" on a cut-out (the background stays transparent) and on a photo with a yellow cast (Auto white balance takes
   it out; the green or red garment keeps its color), Warmth, Tint and Exposure at both ends, Reset, and "Remove the
   background again" on a photo that kept its background. The color preview should follow the sliders within a

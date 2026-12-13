@@ -4,7 +4,7 @@ import Slider from '@react-native-community/slider';
 import { Image } from 'expo-image';
 import { Check, X } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useI18n, type MessageKey } from '../../i18n';
@@ -14,6 +14,7 @@ import { useScreenContentInsets } from '../../ui/Screen';
 import { fonts, fontSizes, layout, spacing } from '../../ui/theme';
 import { makeStyles, useTheme } from '../../ui/useTheme';
 import { deletePhoto } from '../upload/preparePhoto';
+import { Checkerboard } from '../Checkerboard';
 import { SegmentTabs } from '../SegmentTabs';
 import { adjustPhoto, canFixColor, fromSlider, isNeutral, NEUTRAL_COLOR, sliderValue, type ColorSettings } from './colorFix';
 import { CropCanvas } from './CropCanvas';
@@ -63,9 +64,11 @@ function ColorSlider({ slide, value, onChange }: { slide: Slide; value: number; 
         onValueChange={(next) => {
           onChange(fromSlider(next));
         }}
-        minimumTrackTintColor={c.accentBright}
+        // Bipolar: neutral sits in the middle, so neither end is "filled".
+        minimumTrackTintColor={c.mutedOnDark}
         maximumTrackTintColor={c.mutedOnDark}
         thumbTintColor={c.onFill}
+        tapToSeek={Platform.OS === 'ios'}
         style={styles.slider}
       />
     </View>
@@ -87,21 +90,34 @@ function SwitchRow({
 }): React.JSX.Element {
   const styles = useStyles();
   const c = useTheme();
+  // The whole row is the switch: its label toggles it too, and the row is the 44 pt target.
   return (
-    <View style={styles.switchRow}>
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityHint={hint}
+      accessibilityState={{ checked: value }}
+      testID={testID}
+      onPress={() => {
+        onChange(!value);
+      }}
+      style={styles.switchRow}
+    >
       <View style={styles.switchText}>
         <Text style={styles.controlLabel}>{label}</Text>
         <Text style={styles.controlValue}>{hint}</Text>
       </View>
       <Switch
-        accessibilityLabel={label}
-        accessibilityHint={hint}
-        testID={testID}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        testID={`${testID}-switch`}
         value={value}
         onValueChange={onChange}
+        thumbColor={c.surface}
         trackColor={{ true: c.accent, false: c.inkSoft }}
+        ios_backgroundColor={c.inkSoft}
       />
-    </View>
+    </Pressable>
   );
 }
 
@@ -262,21 +278,33 @@ export function PhotoEditor({ request, onDone }: { request: EditRequest; onDone:
       </View>
     );
   } else if (mode === 'crop') {
-    stage = <CropCanvas uri={preview.uri} aspect={preview.width / preview.height} rect={crop} onChange={setCrop} testID="crop-canvas" />;
+    stage = (
+      <CropCanvas
+        uri={preview.uri}
+        aspect={preview.width / preview.height}
+        rect={crop}
+        onChange={setCrop}
+        transparent={request.source.alpha}
+        testID="crop-canvas"
+      />
+    );
   } else {
     stage =
       colorPreview.uri === null ? (
         <ActivityIndicator style={styles.centered} color={c.onFill} />
       ) : (
-        <Image
-          source={{ uri: colorPreview.uri }}
-          style={styles.colorImage}
+        <View style={styles.colorImage}>
+          {request.source.alpha ? <Checkerboard testID="color-checkerboard" /> : null}
+          <Image
+            source={{ uri: colorPreview.uri }}
+            style={StyleSheet.absoluteFill}
           contentFit="contain"
           accessible
           accessibilityRole="image"
-          accessibilityLabel={t('photoEdit.colorPreview')}
-          accessibilityIgnoresInvertColors
-        />
+            accessibilityLabel={t('photoEdit.colorPreview')}
+            accessibilityIgnoresInvertColors
+          />
+        </View>
       );
   }
 
@@ -329,6 +357,7 @@ export function PhotoEditor({ request, onDone }: { request: EditRequest; onDone:
           value={mode}
           onChange={setMode}
           accessibilityLabel={t('photoEdit.modes')}
+          tone="dark"
         />
       ) : null}
       <View style={styles.stage}>{stage}</View>

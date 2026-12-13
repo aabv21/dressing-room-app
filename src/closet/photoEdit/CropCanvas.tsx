@@ -2,17 +2,19 @@
 // screen can reuse it (docs/app.md#the-photo-editor-srcclosetphotoedit).
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
-import { StyleSheet, View, type AccessibilityActionEvent, type LayoutChangeEvent } from 'react-native';
-import { GestureDetector, usePanGesture, usePinchGesture } from 'react-native-gesture-handler';
+import { PixelRatio, StyleSheet, View, type AccessibilityActionEvent, type LayoutChangeEvent } from 'react-native';
+import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { useI18n } from '../../i18n';
+import { Checkerboard } from '../Checkerboard';
 import { layout } from '../../ui/theme';
 import { makeStyles } from '../../ui/useTheme';
 import {
   CROP_HANDLES,
   cutOff,
+  doubleTapView,
   fitFrame,
   handlePoint,
   handleSides,
@@ -21,8 +23,11 @@ import {
   moveRect,
   nudgeHandle,
   pinchView,
+  rectFromScreen,
   rectOnScreen,
   resizeRect,
+  snapBox,
+  visibleRect,
   type CropHandle,
   type CropRect,
   type Frame,
@@ -36,6 +41,8 @@ const EDGE_LONG = 26;
 const EDGE_SHORT = 6;
 const EMPTY_FRAME: Frame = { left: 0, top: 0, width: 0, height: 0 };
 const ACTIONS = [{ name: 'increment' }, { name: 'decrement' }] as const;
+// Device pixels per point, read once: the crop's edges snap to it so the scrim panes meet without a seam.
+const PIXEL_RATIO = PixelRatio.get();
 
 type Shared = { rect: SharedValue<CropRect>; view: SharedValue<ViewTransform>; frame: SharedValue<Frame> };
 
@@ -80,7 +87,13 @@ function Handle({
       const frame = shared.frame.get();
       const view = shared.view.get();
       shared.rect.set(
-        resizeRect(start.get(), handle, event.translationX / (view.scale * frame.width), event.translationY / (view.scale * frame.height)),
+        resizeRect(
+          start.get(),
+          handle,
+          event.translationX / (view.scale * frame.width),
+          event.translationY / (view.scale * frame.height),
+          visibleRect(view, frame),
+        ),
       );
     },
     onDeactivate: () => {
@@ -88,7 +101,7 @@ function Handle({
     },
   });
   const position = useAnimatedStyle(() => {
-    const point = handlePoint(rectOnScreen(shared.rect.get(), shared.view.get(), shared.frame.get()), handle);
+    const point = handlePoint(snapBox(rectOnScreen(shared.rect.get(), shared.view.get(), shared.frame.get()), PIXEL_RATIO), handle);
     return { left: point.x - HIT / 2, top: point.y - HIT / 2 };
   });
   const held = handleSides(handle);
@@ -104,7 +117,8 @@ function Handle({
         accessibilityValue={{ text: value }}
         accessibilityActions={ACTIONS}
         onAccessibilityAction={(event: AccessibilityActionEvent) => {
-          onCommit(nudgeHandle(rect, handle, event.nativeEvent.actionName === 'increment' ? 1 : -1));
+          const bounds = visibleRect(shared.view.get(), shared.frame.get());
+          onCommit(nudgeHandle(rect, handle, event.nativeEvent.actionName === 'increment' ? 1 : -1, bounds));
         }}
       >
         <View style={corner ? styles.corner : vertical ? styles.edgeVertical : styles.edgeHorizontal} />
@@ -114,20 +128,23 @@ function Handle({
 }
 
 /**
- * The photo at `uri` (`aspect`: width / height) fitted in the canvas, its crop `rect` drawn over it.
- * Controlled: `onChange` gets one rect per finished drag or accessibility step, never one per frame.
+ * The photo at `uri` (`aspect`: width / height) fitted in the canvas, its crop `rect` drawn over it, on a
+ * checkerboard when `transparent`. Controlled: `onChange` gets one rect per finished gesture or
+ * accessibility step, never one per frame. A zoom keeps the crop's box on screen and crops what's under it.
  */
 export function CropCanvas({
   uri,
   aspect,
   rect,
   onChange,
+  transparent = false,
   testID,
 }: {
   uri: string;
   aspect: number;
   rect: CropRect;
   onChange: (rect: CropRect) => void;
+  transparent?: boolean;
   testID?: string;
 }): React.JSX.Element {
   const styles = useStyles();
@@ -149,7 +166,14 @@ export function CropCanvas({
     onUpdate: (event) => {
       const frame = shared.frame.get();
       const view = shared.view.get();
-      shared.rect.set(moveRect(moveStart.get(), event.translationX / (view.scale * frame.width), event.translationY / (view.scale * frame.height)));
+      shared.rect.set(
+        moveRect(
+          moveStart.get(),
+          event.translationX / (view.scale * frame.width),
+          event.translationY / (view.scale * frame.height),
+          visibleRect(view, frame),
+        ),
+      );
     },
     onDeactivate: () => {
       scheduleOnRN(onChange, shared.rect.get());
@@ -158,16 +182,38 @@ export function CropCanvas({
 
   const zoomStart = useSharedValue<ViewTransform>(IDENTITY_VIEW);
   const focalStart = useSharedValue({ x: 0, y: 0 });
-  const zoom = usePinchGesture({
+  const boxStart = useSharedValue<Frame>(EMPTY_FRAME);
+  const pinch = usePinchGesture({
     testID: 'crop-zoom',
     onActivate: (event) => {
       zoomStart.set(shared.view.get());
       focalStart.set({ x: event.focalX, y: event.focalY });
+      boxStart.set(rectOnScreen(shared.rect.get(), shared.view.get(), shared.frame.get()));
     },
     onUpdate: (event) => {
-      shared.view.set(pinchView(zoomStart.get(), focalStart.get(), { x: event.focalX, y: event.focalY }, event.scale, shared.frame.get()));
+      const frame = shared.frame.get();
+      const view = pinchView(zoomStart.get(), focalStart.get(), { x: event.focalX, y: event.focalY }, event.scale, frame);
+      shared.view.set(view);
+      shared.rect.set(rectFromScreen(boxStart.get(), view, frame));
+    },
+    onDeactivate: () => {
+      scheduleOnRN(onChange, shared.rect.get());
     },
   });
+  // One finger's way to zoom (and back), for anyone who can't pinch.
+  const doubleTap = useTapGesture({
+    numberOfTaps: 2,
+    testID: 'crop-double-tap',
+    onActivate: (event) => {
+      const frame = shared.frame.get();
+      const box = rectOnScreen(shared.rect.get(), shared.view.get(), frame);
+      const view = doubleTapView(shared.view.get(), { x: event.x, y: event.y }, frame);
+      shared.view.set(view);
+      shared.rect.set(rectFromScreen(box, view, frame));
+      scheduleOnRN(onChange, shared.rect.get());
+    },
+  });
+  const zoom = useSimultaneousGestures(pinch, doubleTap);
 
   // Declared before the effects below that write the shared values they read.
   const imageStyle = useAnimatedStyle(() => {
@@ -181,18 +227,20 @@ export function CropCanvas({
       transform: [{ translateX: view.x }, { translateY: view.y }, { scale: view.scale }],
     };
   });
-  const cropStyle = useAnimatedStyle(() => rectOnScreen(shared.rect.get(), shared.view.get(), shared.frame.get()));
-  const scrimTop = useAnimatedStyle(() => ({ height: Math.max(0, rectOnScreen(shared.rect.get(), shared.view.get(), shared.frame.get()).top) }));
+  const cropStyle = useAnimatedStyle(() => snapBox(rectOnScreen(shared.rect.get(), shared.view.get(), shared.frame.get()), PIXEL_RATIO));
+  const scrimTop = useAnimatedStyle(() => ({
+    height: Math.max(0, snapBox(rectOnScreen(shared.rect.get(), shared.view.get(), shared.frame.get()), PIXEL_RATIO).top),
+  }));
   const scrimBottom = useAnimatedStyle(() => {
-    const box = rectOnScreen(shared.rect.get(), shared.view.get(), shared.frame.get());
+    const box = snapBox(rectOnScreen(shared.rect.get(), shared.view.get(), shared.frame.get()), PIXEL_RATIO);
     return { top: box.top + box.height };
   });
   const scrimLeft = useAnimatedStyle(() => {
-    const box = rectOnScreen(shared.rect.get(), shared.view.get(), shared.frame.get());
+    const box = snapBox(rectOnScreen(shared.rect.get(), shared.view.get(), shared.frame.get()), PIXEL_RATIO);
     return { top: box.top, height: box.height, width: Math.max(0, box.left) };
   });
   const scrimRight = useAnimatedStyle(() => {
-    const box = rectOnScreen(shared.rect.get(), shared.view.get(), shared.frame.get());
+    const box = snapBox(rectOnScreen(shared.rect.get(), shared.view.get(), shared.frame.get()), PIXEL_RATIO);
     return { top: box.top, height: box.height, left: box.left + box.width };
   });
 
@@ -217,6 +265,7 @@ export function CropCanvas({
     <GestureDetector gesture={zoom}>
       <View style={styles.canvas} onLayout={onLayout} testID={testID}>
         <Animated.View style={[styles.imageLayer, imageStyle]}>
+          {transparent ? <Checkerboard testID="crop-checkerboard" /> : null}
           <Image
             source={{ uri }}
             style={StyleSheet.absoluteFill}

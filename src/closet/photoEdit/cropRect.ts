@@ -46,39 +46,44 @@ export function handleSides(handle: CropHandle): { left: boolean; right: boolean
   };
 }
 
-/** Moves the handle's edges by (dx, dy), keeping the opposite edges, the image's bounds and `MIN_CROP`. */
-export function resizeRect(start: CropRect, handle: CropHandle, dx: number, dy: number): CropRect {
+/**
+ * Moves the handle's edges by (dx, dy), keeping the opposite edges, `bounds` (the photo, or the part of it
+ * a zoom shows) and `MIN_CROP` of those bounds.
+ */
+export function resizeRect(start: CropRect, handle: CropHandle, dx: number, dy: number, bounds: CropRect = FULL_RECT): CropRect {
   'worklet';
   const sides = handleSides(handle);
+  const minWidth = MIN_CROP * bounds.width;
+  const minHeight = MIN_CROP * bounds.height;
   let left = start.x;
   let right = start.x + start.width;
   let top = start.y;
   let bottom = start.y + start.height;
-  if (sides.left) left = clamp(left + dx, 0, right - MIN_CROP);
-  if (sides.right) right = clamp(right + dx, left + MIN_CROP, 1);
-  if (sides.top) top = clamp(top + dy, 0, bottom - MIN_CROP);
-  if (sides.bottom) bottom = clamp(bottom + dy, top + MIN_CROP, 1);
+  if (sides.left) left = clamp(left + dx, bounds.x, right - minWidth);
+  if (sides.right) right = clamp(right + dx, left + minWidth, bounds.x + bounds.width);
+  if (sides.top) top = clamp(top + dy, bounds.y, bottom - minHeight);
+  if (sides.bottom) bottom = clamp(bottom + dy, top + minHeight, bounds.y + bounds.height);
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-export function moveRect(start: CropRect, dx: number, dy: number): CropRect {
+export function moveRect(start: CropRect, dx: number, dy: number, bounds: CropRect = FULL_RECT): CropRect {
   'worklet';
   return {
-    x: clamp(start.x + dx, 0, 1 - start.width),
-    y: clamp(start.y + dy, 0, 1 - start.height),
+    x: clamp(start.x + dx, bounds.x, bounds.x + bounds.width - start.width),
+    y: clamp(start.y + dy, bounds.y, bounds.y + bounds.height - start.height),
     width: start.width,
     height: start.height,
   };
 }
 
 /** One accessibility step: 1 cuts `NUDGE_STEP` more on the handle's sides, -1 less. */
-export function nudgeHandle(rect: CropRect, handle: CropHandle, direction: 1 | -1): CropRect {
+export function nudgeHandle(rect: CropRect, handle: CropHandle, direction: 1 | -1, bounds: CropRect = FULL_RECT): CropRect {
   'worklet';
   const sides = handleSides(handle);
   const step = NUDGE_STEP * direction;
   const dx = sides.left ? step : sides.right ? -step : 0;
   const dy = sides.top ? step : sides.bottom ? -step : 0;
-  return resizeRect(rect, handle, dx, dy);
+  return resizeRect(rect, handle, dx, dy, bounds);
 }
 
 /** What each side loses, as fractions of the image. */
@@ -145,6 +150,42 @@ export function pinchView(
   const localX = (startFocal.x - frame.left - start.x) / start.scale;
   const localY = (startFocal.y - frame.top - start.y) / start.scale;
   return clampView({ scale, x: focal.x - frame.left - scale * localX, y: focal.y - frame.top - scale * localY }, frame);
+}
+
+/** The part of the photo the zoomed view shows inside its frame, in fractions of the photo. */
+export function visibleRect(view: ViewTransform, frame: Frame): CropRect {
+  'worklet';
+  const x = clamp(-view.x / (view.scale * frame.width), 0, 1);
+  const y = clamp(-view.y / (view.scale * frame.height), 0, 1);
+  return { x, y, width: Math.min(1 / view.scale, 1 - x), height: Math.min(1 / view.scale, 1 - y) };
+}
+
+/**
+ * A box in canvas points as a crop of the photo, through the zoom, clipped to the photo. A zoom or pan keeps
+ * the crop's box where it is on screen and recomputes the crop under it, so the handles never leave the canvas.
+ */
+export function rectFromScreen(box: Frame, view: ViewTransform, frame: Frame): CropRect {
+  'worklet';
+  const toX = (px: number): number => clamp((px - frame.left - view.x) / (view.scale * frame.width), 0, 1);
+  const toY = (py: number): number => clamp((py - frame.top - view.y) / (view.scale * frame.height), 0, 1);
+  const left = toX(box.left);
+  const top = toY(box.top);
+  return { x: left, y: top, width: toX(box.left + box.width) - left, height: toY(box.top + box.height) - top };
+}
+
+/** A double tap: 2× around the tap, or back to the whole photo when zoomed (the one-finger way to zoom). */
+export function doubleTapView(view: ViewTransform, point: { x: number; y: number }, frame: Frame): ViewTransform {
+  'worklet';
+  return view.scale > 1 ? IDENTITY_VIEW : pinchView(view, point, point, 2, frame);
+}
+
+/** The box with every edge on a device pixel (`ratio` pixels a point), so panes that share an edge meet exactly. */
+export function snapBox(box: Frame, ratio: number): Frame {
+  'worklet';
+  const snap = (value: number): number => Math.round(value * ratio) / ratio;
+  const left = snap(box.left);
+  const top = snap(box.top);
+  return { left, top, width: snap(box.left + box.width) - left, height: snap(box.top + box.height) - top };
 }
 
 /** The crop in canvas points, through the zoom. */

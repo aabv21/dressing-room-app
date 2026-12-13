@@ -353,7 +353,7 @@ export const en = {
   'photoEdit.loading': 'Opening the photo…',
   'photoEdit.loadFailed': "Couldn't open this photo.",
   'photoEdit.saveFailed': "Couldn't save the edit. Try again.",
-  'photoEdit.previewFailed': "Couldn't show this change. It's still saved with Done.",
+  'photoEdit.previewFailed': "Couldn't preview this change. Try again, or Reset.",
   'photoEdit.colorPreview': 'The photo with its colors',
   'photoEdit.warmth': 'Warmth',
   'photoEdit.tint': 'Tint',

@@ -26,12 +26,14 @@ jest.mock('../closet/upload/preparePhoto', () => ({ deletePhoto: jest.fn() }));
 
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { StyleSheet } from 'react-native';
 
 import PhotoEditScreen from '../app/photo-edit';
 import { adjustPhoto, canFixColor } from '../closet/photoEdit/colorFix';
 import { currentEditRequest, finishEdit, openPhotoEditor, type EditRequest, type EditResult } from '../closet/photoEdit/editSession';
 import { cropPreview, makePreview, renderEdit } from '../closet/photoEdit/renderEdit';
 import { deletePhoto } from '../closet/upload/preparePhoto';
+import { colors, layout } from '../ui/theme';
 
 const SHOT: EditRequest = { source: { uri: 'file:///cache/shot.jpg', alpha: false }, offerCutOut: false };
 const STORED: EditRequest = { source: { uri: 'file:///cache/garment-edit-g-1.webp', alpha: true }, offerCutOut: true };
@@ -133,6 +135,56 @@ test('a slider at rest asks for one color fix, not one per render', async () => 
   expect(adjustPhoto).toHaveBeenCalledWith('file:///cache/preview.jpg', { warmth: 0, tint: 0, exposure: -0.4, auto: false });
 });
 
+test('each switch row is one 44 pt control: its label toggles it too', async () => {
+  await openEditor();
+  await fireEvent.press(screen.getByRole('tab', { name: 'Color' }));
+  const auto = screen.getByRole('switch', { name: 'Auto white balance' });
+
+  expect(auto).not.toBeChecked();
+  expect((StyleSheet.flatten(auto.props.style as object) as { minHeight?: number }).minHeight).toBeGreaterThanOrEqual(layout.minHitTarget);
+  await fireEvent.press(screen.getByText('Takes out a yellow or blue cast'));
+  expect(auto).toBeChecked();
+});
+
+test('the sliders are bipolar (no fill from the left), seek on a tap on iOS, and the switch is themed', async () => {
+  await openEditor();
+  await fireEvent.press(screen.getByRole('tab', { name: 'Color' }));
+
+  for (const label of ['Warmth', 'Tint', 'Exposure']) {
+    const slider = screen.getByLabelText(label);
+    expect(slider.props.minimumTrackTintColor).toBe(slider.props.maximumTrackTintColor as string);
+    expect(slider).toHaveProp('tapToSeek', true);
+  }
+  // React Native's Switch hands its colors to the native view as these props (iOS under Jest).
+  const toggle = screen.getByTestId('photo-edit-auto-switch', { includeHiddenElements: true });
+  expect(toggle).toHaveProp('thumbTintColor', colors.surface);
+  expect(toggle).toHaveProp('onTintColor', colors.accent);
+  expect(toggle).toHaveProp('tintColor', colors.inkSoft);
+});
+
+test('a photo that may be transparent sits on the checkerboard, in both tabs', async () => {
+  await openEditor(STORED);
+  expect(screen.getByTestId('crop-checkerboard')).toBeOnTheScreen();
+
+  await fireEvent.press(screen.getByRole('tab', { name: 'Color' }));
+  expect(screen.getByTestId('color-checkerboard')).toBeOnTheScreen();
+});
+
+test('a color preview that fails says so without promising Done will work', async () => {
+  jest.mocked(adjustPhoto).mockRejectedValue(new Error('decode failed'));
+  await openEditor();
+  jest.useFakeTimers();
+  await fireEvent.press(screen.getByRole('tab', { name: 'Color' }));
+  await fireEvent(screen.getByLabelText('Tint'), 'valueChange', -20);
+  await act(async () => {
+    jest.advanceTimersByTime(200);
+    await Promise.resolve();
+  });
+  jest.useRealTimers();
+
+  expect(screen.getByText("Couldn't preview this change. Try again, or Reset.")).toBeOnTheScreen();
+});
+
 test('Reset puts the crop and the colors back', async () => {
   await openEditor();
   await fireEvent(screen.getByLabelText('Left edge'), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
@@ -171,9 +223,10 @@ test('Done with nothing changed hands back the photo itself', async () => {
 test('a stored photo offers its cut-out again, and the choice travels with Done', async () => {
   await openEditor(STORED);
   const cutOut = screen.getByRole('switch', { name: 'Remove the background again' });
-  expect(cutOut).toHaveProp('value', false);
+  expect(cutOut).not.toBeChecked();
 
-  await fireEvent(cutOut, 'valueChange', true);
+  await fireEvent.press(cutOut);
+  expect(cutOut).toBeChecked();
   await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
 
   await expect(result).resolves.toEqual({ uri: 'file:///cache/edit.jpg', cutOut: true });
@@ -238,6 +291,29 @@ test('Cancel while saving leaves once, and the late render is deleted', async ()
     await Promise.resolve();
   });
 
+  expect(router.back).toHaveBeenCalledTimes(1);
+  expect(deletePhoto).toHaveBeenCalledWith('file:///cache/late-edit.jpg');
+});
+
+test('a render that lands after Cancel, before the screen is gone, is deleted, not handed back', async () => {
+  let finishRender: ((uri: string) => void) | undefined;
+  jest.mocked(renderEdit).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finishRender = resolve;
+      }),
+  );
+  await openEditor();
+  await fireEvent(screen.getByLabelText('Left edge'), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+  await act(async () => {
+    finishRender?.('file:///cache/late-edit.jpg');
+    await Promise.resolve();
+  });
+
+  await expect(result).resolves.toBeNull();
   expect(router.back).toHaveBeenCalledTimes(1);
   expect(deletePhoto).toHaveBeenCalledWith('file:///cache/late-edit.jpg');
 });

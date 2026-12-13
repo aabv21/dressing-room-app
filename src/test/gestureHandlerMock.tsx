@@ -22,6 +22,11 @@ function record(config: MockGestureConfig = {}): MockGestureConfig {
 
 export const usePanGesture = record;
 export const usePinchGesture = record;
+export const useTapGesture = record;
+
+export function useSimultaneousGestures(...gestures: MockGestureConfig[]): MockGestureConfig[] {
+  return gestures;
+}
 
 /** Plays one whole gesture: activate, the updates in order, then deactivate. */
 export function playGesture(testID: string, updates: readonly Record<string, number>[], activate: Record<string, number> = {}): void {

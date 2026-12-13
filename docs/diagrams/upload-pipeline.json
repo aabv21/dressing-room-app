@@ -136,6 +136,32 @@
       "label": "edited copy"
     },
     {
+      "id": "reedit",
+      "from": "storage",
+      "to": "editor",
+      "label": "full.webp to edit",
+      "fromSide": "top",
+      "toSide": "left",
+      "via": [
+        [
+          530,
+          96
+        ],
+        [
+          12,
+          96
+        ],
+        [
+          12,
+          385
+        ]
+      ],
+      "labelAt": [
+        300,
+        96
+      ]
+    },
+    {
       "id": "upload",
       "from": "queue",
       "to": "storage",

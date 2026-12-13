@@ -1,5 +1,5 @@
 # From the closet's Items: open the first garment, turn on auto white balance in the photo editor and
-# save it, so the stored photo goes through the native color fix and comes back as a replacement.
+# save it, so the stored photo goes through the native crop and color fix and comes back as a replacement.
 appId: com.aabv21.dressingroom
 ---
 - tapOn:
@@ -17,12 +17,11 @@ appId: com.aabv21.dressingroom
 - tapOn:
     id: "photo-edit-auto"
 - tapOn: "Done"
-# Back on the detail (the editor's title is also "Edit photo").
+# Back on the detail, the replacement must land: a fresh garment's photo is version 1, and the photo's id
+# carries its version, so version 2 proves the upload and the commit (no race with the brief notice).
 - extendedWaitUntil:
-    visible: "Replace photo"
-    timeout: 30000
-- extendedWaitUntil:
-    notVisible: "Uploading the new photo…"
-    timeout: 60000
+    visible:
+      id: "garment-photo-v2"
+    timeout: 90000
 - assertNotVisible: "The new photo couldn't upload.*"
 - tapOn: "Back"

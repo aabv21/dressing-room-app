@@ -82,7 +82,8 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   found nothing new committing nothing, polling, an extraction that settles marking the photo-readings
   quota used, late results after sign-out or a user switch, a
   re-sign that lands after the account's deletion leaving no kv copy, foreground and reconnect),
-  `GarmentPhoto.test.tsx` (the full photo signed once, and again for a new `photo_version`),
+  `GarmentPhoto.test.tsx` (the full photo signed once, and again for a new `photo_version`, whose number
+  the photo's id carries),
   `UploadQueueProvider.test.tsx` (when the queue runs, counts, `enqueue` answering how many photos
   it queued and passing a store link's details, `enqueueReplacement` passing on an edited photo's
   cut-out choice, `enqueuePrepared` storing an imported garment's photos
@@ -110,26 +111,35 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   `/add-link`),
   `GoalCard.test.tsx` (the progress wraps under the title at a large text size) and
   `ShotStrip.test.tsx` (the shot tiles are hidden from screen readers; the camera announces the
-  count; "Crop or fix the last photo" only with a shot), and `garmentPhotoFile.test.ts` (a garment's
+  count; "Crop or fix the last photo" only with a shot), `SegmentTabs.test.tsx` (the unselected tab's ink
+  on a light screen, and on the dark tone a dark pill with light ink), and `garmentPhotoFile.test.ts` (a garment's
   stored photo signed and downloaded into the cache, a cut-off copy replaced, null with nothing to sign).
 - `src/closet/photoEdit/__tests__/` — the photo editor's parts. `cropRect.test.ts` (a corner or an edge
   resizing only its sides, the image's bounds and the 10 % minimum, moving inside the photo, a screen
   reader's step cutting 5 % more or less, what each side loses, `toPixelRect` keeping origin plus size
   inside the bitmap after rounding and at least 1 px, the fitted frame with its inset for the handles,
   the pinch zooming around the fingers, panning and staying between the whole photo and 4×, the crop
-  through the zoom, where each handle sits, and the decode side: 2048 px for the whole photo, larger for a
-  small crop, never past 4096). `CropCanvas.test.tsx` (with `src/test/gestureHandlerMock.tsx`, which
-  records each gesture's config by `testID` so `playGesture` plays it: eight adjustable handles with
-  their names and what they cut, increment and decrement, one rect per finished drag, moving the crop
-  area, and a drag on a zoomed photo counting what the finger covered on the photo). `colorFix.test.ts`
-  (a build without `adjust`, or without the module, hides the color fix and a call fails naming APK
-  1.4.0; settings clamped to -1…1; neutral settings; the slider mapping). `renderEdit.test.ts` (the
-  1024 px preview, a decoder ignoring its bound resized, PNG for a photo that may be transparent and
-  JPEG 0.92 otherwise, everything released; the color preview's crop; nothing rendered for no change, a
-  small crop decoded at 4096 px and cut in decoded pixels, at most 2048 px kept, color alone adjusting the
-  source, a crop then a color fix deleting the crop, even when the fix fails, and a failed crop releasing
-  what it decoded). `editSession.test.ts` (the request held in memory and the route pushed with no param,
-  a second open cancelling the first, a stale finish ignored, one resolution).
+  through the zoom and back (`rectFromScreen`), what a zoom shows, a 2× zoom on the whole photo keeping the
+  box (the crop becomes the visible middle), a handle stopping at the edge of what shows, the double tap in
+  and out, where each handle sits, edges snapped to device pixels, and the decode side: 2048 px for the whole
+  photo, larger for a small crop, never past 4096). `CropCanvas.test.tsx` (with
+  `src/test/gestureHandlerMock.tsx`, which records each gesture's config by `testID` so `playGesture` plays
+  it: eight adjustable handles with their names and what they cut, increment and decrement, one rect per
+  finished drag, moving the crop area, a pinch on the whole photo keeping every handle on the canvas, a
+  drag on a zoomed photo counting what the finger covered and stopping at what shows, the double tap, and
+  the checkerboard only for a photo that may be transparent). `colorFix.test.ts` (a build without
+  `adjust`, or without the module, hides the color fix and a call fails naming APK 1.4.0; settings clamped
+  to -1…1; neutral settings; the slider mapping). `nativeCrop.test.ts` (a build without `crop`, or without
+  the module, falls back and a direct call fails clearly; the rect clamped inside the photo and the file and
+  size handed back). `renderEdit.test.ts` (with the native crop: the preview is the whole photo cut natively
+  at 1024 px and the final crop the region at 2048 px, nothing decoded in JS, and a crop then a color fix
+  deleting the native crop; without it: the 1024 px preview, a decoder ignoring its bound resized, PNG for a
+  photo that may be transparent and JPEG 0.92 otherwise, everything released; the color preview's crop;
+  nothing rendered for no change, a small crop decoded at 4096 px and cut in decoded pixels, at most 2048 px
+  kept, color alone adjusting the source, a crop then a color fix deleting the crop, even when the fix
+  fails, and a failed crop releasing what it decoded). `editSession.test.ts` (the request held in memory and
+  the route pushed with no param, a second open while one is held refused with one editor pushed, a stale
+  finish ignored, one resolution).
 - `src/closet/__tests__/garmentDetails.test.ts` — the details a queued photo carries: read back as
   stored, none for malformed or empty JSON, a price dropped with its currency when either is invalid,
   a brand over 60 or notes over 500 dropped, and only the columns that hold a value inserted.
@@ -156,15 +166,19 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   the Discard / Keep shooting confirm on Close and on a back gesture, "Choose from gallery"
   (`useGalleryImport`: the picks are enqueued and the screen goes back; a cancelled picker stays), and
   the last shot through the photo editor: its edit queued in its place and the original deleted, a
-  cancelled or unchanged edit keeping it.
+  cancelled or unchanged edit keeping it, a double tap opening one editor, and the camera inactive while its
+  screen isn't in front.
 - `src/__tests__/photo-edit.test.tsx` — the photo editor route (Gesture Handler, Reanimated and
   worklets mocked; the pixel work and `adjust` mocked): the 1024 px copy, every control labeled (Cancel,
   Reset, the tabs, the eight handles, the three sliders read as "Neutral" or "Warmer, 30", the Auto switch
   and its `testID`), no Color tab on an old build, a color change previewed on the cropped copy, one color
-  fix per pause (not one per render), Reset, Done rendering at full size or handing back the photo
-  itself, the cut-out switch only for a stored photo and travelling with Done, a failed save staying with
-  its message, a photo that can't open with Close, Cancel or leaving otherwise handing back nothing and
-  deleting the working copies, and a deep link with nothing to edit leaving.
+  fix per pause (not one per render), each switch row one 44 pt control its label toggles, the sliders
+  bipolar with no fill and a tap to seek on iOS, the switch's themed colors, the checkerboard in both tabs
+  for a photo that may be transparent, a failed color preview's message, Reset, Done rendering at full size
+  or handing back the photo itself, the cut-out switch only for a stored photo and travelling with Done, a
+  failed save staying with its message, a photo that can't open with Close, Cancel or leaving otherwise
+  handing back nothing and deleting the working copies, a render that lands after Cancel deleted (before or
+  after the screen is gone, with one way back), and a deep link with nothing to edit leaving.
 - `src/__tests__/review.test.tsx` — the review queue: only the doubted fields are asked, Skip and
   Confirm, the card stays pinned while polling reorders the queue, a save error by the buttons, and
   the caught-up button goes back (or to the closet with no history); with a closet that makes an
@@ -1441,26 +1455,35 @@ integration test passes an explicit client built by `integration/helpers.ts` (`a
 it ever does. `integration/expo-file-system.stub.ts` is mapped over `expo-file-system` the same
 way, since `garmentRepository.ts` imports its native-only `File`.
 
-## The color fix's JVM tests (`modules/garment-cutout/android/src/test/`)
+## The native module's JVM tests (`modules/garment-cutout/android/src/test/`)
 
-`ColorFixTest.kt` runs `ColorFix.kt`, the math behind `garment-cutout`'s Android `adjust`, on plain ARGB
-ints with JUnit 4 (a `testImplementation`, never in the APK): a neutral gray needs no gains, a warm cast
-is neutralized, transparent and blown pixels are ignored, the brightest surface (a sheet behind a
-garment, its red already at 255) sets the balance rather than the garment, near-neutral pixels outweigh a
-saturated one, a photo of one saturated color is only nudged, no usable pixel changes nothing; and the
-sliders' gains: neutral, warmth trading blue for red, a positive tint taking green out, exposure as a
-stop in encoded values, the auto gains first with the sliders on top, and settings clamped. They need
-the generated `android/` project and Java 17, not a device:
+Two suites run `garment-cutout`'s Android math on the JVM with JUnit 4 (a `testImplementation`, never in the
+APK), no device needed:
+
+- `ColorFixTest.kt` runs `ColorFix.kt`, the math behind `adjust`, on plain ARGB ints: a neutral gray needs
+  no gains, a warm cast is neutralized, transparent and blown pixels are ignored, the brightest surface (a
+  sheet behind a garment, its red already at 255) sets the balance rather than the garment, near-neutral
+  pixels outweigh a saturated one, a photo of one saturated color is only nudged, no usable pixel changes
+  nothing; and the sliders' gains: neutral, warmth trading blue for red, a positive tint taking green out,
+  exposure as a stop in encoded values, the auto gains first with the sliders on top, and settings clamped.
+- `CropMathTest.kt` runs `CropMath.kt`, the geometry behind `crop`: the user's box (drawn on the upright
+  photo) mapped onto the stored image for each of the 8 EXIF orientations (a phone's portrait shot's
+  upright top-left quadrant is its stored bottom-left), which orientations trade width and height, the
+  region in whole pixels inside the image, the power-of-two sample that never drops below the target, and
+  the exact scale to it.
+
+They need the generated `android/` project, Java 17 and the Android SDK:
 
 ```bash
 EXPO_NO_DOTENV=1 pnpm exec expo prebuild --platform android --no-install   # once, if android/ is missing
-cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew :garment-cutout:testDebugUnitTest
+cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME=$HOME/Library/Android/sdk ./gradlew :garment-cutout:testDebugUnitTest
 ```
 
-CI doesn't run them; run them after any change to `ColorFix.kt`. `adjust` itself (decoding, the
-`ColorMatrix` draw, PNG or JPEG) needs a device: [`owner-runbook.md`](owner-runbook.md#5-live-checks-on-the-phone).
-iOS has no test target: `GarmentAdjuster.swift` keeps clear of ExpoModulesCore so it builds with `swiftc`
-on a Mac, where Core Image runs the same filters.
+CI doesn't run them; run them after any change to `ColorFix.kt` or `CropMath.kt`. `adjust` and `crop`
+themselves (the region decode, the `ColorMatrix` draw, PNG or JPEG) need a device:
+[`owner-runbook.md`](owner-runbook.md#5-live-checks-on-the-phone). iOS has no test target:
+`GarmentAdjuster.swift`, `GarmentCropper.swift` and `PhotoOutput.swift` keep clear of ExpoModulesCore so they
+build with `swiftc` on a Mac, where ImageIO and Core Image run the same decode and filters.
 
 ## pgTAP (`supabase/tests/*.test.sql`)
 
@@ -1692,9 +1715,10 @@ the in-app language choice, and the app follows the device.
   missing, so `cutOut` resolves `null` and the garment keeps its original photo; no flow checks for
   a cut-out.
 - **The photo editor.** `subflows/edit-photo.yaml` opens the first garment, waits for the crop handles
-  (each reads "Top left corner, 0% off the left, …"), turns on Auto white balance by the switch's
-  `photo-edit-auto` id (its row's text doesn't toggle it) and taps Done; back on the detail, it waits for
-  "Uploading the new photo…" to go and checks the replacement didn't fail. It drags no handle: a drag's
+  (each reads "Top left corner, 0% off the left, …"), turns on Auto white balance by its row's
+  `photo-edit-auto` id and taps Done; back on the detail, it waits for the photo's id to read
+  `garment-photo-v2` (a fresh garment's photo is version 1), which proves the upload and the commit without
+  racing the brief "Uploading the new photo…" notice, and checks the replacement didn't fail. It drags no handle: a drag's
   coordinates depend on the emulator's screen, and the crop's geometry and gestures are covered by
   `cropRect.test.ts` and `CropCanvas.test.tsx`. The shot strip's edit isn't a flow either: the emulator's
   camera shoots black frames.

@@ -11,6 +11,7 @@ jest.mock('react-native-worklets', () => ({
 }));
 
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
 import { playGesture } from '../../../test/gestureHandlerMock';
 import { CropCanvas } from '../CropCanvas';
@@ -26,8 +27,12 @@ function expectRect(rect: CropRect | undefined, expected: CropRect): void {
 
 type OnChange = jest.Mock<undefined, [CropRect]>;
 
-async function renderCanvas(rect: CropRect, onChange: OnChange = jest.fn<undefined, [CropRect]>()): Promise<OnChange> {
-  await render(<CropCanvas uri="file:///photo.jpg" aspect={1} rect={rect} onChange={onChange} testID="crop" />);
+async function renderCanvas(
+  rect: CropRect,
+  onChange: OnChange = jest.fn<undefined, [CropRect]>(),
+  transparent = false,
+): Promise<OnChange> {
+  await render(<CropCanvas uri="file:///photo.jpg" aspect={1} rect={rect} onChange={onChange} transparent={transparent} testID="crop" />);
   // A 244 × 244 canvas: past the handles' 22 pt inset, the square photo is 200 pt, so a point is 1/200 of it.
   await fireEvent(screen.getByTestId('crop'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 244, height: 244 } } });
   return onChange;
@@ -78,16 +83,64 @@ test('dragging the crop area moves it, never off the photo', async () => {
   expectRect(onChange.mock.calls[0]?.[0], { x: 0.5, y: 0.2, width: 0.5, height: 0.5 });
 });
 
-test('a drag on a zoomed photo moves the edge by what the finger covered on the photo', async () => {
+/** A handle's box on the canvas, from its animated position. */
+function handleBox(label: string): { left: number; top: number } {
+  return StyleSheet.flatten(screen.getByLabelText(label).props.style as object) as { left: number; top: number };
+}
+
+test('pinching in on the whole photo keeps the box: the crop becomes what shows, every handle on the canvas', async () => {
   const onChange = await renderCanvas(FULL_RECT);
 
   await act(() => {
     // Twice the size, around the canvas center.
     playGesture('crop-zoom', [{ scale: 2, focalX: 122, focalY: 122 }], { scale: 1, focalX: 122, focalY: 122 });
   });
+
+  expectRect(onChange.mock.calls[0]?.[0], { x: 0.25, y: 0.25, width: 0.5, height: 0.5 });
+  for (const label of ['Top left corner', 'Bottom right corner', 'Left edge', 'Bottom edge']) {
+    const box = handleBox(label);
+    expect(box.left).toBeGreaterThanOrEqual(0);
+    expect(box.top).toBeGreaterThanOrEqual(0);
+    expect(box.left + 44).toBeLessThanOrEqual(244);
+    expect(box.top + 44).toBeLessThanOrEqual(244);
+  }
+});
+
+test('a drag on a zoomed photo moves the edge by what the finger covered on the photo, never past what shows', async () => {
+  const onChange = await renderCanvas(FULL_RECT);
+  await act(() => {
+    playGesture('crop-zoom', [{ scale: 2, focalX: 122, focalY: 122 }], { scale: 1, focalX: 122, focalY: 122 });
+  });
+
   await act(() => {
     playGesture('crop-handle-left', [{ translationX: 40, translationY: 0 }]);
   });
+  expectRect(onChange.mock.calls[1]?.[0], { x: 0.35, y: 0.25, width: 0.4, height: 0.5 });
 
-  expectRect(onChange.mock.calls[0]?.[0], { x: 0.1, y: 0, width: 0.9, height: 1 });
+  await act(() => {
+    playGesture('crop-handle-left', [{ translationX: -400, translationY: 0 }]);
+  });
+  expectRect(onChange.mock.calls[2]?.[0], { x: 0.25, y: 0.25, width: 0.5, height: 0.5 });
+});
+
+test('a double tap zooms 2× around the tap and back out, the box staying put (one finger, no pinch)', async () => {
+  const onChange = await renderCanvas(FULL_RECT);
+
+  await act(() => {
+    playGesture('crop-double-tap', [], { x: 122, y: 122 });
+  });
+  expectRect(onChange.mock.calls[0]?.[0], { x: 0.25, y: 0.25, width: 0.5, height: 0.5 });
+
+  await act(() => {
+    playGesture('crop-double-tap', [], { x: 50, y: 50 });
+  });
+  expectRect(onChange.mock.calls[1]?.[0], FULL_RECT);
+});
+
+test('a photo that may be transparent sits on the checkerboard; an opaque one does not', async () => {
+  await renderCanvas(FULL_RECT, jest.fn<undefined, [CropRect]>(), true);
+  expect(screen.getByTestId('crop-checkerboard')).toBeOnTheScreen();
+
+  await renderCanvas(FULL_RECT);
+  expect(screen.queryByTestId('crop-checkerboard')).not.toBeOnTheScreen();
 });

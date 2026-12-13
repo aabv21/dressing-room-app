@@ -1,7 +1,7 @@
 // The burst camera: one garment per photo, no forms, every shot handed to the upload queue at once.
 // The simulator has no camera, so real capture is an owner check (docs/owner-runbook.md).
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { router, usePreventRemove } from 'expo-router';
+import { router, useIsFocused, usePreventRemove } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Check, X } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -89,6 +89,9 @@ function BurstCamera(): React.JSX.Element {
   const cameraRef = useRef<CameraView>(null);
   const [uris, setUris] = useState<readonly string[]>([]);
   const capturing = useRef(false);
+  const editing = useRef(false);
+  // Under the photo editor (a screen pushed on top) the camera stops, so it doesn't run unseen.
+  const focused = useIsFocused();
   const [flash] = useState(() => new Animated.Value(0));
   const reduceMotion = useRef(false);
 
@@ -156,8 +159,14 @@ function BurstCamera(): React.JSX.Element {
   const editLast = useCallback(async () => {
     const index = uris.length - 1;
     const shot = uris.at(index);
-    if (shot === undefined) return;
-    const result = await openPhotoEditor({ source: { uri: shot, alpha: false }, offerCutOut: false });
+    if (shot === undefined || editing.current) return;
+    editing.current = true;
+    let result;
+    try {
+      result = await openPhotoEditor({ source: { uri: shot, alpha: false }, offerCutOut: false });
+    } finally {
+      editing.current = false;
+    }
     if (result === null || result.uri === shot) return;
     setUris((current) => (current.at(index) === shot ? current.map((uri, at) => (at === index ? result.uri : uri)) : current));
     deletePhoto(shot);
@@ -198,7 +207,7 @@ function BurstCamera(): React.JSX.Element {
         <View style={styles.hint}>
           <Text style={styles.hintText}>{t('camera.hint')}</Text>
         </View>
-        <CameraView ref={cameraRef} style={styles.cameraFill} facing="back" />
+        <CameraView ref={cameraRef} style={styles.cameraFill} facing="back" active={focused} />
         <Animated.View pointerEvents="none" style={[styles.flash, { opacity: flash }]} testID="camera-flash" />
         <View style={[styles.corner, styles.cornerTopLeft]} />
         <View style={[styles.corner, styles.cornerTopRight]} />
