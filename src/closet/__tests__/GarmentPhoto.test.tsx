@@ -60,3 +60,11 @@ test('a new photo_version signs again, and the old URL is never shown under the 
   });
   expect(photoSource()).toEqual([expect.objectContaining({ uri: 'https://signed/v2', cacheKey: 'g-1:full:2' })]);
 });
+
+test('the photo carries its version in its id, so an end-to-end flow sees a replacement land', async () => {
+  const view = await render(<GarmentPhoto garment={{ id: 'g-1', user_id: 'user-1', photo_version: 1 }} />);
+  expect(screen.getByTestId('garment-photo-v1')).toBeOnTheScreen();
+
+  await view.rerender(<GarmentPhoto garment={{ id: 'g-1', user_id: 'user-1', photo_version: 2 }} />);
+  expect(screen.getByTestId('garment-photo-v2')).toBeOnTheScreen();
+});

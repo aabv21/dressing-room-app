@@ -17,7 +17,8 @@ code (components, hooks, utils) stays outside `src/app/`.
 - `(tabs)/`: the five tabs. `index.tsx` is Today (it composes [`src/outfits/today/`](#outfits-srcoutfits)), `closet.tsx` the Closet, `build.tsx` Build,
   `for-you.tsx` For you and `profile.tsx` the Profile.
 - The root Stack in `_layout.tsx` registers, inside the signed-in guard and without the tab bar:
-  `camera`, `review`, `garment/[id]`, `rate` (pushed from Today and Build as
+  `camera`, `photo-edit` ([the photo editor](#the-photo-editor-srcclosetphotoedit), a full-screen modal like
+  the camera, opened only through `openPhotoEditor`), `review`, `garment/[id]`, `rate` (pushed from Today and Build as
   `/rate?ids=<comma-separated garment ids>[&occasion=<occasion>][&saved=<saved outfit id>]`), `city` (Today's city, a modal
   sheet), `plan` (the planner, pushed from Today as `/plan`, and from Build as
   `/plan?day=<YYYY-MM-DD>&ids=<garment ids>`), `trip` ("Pack for a trip", pushed from Today),
@@ -219,13 +220,18 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
 - **`GarmentFields.tsx`**: the per-field chip editors (`FieldEditor`, which can be disabled), the
   read-only `ConfirmedRow` and `changedFields` (the save patch: only the fields that differ), used by
   the review queue (`src/app/review.tsx`) and the garment detail (`src/app/garment/[id].tsx`).
-- **`GarmentPhoto.tsx`**: the full photo over a checkerboard, signed on demand and again whenever
-  `photo_version` changes. **`leaveToCloset.ts`**: the shared back action (back, or the closet when a
+- **`GarmentPhoto.tsx`**: the full photo over a checkerboard (`Checkerboard.tsx`, which the photo editor
+  shares), signed on demand and again whenever `photo_version` changes; its id carries the version
+  (`garment-photo-v2`), which the end-to-end flow waits for. **`leaveToCloset.ts`**: the shared back action (back, or the closet when a
   deep link left no history). **`useNow`**: the clock for render-time derivations such as a pending
   garment turning stale after 10 minutes.
-- **Capture:** `src/app/camera.tsx` is the burst camera, with `ShotStrip` showing the latest shots;
-  `useGalleryImport` picks up to 30 photos and hands them to the queue (the camera and the Closet
-  share it).
+- **Capture:** `src/app/camera.tsx` is the burst camera, with `ShotStrip` showing the latest shots,
+  an undo on the newest and "Crop or fix the last photo", which opens [the photo
+  editor](#the-photo-editor-srcclosetphotoedit) on it before it's queued (one editor however fast the taps);
+  the edited copy takes its place in the strip (if it's still the last shot) and the original, never queued,
+  is deleted. The camera runs only while its screen is in front (`active` follows `useIsFocused`), so it stops
+  under the editor. `useGalleryImport`
+  picks up to 30 photos and hands them to the queue (the camera and the Closet share it).
 - **`price.ts`**: the optional price. `parsePrice` reads either decimal style ("12,50" and "12.50"
   are 12.5; one separator followed by exactly three digits groups thousands, so "250.000" is
   250000, but a first group starting with 0 is refused, so "0.500" and "00,500" never read as 500)
@@ -241,6 +247,14 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   currencies are never summed or compared. The garment detail's Price field and currency chips join
   its Save (an invalid price disables it with a hint; clearing the price clears the currency), and
   the detail shows "Cost per wear: $2.50 after 12 wears" for a priced garment.
+- **The garment detail's photo.** "Replace photo" queues a picked photo as a replacement. "Edit photo", a
+  pill on the photo's corner, downloads the stored full photo (`garmentPhotoFile.ts`, which the wishlist's
+  download shares) and opens [the photo editor](#the-photo-editor-srcclosetphotoedit) on it as possibly
+  transparent, with "Remove the background again" (off by default: the stored photo is usually a cut-out
+  already). The edit goes back through `enqueueReplacement` with that choice; a cancelled edit, or one that
+  changed nothing with the switch off, queues nothing, and both cache copies are deleted once queued. Both
+  buttons say "Uploading the new photo…" until `photo_version` moves; Edit photo waits while a replacement
+  uploads, and a download that fails says so.
 - **The garment detail's own words and history.** Brand (60), Size (20) and Notes (500 characters,
   several lines) join its Save, trimmed, null once cleared. `GarmentHistory.tsx` below them shows the
   last worn day ("3 days ago · December 7", `garmentOutfits.ts`' `lastWornParts` from
@@ -251,9 +265,57 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
 - **`garmentRepository.ts`**: the garment data layer: list, signed photo URLs, photo uploads,
   insert, edits, review confirmation, and delete (photos before the row).
 
+### The photo editor (`src/closet/photoEdit/`)
+
+Crop and color for one photo, at capture and from a garment's detail; the route is `src/app/photo-edit.tsx`.
+
+- **`editSession.ts`:** `openPhotoEditor({ source: { uri, alpha }, offerCutOut })` holds the request in
+  memory, pushes `/photo-edit` and resolves `{ uri, cutOut }` on Done, or `null` on Cancel, Android's back
+  or any other way out. Never a route param, so a deep link can't point the editor at a file; one with
+  nothing to edit leaves at once. One editor at a time: an open while a request is held (a double tap)
+  opens nothing and answers `null`. `alpha` says the photo may be
+  transparent (a cut-out), so every save is a PNG; a camera shot is a JPEG.
+- **`CropCanvas.tsx`:** image in, rect out, for any screen that crops (several boxes on one photo, later,
+  can reuse it). The photo is fitted in the canvas, inset by half a handle so the handles on its edges stay
+  whole, with the crop's eight handles (44 pt each) and its area over a scrim (its edges snapped to device
+  pixels, so the panes meet without a seam), on the checkerboard when the photo may be transparent;
+  a handle drag resizes, a drag inside moves, a pinch zooms up to 4× around the fingers (moving them pans),
+  and a double tap zooms 2× around the tap or back out (the one-finger way). A zoom or pan keeps the crop's
+  box where it is on screen and crops what's under it, and a drag stops at the edge of what shows, so no
+  handle ever leaves the canvas. The gestures run on the UI thread (Gesture Handler 3's
+  `usePanGesture`/`usePinchGesture`/`useTapGesture` and Reanimated shared values) and commit one rect each
+  when they end. Every handle is an adjustable control: its label
+  names it ("Top left corner"), its value says how much it cuts ("10% off the left, 20% off the top"), and
+  increment or decrement cuts 5 % more or less on its sides. A rect from outside (Reset) animates there, or
+  jumps with Reduce Motion on. `cropRect.ts` holds the geometry, all worklets: a rect in fractions of the
+  photo (at least 10 % of what shows a side), the zoom and what it shows, a box mapped back from the screen,
+  and `toPixelRect`, which keeps origin plus size inside the bitmap (Android's crop checks them apart).
+- **`renderEdit.ts`:** the editor works on a copy at most 1024 px (`makePreview`), and the Color tab on that
+  copy cut to the crop (`cropPreview`). Done renders once: the crop at most 2048 px (the cut-out's own cap),
+  then the color fix on that crop, which is deleted once fixed; color alone fixes the source. No change
+  answers `null` and the caller keeps its photo. The copy and the crop come from `garment-cutout`'s native
+  `crop` (`nativeCrop.ts`), which decodes only the region, so memory follows the crop, not the photo
+  ([its README](../modules/garment-cutout/README.md)). A build without it falls back to expo-image-manipulator:
+  the source decoded just large enough for the crop to keep 2048 px and never past 4096 (`cropDecodeSide`),
+  cropped, capped at 2048 px, saved as a JPEG at 0.92 or, when it may be transparent, a PNG.
+- **`colorFix.ts`:** the only caller of `garment-cutout`'s `adjust` (warmth, tint and exposure from -1 to 1,
+  and auto white balance; [its README](../modules/garment-cutout/README.md)). `canFixColor()` is false on
+  a build from before APK 1.4.0, whose module has no `adjust`: the editor then shows the crop only, and a
+  call would reject `NativeUnavailableError`.
+- **`PhotoEditor.tsx`:** Cancel, the title and Reset (back to the whole photo and neutral color), the
+  Crop and Color tabs (`SegmentTabs`' dark tone), Warmth, Tint and Exposure sliders (-100 to 100, each read
+  as "Warmer, 30" or "Neutral"; bipolar, so neither end is filled, and a tap seeks on iOS), the "Auto white
+  balance" switch, and, when offered, "Remove the background again". Each switch row is one 44 pt control
+  (role switch, its label and hint; a tap anywhere on it toggles), with the switch themed (white thumb,
+  accent or dark track). The color preview sits on the checkerboard when the photo may be transparent, so a
+  dark cut-out shows on the dark screen. It's recolored 150 ms after the settings rest; a result for older
+  settings is dropped, and a failure says so under the photo. Done says "Saving…", and a failed save
+  stays with its message. Every working copy is deleted when the editor closes, even one that arrives
+  after; leaving while Done renders deletes the render, and the route goes back only once.
+
 ### The upload queue (`src/closet/upload/`)
 
-- `queueStore.ts`: SQLite persistence, schema version 2 in `PRAGMA user_version`, with CHECKs on the
+- `queueStore.ts`: SQLite persistence, schema version 3 in `PRAGMA user_version`, with CHECKs on the
   stage and flags. New garments and photo replacements, and an imported garment's photos
   (`enqueuePrepared`: both WebPs written to `uploads/` and queued `prepared` with `replace`, so the queue
   skips the cut-out and its commit only bumps `photo_version`, or removes the photos of a garment deleted
@@ -263,8 +325,10 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   or gallery photo): the price, currency, brand and notes a store link found, which the commit
   inserts with the garment, or a bought wishlist item's price, currency, brand and attributes, which also
   spare it the extraction (`garmentDetails.ts` checks them against the columns' rules, so a value
-  this version can't read loses the details, never the photo). A queue from an older build gains the
-  column in place, its waiting photos reading no details.
+  this version can't read loses the details, never the photo). Version 3 added `cut_out` (1 by default):
+  `enqueueReplacement`'s `{ cutOut: false }` keeps an edited photo's own background, and prepare then
+  skips the cut-out. A queue from an older build gains each missing column in place, its waiting photos
+  reading no details and still cut out.
 - `queuePurge.ts`: the kv requests `queue.purge.<id>` to clear a forgotten account's queue. Unlike
   the account's other per-user keys, a request outlives `forgetAccountOnDevice` until the provider
   has carried it out.
@@ -272,8 +336,8 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   flight finish and starts nothing more for that user until `resumeQueue`; a stopped item keeps its
   attempts and is due at once.
 - `cutout.ts`: the only caller of `modules/garment-cutout` ([its README](../modules/garment-cutout/README.md)).
-- `preparePhoto.ts`: the cut-out, one decode capped at 784 px saved as WebP 0.8, and a 256 px WebP
-  0.7 thumbnail built from that image. `prepareCheckPhoto` makes the same 784 px WebP for "Should I
+- `preparePhoto.ts`: the cut-out (unless the item says not to), one decode capped at 784 px saved as WebP
+  0.8, and a 256 px WebP 0.7 thumbnail built from that image. `prepareCheckPhoto` makes the same 784 px WebP for "Should I
   buy it?" and answers it as base64, deleting the saved file and the cut-out. `prepareWishlistPhoto` makes an
   upload's pair when that check is saved, left in the cache for the caller to delete once sent.
 - `queueSteps.ts`: the real prepare, upload and commit steps (the commit's `insertGarment` carries the

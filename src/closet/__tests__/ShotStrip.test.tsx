@@ -30,3 +30,17 @@ test('the remove button is visible on the newest shot and ticks on press', async
   await fireEvent.press(screen.getByRole('button', { name: 'Remove the last photo' }));
   expect(Haptics.selectionAsync).toHaveBeenCalledTimes(1);
 });
+
+test('with onEditLast, the newest shot can be cropped or fixed before it is added', async () => {
+  const onEditLast = jest.fn();
+  await render(<ShotStrip uris={['file:///a.jpg', 'file:///b.jpg']} onEditLast={onEditLast} />);
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Crop or fix the last photo' }));
+
+  expect(onEditLast).toHaveBeenCalledTimes(1);
+});
+
+test('no shots, nothing to edit', async () => {
+  await render(<ShotStrip uris={[]} onEditLast={jest.fn()} />);
+  expect(screen.queryByRole('button', { name: 'Crop or fix the last photo' })).not.toBeOnTheScreen();
+});

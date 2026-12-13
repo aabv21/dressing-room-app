@@ -144,6 +144,16 @@ describe('resizeFor', () => {
 });
 
 describe('preparePhoto', () => {
+  test('an edited photo kept as it is skips the cut-out', async () => {
+    sourceOfSize({ width: 1600, height: 1200 });
+
+    const result = await preparePhoto('file:///document/uploads/g-1-source.png', { cutOut: false });
+
+    expect(cutOutMock).not.toHaveBeenCalled();
+    expect(manipulateMock).toHaveBeenCalledWith('file:///document/uploads/g-1-source.png', { maxWidth: 784, maxHeight: 784 });
+    expect(result.fullUri).toMatch(/^file:\/\/\/document\/uploads\//);
+  });
+
   test('decodes the photo once, capped at 784 px, and builds the thumbnail from that image', async () => {
     cutOutMock.mockResolvedValue(null);
     sourceOfSize({ width: 8000, height: 6000 });

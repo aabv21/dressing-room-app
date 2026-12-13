@@ -54,7 +54,7 @@ export function createQueueSteps(client: Client = supabase): QueueSteps {
   }
 
   return {
-    prepare: (sourceUri) => preparePhoto(sourceUri),
+    prepare: (sourceUri, options) => preparePhoto(sourceUri, options),
     async upload(item) {
       await assertSessionOwns(item);
       await uploadGarmentPhoto(item.userId, item.garmentId, 'full', item.fullUri, client);

@@ -5173,13 +5173,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
         <!-- Flow paths -->
         <path data-edge-from="capture" data-edge-to="queue" data-edge-label="photo copy" data-edge-key="0" data-edge-id="enqueue" data-composition-points="176,271;247,271" d="M 176 271 L 247 271" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="queue" data-edge-to="storage" data-edge-label="upsert both" data-edge-key="1" data-edge-id="upload" data-composition-points="383,264;422.5,264;422.5,157;462,157" d="M 383 264 L 422.5 264 L 422.5 157 L 462 157" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="queue" data-edge-to="rows" data-edge-label="insert id" data-edge-key="2" data-edge-id="commit" data-composition-points="383,278;422.5,278;422.5,385;462,385" d="M 383 278 L 422.5 278 L 422.5 385 L 462 385" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="rows" data-edge-to="extract" data-edge-label="pg_net webhook" data-edge-key="3" data-edge-id="trigger" data-composition-points="530,356;530,271;665,271" d="M 530 356 L 530 271 L 665 271" class="a-security" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
-        <path data-edge-from="storage" data-edge-to="extract" data-edge-label="full.webp" data-edge-key="4" data-edge-id="download" data-composition-points="598,157;745,157;745,242" d="M 598 157 L 745 157 L 745 242" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="extract" data-edge-to="claude" data-edge-label="image + type" data-edge-key="5" data-edge-id="label" data-composition-points="825,271;858.5,271;858.5,157;892,157" d="M 825 271 L 858.5 271 L 858.5 157 L 892 157" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="rows" data-edge-to="review" data-edge-label="5 s poll" data-edge-key="6" data-edge-id="poll" data-composition-points="598,385;598,440;892,440;892,385" d="M 598 385 L 598 440 L 892 440 L 892 385" class="a-dashed" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="extract" data-edge-to="rows" data-edge-label="if pending" data-edge-key="7" data-edge-id="write-back" data-composition-points="745,300;745,385;598,385" d="M 745 300 L 745 385 L 598 385" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="capture" data-edge-to="editor" data-edge-label="optional" data-edge-key="1" data-edge-id="edit" data-composition-points="100,300;100,356" d="M 100 300 L 100 356" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="editor" data-edge-to="queue" data-edge-label="edited copy" data-edge-key="2" data-edge-id="edited" data-composition-points="176,385;211.5,385;211.5,271;247,271" d="M 176 385 L 211.5 385 L 211.5 271 L 247 271" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="storage" data-edge-to="editor" data-edge-label="full.webp to edit" data-edge-key="3" data-edge-id="reedit" data-composition-points="530,128;530,96;12,96;12,385;24,385" d="M 530 128 L 530 96 L 12 96 L 12 385 L 24 385" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="queue" data-edge-to="storage" data-edge-label="upsert both" data-edge-key="4" data-edge-id="upload" data-composition-points="383,264;422.5,264;422.5,157;462,157" d="M 383 264 L 422.5 264 L 422.5 157 L 462 157" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="queue" data-edge-to="rows" data-edge-label="insert id" data-edge-key="5" data-edge-id="commit" data-composition-points="383,278;422.5,278;422.5,385;462,385" d="M 383 278 L 422.5 278 L 422.5 385 L 462 385" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="rows" data-edge-to="extract" data-edge-label="pg_net webhook" data-edge-key="6" data-edge-id="trigger" data-composition-points="530,356;530,271;665,271" d="M 530 356 L 530 271 L 665 271" class="a-security" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
+        <path data-edge-from="storage" data-edge-to="extract" data-edge-label="full.webp" data-edge-key="7" data-edge-id="download" data-composition-points="598,157;745,157;745,242" d="M 598 157 L 745 157 L 745 242" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="extract" data-edge-to="claude" data-edge-label="image + type" data-edge-key="8" data-edge-id="label" data-composition-points="825,271;858.5,271;858.5,157;892,157" d="M 825 271 L 858.5 271 L 858.5 157 L 892 157" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="rows" data-edge-to="review" data-edge-label="5 s poll" data-edge-key="9" data-edge-id="poll" data-composition-points="598,385;598,440;892,440;892,385" d="M 598 385 L 598 440 L 892 440 L 892 385" class="a-dashed" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="extract" data-edge-to="rows" data-edge-label="if pending" data-edge-key="10" data-edge-id="write-back" data-composition-points="745,300;745,385;598,385" d="M 745 300 L 745 385 L 598 385" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
 
         <!-- Nodes -->
         <g id="node-capture" data-node-id="capture" data-node-label="Camera · gallery" tabindex="0" role="button" aria-label="Focus Camera · gallery, + link · share · wishlist, 01 / Capture" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="+ link · share · wishlist" data-node-context="01 / Capture">
@@ -5194,6 +5197,20 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           </g>
           <text data-node-label="" data-detail-anchor="" x="100" y="263" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Camera · gallery</text>
           <text data-detail="context" x="100" y="279" class="t-muted" font-size="7" text-anchor="middle">+ link · share · wishlist</text>
+        </g>
+
+        <g id="node-editor" data-node-id="editor" data-node-label="Photo editor" tabindex="0" role="button" aria-label="Focus Photo editor, crop · color fix, 01 / Capture" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="crop · color fix" data-node-context="01 / Capture">
+          <title>Photo editor · crop · color fix · 01 / Capture</title>
+          <rect x="24" y="356" width="152" height="58" rx="6" class="c-mask"/>
+          <rect x="24" y="356" width="152" height="58" rx="6" class="c-frontend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(30 362) scale(0.6875)">
+            <rect x="2" y="3" width="12" height="10" rx="2"/>
+            <path d="M2 6.5h12"/>
+            <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
+            <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="100" y="377" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Photo editor</text>
+          <text data-detail="context" x="100" y="393" class="t-muted" font-size="7" text-anchor="middle">crop · color fix</text>
         </g>
 
         <g id="node-queue" data-node-id="queue" data-node-label="Upload queue" tabindex="0" role="button" aria-label="Focus Upload queue, cut-out · WebP · SQLite, 02 / On the phone" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="cut-out · WebP · SQLite" data-node-context="02 / On the phone">
@@ -5281,31 +5298,43 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <rect x="181" y="250" width="61" height="16" rx="4" class="c-mask"/>
           <text x="211.5" y="261" class="t-backend" font-size="8" text-anchor="middle">photo copy</text>
         </g>
-        <g data-detail="context" data-edge-from="queue" data-edge-to="storage" data-edge-label="upsert both" data-edge-key="1" data-edge-id="upload">
+        <g data-detail="context" data-edge-from="capture" data-edge-to="editor" data-edge-label="optional" data-edge-key="1" data-edge-id="edit">
+          <rect x="74.4" y="303" width="51.2" height="16" rx="4" class="c-mask"/>
+          <text x="100" y="314" class="t-muted" font-size="8" text-anchor="middle">optional</text>
+        </g>
+        <g data-detail="context" data-edge-from="editor" data-edge-to="queue" data-edge-label="edited copy" data-edge-key="2" data-edge-id="edited">
+          <rect x="178.55" y="307" width="65.9" height="16" rx="4" class="c-mask"/>
+          <text x="211.5" y="318" class="t-muted" font-size="8" text-anchor="middle">edited copy</text>
+        </g>
+        <g data-detail="context" data-edge-from="storage" data-edge-to="editor" data-edge-label="full.webp to edit" data-edge-key="3" data-edge-id="reedit">
+          <rect x="252.35" y="85" width="95.3" height="16" rx="4" class="c-mask"/>
+          <text x="300" y="96" class="t-muted" font-size="8" text-anchor="middle">full.webp to edit</text>
+        </g>
+        <g data-detail="context" data-edge-from="queue" data-edge-to="storage" data-edge-label="upsert both" data-edge-key="4" data-edge-id="upload">
           <rect x="389.55" y="189.5" width="65.9" height="16" rx="4" class="c-mask"/>
           <text x="422.5" y="200.5" class="t-backend" font-size="8" text-anchor="middle">upsert both</text>
         </g>
-        <g data-detail="context" data-edge-from="queue" data-edge-to="rows" data-edge-label="insert id" data-edge-key="2" data-edge-id="commit">
+        <g data-detail="context" data-edge-from="queue" data-edge-to="rows" data-edge-label="insert id" data-edge-key="5" data-edge-id="commit">
           <rect x="394.45" y="310.5" width="56.1" height="16" rx="4" class="c-mask"/>
           <text x="422.5" y="321.5" class="t-backend" font-size="8" text-anchor="middle">insert id</text>
         </g>
-        <g data-detail="context" data-edge-from="rows" data-edge-to="extract" data-edge-label="pg_net webhook" data-edge-key="3" data-edge-id="trigger">
+        <g data-detail="context" data-edge-from="rows" data-edge-to="extract" data-edge-label="pg_net webhook" data-edge-key="6" data-edge-id="trigger">
           <rect x="557.2" y="250" width="80.6" height="16" rx="4" class="c-mask"/>
           <text x="597.5" y="261" class="t-security" font-size="8" text-anchor="middle">pg_net webhook</text>
         </g>
-        <g data-detail="context" data-edge-from="storage" data-edge-to="extract" data-edge-label="full.webp" data-edge-key="4" data-edge-id="download">
+        <g data-detail="context" data-edge-from="storage" data-edge-to="extract" data-edge-label="full.webp" data-edge-key="7" data-edge-id="download">
           <rect x="716.95" y="178.5" width="56.1" height="16" rx="4" class="c-mask"/>
           <text x="745" y="189.5" class="t-muted" font-size="8" text-anchor="middle">full.webp</text>
         </g>
-        <g data-detail="context" data-edge-from="extract" data-edge-to="claude" data-edge-label="image + type" data-edge-key="5" data-edge-id="label">
+        <g data-detail="context" data-edge-from="extract" data-edge-to="claude" data-edge-label="image + type" data-edge-key="8" data-edge-id="label">
           <rect x="823.1" y="193" width="70.8" height="16" rx="4" class="c-mask"/>
           <text x="858.5" y="204" class="t-muted" font-size="8" text-anchor="middle">image + type</text>
         </g>
-        <g data-detail="context" data-edge-from="rows" data-edge-to="review" data-edge-label="5 s poll" data-edge-key="6" data-edge-id="poll">
+        <g data-detail="context" data-edge-from="rows" data-edge-to="review" data-edge-label="5 s poll" data-edge-key="9" data-edge-id="poll">
           <rect x="719.4" y="419" width="51.2" height="16" rx="4" class="c-mask"/>
           <text x="745" y="430" class="t-messagebus" font-size="8" text-anchor="middle">5 s poll</text>
         </g>
-        <g data-detail="context" data-edge-from="extract" data-edge-to="rows" data-edge-label="if pending" data-edge-key="7" data-edge-id="write-back">
+        <g data-detail="context" data-edge-from="extract" data-edge-to="rows" data-edge-label="if pending" data-edge-key="10" data-edge-id="write-back">
           <rect x="641" y="364" width="61" height="16" rx="4" class="c-mask"/>
           <text x="671.5" y="375" class="t-backend" font-size="8" text-anchor="middle">if pending</text>
         </g>

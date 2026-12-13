@@ -49,7 +49,7 @@ Open-Meteo, Apple and Expo push call goes to a mock on the host (`integration/mo
 |---|---|---|
 | Expo app | Phone | Five tabs (Today, Closet, Build, For you, Profile) plus the camera, review, garment detail, rating and city screens. Keeps the closet, today's lucky list, the last For you ideas and the last fetched wear history in a key-value store for offline reading. A root error boundary and a global handler report JavaScript errors to `report_client_error`; `expo-updates` fetches JavaScript-only updates; a launch check against `min_app_version` asks a build the server no longer supports to update. |
 | Upload queue | Phone | `src/closet/upload/`: a SQLite queue that takes each photo through prepare, upload and commit, saving the stage reached before the next starts. Two items at a time, backoff from 5 s doubling to 10 min, 8 attempts. |
-| `garment-cutout` | Phone | A local native module: iOS 17+ Vision foreground masks and Android ML Kit subject segmentation remove the photo's background. Without it, the original photo is kept. |
+| `garment-cutout` | Phone | A local native module: iOS 17+ Vision foreground masks and Android ML Kit subject segmentation remove the photo's background. Without it, the original photo is kept. From APK 1.4.0 its `crop` and `adjust` serve the photo editor: a crop that decodes only the region (Android's `BitmapRegionDecoder`; a bounded ImageIO decode on iOS) and a color fix (warmth, tint, exposure and auto white balance: a `ColorMatrix` on Android, Core Image on iOS). |
 | Sign-in check | Phone, GitHub Pages, Cloudflare | `src/auth/captcha/`: while `app_config.captcha_site_key` is set, a bottom sheet with a locked-down WebView loads `web/captcha.html` from GitHub Pages (`pages.yml`), which renders Turnstile; its token goes with the password sign-in, the sign-up, a new sign-up code and the reset code, and Auth checks it with Cloudflare. Off by default. |
 | `share-intent` | Phone (Android) | A local native module that reads what another app shares to Dressing Room (a link or an image) from the `SEND` intents `app.json` registers; the app opens the add flow with it. |
 | Auth | Supabase | Email and password (8 characters or more; with "Confirm email" on, a new account's 6-digit code before its first session; with CAPTCHA on, the password sign-in, the sign-up, a new sign-up code and the reset code need a Turnstile token), Sign in with Apple and Sign in with Google through native ID tokens (and, on Android while `apple_web_sign_in` is on, Sign in with Apple through Auth's own Apple page and a PKCE code), a 6-digit password-reset code by email, and, signed in, a password change (with a 6-digit reauthentication code when the project asks) and an email change confirmed by a 6-digit code to each address, sent through Brevo's SMTP relay (Mailpit catches them locally). |
@@ -81,16 +81,20 @@ weights in [`ai.md`](ai.md); and the tables, policies and grants in [`database.m
 
 ## How a garment gets into the closet
 
-![Upload pipeline: a photo goes from the camera, the gallery, a cropped screenshot, a store link's product photo or an Android share into the upload queue, which uploads both WebP files and inserts the garment row; the insert trigger calls extract-attributes, which reads the photo, asks Claude and writes the attributes back only while the garment is still pending, unreviewed and unedited, and the app polls until the review queue can ask about the doubts](diagrams/upload-pipeline.svg)
+![Upload pipeline: a photo goes from the camera, the gallery, a cropped screenshot, a store link's product photo or an Android share, optionally through the photo editor (crop and color fix, which also takes a stored full.webp back as a replacement), into the upload queue, which uploads both WebP files and inserts the garment row; the insert trigger calls extract-attributes, which reads the photo, asks Claude and writes the attributes back only while the garment is still pending, unreviewed and unedited, and the app polls until the review queue can ask about the doubts](diagrams/upload-pipeline.svg)
 
 Upload pipeline: [interactive page](diagrams/upload-pipeline.html) · [source](diagrams/upload-pipeline.json)
 
 1. **Capture.** The burst camera takes one garment per shot; the gallery takes up to 30 photos at
    once; a screenshot is picked alone and cropped with the system's editor; a store link's product
    photo comes back from `import-link` and a photo shared from another app (Android) comes from
-   `share-intent`, both through the app's cache and each added only on a tap after its preview. Each photo is copied into the app's own folder and
+   `share-intent`, both through the app's cache and each added only on a tap after its preview. The
+   camera's last shot can go through the photo editor first (crop, and color where the build has it),
+   and the edit takes its place. Each photo is copied into the app's own folder and
    gets a queue row with a garment id the phone generates (and, from a store link, the page's price,
-   currency, brand and name).
+   currency, brand and name). A stored photo comes back this way too: a garment's "Edit photo"
+   downloads its `full.webp`, edits it in the same editor and queues the result as a replacement,
+   which skips the cut-out unless the user asks for it again.
 2. **Prepare.** `garment-cutout` removes the background where it can. `preparePhoto` decodes the
    result once, capped at 784 px on the longest side, saves it as WebP at quality 0.8, and builds a
    256 px thumbnail at quality 0.7 from that image.
@@ -460,6 +464,21 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
 - **On-device background removal and resizing, over server processing.** The photo leaves the phone
   already cut out and small, which saves upload time, storage and model tokens, and there's no
   image-processing server to run.
+- **The color fix in our own native module, over Skia or a server.** `@shopify/react-native-skia` would
+  give live shaders, but it's a large native dependency for three sliders, and an Edge Function has no
+  image library (no third-party imports). `garment-cutout` already decodes photos on both platforms, so
+  `adjust` adds one `ColorMatrix` draw on Android and three Core Image filters on iOS.
+- **The crop in our own native module too, over expo-image-manipulator.** The manipulator's Android loader
+  (Glide's `centerInside`) rounds its sample for quality, so a small crop of a 50 MP photo decoded the whole
+  photo first (the emulator measured about 155 MB over the app). `crop` decodes only the region
+  (`BitmapRegionDecoder`, the EXIF orientation mapped onto the stored image), so memory follows the crop.
+  The manipulator stays as the fallback for a build without it. The cost is a
+  preview that isn't live: the sliders recolor a 1024 px copy a moment after they rest, and the full-size
+  render waits for Done. Auto white balance reads the brightest fifth of the photo (the surface behind a
+  garment) rather than the whole of it, since plain gray-world turns a one-color garment gray.
+- **The crop as an image in and a rect out.** `CropCanvas` knows nothing of the queue or the camera, and
+  its rect is fractions of the photo, so the same rect crops the 1024 px preview and the full-size decode,
+  and a screen that crops several boxes on one photo can reuse it.
 - **A server-triggered extraction, over the app calling Claude.** The insert trigger starts it, so
   extraction finishes even when the app closes right after the upload.
 - **The export's ZIP built on the phone, stored and append-only, over one built by a function.** A

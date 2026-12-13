@@ -1,14 +1,16 @@
 // The burst camera: one garment per photo, no forms, every shot handed to the upload queue at once.
 // The simulator has no camera, so real capture is an owner check (docs/owner-runbook.md).
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { router, usePreventRemove } from 'expo-router';
+import { router, useIsFocused, usePreventRemove } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Check, X } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Alert, Animated, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { openPhotoEditor } from '../closet/photoEdit/editSession';
 import { ShotStrip } from '../closet/ShotStrip';
+import { deletePhoto } from '../closet/upload/preparePhoto';
 import { useGalleryImport } from '../closet/useGalleryImport';
 import { useUploadQueue } from '../closet/UploadQueueProvider';
 import { pluralKey, useI18n } from '../i18n';
@@ -87,6 +89,9 @@ function BurstCamera(): React.JSX.Element {
   const cameraRef = useRef<CameraView>(null);
   const [uris, setUris] = useState<readonly string[]>([]);
   const capturing = useRef(false);
+  const editing = useRef(false);
+  // Under the photo editor (a screen pushed on top) the camera stops, so it doesn't run unseen.
+  const focused = useIsFocused();
   const [flash] = useState(() => new Animated.Value(0));
   const reduceMotion = useRef(false);
 
@@ -149,6 +154,24 @@ function BurstCamera(): React.JSX.Element {
     }
   }, [t, flash]);
 
+  // The last shot goes through the editor and comes back in its place, if it's still there; the shot it
+  // replaces was never queued, so it's deleted.
+  const editLast = useCallback(async () => {
+    const index = uris.length - 1;
+    const shot = uris.at(index);
+    if (shot === undefined || editing.current) return;
+    editing.current = true;
+    let result;
+    try {
+      result = await openPhotoEditor({ source: { uri: shot, alpha: false }, offerCutOut: false });
+    } finally {
+      editing.current = false;
+    }
+    if (result === null || result.uri === shot) return;
+    setUris((current) => (current.at(index) === shot ? current.map((uri, at) => (at === index ? result.uri : uri)) : current));
+    deletePhoto(shot);
+  }, [uris]);
+
   const done = useCallback(() => {
     // `uris` is still non-empty, so the hook would otherwise block this `router.back()` with a Discard prompt.
     disablePrevention();
@@ -184,7 +207,7 @@ function BurstCamera(): React.JSX.Element {
         <View style={styles.hint}>
           <Text style={styles.hintText}>{t('camera.hint')}</Text>
         </View>
-        <CameraView ref={cameraRef} style={styles.cameraFill} facing="back" />
+        <CameraView ref={cameraRef} style={styles.cameraFill} facing="back" active={focused} />
         <Animated.View pointerEvents="none" style={[styles.flash, { opacity: flash }]} testID="camera-flash" />
         <View style={[styles.corner, styles.cornerTopLeft]} />
         <View style={[styles.corner, styles.cornerTopRight]} />
@@ -197,6 +220,9 @@ function BurstCamera(): React.JSX.Element {
           uris={uris}
           onRemoveLast={() => {
             setUris((current) => current.slice(0, -1));
+          }}
+          onEditLast={() => {
+            void editLast();
           }}
         />
         <Pressable

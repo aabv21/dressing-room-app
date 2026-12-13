@@ -45,12 +45,14 @@ export function useReducedMotion(): boolean {
 }
 
 type Listener = () => void;
-type SharedValueBox<T> = { value: T; _listeners: Set<Listener> };
+type SharedValueBox<T> = { value: T; get: () => T; set: (next: T) => void; _listeners: Set<Listener> };
+/** What a factory's read records: only the listeners, so a box of any type fits. */
+type Tracked = { _listeners: Set<Listener> };
 
 // The boxes a `useAnimatedStyle` factory reads while it runs; null outside a factory.
-const tracker: { reading: Set<SharedValueBox<unknown>> | null } = { reading: null };
+const tracker: { reading: Set<Tracked> | null } = { reading: null };
 
-export function useSharedValue<T>(initial: T): { value: T } {
+export function useSharedValue<T>(initial: T): { value: T; get: () => T; set: (next: T) => void } {
   const [box] = useState<SharedValueBox<T>>(() => {
     const listeners = new Set<Listener>();
     let current = initial;
@@ -66,6 +68,13 @@ export function useSharedValue<T>(initial: T): { value: T } {
           listener();
         }
       },
+      // Reanimated 4's React Compiler-friendly accessors, the same box as `.value`.
+      get() {
+        return this.value;
+      },
+      set(next: T) {
+        this.value = next;
+      },
     };
   });
   return box;
@@ -74,7 +83,7 @@ export function useSharedValue<T>(initial: T): { value: T } {
 export function useAnimatedStyle<T>(factory: () => T): T {
   const [, forceRender] = useState(0);
   const previous = tracker.reading;
-  const read = new Set<SharedValueBox<unknown>>();
+  const read = new Set<Tracked>();
   // A test mock standing in for reanimated's Babel plugin, which finds a worklet's shared values
   // at build time; recording them while the factory runs is the nearest runtime equivalent.
   // eslint-disable-next-line react-hooks/immutability

@@ -49,6 +49,15 @@
       "width": 152
     },
     {
+      "id": "editor",
+      "type": "frontend",
+      "label": "Photo editor",
+      "sublabel": "crop · color fix",
+      "stage": 0,
+      "row": 2,
+      "width": 152
+    },
+    {
       "id": "queue",
       "type": "frontend",
       "label": "Upload queue",
@@ -110,7 +119,47 @@
       "from": "capture",
       "to": "queue",
       "label": "photo copy",
-      "variant": "emphasis"
+      "variant": "emphasis",
+      "route": "straight"
+    },
+    {
+      "id": "edit",
+      "from": "capture",
+      "to": "editor",
+      "label": "optional",
+      "labelDy": 24
+    },
+    {
+      "id": "edited",
+      "from": "editor",
+      "to": "queue",
+      "label": "edited copy"
+    },
+    {
+      "id": "reedit",
+      "from": "storage",
+      "to": "editor",
+      "label": "full.webp to edit",
+      "fromSide": "top",
+      "toSide": "left",
+      "via": [
+        [
+          530,
+          96
+        ],
+        [
+          12,
+          96
+        ],
+        [
+          12,
+          385
+        ]
+      ],
+      "labelAt": [
+        300,
+        96
+      ]
     },
     {
       "id": "upload",

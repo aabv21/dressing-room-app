@@ -131,9 +131,10 @@ function Guards() {
       </Stack.Protected>
       <Stack.Protected guard={active.status === 'signedIn' && active.onboardingComplete}>
         <Stack.Screen name="(tabs)" />
-        {/* Closet screens without the tab bar. The camera is a full-screen modal; review and the
+        {/* Closet screens without the tab bar. The camera and the photo editor are full-screen modals; review and the
             garment detail are plain pushes, so the back gesture returns to the closet. */}
         <Stack.Screen name="camera" options={{ presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="photo-edit" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="review" />
         <Stack.Screen name="garment/[id]" />
         <Stack.Screen name="sell/[id]" />

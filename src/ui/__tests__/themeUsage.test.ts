@@ -153,7 +153,6 @@ const STATIC_COLOR_READERS: ReadonlySet<string> = new Set([
   'closet/ClosetToolbar.tsx',
   'closet/DiarySegment.tsx',
   'closet/GarmentHistory.tsx',
-  'closet/GarmentPhoto.tsx',
   'closet/LaundryNote.tsx',
   'closet/SavedSegment.tsx',
   'closet/StatsSegment.tsx',

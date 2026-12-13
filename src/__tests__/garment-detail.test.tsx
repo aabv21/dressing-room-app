@@ -8,7 +8,10 @@ import { Alert, type AlertButton } from 'react-native';
 
 import GarmentDetailScreen from '../app/garment/[id]';
 import { usePendingPolling } from '../closet/ClosetProvider';
+import { downloadGarmentPhoto } from '../closet/garmentPhotoFile';
 import { garmentWearSummary } from '../closet/garmentWears';
+import { openPhotoEditor } from '../closet/photoEdit/editSession';
+import { deletePhoto } from '../closet/upload/preparePhoto';
 import { deleteGarment, updateGarment, type Garment } from '../closet/garmentRepository';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { kvRemove, kvSet } from '../lib/kv';
@@ -76,6 +79,10 @@ jest.mock('../closet/garmentRepository', () => ({
 jest.mock('expo-image-picker', () => ({
   launchImageLibraryAsync: jest.fn(),
 }));
+
+jest.mock('../closet/photoEdit/editSession', () => ({ openPhotoEditor: jest.fn() }));
+jest.mock('../closet/garmentPhotoFile', () => ({ downloadGarmentPhoto: jest.fn() }));
+jest.mock('../closet/upload/preparePhoto', () => ({ deletePhoto: jest.fn() }));
 
 jest.mock('../auth/AuthProvider', () => ({
   useAuth: () => ({ userId: 'user-1' }),
@@ -328,6 +335,69 @@ test('a failed delete keeps the screen and shows the message', async () => {
   expect(mockRemoveLocal).not.toHaveBeenCalled();
   expect(router.back).not.toHaveBeenCalled();
   alert.mockRestore();
+});
+
+const STORED = 'file:///cache/garment-edit-g-1.webp';
+
+test('Edit photo opens the stored photo in the editor and queues the edit as a replacement', async () => {
+  jest.mocked(downloadGarmentPhoto).mockResolvedValue(STORED);
+  jest.mocked(openPhotoEditor).mockResolvedValue({ uri: 'file:///cache/edit.png', cutOut: true });
+  await renderDetail();
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit photo' }));
+
+  await waitFor(() => {
+    expect(mockEnqueueReplacement).toHaveBeenCalledWith('g-1', 'file:///cache/edit.png', { cutOut: true });
+  });
+  expect(downloadGarmentPhoto).toHaveBeenCalledWith(expect.objectContaining({ id: 'g-1', user_id: 'user-1' }));
+  // The stored photo may already be a cut-out: transparent, and offered the cut-out again.
+  expect(openPhotoEditor).toHaveBeenCalledWith({ source: { uri: STORED, alpha: true }, offerCutOut: true });
+  expect(deletePhoto).toHaveBeenCalledWith(STORED);
+  expect(deletePhoto).toHaveBeenCalledWith('file:///cache/edit.png');
+});
+
+test('a photo that cannot be downloaded says so and opens nothing', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  jest.mocked(downloadGarmentPhoto).mockRejectedValue(new Error('offline'));
+  await renderDetail();
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit photo' }));
+
+  await waitFor(() => {
+    expect(alert).toHaveBeenCalledWith("Couldn't load the photo. Check your internet and try again.");
+  });
+  expect(openPhotoEditor).not.toHaveBeenCalled();
+  expect(mockEnqueueReplacement).not.toHaveBeenCalled();
+});
+
+test('a cancelled edit, or one that changed nothing, queues nothing', async () => {
+  jest.mocked(downloadGarmentPhoto).mockResolvedValue(STORED);
+  jest.mocked(openPhotoEditor).mockResolvedValueOnce(null).mockResolvedValueOnce({ uri: STORED, cutOut: false });
+  await renderDetail();
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit photo' }));
+  await waitFor(() => {
+    expect(deletePhoto).toHaveBeenCalledTimes(1);
+  });
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit photo' }));
+  await waitFor(() => {
+    expect(deletePhoto).toHaveBeenCalledTimes(2);
+  });
+
+  expect(mockEnqueueReplacement).not.toHaveBeenCalled();
+  expect(deletePhoto).toHaveBeenNthCalledWith(2, STORED);
+});
+
+test('the stored photo kept as it is can still have its background removed again', async () => {
+  jest.mocked(downloadGarmentPhoto).mockResolvedValue(STORED);
+  jest.mocked(openPhotoEditor).mockResolvedValue({ uri: STORED, cutOut: true });
+  await renderDetail();
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit photo' }));
+
+  await waitFor(() => {
+    expect(mockEnqueueReplacement).toHaveBeenCalledWith('g-1', STORED, { cutOut: true });
+  });
 });
 
 test('Replace photo queues the picked photo as a replacement', async () => {
