@@ -139,6 +139,36 @@ describe('parsing the answer', () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 
+  test('an answer cut at max_tokens keeps the items it finished, and says it was cut', () => {
+    const cut = messageText(
+      '{"garments":[{"category":"shirt","box":[100,100,600,500],"confidence":"high"},{"category":"bag","box":[700,500,900,800],"confidence":"medium"},{"category":"jea',
+      'max_tokens',
+    );
+    expect(parseDetection(cut)).toEqual({
+      kind: 'done',
+      truncated: true,
+      garments: [
+        { category: 'shirt', box: [100, 100, 600, 500], confidence: 'high' },
+        { category: 'bag', box: [700, 500, 900, 800], confidence: 'medium' },
+      ],
+    });
+  });
+
+  test('a cut answer still drops what the parser always drops, and braces inside a string don’t end an item', () => {
+    const cut = messageText(
+      '{"garments":[{"category":"cape","box":[0,0,500,500],"confidence":"high"},{"category":"hat","box":[0,0,300,200],"confidence":"low","note":"} {"},{"category":"belt","box":[1',
+      'max_tokens',
+    );
+    expect(parseDetection(cut)).toEqual({ kind: 'done', truncated: true, garments: [{ category: 'hat', box: [0, 0, 300, 200], confidence: 'low' }] });
+  });
+
+  test('an answer that ends normally but isn’t valid JSON still fails: only a cut answer is salvaged', () => {
+    expect(parseDetection(messageText('{"garments":[{"category":"shirt","box":[100,100,600,500],"confidence":"high"},'))).toEqual({
+      kind: 'failed',
+      reason: 'invalid',
+    });
+  });
+
   test('an empty list is a valid answer', () => {
     expect(parseDetection(messageWith({ garments: [] }))).toEqual({ kind: 'done', garments: [] });
   });

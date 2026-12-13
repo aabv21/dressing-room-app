@@ -204,6 +204,15 @@ describe('detecting', () => {
     expect(logged()).toEqual([{ outcome: 'detected', count: '0' }]);
   });
 
+  test('an answer cut at max_tokens answers the pieces it finished, logged as truncated', async () => {
+    const text = '{"garments":[{"category":"shirt","box":[262,168,708,498],"confidence":"high"},{"category":"jea';
+    const cut = { type: 'message', content: [{ type: 'text', text }], stop_reason: 'max_tokens' };
+    const { response, body } = await detect(world({ claude: () => Promise.resolve(json(200, cut)) }));
+    expect(response.status).toBe(200);
+    expect(body).toEqual({ garments: [{ category: 'shirt', box: [262, 168, 708, 498], confidence: 'high' }] });
+    expect(logged()).toEqual([{ outcome: 'detected', count: '1', truncated: 'true' }]);
+  });
+
   test('over the quota → 429 over_quota and Claude is never called', async () => {
     const { response, body, calls } = await detect(world({ quota: () => json(200, false) }));
     expect(response.status).toBe(429);

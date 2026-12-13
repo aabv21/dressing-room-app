@@ -42,5 +42,6 @@ export async function handleDetectGarments(request: Request, deps: DetectGarment
   const parsed = parseDetection(answer);
   if (parsed.kind === 'failed') return reply('unreadable', 503, { error: 'analysis_unavailable' });
   const result: DetectGarmentsResponse = { garments: parsed.garments };
-  return reply('detected', 200, result, { count: String(parsed.garments.length) });
+  const words = { count: String(parsed.garments.length), ...(parsed.truncated === true ? { truncated: 'true' } : {}) };
+  return reply('detected', 200, result, words);
 }

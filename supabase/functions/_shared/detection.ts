@@ -22,7 +22,10 @@ export type DetectionConfidence = (typeof CONFIDENCE_LEVELS)[number];
 
 export type DetectedGarment = { category: GarmentCategory; box: Box; confidence: DetectionConfidence };
 
-export type DetectionOutcome = { kind: 'done'; garments: DetectedGarment[] } | { kind: 'failed'; reason: 'refusal' | 'invalid' };
+/** `truncated`: the answer stopped at `max_tokens`, and only the items it finished are kept. */
+export type DetectionOutcome =
+  | { kind: 'done'; garments: DetectedGarment[]; truncated?: true }
+  | { kind: 'failed'; reason: 'refusal' | 'invalid' };
 
 export const DETECTION_SYSTEM_PROMPT = `You find the clothing items in one photo for a personal closet app: a mirror selfie, an outfit photo, or clothes laid out on a bed or the floor.
 List each separate item you can see: garments, shoes, bags and accessories. At most 8, the most visible first.
@@ -109,25 +112,71 @@ export function boxIoU(a: Box, b: Box): number {
 }
 
 /**
- * Never throws. A refusal or unparseable output fails; each item outside the schema (an unknown category,
- * a box that isn't 4 numbers, a sliver) is dropped, a repeat of an earlier box too, and the first 8 left
- * are ordered top to bottom, then left to right.
+ * The items an answer cut at `max_tokens` finished: each complete `{…}` of its `garments` list, read as JSON
+ * on its own (braces inside strings skipped). Anything after the cut is lost.
+ */
+function finishedItems(text: string): unknown[] {
+  const list = /"garments"\s*:\s*\[/.exec(text);
+  if (list === null) return [];
+  const items: unknown[] = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+  for (let index = list.index + list[0].length; index < text.length; index += 1) {
+    const char = text.charAt(index);
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+    } else if (char === '"') {
+      inString = true;
+    } else if (char === '{') {
+      if (depth === 0) start = index;
+      depth += 1;
+    } else if (char === '}' && depth > 0) {
+      depth -= 1;
+      if (depth === 0) {
+        try {
+          items.push(JSON.parse(text.slice(start, index + 1)) as unknown);
+        } catch {
+          // Not an object after all: skipped, as a malformed item is.
+        }
+      }
+    } else if (char === ']' && depth === 0) {
+      break;
+    }
+  }
+  return items;
+}
+
+/** The `garments` list of the answer's JSON, or what it finished before `max_tokens` cut it; null when neither. */
+function answeredItems(text: string, cut: boolean): { items: unknown[]; truncated: boolean } | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return isRecord(parsed) && Array.isArray(parsed.garments) ? { items: parsed.garments as unknown[], truncated: false } : null;
+  } catch {
+    if (!cut) return null;
+    const items = finishedItems(text);
+    return items.length > 0 ? { items, truncated: true } : null;
+  }
+}
+
+/**
+ * Never throws. A refusal or unparseable output fails, except an answer cut at `max_tokens`, which keeps the
+ * items it finished. Each item outside the schema (an unknown category, a box that isn't 4 numbers, a sliver)
+ * is dropped, a repeat of an earlier box too, and the first 8 left are ordered top to bottom, then left to right.
  */
 export function parseDetection(body: unknown): DetectionOutcome {
   if (!isRecord(body)) return { kind: 'failed', reason: 'invalid' };
   if (body.stop_reason === 'refusal') return { kind: 'failed', reason: 'refusal' };
   const text = firstText(body.content);
   if (text === null) return { kind: 'failed', reason: 'invalid' };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return { kind: 'failed', reason: 'invalid' };
-  }
-  if (!isRecord(parsed) || !Array.isArray(parsed.garments)) return { kind: 'failed', reason: 'invalid' };
+  const answered = answeredItems(text, body.stop_reason === 'max_tokens');
+  if (answered === null) return { kind: 'failed', reason: 'invalid' };
 
   const garments: DetectedGarment[] = [];
-  for (const value of parsed.garments as unknown[]) {
+  for (const value of answered.items) {
     const garment = garmentFrom(value);
     if (garment === null) continue;
     const repeat = garments.some((kept) => kept.category === garment.category && boxIoU(kept.box, garment.box) >= DUPLICATE_IOU);
@@ -135,5 +184,5 @@ export function parseDetection(body: unknown): DetectionOutcome {
     if (garments.length === MAX_DETECTIONS) break;
   }
   garments.sort((a, b) => a.box[1] - b.box[1] || a.box[0] - b.box[0]);
-  return { kind: 'done', garments };
+  return answered.truncated ? { kind: 'done', garments, truncated: true } : { kind: 'done', garments };
 }
