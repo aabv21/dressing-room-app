@@ -7,6 +7,7 @@ import { isRecord } from '../../supabase/functions/_shared/guards.ts';
 import { type Occasion, SLOTS } from '../closet/catalog';
 import type { Locale } from '../i18n';
 import type { Database } from '../lib/database.types';
+import { functionStatus } from '../lib/functionStatus';
 import { supabase } from '../lib/supabase';
 import type { QuotaKind } from '../quota/quotaClient';
 import { noteQuotaUse } from '../quota/quotaStore';
@@ -27,15 +28,9 @@ const STATUS_TO_ERROR: ReadonlyMap<number, AiError> = new Map([
   [503, 'unavailable'],
 ]);
 
-/** The HTTP status a function answered; read off the context, since Expo's fetch answers its own `FetchResponse`, not a `Response`. */
-function statusOf(context: unknown): number | undefined {
-  const status = isRecord(context) ? context.status : undefined;
-  return typeof status === 'number' ? status : undefined;
-}
-
 function errorFrom(error: unknown): AiError {
   if (error instanceof FunctionsHttpError) {
-    const status = statusOf(error.context);
+    const status = functionStatus(error);
     return (status !== undefined ? STATUS_TO_ERROR.get(status) : undefined) ?? 'unknown';
   }
   if (error instanceof FunctionsFetchError || error instanceof TypeError) {

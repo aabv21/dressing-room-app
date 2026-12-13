@@ -84,7 +84,7 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   re-sign that lands after the account's deletion leaving no kv copy, foreground and reconnect),
   `GarmentPhoto.test.tsx` (the full photo signed once, and again for a new `photo_version`, whose number
   the photo's id carries),
-  `UploadQueueProvider.test.tsx` (when the queue runs, counts, `enqueue` answering how many photos
+  `UploadQueueProvider.test.tsx` (the photo-cache sweep once on mount, before the queue's first run; when the queue runs, counts, `enqueue` answering how many photos
   it queued and passing a store link's details, `enqueueReplacement` passing on an edited photo's
   cut-out choice, `enqueuePrepared` storing an imported garment's photos
   and running the queue, retry/discard, the backoff timer,
@@ -115,8 +115,13 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   count; "Crop or fix the last photo" only with a shot), `SegmentTabs.test.tsx` (the unselected tab's ink
   on a light screen, and on the dark tone a dark pill with light ink), and `garmentPhotoFile.test.ts` (a garment's
   stored photo signed and downloaded into the cache, a cut-off copy replaced, null with nothing to sign).
+- `src/closet/__tests__/photoCache.test.ts` — which URIs are the app's cache copies (never a gallery original,
+  the documents folder or a `content://` URI); the launch sweep deleting `ImagePicker/` and `garment-cutout/`
+  files older than 10 minutes and nothing else (fresh, unknown-age and other folders' files stay); a missing
+  folder skipped; account deletion removing both folders whole.
 - `src/closet/photoEdit/__tests__/` — the photo editor's parts. `cropRect.test.ts` (a corner or an edge
-  resizing only its sides, the image's bounds and the 10 % minimum, moving inside the photo, a screen
+  resizing only its sides, the image's bounds and the 10 % minimum, a box that starts smaller (a detected
+  watch) moving only the dragged edge and never squeezed below its own size, moving inside the photo, a screen
   reader's step cutting 5 % more or less, what each side loses, `toPixelRect` keeping origin plus size
   inside the bitmap after rounding and at least 1 px, the fitted frame with its inset for the handles,
   the pinch zooming around the fingers, panning and staying between the whole photo and 4×, the crop
@@ -177,18 +182,22 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   pieces listed top to bottom, low-confidence ones unticked, every cut-out switch off; Add cropping each kept
   box from the source with the exact padded fractions and `CROP_TARGET` (no rotation math: the native crop
   applies EXIF) and queuing each with its own cut-out choice, then deleting the crops and the copy and going
-  back; a camera shot deleted, a library pick never; a denied camera and a cancelled picker; none found,
+  back; a camera shot deleted; a gallery pick's cache copy deleted on leaving and an original outside the cache
+  never (cropped as it is); a denied camera and a cancelled picker; none found,
   offline, over the quota, unavailable and an unreadable answer each falling back to boxes by hand with its
   own copy, and a photo that can't be encoded doing the same without a call; Add a box (Cancel drops it,
   Done keeps it, cropped as drawn); adjusting one box through a handle's accessibility step, and Cancel
   keeping it; leaving while the pieces are being found (Discard drops the late answer and deletes the shot
   and the copy) and a back gesture asking first; a crop failing half way (nothing queued, the crop made
-  deleted, the message, Add working again); a double tap queuing once; Add disabled with nothing ticked and
+  deleted, the message, Add working again); a queue write that throws (the crops deleted, the message, Add
+  working again); a double tap queuing once (two clicks in one `act`, before any re-render: it fails without
+  the hook's guard); every box control off while adding; a box drawn by hand not counted as found; Android's
+  back while adjusting cancelling the adjustment, with no discard prompt; Add disabled with nothing selected and
   Add a box at 8 boxes; every checkbox, switch and Adjust button labeled, with each box's place as its value;
   a photo that can't open; and a build without the native crop leaving at once.
 - `src/closet/findGarments/__tests__/` — `boxes.test.ts` (0–1000 to fractions, the 6 % padding clamped at
-  the edges, low confidence unticked, a drawn box, `whereOf`'s nine thirds) and `findGarmentsClient.test.ts`
-  (the request, a 429 as `over_quota` noting the detection use, no answer as `network` spending nothing,
+  the edges, low confidence deselected, a drawn box, `whereOf`'s nine thirds) and `findGarmentsClient.test.ts`
+  (the request, a 429 as `over_quota` marking the day's scans spent, no answer as `network` spending nothing,
   and `isDetectGarmentsResponse` refusing nine boxes, an unknown category or confidence, a box out of range,
   reversed, fractional or of three values).
 - `src/__tests__/photo-edit.test.tsx` — the photo editor route (Gesture Handler, Reanimated and
@@ -236,7 +245,8 @@ The Profile tab's Privacy section (data export and account deletion):
   session is `reauth` without a call (a refresh that fails offline is `network`); a 401 is a
   deletion only when Auth answers `user_not_found` for that same token, and `reauth` on
   `session_not_found`, `refresh_token_not_found`, a missing session, an expired token, any other
-  Auth error or a user who still exists; Auth unreachable is `network`. `verifyAccount` calls no
+  Auth error or a user who still exists; Auth unreachable is `network`; a 401 read off an error whose context
+  isn't a global `Response` (Expo's `FetchResponse` on a phone) still checks Auth. `verifyAccount` calls no
   function: `user_not_found` for the session token is `gone`, the same user is `exists`, and
   another user, Auth unreachable, an expired token, a lost session or no session is `unknown`.
   `exportData`'s document and failures (a document without its wishlist, or a photo pair of another
@@ -307,7 +317,8 @@ The Profile tab's Privacy section (data export and account deletion):
   leaving blocked while a run goes (the back chevron disabled, `usePreventRemove` on) and free otherwise.
 - `src/account/__tests__/deviceFiles.test.ts` — `removeExports` deletes the JSON and ZIP exports and
   the export's photo folder and nothing else; `forgetDeviceFiles` also deletes the picked copies of
-  imported files and clears the image caches, also when a folder is already gone.
+  imported files, the picker's photo copies and the cut-out outputs, and clears the image caches, also when a
+  folder is already gone.
 - `src/account/__tests__/deletionMarker.test.ts` — the `account.deleting.<id>` marker's states, and
   `forgetInterruptedDeletions` dropping a `deleting` account's data and marker while keeping a
   `reauth` one's and the active user's own, and recording a `queue.purge.<id>` request only for the
@@ -705,8 +716,8 @@ Outfits, Stats and Diary:
   asked for first (denied: an alert, no camera); a canceled picker; each verdict's sentence, the
   item and the count; duplicates opening their garment (a deleted one left out); "Add to my closet"
   enqueuing the original photo once, and not shown as added when the queue couldn't copy it; the
-  camera shot deleted on "Check another", on leaving and after a failed decode, never a gallery
-  pick; "Check another"; not clothing, the quota (no retry), offline
+  camera shot deleted on "Check another", on leaving and after a failed decode; a gallery pick's cache copy
+  deleted and an original outside the cache never; "Check another"; not clothing, the quota (no retry), offline
   ("Try again" resends without picking again), a photo the device can't decode (never sent); and
   the Spanish copy.
 - `src/__tests__/add-link.test.tsx` — "Add from a store link": text that isn't a link and an http
@@ -795,7 +806,8 @@ Outfits, Stats and Diary:
   answered.
 - `src/outfits/__tests__/forYouBundle.test.ts` — `useForYou` loads without the server's extraction
   prompt module (a throwing mock stands in for it), so the shared ownership rule stays a leaf.
-- `src/outfits/__tests__/` — `aiClient.test.ts` (the function wrappers' error mapping), `buildSelection.test.ts`, `outfitDisplay.test.ts` (slot order, piece labels, the
+- `src/outfits/__tests__/` — `aiClient.test.ts` (the function wrappers' error mapping, also off an error whose
+  context isn't a global `Response`, as Expo's fetch answers on a phone), `buildSelection.test.ts`, `outfitDisplay.test.ts` (slot order, piece labels, the
   weather line), `outfitRepository.test.ts` (`log_wear` and `save_outfit` with its score),
   `savedOutfits.test.ts` (the Saved list's query and its delete), `suggestionFeedback.test.ts`
   (the dismissed key stored once, a piece's `suggest` turned off), `storedLucky.test.ts`,
@@ -1217,12 +1229,15 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   20 dropped, an unknown category or a malformed box or item dropped and a bad confidence read as low, the
   first 8 valid kept, a repeat (same category, IoU 0.8 or more) kept once, the adversarial fixture
   (`claude-adversarial-detection.json`: an instruction as a category, extra and prototype fields), an empty
-  list, and a refusal, prose, a cut-off answer, a non-list or no text failing; `boxIoU`.
+  list; an answer cut at `max_tokens` keeping the items it finished (each still checked, braces inside a
+  string ignored) and marked truncated, while an unended answer that wasn't cut still fails; a refusal,
+  prose, a cut answer with no finished item, a non-list or no text failing; `boxIoU`.
 - `supabase/functions/detect-garments/__tests__/handler.test.ts` — 405 and 401 (no token, the anon key)
   before any fetch; every 400 (not JSON, no image, no or a wrong date, another media type, bad base64, a
   mismatched signature either way) and 413 (an image over 1.5 MB, a body over the cap), all before any
   fetch; a JPEG accepted; the `detection` quota on the local day with the service role, then Claude with
-  the detection request; the sanitized boxes logged with their count; an empty answer; 429 with no Claude
+  the detection request; the sanitized boxes logged with their count; an answer cut at `max_tokens` answering
+  its finished pieces, logged `truncated`; an empty answer; 429 with no Claude
   call; 500 when the quota RPC fails, with no call; Claude failing, unreachable, refusing or answering prose
   (503, the quota spent); the 30 s timeout; only the quota and Claude called; logs with outcome words only;
   and the adversarial answer reaching the app as catalog values and 0–1000 boxes.

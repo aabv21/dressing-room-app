@@ -7,6 +7,7 @@ import { Alert } from 'react-native';
 
 import { savedAttributesFrom } from '../../supabase/functions/_shared/savedAttributes.ts';
 import { useAuth } from '../auth/AuthProvider';
+import { isCacheCopy } from '../closet/photoCache';
 import { deletePhoto, prepareCheckPhoto, prepareWishlistPhoto } from '../closet/upload/preparePhoto';
 import { useUploadQueue } from '../closet/UploadQueueProvider';
 import { useI18n } from '../i18n';
@@ -69,7 +70,7 @@ export function useBuyCheck(): {
   const [state, setState] = useState<BuyCheckState>({ step: 'idle' });
   // The source URI (for "Add to my closet") and its prepared base64 (for a retry without re-picking).
   const photo = useRef<{ uri: string; image: string } | null>(null);
-  // A camera shot sits in the app's cache until deleted; a gallery pick is the user's own photo.
+  // The picker's copy (a shot or a gallery pick) sits in the app's cache until deleted; a gallery original never does.
   const shot = useRef<string | null>(null);
   const busy = useRef(false);
   const [saving, setSaving] = useState<SaveState>({ step: 'idle' });
@@ -108,7 +109,7 @@ export function useBuyCheck(): {
       run(async () => {
         const uri = await pickPhoto(source, t);
         if (uri === null) return;
-        if (source === 'camera') shot.current = uri;
+        if (isCacheCopy(uri)) shot.current = uri;
         setState({ step: 'checking' });
         let image: string;
         try {

@@ -48,13 +48,14 @@ export function handleSides(handle: CropHandle): { left: boolean; right: boolean
 
 /**
  * Moves the handle's edges by (dx, dy), keeping the opposite edges, `bounds` (the photo, or the part of it
- * a zoom shows) and `MIN_CROP` of those bounds.
+ * a zoom shows) and `MIN_CROP` of those bounds, or the box's own size when it starts smaller (a detected
+ * watch), so the first drag never makes it jump.
  */
 export function resizeRect(start: CropRect, handle: CropHandle, dx: number, dy: number, bounds: CropRect = FULL_RECT): CropRect {
   'worklet';
   const sides = handleSides(handle);
-  const minWidth = MIN_CROP * bounds.width;
-  const minHeight = MIN_CROP * bounds.height;
+  const minWidth = Math.min(MIN_CROP * bounds.width, start.width);
+  const minHeight = Math.min(MIN_CROP * bounds.height, start.height);
   let left = start.x;
   let right = start.x + start.width;
   let top = start.y;

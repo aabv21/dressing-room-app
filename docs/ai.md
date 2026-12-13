@@ -11,7 +11,7 @@ outcome word. The outcome words are `cached`, `rated`, `fallback`, `over_quota`,
 `cached`, `too_small`, `planned`, `degraded`, `over_quota`, `not_found`, `unavailable`, `invalid` and
 `error` for `trip-plan`, which calls no model ([Trip packing](#trip-packing)); and `checked` (with the
 verdict word), `not_garment`, `over_quota`, `unavailable`, `unreadable`, `too_large`, `invalid` and
-`error` for `buy-check` ([Should I buy it?](#should-i-buy-it)); `detected` (with the count), `over_quota`,
+`error` for `buy-check` ([Should I buy it?](#should-i-buy-it)); `detected` (with the count, and `truncated` for an answer cut at `max_tokens`), `over_quota`,
 `unavailable`, `unreadable`, `too_large`, `invalid` and `error` for `detect-garments`
 ([Finding the pieces in one photo](#finding-the-pieces-in-one-photo)); and `answered` and `truncated` (with
 the tool rounds used), `over_quota`, `unavailable`, `unreadable`, `invalid` and `error` for `stylist`
@@ -813,7 +813,9 @@ integers, `confidence` `high | medium | low`. Structured outputs reject numeric 
 limits, so the 4 values, their 0–1000 range and the 8-item cap are the parser's.
 
 **Parsing.** `parseDetection` never throws. A refusal, a missing text block or text that isn't the JSON
-object fails (503). Each item is then checked alone, and dropped when its category isn't in the catalog,
+object fails (503), except an answer cut at `max_tokens`: it keeps each item it finished (every complete
+`{…}` of its `garments` list, read on its own) and is logged `truncated`; one cut before any item fails.
+Each item is then checked alone, and dropped when its category isn't in the catalog,
 its box isn't 4 finite numbers, or either side is under 20 (2 % of the photo); a confidence outside the
 enum reads `low`. A box's values are rounded, clamped to 0–1000 and put in corner order (a reversed box is
 fixed, not dropped). A box of the same category overlapping an earlier one by 0.8 or more (IoU) is a
@@ -840,7 +842,8 @@ Claude's box accuracy on mirror photos is unverified, which is why the user conf
 harness measures it on hand-labeled photos: `scripts/detectCalibration.ts` holds the scoring and
 `pnpm calibrate detect-collect` / `detect-eval` run it ([`owner-runbook.md`](owner-runbook.md#6-calibration)).
 `calibration/example.detect-labels.json` and `example.detect-answers.json` are four fictional photos (the
-end-to-end fixtures) for the tests and a dry run.
+end-to-end fixtures) for the tests and a dry run, not a calibration: the 10-photo calibration runs on the owner's
+real photos, kept outside the repo.
 
 - **Matching.** For each photo, labeled and found boxes are paired one to one, the largest overlap
   (intersection over union) first; a pair counts when it overlaps 0.5 or more.

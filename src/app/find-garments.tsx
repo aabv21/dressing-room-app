@@ -70,9 +70,11 @@ export default function FindGarmentsScreen(): React.JSX.Element {
     [t, discard],
   );
 
-  // Android's back and the back gesture skip Close, so leaving with a photo held asks first.
+  // Android's back and the back gesture skip Close: while adjusting they cancel the adjustment, as the X
+  // does; otherwise leaving with a photo held asks first.
   const disablePrevention = usePreventRemove(hasWork, ({ repeat }) => {
-    confirmDiscard(repeat);
+    if (phase === 'adjust') flow.finishAdjust(false);
+    else confirmDiscard(repeat);
   });
 
   const close = (): void => {
@@ -173,7 +175,7 @@ export default function FindGarmentsScreen(): React.JSX.Element {
         preview === null ? null : (
           <>
             <Text style={styles.notice} accessibilityLiveRegion="polite">
-              {notice === 'found' ? t(pluralKey('findGarments.found', boxes.length), { count: boxes.length }) : notice === null ? '' : t(fallbackKey(notice))}
+              {notice === 'found' ? t(pluralKey('findGarments.found', flow.found), { count: flow.found }) : notice === null ? '' : t(fallbackKey(notice))}
             </Text>
             <BoxOverlay preview={preview} boxes={boxes} />
             {boxes.length === 0 ? null : <Text style={styles.notice}>{t('findGarments.cutOutNote')}</Text>}

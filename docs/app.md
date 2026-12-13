@@ -290,7 +290,7 @@ Crop and color for one photo, at capture and from a garment's detail; the route 
   names it ("Top left corner"), its value says how much it cuts ("10% off the left, 20% off the top"), and
   increment or decrement cuts 5 % more or less on its sides. A rect from outside (Reset) animates there, or
   jumps with Reduce Motion on. `cropRect.ts` holds the geometry, all worklets: a rect in fractions of the
-  photo (at least 10 % of what shows a side), the zoom and what it shows, a box mapped back from the screen,
+  photo (at least 10 % of what shows a side, or its own size for a box that starts smaller, so a detected watch doesn't jump on its first drag), the zoom and what it shows, a box mapped back from the screen,
   and `toPixelRect`, which keeps origin plus size inside the bitmap (Android's crop checks them apart).
 - **`renderEdit.ts`:** the editor works on a copy at most 1024 px (`makePreview`), and the Color tab on that
   copy cut to the crop (`cropPreview`). Done renders once: the crop at most 2048 px (the cut-out's own cap),
@@ -325,15 +325,18 @@ the user confirms them, and each crop goes through [the upload queue](#the-uploa
   "From gallery" (one from the library), then the photo editor's 1024 px copy (`makePreview`, the native
   `crop` of the whole upright photo), re-encoded as a WebP 0.8 (`prepareDetectionPhoto`) and sent to
   `detect-garments` with the local day. Its boxes arrive padded 6 % (`boxes.ts`), top to bottom, a
-  low-confidence one unticked and each keeping its background. With no boxes the user draws them, with copy
+  low-confidence one deselected and each keeping its background. With no boxes the user draws them, with copy
   for each case: none found, offline (`network`), over the day's 10 scans (`over_quota`), or anything else
   (the call failed, an answer this version can't read, a copy that couldn't be encoded). "Add N to closet"
   crops each kept box from the source photo with the native `crop` (at most 2048 px, `CROP_TARGET`) and
-  queues the crops with each one's cut-out choice; a crop that fails deletes the ones made, queues nothing
-  and says so, and a double tap runs once. Leaving at any step drops a late answer and deletes the copy and a
-  camera shot, never a library pick; leaving with a photo held asks first (Discard / Keep editing,
-  `usePreventRemove`). A build without the native `crop` leaves at once: nothing on this screen decodes the
-  whole photo in JavaScript.
+  queues the crops with each one's cut-out choice; a crop or a queue write that fails deletes the crops made,
+  queues nothing and says so, a double tap runs once, and every box control is off while it runs. "Found N
+  pieces" counts only what Claude found, not the boxes drawn after. Leaving at any step drops a late answer and
+  deletes the copy and the picked photo when it's the picker's copy in the cache (a shot or a gallery pick,
+  [below](#photo-copies-in-the-cache)), never a gallery original; leaving with a photo held asks first
+  (Discard / Keep editing, `usePreventRemove`), and Android's back while adjusting cancels the adjustment
+  instead. A build without the native `crop` leaves at once: nothing on this screen decodes the whole photo
+  in JavaScript.
 - **`boxes.ts`:** a box in 0–1000 as fractions of the photo, the 6 % padding (each side by 6 % of the box's
   own width or height, clamped), a drawn box (the middle quarter, then adjusted), at most 8 boxes in all
   (`MAX_BOXES`, the function's own cap), and `whereOf`, the third of the photo a box's centre is in.
@@ -341,7 +344,7 @@ the user confirms them, and each crop goes through [the upload queue](#the-uploa
   solid when kept and dashed when not; it's drawing only. `BoxRow` is the controls, for touch and screen
   readers alike: a checkbox "Add 2. Jeans" whose value says where the box is ("Middle", or "Left, maybe not a
   piece" for a low-confidence one), "Adjust the box of 2. Jeans", which opens `CropCanvas` on that box alone
-  (Done keeps the change; the header's X cancels it), and a "Remove background" `SwitchRow` labeled with
+  (Done keeps the change; the header's X or Android's back cancels it), and a "Remove background" `SwitchRow` labeled with
   the piece, off by default: on a worn piece the cut-out finds the person. The reason is said once above the
   rows and kept as each switch's hint. "Add a box" opens the crop on a new box, added only on Done. No
   animation of its own; `CropCanvas` jumps instead of animating with Reduce Motion on.
@@ -349,6 +352,18 @@ the user confirms them, and each crop goes through [the upload queue](#the-uploa
   quota line), and `isDetectGarmentsResponse`, which refuses more than 8 boxes, an unknown category, a box
   outside 0–1000 or with its corners reversed, and an unknown confidence. The intro shows the `detection`
   quota line.
+
+### Photo copies in the cache
+
+`src/closet/photoCache.ts` owns what the photo screens leave in the cache directory: expo-image-picker's copies
+(`ImagePicker/`, a camera shot or a gallery pick) and `garment-cutout`'s outputs (`garment-cutout/`, the editor's
+working copies, "Several from one photo"'s 1024 px copy and crops, the queue's cut-outs). `isCacheCopy(uri)` says
+whether a picked file is such a copy, the app's to delete ("Several from one photo" and "Should I buy it?" delete
+it when they're done; a picker that hands back a gallery original is never deleted). A screen killed mid-way
+leaves its copies behind, so `UploadQueueProvider` sweeps both folders on mount, before the queue's first step:
+it deletes files older than 10 minutes (`SWEEP_AFTER_MS`). Every queued photo is already copied into `uploads/`,
+and no screen or queue step holds a copy that long, so a fresh one being used is never touched; a file whose age
+can't be read stays. Account deletion removes both folders whole (`forgetDeviceFiles`).
 
 ### The upload queue (`src/closet/upload/`)
 
@@ -881,9 +896,10 @@ answer, unless the user saves it to the [wishlist](#wishlist-srcwishlist).
   day and the app's language. "Try again" resends the prepared photo without picking again (another
   of the day's checks); "Add to my closet" hands the original photo to the upload queue once, like a
   gallery import, and shows "Added" only when `enqueue` reports it queued (a failed copy is
-  alerted); "Check another" forgets both. A camera shot lives in the app's cache, so it's deleted
-  on "Check another", on leaving the screen and after a failed decode (the queue has its own copy
-  once added); a gallery pick is never deleted.
+  alerted); "Check another" forgets both. The picker's copy (a shot or a gallery pick) lives in the app's
+  cache, so it's deleted on "Check another", on leaving the screen and after a failed decode (the queue has
+  its own copy once added); a gallery original handed back as it is never is
+  ([`photoCache.ts`](#photo-copies-in-the-cache)).
 - `buyCheckIntro.ts`: `useBuyCheckIntro`, the one-time "It tells you whether a piece adds new outfits
   or repeats one you already have." above the intro on an account's first open (kv
   `buyCheckIntro.<userId>`, marked seen on that open, shown for that whole visit).
@@ -1292,8 +1308,9 @@ the card could show, and never change Stats' stored history.
   key, so they stay (each queued crash report names its account, and a flush drops another
   account's instead of sending it).
 - `deviceFiles.ts`: `removeExports` (the JSON and ZIP exports and the export's photo folder),
-  `removeImportCopies` (expo-document-picker's `DocumentPicker/` copies) and `forgetDeviceFiles` (both,
-  plus expo-image's caches).
+  `removeImportCopies` (expo-document-picker's `DocumentPicker/` copies) and `forgetDeviceFiles` (both, the
+  picker's copies and the cut-out outputs (`removePhotoCaches`, [above](#photo-copies-in-the-cache)), plus
+  expo-image's caches).
 - The import ([`architecture.md`](architecture.md#exporting-and-importing-a-closet)): `importManifest.ts`
   (`parseManifest`, the manifest read row by row against the columns' rules, and `previewCounts`),
   `closetImport.ts` (`runImport`: new ids, the lookup by `source_id`, own id or the file row's source id

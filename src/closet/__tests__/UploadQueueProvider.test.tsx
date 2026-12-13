@@ -28,6 +28,7 @@ jest.mock('../../account/deletionFlow', () => ({
   runDeletion: jest.fn(),
   confirmPendingDeletion: jest.fn(() => Promise.resolve('pending')),
 }));
+jest.mock('../photoCache', () => ({ sweepPhotoCaches: jest.fn() }));
 jest.mock('expo-network', () => ({
   addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
@@ -39,6 +40,7 @@ import { Alert, AppState, Text, type AppStateStatus } from 'react-native';
 
 import { confirmPendingDeletion, runDeletion } from '../../account/deletionFlow';
 import { clearDeletionMarker, markDeletion } from '../../account/deletionMarker';
+import { sweepPhotoCaches } from '../photoCache';
 import { UploadQueueProvider, useUploadQueue } from '../UploadQueueProvider';
 import { dropQueuePurgeRequest, queuePurgeRequests, requestQueuePurge } from '../upload/queuePurge';
 import {
@@ -137,6 +139,13 @@ test('reports pending and failed counts from the stored queue', async () => {
   await renderProvider();
 
   expect(screen.getByTestId('counts')).toHaveTextContent('pending 2 failed 1');
+});
+
+test('mounting sweeps the photo copies left in the cache once, after the queue has copied what it needs', async () => {
+  await renderProvider();
+
+  expect(sweepPhotoCaches).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(sweepPhotoCaches).mock.invocationCallOrder[0]).toBeLessThan(mockedRunQueue.mock.invocationCallOrder[0] ?? Infinity);
 });
 
 test('enqueue stores the photos, then runs the queue', async () => {

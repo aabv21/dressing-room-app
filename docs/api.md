@@ -382,7 +382,7 @@ couldn't delete, with or without a session.
 | 413 | `{ error: 'image_too_large' }` | `too_large` | A body over 2.1 MB, or an image over 1.5 MB decoded |
 | 429 | `{ error: 'over_quota' }` | `over_quota` | 10 scans already today; Claude isn't called |
 | 503 | `{ error: 'analysis_unavailable' }` | `unavailable` / `unreadable` | Claude failed or timed out / refused or answered outside the schema (the quota is spent) |
-| 200 | the boxes | `detected`, with the count | Found (none is a valid answer) |
+| 200 | the boxes | `detected`, with the count (and `truncated: true` when the answer was cut at `max_tokens`) | Found (none is a valid answer); an answer cut at `max_tokens` keeps the pieces it finished |
 | 500 | `{ error: 'internal' }` | `error` | The quota RPC failed; Claude isn't called |
 
 ### `resale-draft`

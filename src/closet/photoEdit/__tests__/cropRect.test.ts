@@ -48,6 +48,21 @@ describe('resizeRect', () => {
   });
 });
 
+describe('a box that starts smaller than MIN_CROP (a detected watch or sunglasses)', () => {
+  const watch = { x: 0.05, y: 0.6, width: 0.07, height: 0.08 };
+
+  test('a small drag moves only the dragged edge: the box never jumps to the minimum', () => {
+    expectRect(resizeRect(watch, 'right', 0.01, 0), { x: 0.05, y: 0.6, width: 0.08, height: 0.08 });
+    expectRect(resizeRect(watch, 'top', 0, -0.01), { x: 0.05, y: 0.59, width: 0.07, height: 0.09 });
+  });
+
+  test('it can’t be squeezed below its own size, and a box at least MIN_CROP keeps MIN_CROP as its floor', () => {
+    expectRect(resizeRect(watch, 'right', -0.5, 0), watch);
+    expectRect(resizeRect(watch, 'bottomRight', -0.5, -0.5), watch);
+    expect(resizeRect({ x: 0, y: 0, width: 0.5, height: 0.5 }, 'right', -2, 0).width).toBeCloseTo(MIN_CROP, 6);
+  });
+});
+
 test('moveRect keeps the rect inside the image', () => {
   expectRect(moveRect({ x: 0.5, y: 0.5, width: 0.4, height: 0.4 }, 0.5, -1), { x: 0.6, y: 0, width: 0.4, height: 0.4 });
   expectRect(moveRect({ x: 0.2, y: 0.3, width: 0.4, height: 0.4 }, 0.1, 0.1), { x: 0.3, y: 0.4, width: 0.4, height: 0.4 });

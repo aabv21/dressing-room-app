@@ -525,15 +525,16 @@ init`, the OAuth clients and the store records.
   rest of the editor rides the same APK, since no EAS Update reaches 1.3.0. No privacy-policy change: the photo is edited on the phone
   and only the edited one is uploaded, as before. Check it on the phone then ([section 5](#5-live-checks-on-the-phone)).
 - **Pending (after merge).** Wave 12a ("Several from one photo": Claude finds the pieces in one mirror or outfit
-  photo, the user confirms the boxes, and each crop is queued): two migrations and a new function; no new secret
+  photo, the user confirms the boxes, and each crop is queued): two migrations, a new function and `buy-check` again; no new secret
   (the existing `ANTHROPIC_API_KEY` and its spend cap) and no flag.
   1. From a checkout of 12a's merge commit, `pnpm exec supabase db push --remote --dry-run`, which must list
      `20261218120000_detection_quota_kind.sql` and `20261218120100_detection_quota.sql` alone (push earlier waves
      first, each from its own merge commit), then `pnpm exec supabase db push --remote`: the `detection` quota kind
      and its limit of 10.
-  2. Then, not before, `pnpm exec supabase functions deploy detect-garments --remote`. It keeps `verify_jwt = true`
-     from `config.toml`; before the migration its quota call fails and it answers 500 without calling Claude.
-     `buy-check` bundles the moved `_shared/imageInput.ts` but behaves the same, so it can wait for its next deploy.
+  2. Then, not before, `pnpm exec supabase functions deploy detect-garments buy-check --remote`. Both keep
+     `verify_jwt = true` from `config.toml`; before the migration `detect-garments`' quota call fails and it answers
+     500 without calling Claude. `buy-check` bundles the moved `_shared/imageInput.ts` (same checks, same answers), so
+     it goes out with it.
   3. No EAS Update: every box is cut with `garment-cutout`'s native `crop`, so the screen arrives with APK 1.4.0
      ([section 4](#4-eas-project-and-builds)); a build without it doesn't offer it. Check it on the phone then
      ([section 5](#5-live-checks-on-the-phone)).
@@ -882,7 +883,10 @@ dry run on the fictional examples:
 - **Pending.** Apply the suggested weights, bands and confidence aggregate only if they clearly
   improve agreement.
 
-**Boxes for "Several from one photo"** ([`ai.md`](ai.md#calibrating-the-boxes)), after wave 12a's deploy:
+**Boxes for "Several from one photo"** ([`ai.md`](ai.md#calibrating-the-boxes)), after wave 12a's deploy. The repo
+ships only the harness and four fixtures (`calibration/example.detect-*.json`, the end-to-end garment drawings) as its
+examples: they calibrate nothing real. The spec's calibration on 10 photos is this owner step, on real photos kept
+outside the repo:
 
 1. **Photos.** Take or pick about 10 photos with no one's face in them, or only yours: mirror selfies, outfit photos
    and flat lays, 2–6 pieces each. Keep them outside the repo (say `~/dressing-room-calibration/`), so they can't be

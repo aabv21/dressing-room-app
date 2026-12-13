@@ -8,6 +8,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { useI18n } from '../i18n';
 import { useOnResume } from '../lib/useOnResume';
 import { useCloset } from './ClosetProvider';
+import { sweepPhotoCaches } from './photoCache';
 import type { GarmentDetails } from './garmentDetails';
 import {
   clearQueue,
@@ -193,6 +194,12 @@ export function UploadQueueProvider({ children }: { children: ReactNode }): Reac
       }
     }
   }, [userId]);
+
+  // Every queued photo is already copied into `uploads/`, so the picker's copies and the cut-out outputs a
+  // killed screen left behind can go; declared first, so it runs before the queue's first step.
+  useEffect(() => {
+    sweepPhotoCaches();
+  }, []);
 
   // Mount, foreground and reconnect either check an unconfirmed deletion or run the queue.
   const trigger = useCallback(() => {

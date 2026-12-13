@@ -8,6 +8,7 @@ import { makeStyles, useTheme } from '../../ui/useTheme';
 /**
  * `accessibilityLabel`: when the visible label repeats on a screen (one per piece), the one that says whose
  * it is. `showHint: false` keeps the hint for screen readers only, for a screen that says it once above.
+ * `disabled`: shown dimmed and ignores taps, as while a screen's work is under way.
  */
 export function SwitchRow({
   label,
@@ -17,6 +18,7 @@ export function SwitchRow({
   testID,
   accessibilityLabel = label,
   showHint = true,
+  disabled = false,
 }: {
   label: string;
   hint: string;
@@ -25,6 +27,7 @@ export function SwitchRow({
   testID: string;
   accessibilityLabel?: string;
   showHint?: boolean;
+  disabled?: boolean;
 }): React.JSX.Element {
   const styles = useStyles();
   const c = useTheme();
@@ -34,12 +37,13 @@ export function SwitchRow({
       accessibilityRole="switch"
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={hint}
-      accessibilityState={{ checked: value }}
+      accessibilityState={{ checked: value, disabled }}
       testID={testID}
+      disabled={disabled}
       onPress={() => {
         onChange(!value);
       }}
-      style={styles.switchRow}
+      style={[styles.switchRow, disabled ? styles.dimmed : null]}
     >
       <View style={styles.switchText}>
         <Text style={styles.label}>{label}</Text>
@@ -50,6 +54,7 @@ export function SwitchRow({
         importantForAccessibility="no-hide-descendants"
         testID={`${testID}-switch`}
         value={value}
+        disabled={disabled}
         onValueChange={onChange}
         thumbColor={c.surface}
         trackColor={{ true: c.accent, false: c.inkSoft }}
@@ -71,6 +76,9 @@ const useStyles = makeStyles((c) =>
     switchText: {
       flex: 1,
       gap: 2,
+    },
+    dimmed: {
+      opacity: 0.4,
     },
     label: {
       color: c.onFill,

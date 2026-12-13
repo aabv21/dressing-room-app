@@ -8,9 +8,11 @@ export type MemoryFs = {
   remote: Map<string, Uint8Array | Error>;
   openHandles: number;
   reads: [number, number][];
+  /** Each file's `lastModified` (ms since the epoch); a file without one reads null. */
+  modified: Map<string, number>;
 };
 
-export const mockFs: MemoryFs = { files: new Map(), dirs: new Set(), remote: new Map(), openHandles: 0, reads: [] };
+export const mockFs: MemoryFs = { files: new Map(), dirs: new Set(), remote: new Map(), openHandles: 0, reads: [], modified: new Map() };
 
 export function resetMemoryFs(): void {
   mockFs.files.clear();
@@ -18,6 +20,7 @@ export function resetMemoryFs(): void {
   mockFs.remote.clear();
   mockFs.openHandles = 0;
   mockFs.reads.length = 0;
+  mockFs.modified.clear();
 }
 
 type Part = string | { uri: string };
@@ -98,6 +101,9 @@ class MemoryFile {
   }
   get size(): number {
     return mockFs.files.get(this.uri)?.length ?? 0;
+  }
+  get lastModified(): number | null {
+    return mockFs.modified.get(this.uri) ?? null;
   }
   create(): void {
     mockFs.files.set(this.uri, new Uint8Array());

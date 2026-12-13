@@ -35,6 +35,7 @@ jest.mock('expo-image-picker', () => ({
 }));
 jest.mock('../lib/supabase', () => ({ supabase: {} }));
 jest.mock('../lib/localDate', () => ({ localDate: () => '2026-11-21' }));
+jest.mock('../closet/photoCache', () => ({ isCacheCopy: (uri: string) => uri.startsWith('file:///cache/') }));
 jest.mock('../closet/upload/preparePhoto', () => ({
   prepareCheckPhoto: jest.fn(),
   prepareWishlistPhoto: jest.fn(),
@@ -78,6 +79,8 @@ const result = (overrides: Partial<Extract<BuyCheckResponse, { kind: 'ok' }>> = 
 
 const PICKED = 'file:///cache/ImagePicker/picked.jpg';
 const SHOT = 'file:///cache/ImagePicker/shot.jpg';
+/** A picker that hands back the gallery's own file: never the app's to delete. */
+const ORIGINAL = 'file:///storage/emulated/0/DCIM/Camera/piece.jpg';
 
 const mockedCheck = jest.mocked(checkPurchase);
 const mockedPrepare = jest.mocked(prepareCheckPhoto);
@@ -251,11 +254,19 @@ test('a camera shot the device cannot decode is deleted at once', async () => {
   expect(mockedDelete).toHaveBeenCalledWith(SHOT);
 });
 
-test('a photo picked from the gallery is never deleted', async () => {
+test('a gallery pick: the picker’s copy in the cache is deleted, an original outside it never is', async () => {
   const view = await render(<BuyCheckScreen />);
   await fromGallery();
   await fireEvent.press(await screen.findByRole('button', { name: 'Check another' }));
+  expect(mockedDelete).toHaveBeenCalledWith(PICKED);
   await view.unmount();
+
+  mockedDelete.mockClear();
+  mockedLibrary.mockResolvedValue(picked(ORIGINAL));
+  const again = await render(<BuyCheckScreen />);
+  await fromGallery();
+  await fireEvent.press(await screen.findByRole('button', { name: 'Check another' }));
+  await again.unmount();
   expect(mockedDelete).not.toHaveBeenCalled();
 });
 

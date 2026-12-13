@@ -35,6 +35,7 @@ jest.mock('../closet/photoEdit/renderEdit', () => ({ makePreview: jest.fn() }));
 jest.mock('../closet/photoEdit/nativeCrop', () => ({ canCropNatively: jest.fn(() => true), cropNatively: jest.fn() }));
 jest.mock('../closet/findGarments/findGarmentsClient', () => ({ detectGarments: jest.fn() }));
 jest.mock('../closet/upload/preparePhoto', () => ({ deletePhoto: jest.fn(), prepareDetectionPhoto: jest.fn() }));
+jest.mock('../closet/photoCache', () => ({ isCacheCopy: (uri: string) => uri.startsWith('file:///cache/') }));
 const mockEnqueue = jest.fn((photos: readonly unknown[]) => photos.length);
 jest.mock('../closet/UploadQueueProvider', () => ({ useUploadQueue: () => ({ enqueue: mockEnqueue }) }));
 
@@ -53,7 +54,10 @@ import { deletePhoto, prepareDetectionPhoto } from '../closet/upload/preparePhot
 import type { DetectedGarment } from '../../supabase/functions/_shared/detection.ts';
 import { forgetQuota } from '../quota/quotaStore';
 
-const LIBRARY = 'file:///storage/Pictures/outfit.jpg';
+/** The picker's own copy of a gallery photo, in the app's cache. */
+const LIBRARY = 'file:///cache/ImagePicker/outfit.jpg';
+/** A picker that hands back the gallery's own file: never the app's to delete. */
+const ORIGINAL = 'file:///storage/emulated/0/DCIM/Camera/outfit.jpg';
 const SHOT = 'file:///cache/ImagePicker/shot.jpg';
 const PREVIEW = { uri: 'file:///cache/garment-cutout/preview.jpg', width: 768, height: 1024 };
 
@@ -103,7 +107,9 @@ test('the intro offers the camera and the library, with the privacy line and the
 
   expect(screen.getByRole('header', { name: 'Several from one photo' })).toBeOnTheScreen();
   expect(screen.getByText(/Each piece gets a box/)).toBeOnTheScreen();
-  expect(screen.getByText('The photo is sent to find the pieces and is never stored. Only the pieces you add are kept.')).toBeOnTheScreen();
+  expect(
+    screen.getByText('The photo goes to Anthropic to find the pieces and the app never stores it; Anthropic handles it under its own retention rules. Only the pieces you add are kept.'),
+  ).toBeOnTheScreen();
   expect(screen.getByRole('button', { name: 'Take a photo' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'From gallery' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Close' })).toBeOnTheScreen();
@@ -115,7 +121,7 @@ test('detected pieces are listed top to bottom, low-confidence ones unticked, ea
   expect(makePreview).toHaveBeenCalledWith({ uri: LIBRARY, alpha: false });
   expect(prepareDetectionPhoto).toHaveBeenCalledWith(PREVIEW.uri);
   expect(mockedDetect).toHaveBeenCalledWith({ image: 'UklGRg==', date: '2026-12-12' });
-  expect(screen.getByText("Found 3 pieces. Untick what you don't want, or adjust a box.")).toBeOnTheScreen();
+  expect(screen.getByText("Found 3 pieces. Deselect what you don't want, or adjust a box.")).toBeOnTheScreen();
   expect(screen.getAllByRole('checkbox').map((box) => box.props.accessibilityLabel as string)).toEqual([
     'Add 1. Shirt',
     'Add 2. Jeans',
@@ -148,6 +154,7 @@ test('adding crops each kept box from the source photo and queues it with its ow
     { uri: 'file:///cache/garment-cutout/crop-2.jpg', cutOut: true },
   ]);
   expect(jest.mocked(deletePhoto).mock.calls.map(([uri]) => uri).sort()).toEqual([
+    'file:///cache/ImagePicker/outfit.jpg',
     'file:///cache/garment-cutout/crop-1.jpg',
     'file:///cache/garment-cutout/crop-2.jpg',
     PREVIEW.uri,
@@ -156,7 +163,7 @@ test('adding crops each kept box from the source photo and queues it with its ow
   expect(mockPreventRemoveCallback).toBeUndefined();
 });
 
-test('a camera shot is deleted once its pieces are queued; a library pick never is', async () => {
+test('a camera shot is deleted once its pieces are queued', async () => {
   await openWith('Take a photo');
   await fireEvent.press(screen.getByRole('button', { name: 'Add 2 to closet' }));
   await settle();
@@ -164,7 +171,34 @@ test('a camera shot is deleted once its pieces are queued; a library pick never 
   expect(ImagePicker.requestCameraPermissionsAsync).toHaveBeenCalled();
   expect(mockedCrop.mock.calls.map(([uri]) => uri)).toEqual([SHOT, SHOT]);
   expect(deletePhoto).toHaveBeenCalledWith(SHOT);
-  expect(deletePhoto).not.toHaveBeenCalledWith(LIBRARY);
+});
+
+test('a gallery pick: the picker’s copy in the cache is deleted on leaving, an original outside it never is', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  const discardFromAlert = async (): Promise<void> => {
+    await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
+    await act(async () => {
+      (alert.mock.calls.at(-1)?.[2] as AlertButton[] | undefined)?.find((button) => button.style === 'destructive')?.onPress?.();
+      await Promise.resolve();
+    });
+  };
+  const first = await render(<FindGarmentsScreen />);
+  await fireEvent.press(screen.getByRole('button', { name: 'From gallery' }));
+  await settle();
+  await discardFromAlert();
+  expect(deletePhoto).toHaveBeenCalledWith(LIBRARY);
+  await first.unmount();
+
+  jest.mocked(deletePhoto).mockClear();
+  jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValue({ canceled: false, assets: [{ uri: ORIGINAL }] } as ImagePicker.ImagePickerResult);
+  const second = await render(<FindGarmentsScreen />);
+  await fireEvent.press(screen.getByRole('button', { name: 'From gallery' }));
+  await settle();
+  await fireEvent.press(screen.getByRole('button', { name: 'Add 2 to closet' }));
+  await settle();
+  await second.unmount();
+  expect(mockedCrop.mock.calls.map(([uri]) => uri)).toEqual([ORIGINAL, ORIGINAL]);
+  expect(deletePhoto).not.toHaveBeenCalledWith(ORIGINAL);
 });
 
 test('a denied camera says so and stays on the intro', async () => {
@@ -341,13 +375,82 @@ test('a crop that fails adds nothing and says so; Add works again', async () => 
 test('a double tap on Add queues once', async () => {
   await openWith();
 
+  // Both presses land before React re-renders (Pressability's click path, as a screen reader's activation
+  // takes), so only the hook's own guard can stop the second.
   const add = screen.getByRole('button', { name: 'Add 2 to closet' });
-  await fireEvent.press(add);
-  await fireEvent.press(add);
+  const click = add.props.onClick as (event: unknown) => void;
+  const event = { nativeEvent: {}, target: add, currentTarget: add, stopPropagation: () => undefined };
+  await act(async () => {
+    click(event);
+    click(event);
+    await Promise.resolve();
+  });
   await settle();
 
   expect(mockedCrop).toHaveBeenCalledTimes(2);
   expect(mockEnqueue).toHaveBeenCalledTimes(1);
+});
+
+test('a queue that can’t store the crops says so, deletes them, and Add works again', async () => {
+  mockEnqueue.mockImplementationOnce(() => {
+    throw new Error('disk I/O error');
+  });
+  await openWith();
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Add 2 to closet' }));
+  await settle();
+
+  expect(screen.getByText("Couldn't cut out the pieces. Try again.")).toBeOnTheScreen();
+  expect(deletePhoto).toHaveBeenCalledWith('file:///cache/garment-cutout/crop-1.jpg');
+  expect(deletePhoto).toHaveBeenCalledWith('file:///cache/garment-cutout/crop-2.jpg');
+  expect(router.back).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Add 2 to closet' })).toBeEnabled();
+});
+
+test('while the pieces are being added, every box control is off', async () => {
+  mockedCrop.mockReturnValue(new Promise(() => undefined));
+  await openWith();
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Add 2 to closet' }));
+  await settle();
+
+  expect(screen.getByRole('button', { name: 'Adding…' })).toBeDisabled();
+  const cutOut = screen.getByRole('switch', { name: 'Remove the background of 1. Shirt' });
+  expect(cutOut).toBeDisabled();
+  await fireEvent.press(cutOut);
+  expect(cutOut).not.toBeChecked();
+  expect(checkbox('Add 1. Shirt')).toBeDisabled();
+});
+
+test('a box drawn by hand doesn’t change how many pieces were found', async () => {
+  await openWith();
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Add a box' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+
+  expect(screen.getAllByRole('checkbox')).toHaveLength(4);
+  expect(screen.getByText("Found 3 pieces. Deselect what you don't want, or adjust a box.")).toBeOnTheScreen();
+});
+
+test('Android’s back while adjusting cancels the adjustment, not the photo', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  await openWith();
+  await fireEvent.press(screen.getByRole('button', { name: 'Adjust the box of 1. Shirt' }));
+  await layOutCanvas();
+  await fireEvent(screen.getByRole('adjustable', { name: 'Top edge' }), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
+
+  const repeat = jest.fn();
+  await act(async () => {
+    mockPreventRemoveCallback?.({ repeat });
+    await Promise.resolve();
+  });
+
+  expect(alert).not.toHaveBeenCalled();
+  expect(repeat).not.toHaveBeenCalled();
+  expect(screen.getByRole('header', { name: 'Several from one photo' })).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Add 2 to closet' }));
+  await settle();
+  expect(mockedCrop.mock.calls[0]?.[1]).toEqual(padRect(boxToRect(SHIRT.box)));
 });
 
 test('Add is disabled with every box unticked, and Add a box at 8 boxes', async () => {

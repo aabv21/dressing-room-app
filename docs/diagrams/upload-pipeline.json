@@ -52,9 +52,18 @@
       "id": "editor",
       "type": "frontend",
       "label": "Photo editor",
-      "sublabel": "crop · color · boxes",
+      "sublabel": "crop · color fix",
       "stage": 0,
       "row": 2,
+      "width": 152
+    },
+    {
+      "id": "find",
+      "type": "frontend",
+      "label": "Several from one photo",
+      "sublabel": "boxes · crop canvas",
+      "stage": 0,
+      "row": 3,
       "width": 152
     },
     {
@@ -142,7 +151,7 @@
       "id": "edited",
       "from": "editor",
       "to": "queue",
-      "label": "edited copy · crops"
+      "label": "edited copy"
     },
     {
       "id": "reedit",
@@ -229,15 +238,27 @@
     },
     {
       "id": "scan",
-      "from": "editor",
+      "from": "find",
       "to": "detect",
       "label": "1024 px copy",
-      "fromSide": "bottom",
-      "toSide": "left",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "crops",
+      "from": "find",
+      "to": "queue",
+      "label": "crops",
+      "fromSide": "top",
+      "toSide": "bottom",
       "via": [
         [
           100,
-          499
+          442
+        ],
+        [
+          315,
+          442
         ]
       ]
     },

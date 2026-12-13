@@ -128,6 +128,7 @@ export function BoxRow({
         accessibilityLabel={t('findGarments.cutOutLabel', { piece })}
         hint={t('findGarments.cutOutHint')}
         showHint={false}
+        disabled={disabled}
         value={box.cutOut}
         onChange={onToggleCutOut}
       />

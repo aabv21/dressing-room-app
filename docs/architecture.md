@@ -82,7 +82,7 @@ weights in [`ai.md`](ai.md); and the tables, policies and grants in [`database.m
 
 ## How a garment gets into the closet
 
-![Upload pipeline: a photo goes from the camera, the gallery, a cropped screenshot, a store link's product photo or an Android share, optionally through the photo editor (crop and color fix, which also takes a stored full.webp back as a replacement, and checks the boxes detect-garments has Claude find in one mirror or outfit photo before each piece is cropped), into the upload queue, which uploads both WebP files and inserts the garment row; the insert trigger calls extract-attributes, which reads the photo, asks Claude and writes the attributes back only while the garment is still pending, unreviewed and unedited, and the app polls until the review queue can ask about the doubts](diagrams/upload-pipeline.svg)
+![Upload pipeline: a photo goes from the camera, the gallery, a cropped screenshot, a store link's product photo or an Android share, optionally through the photo editor (crop and color fix, which also takes a stored full.webp back as a replacement), into the upload queue; "Several from one photo" sends one mirror or outfit photo's 1024 px copy to detect-garments, which has Claude propose a box per piece, and its crops (each box checked in the same crop canvas) join the queue too; which uploads both WebP files and inserts the garment row; the insert trigger calls extract-attributes, which reads the photo, asks Claude and writes the attributes back only while the garment is still pending, unreviewed and unedited, and the app polls until the review queue can ask about the doubts](diagrams/upload-pipeline.svg)
 
 Upload pipeline: [interactive page](diagrams/upload-pipeline.html) · [source](diagrams/upload-pipeline.json)
 

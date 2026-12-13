@@ -8,6 +8,7 @@ import { Alert } from 'react-native';
 import { useI18n } from '../../i18n';
 import { localDate } from '../../lib/localDate';
 import { announceForAccessibility } from '../../ui/a11y';
+import { isCacheCopy } from '../photoCache';
 import { CROP_TARGET, type CropRect } from '../photoEdit/cropRect';
 import { cropNatively } from '../photoEdit/nativeCrop';
 import { makePreview, type Preview } from '../photoEdit/renderEdit';
@@ -56,6 +57,8 @@ export function useFindGarments(): {
   preview: Preview | null;
   boxes: readonly FoundBox[];
   notice: FindNotice | null;
+  /** How many pieces Claude found: boxes drawn by hand afterwards don't count. */
+  found: number;
   editing: Editing | null;
   addFailed: boolean;
   /** A photo is held that leaving would discard. */
@@ -78,10 +81,12 @@ export function useFindGarments(): {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [boxes, setBoxes] = useState<readonly FoundBox[]>([]);
   const [notice, setNotice] = useState<FindNotice | null>(null);
+  const [found, setFound] = useState(0);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [addFailed, setAddFailed] = useState(false);
-  // The source (a camera shot sits in the app's cache until deleted; a library pick is the user's own) and the preview file.
-  const photo = useRef<{ uri: string; shot: boolean } | null>(null);
+  // The source and the preview file. The picker's copy (a shot or a gallery pick) sits in the app's cache until
+  // deleted; a gallery original handed back as it is never lives there, and is never the app's to delete.
+  const photo = useRef<{ uri: string; copy: boolean } | null>(null);
   const previewUri = useRef<string | null>(null);
   // Bumped on every new photo and on leaving, so an answer for an older one is dropped.
   const generation = useRef(0);
@@ -90,7 +95,7 @@ export function useFindGarments(): {
 
   const dropFiles = useCallback(() => {
     if (previewUri.current !== null) deletePhoto(previewUri.current);
-    if (photo.current?.shot === true) deletePhoto(photo.current.uri);
+    if (photo.current?.copy === true) deletePhoto(photo.current.uri);
     previewUri.current = null;
     photo.current = null;
   }, []);
@@ -111,7 +116,7 @@ export function useFindGarments(): {
         const uri = await pickPhoto(source, t);
         if (uri === null) return;
         const current = (generation.current += 1);
-        photo.current = { uri, shot: source === 'camera' };
+        photo.current = { uri, copy: isCacheCopy(uri) };
         setPhase('opening');
         let made: Preview;
         try {
@@ -138,9 +143,11 @@ export function useFindGarments(): {
         if (current !== generation.current) return;
         if (outcome.ok) {
           setBoxes(boxesFromDetection(outcome.result.garments));
+          setFound(outcome.result.garments.length);
           setNotice(outcome.result.garments.length > 0 ? 'found' : 'none');
         } else {
           setBoxes([]);
+          setFound(0);
           setNotice(outcome.error === 'network' || outcome.error === 'over_quota' ? outcome.error : 'unavailable');
         }
         setPhase('review');
@@ -218,26 +225,21 @@ export function useFindGarments(): {
         const crop = await cropNatively(source.uri, box.rect, CROP_TARGET);
         crops.push({ uri: crop.uri, cutOut: box.cutOut });
       }
+      if (current !== generation.current) return false;
+      enqueue(crops);
     } catch {
       // All or nothing: a retry crops every box again, so nothing is queued twice.
-      for (const crop of crops) deletePhoto(crop.uri);
-      busy.current = false;
       if (current !== generation.current) return false;
       setAddFailed(true);
       setPhase('review');
       announceForAccessibility(t('findGarments.addFailed'));
       return false;
-    }
-    if (current !== generation.current) {
+    } finally {
+      // Queued or not, the crops go: the queue copied each one into its own folder.
       for (const crop of crops) deletePhoto(crop.uri);
       busy.current = false;
-      return false;
     }
-    enqueue(crops);
-    // The queue copied each crop into its own folder.
-    for (const crop of crops) deletePhoto(crop.uri);
     discard();
-    busy.current = false;
     setPhase('added');
     return true;
   }, [boxes, enqueue, discard, t]);
@@ -246,6 +248,7 @@ export function useFindGarments(): {
     discard();
     setPreview(null);
     setBoxes([]);
+    setFound(0);
     setNotice(null);
     setPhase('pick');
   }, [discard]);
@@ -257,6 +260,7 @@ export function useFindGarments(): {
     preview,
     boxes,
     notice,
+    found,
     editing,
     addFailed,
     hasWork,

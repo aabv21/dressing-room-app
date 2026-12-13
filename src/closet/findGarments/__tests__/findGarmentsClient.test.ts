@@ -45,6 +45,13 @@ test.each([
   expect(await detectGarments(INPUT, client)).toEqual({ ok: false, error });
 });
 
+test('a 429 marks the day’s scans spent at once', async () => {
+  const client = fakeClient(() => Promise.resolve({ data: null, error: new FunctionsHttpError(new Response(null, { status: 429 })) }));
+
+  expect(await detectGarments(INPUT, client)).toEqual({ ok: false, error: 'over_quota' });
+  expect(noteQuotaUse).toHaveBeenCalledWith('detection', true);
+});
+
 test('no answer is network, and spends no detection use', async () => {
   const client = fakeClient(() => Promise.resolve({ data: null, error: new FunctionsFetchError(new TypeError('offline')) }));
   expect(await detectGarments(INPUT, client)).toEqual({ ok: false, error: 'network' });
