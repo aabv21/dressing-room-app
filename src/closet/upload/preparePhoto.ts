@@ -92,10 +92,10 @@ async function renderPair(input: string, full: Target, keep: (uri: string) => st
 }
 
 /**
- * One decode, downsampled while decoding (iOS CGImageSource with EXIF orientation, Android Glide), so a
- * 48 MP photo never sits in memory at full size; the thumbnail comes from the full image. The cut-out PNG is
- * temporary; `cutOut: false` (an edited photo kept as it is) skips it.
- * NOTE: an Android loader ignoring the bounds decodes in full; upgrade: cap it in garment-cutout's decoder too.
+ * One decode, downsampled while decoding (iOS CGImageSource with EXIF orientation, Android Glide); the
+ * thumbnail comes from the full image. The cut-out PNG is temporary; `cutOut: false` (an edited photo kept
+ * as it is) skips it.
+ * NOTE: Glide rounds its sample for quality, so a decode can reach just under twice 784 px a side (about 10 MB) before it scales; upgrade: garment-cutout's bounded `crop`; trigger: an out-of-memory report from prepare.
  */
 export function preparePhoto(sourceUri: string, { cutOut = true }: { cutOut?: boolean } = {}): Promise<{ fullUri: string; thumbUri: string }> {
   return cutOut ? cutOutPair(sourceUri, moveIntoUploads) : renderPair(sourceUri, FULL, moveIntoUploads);

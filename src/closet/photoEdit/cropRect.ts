@@ -16,7 +16,10 @@ export const NUDGE_STEP = 0.05;
 export const MAX_ZOOM = 4;
 /** The crop keeps up to the pixels the cut-out reads (garment-cutout decodes at most 2048 px). */
 export const CROP_TARGET = 2048;
-/** A small crop decodes a larger photo to keep its pixels, never past this (about 50 MB as ARGB). */
+/**
+ * The JS fallback's decode bound (a build without the native crop): a small crop asks for a larger decode,
+ * never past this, but Glide's quality rounding can still decode up to twice it per side before scaling.
+ */
 export const MAX_CROP_DECODE = 4096;
 
 /** A box in canvas points. */

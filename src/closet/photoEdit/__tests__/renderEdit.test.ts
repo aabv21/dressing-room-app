@@ -1,5 +1,6 @@
 import { adjustPhoto } from '../colorFix';
 import { FULL_RECT } from '../cropRect';
+import { canCropNatively, cropNatively } from '../nativeCrop';
 import { cropPreview, makePreview, renderEdit } from '../renderEdit';
 import { deletePhoto } from '../../upload/preparePhoto';
 
@@ -23,6 +24,7 @@ jest.mock('../colorFix', () => ({
   ...jest.requireActual<typeof import('../colorFix')>('../colorFix'),
   adjustPhoto: jest.fn(),
 }));
+jest.mock('../nativeCrop', () => ({ canCropNatively: jest.fn(), cropNatively: jest.fn() }));
 jest.mock('../../upload/preparePhoto', () => ({
   ...jest.requireActual<typeof import('../../upload/preparePhoto')>('../../upload/preparePhoto'),
   deletePhoto: jest.fn(),
@@ -86,7 +88,47 @@ beforeEach(() => {
   contexts.length = 0;
   failCrop = false;
   jest.mocked(adjustPhoto).mockResolvedValue('file:///cache/garment-cutout/fixed.jpg');
+  // The tests below this block run the fallback: a dev build whose module has no native crop.
+  jest.mocked(canCropNatively).mockReturnValue(false);
+  jest.mocked(cropNatively).mockResolvedValue({ uri: 'file:///cache/garment-cutout/cut.jpg', width: 1536, height: 2048 });
 });
+
+describe('with the native crop', () => {
+  beforeEach(() => {
+    jest.mocked(canCropNatively).mockReturnValue(true);
+  });
+
+  test('the preview is the whole photo cut natively at 1024 px, nothing decoded in JS', async () => {
+    jest.mocked(cropNatively).mockResolvedValue({ uri: 'file:///cache/garment-cutout/preview.jpg', width: 768, height: 1024 });
+
+    await expect(makePreview({ uri: 'file:///photo.jpg', alpha: false })).resolves.toEqual({
+      uri: 'file:///cache/garment-cutout/preview.jpg',
+      width: 768,
+      height: 1024,
+    });
+    expect(cropNatively).toHaveBeenCalledWith('file:///photo.jpg', FULL_RECT, 1024);
+    expect(mockManipulate).not.toHaveBeenCalled();
+  });
+
+  test('the final crop is the region decoded natively at 2048 px, whatever the photo size', async () => {
+    const crop = { x: 0.5, y: 0.5, width: 0.25, height: 0.25 };
+
+    await expect(renderEdit(source(), { crop, color: NEUTRAL }, 4 / 3)).resolves.toBe('file:///cache/garment-cutout/cut.jpg');
+    expect(cropNatively).toHaveBeenCalledWith('file:///photo.jpg', crop, 2048);
+    expect(mockManipulate).not.toHaveBeenCalled();
+  });
+
+  test('a crop and a color fix adjust the native crop, then delete it', async () => {
+    await renderEdit(source(), { crop: { x: 0, y: 0, width: 0.5, height: 1 }, color: WARMER }, 4 / 3);
+
+    expect(adjustPhoto).toHaveBeenCalledWith('file:///cache/garment-cutout/cut.jpg', WARMER);
+    expect(deletePhoto).toHaveBeenCalledWith('file:///cache/garment-cutout/cut.jpg');
+  });
+});
+
+function source(): { uri: string; alpha: boolean } {
+  return { uri: 'file:///photo.jpg', alpha: false };
+}
 
 describe('makePreview', () => {
   test('is one decode capped at 1024 px, saved as a JPEG', async () => {

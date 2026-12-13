@@ -20,7 +20,7 @@ export function canFixColor(): boolean {
   return canAdjust;
 }
 
-/** A new file with the settings applied; rejects `AdjustUnavailableError` on an older build. */
+/** A new file with the settings applied; rejects `NativeUnavailableError` on an older build. */
 export function adjustPhoto(uri: string, settings: ColorSettings): Promise<string> {
   return adjust(uri, {
     warmth: clampUnit(settings.warmth),

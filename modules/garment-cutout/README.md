@@ -36,7 +36,7 @@ to 1 and is clamped.
   global queue. `GarmentAdjuster.swift` keeps clear of ExpoModulesCore, so it also builds with `swiftc` on
   a Mac, where Core Image runs the same filters.
 - **Before APK 1.4.0** the native module has no `adjust`: `index.ts`'s `canAdjust` is false and its
-  `adjust` rejects `AdjustUnavailableError`, so the photo editor shows only the crop.
+  `adjust` rejects `NativeUnavailableError`, so the photo editor shows only the crop.
 - **Tests:** `ColorFix.kt`'s math runs on the JVM (`android/src/test/`, JUnit 4, never in the APK):
   `cd android && ./gradlew :garment-cutout:testDebugUnitTest` after a prebuild
   ([`docs/testing.md`](../../docs/testing.md#the-color-fixs-jvm-tests-modulesgarment-cutoutandroidsrctest)).

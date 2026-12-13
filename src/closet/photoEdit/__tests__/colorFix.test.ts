@@ -24,11 +24,11 @@ beforeEach(() => {
 
 test('an old build without adjust hides the color fix and fails clearly if called', async () => {
   const { canFixColor, adjustPhoto } = await load(beforeAdjust);
-  const { AdjustUnavailableError } = await import('../../../../modules/garment-cutout');
+  const { NativeUnavailableError } = await import('../../../../modules/garment-cutout');
 
   expect(canFixColor()).toBe(false);
   const call = adjustPhoto('file:///photo.jpg', { warmth: 0.2, tint: 0, exposure: 0, auto: false });
-  await expect(call).rejects.toBeInstanceOf(AdjustUnavailableError);
+  await expect(call).rejects.toBeInstanceOf(NativeUnavailableError);
   await expect(call).rejects.toThrow(/APK 1\.4\.0/);
 });
 

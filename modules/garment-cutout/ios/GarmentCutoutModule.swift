@@ -39,7 +39,29 @@ public class GarmentCutoutModule: Module {
         throw AdjustFailedException(String(describing: error))
       }
     }.runOnQueue(DispatchQueue.global(qos: .userInitiated))
+
+    AsyncFunction("crop") { (uri: String, rect: CropRectRecord, maxSide: Int) -> [String: Any] in
+      guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+        throw CropFailedException("no caches directory")
+      }
+      do {
+        let result = try GarmentCropper.crop(
+          uri: uri, rect: CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height), maxSide: maxSide,
+          directory: caches.appendingPathComponent("garment-cutout", isDirectory: true))
+        return ["uri": result.url.absoluteString, "width": result.width, "height": result.height]
+      } catch {
+        throw CropFailedException(String(describing: error))
+      }
+    }.runOnQueue(DispatchQueue.global(qos: .userInitiated))
   }
+}
+
+/** A crop in fractions of the upright photo, each 0–1. */
+struct CropRectRecord: Record {
+  @Field var x: Double = 0
+  @Field var y: Double = 0
+  @Field var width: Double = 1
+  @Field var height: Double = 1
 }
 
 /** The color fix's settings, each from -1 to 1 (GarmentAdjuster clamps them). */
@@ -152,6 +174,12 @@ private final class UnreadableImageException: GenericException<String> {
 private final class AdjustFailedException: GenericException<String> {
   override var reason: String {
     "Photo color fix failed: \(param)"
+  }
+}
+
+private final class CropFailedException: GenericException<String> {
+  override var reason: String {
+    "Photo crop failed: \(param)"
   }
 }
 

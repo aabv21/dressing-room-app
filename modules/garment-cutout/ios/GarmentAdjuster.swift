@@ -86,7 +86,6 @@ enum GarmentAdjuster {
   private static let maxSourceSide = 2048
   // A fixed-size sample gives the editor's small preview the same auto white balance as the full-size save.
   private static let sampleSide = 128
-  private static let jpegQuality = 0.92
   // CITemperatureAndTint moves the white point from `inputNeutral` to `inputTargetNeutral`. Warmth moves it
   // in mireds (1e6 / kelvin), where the effect is about even both ways; the spans were matched on a gray
   // card to ColorFix.kt's slider ends (red/blue about 1.5 apart, green down 15 %).
@@ -98,7 +97,8 @@ enum GarmentAdjuster {
   /** Writes the adjusted photo into `directory` as a PNG when it has alpha, else a JPEG, and returns its URL. */
   static func adjust(uri: String, settings: AdjustSettings, directory: URL) throws -> URL {
     guard let url = localFileURL(uri) else { throw AdjustError.invalidUri(uri) }
-    let source = try decodeCapped(url, uri: uri)
+    guard let imageSource = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw AdjustError.unreadable(uri) }
+    let source = try PhotoOutput.decode(imageSource, maxSide: maxSourceSide, uri: uri)
     var image = CIImage(cgImage: source)
 
     if settings.auto {
@@ -131,39 +131,13 @@ enum GarmentAdjuster {
 
     guard
       let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
-      let rendered = CIContext().createCGImage(
+      let rendered = PhotoOutput.context.createCGImage(
         image, from: CGRect(x: 0, y: 0, width: source.width, height: source.height), format: .RGBA8,
         colorSpace: colorSpace)
     else {
       throw AdjustError.encoding
     }
-    return try write(rendered, alpha: hasAlpha(source), directory: directory)
-  }
-
-  // Decodes at most `maxSourceSide` px on the longest side (never upscaled), EXIF orientation applied.
-  private static func decodeCapped(_ url: URL, uri: String) throws -> CGImage {
-    let options: [CFString: Any] = [
-      kCGImageSourceThumbnailMaxPixelSize: maxSourceSide,
-      kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceCreateThumbnailFromImageAlways: true,
-      kCGImageSourceShouldCacheImmediately: true,
-    ]
-    guard
-      let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-    else {
-      throw AdjustError.unreadable(uri)
-    }
-    return image
-  }
-
-  private static func hasAlpha(_ image: CGImage) -> Bool {
-    switch image.alphaInfo {
-    case .none, .noneSkipFirst, .noneSkipLast:
-      return false
-    default:
-      return true
-    }
+    return try PhotoOutput.write(rendered, alpha: PhotoOutput.hasAlpha(imageSource, decoded: source), directory: directory)
   }
 
   /** At most `sampleSide` px as non-premultiplied RGBA bytes (Core Graphics draws premultiplied). */
@@ -197,21 +171,5 @@ enum GarmentAdjuster {
       index += 4
     }
     return bytes
-  }
-
-  private static func write(_ image: CGImage, alpha: Bool, directory: URL) throws -> URL {
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    let type = alpha ? UTType.png : UTType.jpeg
-    let url = directory.appendingPathComponent("\(UUID().uuidString).\(alpha ? "png" : "jpg")")
-    guard let destination = CGImageDestinationCreateWithURL(url as CFURL, type.identifier as CFString, 1, nil)
-    else {
-      throw AdjustError.encoding
-    }
-    let properties: [CFString: Any] = alpha ? [:] : [kCGImageDestinationLossyCompressionQuality: jpegQuality]
-    CGImageDestinationAddImage(destination, image, properties as CFDictionary)
-    guard CGImageDestinationFinalize(destination) else {
-      throw AdjustError.encoding
-    }
-    return url
   }
 }

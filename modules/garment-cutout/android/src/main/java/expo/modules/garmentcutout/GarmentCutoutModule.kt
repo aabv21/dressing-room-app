@@ -2,13 +2,16 @@ package expo.modules.garmentcutout
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Rect
 import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.moduleinstall.ModuleInstall
@@ -26,6 +29,8 @@ import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -44,6 +49,14 @@ private const val ALPHA_CROP_THRESHOLD = 16
 // auto white balance as the full-size save.
 private const val SAMPLE_SIDE = 128
 private const val JPEG_QUALITY = 92
+
+/** A crop in fractions of the upright photo (EXIF orientation applied), each 0–1. */
+class CropRectRecord : Record {
+  @Field val x: Double = 0.0
+  @Field val y: Double = 0.0
+  @Field val width: Double = 1.0
+  @Field val height: Double = 1.0
+}
 
 /** The color fix's settings, each from -1 to 1 (ColorFix.channelGains clamps them). */
 class AdjustOptions : Record {
@@ -78,11 +91,83 @@ class GarmentCutoutModule : Module() {
     AsyncFunction("adjust") Coroutine { uri: String, options: AdjustOptions ->
       withContext(Dispatchers.IO) { adjust(uri, options) }
     }
+
+    AsyncFunction("crop") Coroutine { uri: String, rect: CropRectRecord, maxSide: Int ->
+      withContext(Dispatchers.IO) { crop(uri, rect, maxSide) }
+    }
   }
+
+  /**
+   * Cuts `rect` (fractions of the upright photo) out at most `maxSide` px on its longest side. Only the
+   * region is decoded, sampled down by a power of two that keeps it at least `maxSide`, so memory follows
+   * the crop, not the photo; then it's turned upright and scaled exactly.
+   */
+  private fun crop(uri: String, rect: CropRectRecord, maxSide: Int): Map<String, Any> {
+    try {
+      val parsed = Uri.parse(uri)
+      val orientation = readOrientation(parsed)
+      val (width, height) = readSize(parsed)
+      val display = CropMath.Fractions(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height)
+      val region = CropMath.pixelRegion(CropMath.storedBox(display, orientation), width, height)
+      val sample = CropMath.sampleSizeAtLeast(max(region[2] - region[0], region[3] - region[1]), maxSide)
+      val regionBitmap = decodeRegion(parsed, region, sample)
+      val upright = if (regionBitmap != null) {
+        orient(regionBitmap, orientation)
+      } else {
+        // A format the region decoder can't read: the whole photo, capped, then the same cut.
+        val whole = decodeCapped(parsed, MAX_SOURCE_SIDE, exact = true)
+        val cut = CropMath.pixelRegion(display, whole.width, whole.height)
+        val piece = Bitmap.createBitmap(whole, cut[0], cut[1], cut[2] - cut[0], cut[3] - cut[1])
+        if (piece !== whole) whole.recycle()
+        piece
+      }
+      val fitted = scaleWithin(upright, maxSide)
+      try {
+        val written = writeImage(fitted, png = fitted.hasAlpha())
+        return mapOf("uri" to written, "width" to fitted.width, "height" to fitted.height)
+      } finally {
+        fitted.recycle()
+      }
+    } catch (e: CodedException) {
+      throw e
+    } catch (e: Exception) {
+      throw CropFailedException(e)
+    }
+  }
+
+  // Null when the format has no region decoder (the caller falls back to a capped whole decode).
+  private fun decodeRegion(uri: Uri, region: IntArray, sample: Int): Bitmap? {
+    val stream = context.contentResolver.openInputStream(uri) ?: throw CodedException("Could not open the image at $uri")
+    return stream.use {
+      val decoder = try {
+        newRegionDecoder(it)
+      } catch (e: IOException) {
+        null
+      } ?: return null
+      try {
+        val options = BitmapFactory.Options().apply {
+          inSampleSize = sample
+          inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        decoder.decodeRegion(Rect(region[0], region[1], region[2], region[3]), options)
+      } finally {
+        decoder.recycle()
+      }
+    }
+  }
+
+  @Suppress("DEPRECATION")
+  private fun newRegionDecoder(stream: InputStream): BitmapRegionDecoder? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      BitmapRegionDecoder.newInstance(stream)
+    } else {
+      BitmapRegionDecoder.newInstance(stream, false)
+    }
 
   private fun adjust(uri: String, options: AdjustOptions): String {
     try {
-      val source = decodeCapped(Uri.parse(uri))
+      // Exact, not a power of two below the cap: a 4160 px photo keeps 2048 px, not 1040.
+      val source = decodeCapped(Uri.parse(uri), MAX_SOURCE_SIDE, exact = true)
       try {
         val auto = if (options.auto) sampledGrayWorldGains(source) else null
         val gains = ColorFix.channelGains(options.warmth.toFloat(), options.tint.toFloat(), options.exposure.toFloat(), auto)
@@ -167,33 +252,59 @@ class GarmentCutoutModule : Module() {
     }
   }
 
-  // Decodes at most MAX_SOURCE_SIDE px on the longest side (power-of-two sampling, never upscaled)
-  // and applies the EXIF orientation, so the bitmap is upright.
-  private fun decodeCapped(uri: Uri): Bitmap {
+  // Decodes at most `maxSide` px on the longest side (never upscaled), EXIF orientation applied, so the
+  // bitmap is upright. A power-of-two sample under the cap by default (the cut-out's, whose output is
+  // small anyway); `exact` samples to no less than the cap, then scales to it.
+  private fun decodeCapped(uri: Uri, maxSide: Int = MAX_SOURCE_SIDE, exact: Boolean = false): Bitmap {
     val resolver = context.contentResolver
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    // With inJustDecodeBounds, decodeStream returns null and only fills `bounds`.
-    val stream = resolver.openInputStream(uri) ?: throw CodedException("Could not open the image at $uri")
-    stream.use { BitmapFactory.decodeStream(it, null, bounds) }
-    val longest = maxOf(bounds.outWidth, bounds.outHeight)
-    if (longest <= 0) throw CodedException("Could not read the image at $uri")
+    val (width, height) = readSize(uri)
+    val longest = maxOf(width, height)
 
     var sampleSize = 1
-    while (longest / sampleSize > MAX_SOURCE_SIDE) sampleSize *= 2
+    if (exact) {
+      sampleSize = CropMath.sampleSizeAtLeast(longest, maxSide)
+    } else {
+      while (longest / sampleSize > maxSide) sampleSize *= 2
+    }
     val options = BitmapFactory.Options().apply {
       inSampleSize = sampleSize
       inPreferredConfig = Bitmap.Config.ARGB_8888
     }
     val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
       ?: throw CodedException("Could not read the image at $uri")
+    return orient(if (exact) scaleWithin(decoded, maxSide) else decoded, readOrientation(uri))
+  }
 
-    val orientation = resolver.openInputStream(uri)?.use {
+  // The stored size, before EXIF orientation. With inJustDecodeBounds, decodeStream returns null and only
+  // fills the options.
+  private fun readSize(uri: Uri): Pair<Int, Int> {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    val stream = context.contentResolver.openInputStream(uri) ?: throw CodedException("Could not open the image at $uri")
+    stream.use { BitmapFactory.decodeStream(it, null, bounds) }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw CodedException("Could not read the image at $uri")
+    return Pair(bounds.outWidth, bounds.outHeight)
+  }
+
+  private fun readOrientation(uri: Uri): Int =
+    context.contentResolver.openInputStream(uri)?.use {
       ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
     } ?: ExifInterface.ORIENTATION_NORMAL
-    val matrix = exifMatrix(orientation) ?: return decoded
-    val upright = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
-    if (upright !== decoded) decoded.recycle()
+
+  // Turns a decoded (stored-orientation) bitmap upright; the input is recycled when a new one is made.
+  private fun orient(bitmap: Bitmap, orientation: Int): Bitmap {
+    val matrix = exifMatrix(orientation) ?: return bitmap
+    val upright = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+    if (upright !== bitmap) bitmap.recycle()
     return upright
+  }
+
+  // Scales down to `maxSide` on the longest side (never up); the input is recycled when a new one is made.
+  private fun scaleWithin(bitmap: Bitmap, maxSide: Int): Bitmap {
+    val (width, height) = CropMath.fitWithin(bitmap.width, bitmap.height, maxSide).let { Pair(it[0], it[1]) }
+    if (width == bitmap.width && height == bitmap.height) return bitmap
+    val scaled = Bitmap.createScaledBitmap(bitmap, width, height, true)
+    if (scaled !== bitmap) bitmap.recycle()
+    return scaled
   }
 
   private fun exifMatrix(orientation: Int): Matrix? = when (orientation) {
@@ -254,3 +365,6 @@ private class CutOutFailedException(cause: Throwable) :
 
 private class AdjustFailedException(cause: Throwable) :
   CodedException("Photo color fix failed: ${cause.message}", cause)
+
+private class CropFailedException(cause: Throwable) :
+  CodedException("Photo crop failed: ${cause.message}", cause)

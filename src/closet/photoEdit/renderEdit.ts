@@ -1,10 +1,11 @@
 // The photo editor's pixels: a small preview copy, its crop for the color preview, and the final render,
-// each decode bounded so Android never holds a full-size photo (docs/app.md#the-photo-editor-srcclosetphotoedit).
+// natively where the build can, so no decode holds more than the crop needs (docs/app.md#the-photo-editor-srcclosetphotoedit).
 import { ImageManipulator, SaveFormat, type ImageRef } from 'expo-image-manipulator';
 
 import { deletePhoto, resizeFor } from '../upload/preparePhoto';
 import { adjustPhoto, isNeutral, type ColorSettings } from './colorFix';
-import { CROP_TARGET, cropDecodeSide, isFullRect, toPixelRect, type CropRect } from './cropRect';
+import { CROP_TARGET, cropDecodeSide, FULL_RECT, isFullRect, toPixelRect, type CropRect } from './cropRect';
+import { canCropNatively, cropNatively } from './nativeCrop';
 
 /** The photo to edit; `alpha`: it may have transparent pixels (a cut-out), so every save is a PNG. */
 export type EditSource = { uri: string; alpha: boolean };
@@ -48,6 +49,7 @@ async function render(uri: string, decodeSide: number, crop: CropRect | null, lo
 }
 
 export function makePreview(source: EditSource): Promise<Preview> {
+  if (canCropNatively()) return cropNatively(source.uri, FULL_RECT, PREVIEW_SIDE);
   return render(source.uri, PREVIEW_SIDE, null, PREVIEW_SIDE, source.alpha);
 }
 
@@ -58,16 +60,18 @@ export async function cropPreview(preview: Preview, crop: CropRect, alpha: boole
 }
 
 /**
- * The edited photo as a new cache file, or null when the edit changes nothing. The crop decodes the source
- * just large enough to keep its pixels (`cropDecodeSide`, `aspect` being its width / height); the color fix
- * then works on that crop, which is deleted once fixed.
+ * The edited photo as a new cache file, or null when the edit changes nothing. The crop is the native region
+ * decode, or (an older build) the source decoded just large enough to keep its pixels (`cropDecodeSide`,
+ * `aspect` its width / height); the color fix then works on that crop, which is deleted once fixed.
  */
 export async function renderEdit(source: EditSource, edit: PhotoEdit, aspect: number): Promise<string | null> {
   const cropped = !isFullRect(edit.crop);
   const colored = !isNeutral(edit.color);
   if (!cropped && !colored) return null;
   if (!cropped) return adjustPhoto(source.uri, edit.color);
-  const crop = await render(source.uri, cropDecodeSide(edit.crop, aspect), edit.crop, CROP_TARGET, source.alpha);
+  const crop = canCropNatively()
+    ? await cropNatively(source.uri, edit.crop, CROP_TARGET)
+    : await render(source.uri, cropDecodeSide(edit.crop, aspect), edit.crop, CROP_TARGET, source.alpha);
   if (!colored) return crop.uri;
   try {
     return await adjustPhoto(crop.uri, edit.color);
