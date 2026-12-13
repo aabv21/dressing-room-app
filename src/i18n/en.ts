@@ -1388,6 +1388,7 @@ export const en = {
   'quota.kind.trip': 'Trip plans',
   'quota.kind.for_you': 'New For you ideas',
   'quota.kind.extraction': 'Photo readings',
+  'quota.kind.detection': 'Photo scans',
   'quota.kind.link_import': 'Store links',
   'quota.kind.resale_draft': 'Resale listings',
   'quota.row.one': '{left} of {limit} left',

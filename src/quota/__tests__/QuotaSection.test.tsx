@@ -31,6 +31,7 @@ const FULL = quotaStatus({
   trip: { used: 0, limit: 5, resetsAt: null },
   for_you: { used: 1, limit: 1, resetsAt: null },
   link_import: { used: 2, limit: 20, resetsAt: null },
+  detection: { used: 3, limit: 10, resetsAt: null },
 });
 
 let now = 1_000_000;
@@ -71,6 +72,7 @@ test('one row per kind in a fixed order, with what is left', async () => {
     'Trip plans, 5 of 5 left',
     'New For you ideas, 0 of 1 left',
     'Photo readings, 96 of 100 left',
+    'Photo scans, 7 of 10 left',
     'Store links, 18 of 20 left',
   ]);
   expect(screen.getByText('They reset at midnight.')).toBeTruthy();
