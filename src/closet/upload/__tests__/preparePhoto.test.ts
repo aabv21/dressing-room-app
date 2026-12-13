@@ -1,7 +1,7 @@
 import { SaveFormat } from 'expo-image-manipulator';
 
 import { cutOutGarment } from '../cutout';
-import { prepareCheckPhoto, prepareOutfitPhoto, preparePhoto, prepareWishlistPhoto, resizeFor } from '../preparePhoto';
+import { prepareCheckPhoto, prepareDetectionPhoto, prepareOutfitPhoto, preparePhoto, prepareWishlistPhoto, resizeFor } from '../preparePhoto';
 
 type Size = { width: number; height: number };
 
@@ -321,6 +321,30 @@ describe('prepareCheckPhoto', () => {
 
     await expect(prepareCheckPhoto('file:///cache/ImagePicker/shot.jpg')).rejects.toThrow('decode failed');
     expect(mockDeletedUris).toEqual(['file:///cache/garment-cutout/b.png']);
+  });
+});
+
+describe('prepareDetectionPhoto', () => {
+  test('answers the editor’s small copy as a WebP 0.8 in base64, with no cut-out, and keeps nothing', async () => {
+    sourceOfSize({ width: 1024, height: 768 });
+
+    const base64 = await prepareDetectionPhoto('file:///cache/garment-cutout/preview.jpg');
+
+    expect(base64).toBe('UklGRgAAAABXRUJQ');
+    expect(cutOutMock).not.toHaveBeenCalled();
+    expect(manipulateMock.mock.calls).toEqual([['file:///cache/garment-cutout/preview.jpg', { maxWidth: 1024, maxHeight: 1024 }]]);
+    expect(saveCalls).toEqual([{ size: { width: 1024, height: 768 }, options: { format: SaveFormat.WEBP, compress: 0.8, base64: true } }]);
+    expect(mockDeletedUris).toEqual(['file:///cache/ImageManipulator/1.webp']);
+    expect(mockMovedUris).toEqual([]);
+    for (const image of renderedImages) expect(image.release).toHaveBeenCalledTimes(1);
+  });
+
+  test('a larger copy is brought down to 1024 px', async () => {
+    sourceOfSize({ width: 2048, height: 1536 }, { ignoreLoadOptions: true });
+
+    await prepareDetectionPhoto('file:///cache/big.jpg');
+
+    expect(saveCalls.map((call) => call.size)).toEqual([{ width: 1024, height: 768 }]);
   });
 });
 

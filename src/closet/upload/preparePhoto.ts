@@ -6,6 +6,8 @@ import { cutOutGarment } from './cutout';
 type Target = { longestSide: number; compress: number };
 
 const FULL: Target = { longestSide: 784, compress: 0.8 };
+// Boxes are drawn on the editor's 1024 px copy, and Claude reads the same pixels.
+const DETECTION: Target = { longestSide: 1024, compress: FULL.compress };
 const THUMB: Target = { longestSide: 256, compress: 0.7 };
 // A full-body photo is viewed full screen, so it keeps more pixels than a garment's; still far under 2 MiB.
 const OUTFIT_FULL: Target = { longestSide: 1280, compress: FULL.compress };
@@ -142,5 +144,28 @@ export async function prepareCheckPhoto(sourceUri: string): Promise<string> {
     for (const context of contexts) context.release();
     if (savedUri !== null) deleteQuietly(savedUri);
     if (cutoutUri !== null) deleteQuietly(cutoutUri);
+  }
+}
+
+/**
+ * "Several from one photo"'s request: the editor's 1024 px copy (already upright and small) as a WebP in
+ * base64, with no cut-out (it's a person and several pieces); the saved file is deleted.
+ */
+export async function prepareDetectionPhoto(previewUri: string): Promise<string> {
+  const contexts: Context[] = [];
+  const images: ImageRef[] = [];
+  let savedUri: string | null = null;
+  try {
+    const context = ImageManipulator.manipulate(previewUri, { maxWidth: DETECTION.longestSide, maxHeight: DETECTION.longestSide });
+    contexts.push(context);
+    const image = await renderWithin(context, DETECTION.longestSide, images);
+    const saved = await image.saveAsync({ format: SaveFormat.WEBP, compress: DETECTION.compress, base64: true });
+    savedUri = saved.uri;
+    if (saved.base64 === undefined) throw new Error('no base64 from the encoder');
+    return saved.base64;
+  } finally {
+    for (const image of images) image.release();
+    for (const context of contexts) context.release();
+    if (savedUri !== null) deleteQuietly(savedUri);
   }
 }

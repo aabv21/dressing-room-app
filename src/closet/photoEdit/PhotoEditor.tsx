@@ -4,7 +4,7 @@ import Slider from '@react-native-community/slider';
 import { Image } from 'expo-image';
 import { Check, X } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useI18n, type MessageKey } from '../../i18n';
@@ -21,6 +21,7 @@ import { CropCanvas } from './CropCanvas';
 import { FULL_RECT, isFullRect, type CropRect } from './cropRect';
 import type { EditRequest, EditResult } from './editSession';
 import { cropPreview, makePreview, renderEdit, type Preview } from './renderEdit';
+import { SwitchRow } from './SwitchRow';
 
 /** How long the sliders rest before the preview is recolored, so a drag asks for one fix, not dozens. */
 const PREVIEW_DELAY_MS = 150;
@@ -72,52 +73,6 @@ function ColorSlider({ slide, value, onChange }: { slide: Slide; value: number; 
         style={styles.slider}
       />
     </View>
-  );
-}
-
-function SwitchRow({
-  label,
-  hint,
-  value,
-  onChange,
-  testID,
-}: {
-  label: string;
-  hint: string;
-  value: boolean;
-  onChange: (next: boolean) => void;
-  testID: string;
-}): React.JSX.Element {
-  const styles = useStyles();
-  const c = useTheme();
-  // The whole row is the switch: its label toggles it too, and the row is the 44 pt target.
-  return (
-    <Pressable
-      accessibilityRole="switch"
-      accessibilityLabel={label}
-      accessibilityHint={hint}
-      accessibilityState={{ checked: value }}
-      testID={testID}
-      onPress={() => {
-        onChange(!value);
-      }}
-      style={styles.switchRow}
-    >
-      <View style={styles.switchText}>
-        <Text style={styles.controlLabel}>{label}</Text>
-        <Text style={styles.controlValue}>{hint}</Text>
-      </View>
-      <Switch
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        testID={`${testID}-switch`}
-        value={value}
-        onValueChange={onChange}
-        thumbColor={c.surface}
-        trackColor={{ true: c.accent, false: c.inkSoft }}
-        ios_backgroundColor={c.inkSoft}
-      />
-    </Pressable>
   );
 }
 
@@ -528,17 +483,6 @@ const useStyles = makeStyles((c) =>
     },
     slider: {
       height: layout.minHitTarget,
-    },
-    switchRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-      minHeight: layout.minHitTarget,
-      paddingVertical: spacing.xs,
-    },
-    switchText: {
-      flex: 1,
-      gap: 2,
     },
     error: {
       alignSelf: 'center',

@@ -62,6 +62,22 @@ describe('rateOutfit', () => {
     expect(await rateOutfit(RATE_INPUT, client)).toEqual({ ok: false, error: expected });
   });
 
+  // On a phone the client's fetch is Expo's, whose answer (`FetchResponse`) isn't the global `Response`.
+  test.each([
+    [429, 'over_quota'],
+    [503, 'unavailable'],
+    [404, 'not_found'],
+    [500, 'unknown'],
+  ] as const)('a %i from a fetch whose answer is not a global Response still maps to %s', async (status, expected) => {
+    class FetchResponse {
+      readonly status = status;
+    }
+    const error = new FunctionsHttpError(new FetchResponse());
+    const client = fakeClient(() => Promise.resolve({ data: null, error }));
+
+    expect(await rateOutfit(RATE_INPUT, client)).toEqual({ ok: false, error: expected });
+  });
+
   test('a FunctionsFetchError maps to network', async () => {
     const client = fakeClient(() => Promise.resolve({ data: null, error: new FunctionsFetchError(new TypeError('boom')) }));
 
