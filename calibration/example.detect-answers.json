@@ -1,0 +1,9 @@
+{
+  "example-jeans": [{ "category": "jeans", "box": [330, 190, 670, 810], "confidence": "high" }],
+  "example-t-shirt": [{ "category": "shirt", "box": [210, 205, 790, 800], "confidence": "high" }],
+  "example-shirt": [
+    { "category": "shirt", "box": [200, 200, 800, 801], "confidence": "high" },
+    { "category": "belt", "box": [400, 700, 600, 760], "confidence": "low" }
+  ],
+  "example-sneakers": []
+}

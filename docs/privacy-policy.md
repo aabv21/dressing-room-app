@@ -2,7 +2,7 @@
 
 [Español](privacy-policy.es.md)
 
-Last updated: December 12, 2026
+Last updated: December 13, 2026
 
 Dressing Room is a digital closet app: you photograph your clothes, and it suggests outfits, rates
 the outfits you build and keeps track of what you wear. This page explains what the app collects,
@@ -45,6 +45,10 @@ where it is kept, who processes it and how you can export or delete it. Question
   closet. The app doesn't store the photo or the answer, and neither does the app's server, unless you
   save it to your wishlist or tap "Add to my closet", which uploads the photo like any garment photo;
   Anthropic handles the photo under its own retention rules (see "How long it is kept").
+- **"Several from one photo".** A mirror or outfit photo may show you as well as your clothes. A copy of
+  it, at most 1024 pixels, is sent to Anthropic to find the garments in it and isn't stored, by the app
+  or its server; only the garments you keep are, each cropped from the photo and stored like any garment
+  photo. Anthropic handles the photo under its own retention rules (see "How long it is kept").
 - **Your wishlist, only what you save.** For each checked piece you save: its photo (cut out, like a
   garment's), the attributes the check recognized, the check's result (the verdict, which of your garments
   are similar and how many new outfits it opens, and when it was checked) and, only if you enter them, its
@@ -140,7 +144,7 @@ on your phone too.
 | Processor | What it receives | Why |
 |---|---|---|
 | Supabase | Everything listed above | Hosting: the database, sign-in, photo storage and the server functions that call the services below |
-| Anthropic (Claude) | For each new garment, its prepared photo (cut out and at most 784 pixels) and the clothing type you chose. When the rating service is unavailable, the same anonymous summary that TypeSafe receives. For "For you", only generic descriptions of the suggested pieces, how many of your garments and outfits each one combines with, and the app's language (English or Spanish) to write the lines in, with nothing else about you. For "Should I buy it?", the photo you take or pick (prepared the same way) and your clothing type; the app and its server store them only if you save the piece, and Anthropic handles the photo under its own retention rules. For a resale listing, the piece's category, colors, pattern, material, fit, seasons and formality and the app's language, never its photo, brand, size, notes or price. For "Ask your stylist", your chat messages, the language you use the app in, the closet summary described above and, when useful, today's weather where you are (temperature, condition, season); neither the app nor its server stores them, and Anthropic handles them under its own retention rules. | Recognizing each garment's attributes; a backup outfit rating; the short lines on the "For you" cards; recognizing a piece you're thinking of buying; writing a resale listing; answering your stylist chat |
+| Anthropic (Claude) | For each new garment, its prepared photo (cut out and at most 784 pixels) and the clothing type you chose. When the rating service is unavailable, the same anonymous summary that TypeSafe receives. For "For you", only generic descriptions of the suggested pieces, how many of your garments and outfits each one combines with, and the app's language (English or Spanish) to write the lines in, with nothing else about you. For "Should I buy it?", the photo you take or pick (prepared the same way) and your clothing type; the app and its server store them only if you save the piece, and Anthropic handles the photo under its own retention rules. For "Several from one photo", a copy of the photo (at most 1024 pixels), which may show you; it isn't stored, only the garments you keep from it are. For a resale listing, the piece's category, colors, pattern, material, fit, seasons and formality and the app's language, never its photo, brand, size, notes or price. For "Ask your stylist", your chat messages, the language you use the app in, the closet summary described above and, when useful, today's weather where you are (temperature, condition, season); neither the app nor its server stores them, and Anthropic handles them under its own retention rules. | Recognizing each garment's attributes; a backup outfit rating; the short lines on the "For you" cards; recognizing a piece you're thinking of buying; finding the garments in one photo; writing a resale listing; answering your stylist chat |
 | TypeSafe (Jev) | An anonymous summary only: your clothing type, body type, a height range (short, medium or tall), age group and styles; the occasion, the weather and the season; and each piece's category, colors, pattern, formality and fit. Never a photo, an exact measurement, a size, your name or your email. | Rating outfits and ranking suggestions |
 | Open-Meteo | Your city's coordinates, or the city's name when there are none; for "Pack for a trip", the destination city's name and the app's language, then that place's coordinates | The day's weather; a trip's daily forecast |
 | Apple | Your Sign in with Apple identity, and, when you delete your account, a request to revoke the app's access | Sign-in, and ending that link when you leave |

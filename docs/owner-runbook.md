@@ -65,7 +65,7 @@ init`, the OAuth clients and the store records.
 
 ## 2. Hosted project
 
-**Status (2026-12-12): Done through wave 9 and wave 10c (2026-12-11); Pending: waves 10a, 11a and 11b; wave 10b has nothing to deploy. The live checks in section 5 are pending.**
+**Status (2026-12-13): Done through wave 9 and wave 10c (2026-12-11); Pending: waves 10a, 11a, 11b, 11c and 12a; waves 10b and 12b have nothing to deploy. The live checks in section 5 are pending.**
 
 - **Done.** Create the project, then `pnpm exec supabase login`,
   `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
@@ -524,6 +524,28 @@ init`, the OAuth clients and the store records.
   and `adjust` are native, so the bounded crop and the color fix arrive with APK 1.4.0 ([section 4](#4-eas-project-and-builds)), and the
   rest of the editor rides the same APK, since no EAS Update reaches 1.3.0. No privacy-policy change: the photo is edited on the phone
   and only the edited one is uploaded, as before. Check it on the phone then ([section 5](#5-live-checks-on-the-phone)).
+- **Pending (after merge).** Wave 12a ("Several from one photo": Claude finds the pieces in one mirror or outfit
+  photo, the user confirms the boxes, and each crop is queued): two migrations and a new function; no new secret
+  (the existing `ANTHROPIC_API_KEY` and its spend cap) and no flag.
+  1. From a checkout of 12a's merge commit, `pnpm exec supabase db push --remote --dry-run`, which must list
+     `20261218120000_detection_quota_kind.sql` and `20261218120100_detection_quota.sql` alone (push earlier waves
+     first, each from its own merge commit), then `pnpm exec supabase db push --remote`: the `detection` quota kind
+     and its limit of 10.
+  2. Then, not before, `pnpm exec supabase functions deploy detect-garments --remote`. It keeps `verify_jwt = true`
+     from `config.toml`; before the migration its quota call fails and it answers 500 without calling Claude.
+     `buy-check` bundles the moved `_shared/imageInput.ts` but behaves the same, so it can wait for its next deploy.
+  3. No EAS Update: every box is cut with `garment-cutout`'s native `crop`, so the screen arrives with APK 1.4.0
+     ([section 4](#4-eas-project-and-builds)); a build without it doesn't offer it. Check it on the phone then
+     ([section 5](#5-live-checks-on-the-phone)).
+  4. The privacy policies changed in one place: a mirror photo may show the person, is sent to Anthropic to find the
+     garments and isn't stored; only the crops are. Publish both with the rest of the third pass
+     ([section 8](#8-privacy-policy-and-store-forms)), before APK 1.4.0 reaches the family.
+  5. Calibrate the boxes on about 10 photos ([section 6](#6-calibration)).
+
+  Incompatible combinations:
+  - The function deployed before the migration: every scan answers 500 and the app lets the user draw the boxes.
+    Hence step 1 first.
+  - APK 1.3.0 never shows the screen, whatever is deployed.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -745,6 +767,14 @@ project:
   background again" on a photo that kept its background. The color preview should follow the sliders within a
   moment, and iOS's colors should look like Android's at the same settings. With TalkBack and VoiceOver each handle
   reads its name and how much it cuts, and swiping up or down cuts more or less.
+- **Pending (after APK 1.4.0 and wave 12a's deploy).** "Several from one photo", on an iPhone and an Android
+  phone: Closet → "Add from…" → "Several from one photo", once with a mirror selfie from the camera and once with an
+  outfit or flat-lay photo from the library. The boxes should land on the pieces (a low-confidence one dashed and
+  unticked); adjust one, untick one, draw one with "Add a box", turn "Remove background" on for a piece laid flat,
+  and add: the pieces appear in the closet and their extractions finish, each crop upright (a portrait photo
+  included) and sharp. Measure how often the cut-out of a worn piece takes the person, to confirm the default.
+  Airplane mode, then a 10th scan of the day, should each show their own "add a box" copy. With TalkBack and
+  VoiceOver each box reads "Add 2. Jeans" with where it is, and each switch says whose background it removes.
 - **Pending.** Offline for over an hour: the closet still shows photos from expo-image's disk cache
   after the signed URLs expire.
 - **Pending.** The outfit screens by touch: Today's "Another", "I'll wear it" and occasion chips;
@@ -851,6 +881,32 @@ dry run on the fictional examples:
 
 - **Pending.** Apply the suggested weights, bands and confidence aggregate only if they clearly
   improve agreement.
+
+**Boxes for "Several from one photo"** ([`ai.md`](ai.md#calibrating-the-boxes)), after wave 12a's deploy:
+
+1. **Photos.** Take or pick about 10 photos with no one's face in them, or only yours: mirror selfies, outfit photos
+   and flat lays, 2–6 pieces each. Keep them outside the repo (say `~/dressing-room-calibration/`), so they can't be
+   committed. Any size or orientation: the collect step turns each upright and brings it to 1024 px, as the app does.
+2. **Label** `calibration/detect-labels.local.json`, the shape of `calibration/example.detect-labels.json`: per photo
+   an `id`, its `photo` path (absolute, or relative to the labels file) and a box per piece, each a
+   catalog `category` and `[x0, y0, x1, y1]` from 0 to 1000 of the upright photo's width and height (in Preview,
+   Tools → Show Inspector shows a selection's position and size in pixels: divide by the photo's width or height
+   and multiply by 1000).
+3. **Collect**: `SUPABASE_URL=… SUPABASE_ANON_KEY=… CALIBRATION_EMAIL=… CALIBRATION_PASSWORD=… pnpm calibrate
+   detect-collect` signs in as a tester account with a password and sends each photo without an answer to the
+   hosted `detect-garments`, saving the boxes to `calibration/detect-answers.local.json` (owner-readable only). Each
+   photo spends one of that account's 10 daily scans; a run that hits the limit stops and keeps what came back. A
+   password sign-in needs the CAPTCHA off, or run it before turning it on.
+4. **Evaluate**: `pnpm calibrate detect-eval` prints precision, recall, the mean overlap and the category hits per
+   photo and in total; it writes nothing.
+
+A dry run on the fictional examples:
+`pnpm calibrate detect-eval --labels calibration/example.detect-labels.json --answers calibration/example.detect-answers.json`.
+Against the local stack, the mock's fixed boxes stand in for Claude (`node integration/mockAnthropic.ts --serve ok
+--detect detection`), with `--answers` pointing outside `calibration/` so the examples stay as they are.
+
+- **Pending.** The box calibration above; change the detection prompt only for a clear failure, and re-run on the
+  same photos.
 - **Pending.** Watch how often Jev answers `none` for the weakest piece; TypeSafe's Choice docs warn
   that a "none of the above" option may work poorly.
 

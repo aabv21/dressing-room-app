@@ -108,7 +108,7 @@
       "id": "functions",
       "type": "backend",
       "label": "Edge Functions",
-      "sublabel": "15 · quotas · caches",
+      "sublabel": "16 · quotas · caches",
       "row": 2,
       "col": 2,
       "size": [

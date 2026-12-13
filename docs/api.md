@@ -20,6 +20,7 @@ server starts by itself, and the providers the functions call. Algorithms, promp
 | Webhook secret | `x-webhook-secret: <EXTRACT_WEBHOOK_SECRET>` or `<WEEKLY_SUMMARY_SECRET>` | The garments insert trigger calling `extract-attributes`, and the `weekly-summary` cron job (both `verify_jwt = false`) |
 | Anon key | `apikey` and `Authorization: Bearer <anon key>` | `.github/workflows/keepalive.yml` calling `rpc/keep_alive`; the app before sign-in (Auth, `rpc/report_client_error` and `rpc/min_app_version`); the app's pending-list flush calling `push-unregister` (`verify_jwt = false`) |
 | Service role | `apikey` and `Authorization: Bearer <service-role key>` | Inside the functions only (quota, caches, `apple_tokens`, Storage, the Auth admin API), and the owner's scripts (`pnpm backup`, `pnpm calibrate export`). Never in `src/` |
+| Tester session | `apikey: <anon key>`, `Authorization: Bearer <a password sign-in's token>` | The owner's `pnpm calibrate detect-collect`, which calls `detect-garments` as a tester account ([`owner-runbook.md`](owner-runbook.md#6-calibration)) |
 | Database URL | `BACKUP_DB_URL`, its password in `PGPASSWORD` | The owner's `pnpm backup` and `pnpm errors`, through `supabase db dump` / `supabase db query`; no API involved |
 
 Every user-called function has `verify_jwt = true` in `supabase/config.toml`, so the gateway checks
@@ -66,6 +67,7 @@ insert is `on conflict do nothing`.
 | Functions: each Storage call | 10 s | `STORAGE_TIMEOUT_MS`, `_shared/photoStore.ts` |
 | Functions: each Auth call in `delete-account` | 10 s | `AUTH_TIMEOUT_MS`, `delete-account/handler.ts` |
 | Claude: extraction | 30 s | `CLAUDE_TIMEOUT_MS`, `extract-attributes/handler.ts` |
+| Claude: `buy-check` and `detect-garments` | 30 s | `EXTRACTION_CLAUDE_TIMEOUT_MS`, `_shared/extraction.ts` |
 | Claude: rating fallback and For you lines | 20 s | `CLAUDE_TIMEOUT_MS`, `_shared/providers.ts` (For you's lines also stop 38 s after the request arrived) |
 | Claude: the stylist's calls | what's left of 25 s from the request's arrival; none starts with under 3 s left | `STYLIST_DEADLINE_MS`, `MIN_CALL_MS`, `stylist/handler.ts` |
 | Jev | 10 s | `JEV_TIMEOUT_MS` |
@@ -78,7 +80,7 @@ insert is `on conflict do nothing`.
 
 **Quotas and caches.** Quotas count cache misses only, through `consume_quota`, before any paid
 call (or, for `trip-plan`, any outbound call), against the limit stored in `public.quota_limits`
-(the functions send none). Rating, the lucky list, For you, trips, buy checks and the stylist count the user's local day sent in the request, accepted
+(the functions send none). Rating, the lucky list, For you, trips, buy checks, the stylist and photo scans count the user's local day sent in the request, accepted
 when it is within one day of the server's UTC date (else the UTC day); extraction, started by a
 trigger with no client day, counts the UTC day. The app reads what's left with `quota_status`.
 
@@ -90,6 +92,7 @@ trigger with no client day, counts the UTC day. The app reads what's left with `
 | `for-you` | 1 (`for_you`) | `for_you_cache`; 7 days, a degraded answer 1 hour; one entry per user |
 | `trip-plan` | 5 (`trip`) | `trip_cache`; 6 hours, a degraded answer 1 hour |
 | `buy-check` | 5 (`buy_check`), a saved item checked again included | none |
+| `detect-garments` | 10 (`detection`) | none |
 | `resale-draft` | 10 (`resale_draft`) | none |
 | `stylist` | 20 messages (`stylist`), one per request whatever its tool rounds | none |
 | any weather read | none | `weather_cache`, shared by place and UTC hour; a typed city's newest entry (any hour) also lends its coordinates, which each new hour's entry carries on, so the geocoder is called again only after 2 days without a read |
@@ -106,6 +109,7 @@ A daily `pg_cron` job prunes the caches ([Server-started work](#server-started-w
 | `POST /functions/v1/for-you` | `aiClient.ts` `fetchForYou` | User JWT | `{ language, date? }` | 200 `ForYouResponse` | 400, 401, 405, 429, 500 |
 | `POST /functions/v1/trip-plan` | `aiClient.ts` `planTripRequest` | User JWT | `{ city, start, end, occasion?, language, date }` | 200 `TripResponse` | 400, 401, 404, 405, 429, 500, 503 |
 | `POST /functions/v1/buy-check` | `src/buyCheck/buyCheckClient.ts` `checkPurchase` | User JWT | `{ image, mediaType, date, language }`, or `{ wishlistItemId, date, language }` (`recheckWishlistItem`) | 200 `BuyCheckResponse` | 400, 401, 404, 405, 413, 429, 500, 503 |
+| `POST /functions/v1/detect-garments` | `src/closet/findGarments/findGarmentsClient.ts` `detectGarments` | User JWT | `{ image, mediaType, date }` | 200 `DetectGarmentsResponse` | 400, 401, 405, 413, 429, 500, 503 |
 | `POST /functions/v1/resale-draft` | `src/resale/resaleClient.ts` `draftListing` | User JWT | `{ garmentId, date, language }` | 200 `ResaleDraftResponse` | 400, 401, 404, 405, 422, 429, 500, 503 |
 | `POST /functions/v1/stylist` | `src/stylist/stylistClient.ts` `askStylist` | User JWT | `{ messages, date, language }` | 200 `StylistResponse` | 400, 401, 405, 429, 500, 503 |
 | `POST /functions/v1/import-link` | `src/linkImport/linkImportClient.ts` `importLink` | User JWT | `{ url, date }` | 200 `ImportLinkResponse` | 400, 401, 405, 429, 500 |
@@ -353,6 +357,33 @@ couldn't delete, with or without a session.
 | 503 | `{ error: 'analysis_unavailable' }` | `unavailable` / `unreadable` | Claude failed or timed out / refused or answered outside the schema (the quota is spent) |
 | 200 | the comparison | `checked` or `checked_again`, with the verdict | Compared |
 | 500 | `{ error: 'internal' }` | `error` | Loading garments, the profile or the saved item, or the quota RPC, failed (no quota spent on a failed read); or the new result couldn't be written (quota spent) |
+
+### `detect-garments`
+
+"Several from one photo": the pieces in one mirror or outfit photo, as boxes for the app to show.
+
+- Request: `POST { "image": "<base64>", "mediaType": "image/webp" | "image/jpeg", "date": "YYYY-MM-DD" }`.
+  `image` passes the same checks as `buy-check`'s (`_shared/imageInput.ts`): standard base64, at most
+  1.5 MB decoded, starting with the declared type's signature, in a body read through the same 2.1 MB cap.
+  The app sends its 1024 px copy as a WebP. `date` is the app's local day (the quota's day). No language:
+  the answer carries no text.
+- Response: `DetectGarmentsResponse` (`detect-garments/handler.ts`): `{ garments: { category, box: [x0, y0,
+  x1, y1], confidence: 'high' | 'medium' | 'low' }[] }`, at most 8, ordered top to bottom then left to right.
+  `category` is a `garment_category`; each box value is an integer from 0 to 1000 of the photo's width (x)
+  or height (y), with x0 < x1 and y0 < y1 and each side at least 20. An empty list is a valid answer.
+  The function stores nothing: no Storage object, no row, no cache.
+- No table read: the quota (service role) first, then Claude (30 s). Prompt, schema and parser:
+  [`ai.md`](ai.md#finding-the-pieces-in-one-photo).
+
+| Status | Body | Logged | When |
+| --- | --- | --- | --- |
+| 405 / 401 | as in `rate-outfit` | `invalid` | Method, token |
+| 400 | `{ error: 'invalid_input' }` | `invalid` | Malformed body or base64, no local day, another media type, bytes that aren't the declared type |
+| 413 | `{ error: 'image_too_large' }` | `too_large` | A body over 2.1 MB, or an image over 1.5 MB decoded |
+| 429 | `{ error: 'over_quota' }` | `over_quota` | 10 scans already today; Claude isn't called |
+| 503 | `{ error: 'analysis_unavailable' }` | `unavailable` / `unreadable` | Claude failed or timed out / refused or answered outside the schema (the quota is spent) |
+| 200 | the boxes | `detected`, with the count | Found (none is a valid answer) |
+| 500 | `{ error: 'internal' }` | `error` | The quota RPC failed; Claude isn't called |
 
 ### `resale-draft`
 
@@ -668,6 +699,9 @@ runtime version, at launch and back in the foreground at most every 30 minutes
 | 503 | `unavailable` |
 | Any other HTTP status (400, 401, 413, 500…) or an empty body | `unknown` |
 | `FunctionsFetchError` or `TypeError` (no answer, a timeout) | `network` |
+
+The status is read off the error's `context` whatever its class: on a phone the client's fetch is Expo's, whose
+answer (`FetchResponse`) isn't the global `Response`.
 
 `src/account/accountClient.ts` maps to `network` | `unknown` | `reauth` (a 401 Auth doesn't explain
 as a deleted user, or no session). The repositories map write results through

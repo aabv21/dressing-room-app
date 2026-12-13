@@ -104,7 +104,8 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   stacking at a large text size and wrapping otherwise; "Laundry day" only with garments in the
   laundry, and the first-move note; slot chips,
   the review banner, the processing and failed tiles, opening a garment, "Add from…" and its sheet
-  (the gallery, a screenshot and a store link), the gallery through
+  (the gallery, a screenshot, a store link and "Several from one photo", which pushes its screen and is
+  hidden on a build without the native crop), the gallery through
   `useGalleryImport`: a multi-select picker of up to 30 photos whose picks are enqueued, a cancelled
   picker enqueuing nothing, and a picker that fails to open showing its error; a screenshot picked
   alone with the crop step and enqueued, a canceled one enqueuing nothing; a store link opening
@@ -148,7 +149,8 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   version 3 with `details` and `cut_out` on a fresh database, a version 1 queue gaining both columns and a
   version 2 queue gaining `cut_out` in place, their waiting photos reading no details and still cut out, a
   pre-v1 table altered but left unstamped, a current one untouched, each photo keeping its details, and
-  unreadable details dropped without the photo; a replacement skipping the cut-out when asked; `enqueuePrepared`
+  unreadable details dropped without the photo; a replacement skipping the cut-out when asked, and each photo
+  of a batch carrying its own cut-out choice (`PhotoToQueue`); `enqueuePrepared`
   queuing an imported garment's two WebPs as a `prepared` replacement, and nothing, with no file left,
   when a write fails), `runQueue.test.ts` (stages, an imported garment's prepared photos uploaded and
   committed with no prepare, prepare getting each item's cut-out choice, resuming an interrupted item, backoff, failing after 8 attempts or a
@@ -158,7 +160,8 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   `resumeQueue`), `preparePhoto.test.ts` (the resize arguments for portrait, landscape and small
   photos, one decode capped at 784 px with the thumbnail built from it, WebP qualities, the cut-out
   or the source photo, and no cut-out for an edited photo kept as it is; `prepareCheckPhoto`'s base64 WebP from the cut-out, nothing moved into
-  uploads and both temporary files deleted, even when the decode fails; `prepareOutfitPhoto` with no
+  uploads and both temporary files deleted, even when the decode fails; `prepareDetectionPhoto`'s base64 WebP 0.8
+  of the 1024 px copy, with no cut-out, a larger copy brought down to 1024 px and its saved file deleted; `prepareOutfitPhoto` with no
   cut-out, 1280 px, left in the cache, a half-prepared pair deleted), `cutout.test.ts` (the native module present, missing, or throwing) and
   `queueSteps.test.ts` (the real steps, prepare with or without the cut-out, the session check,
   replacements, the commit inserting the item's details).
@@ -168,6 +171,26 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   the last shot through the photo editor: its edit queued in its place and the original deleted, a
   cancelled or unchanged edit keeping it, a double tap opening one editor, and the camera inactive while its
   screen isn't in front.
+- `src/__tests__/find-garments.test.tsx` — "Several from one photo" (Gesture Handler, Reanimated and
+  worklets mocked for the crop canvas; the picker, the preview, the native crop, the detection photo, the
+  client and the queue mocked): the intro (camera, library, the privacy line, the scans left); detected
+  pieces listed top to bottom, low-confidence ones unticked, every cut-out switch off; Add cropping each kept
+  box from the source with the exact padded fractions and `CROP_TARGET` (no rotation math: the native crop
+  applies EXIF) and queuing each with its own cut-out choice, then deleting the crops and the copy and going
+  back; a camera shot deleted, a library pick never; a denied camera and a cancelled picker; none found,
+  offline, over the quota, unavailable and an unreadable answer each falling back to boxes by hand with its
+  own copy, and a photo that can't be encoded doing the same without a call; Add a box (Cancel drops it,
+  Done keeps it, cropped as drawn); adjusting one box through a handle's accessibility step, and Cancel
+  keeping it; leaving while the pieces are being found (Discard drops the late answer and deletes the shot
+  and the copy) and a back gesture asking first; a crop failing half way (nothing queued, the crop made
+  deleted, the message, Add working again); a double tap queuing once; Add disabled with nothing ticked and
+  Add a box at 8 boxes; every checkbox, switch and Adjust button labeled, with each box's place as its value;
+  a photo that can't open; and a build without the native crop leaving at once.
+- `src/closet/findGarments/__tests__/` — `boxes.test.ts` (0–1000 to fractions, the 6 % padding clamped at
+  the edges, low confidence unticked, a drawn box, `whereOf`'s nine thirds) and `findGarmentsClient.test.ts`
+  (the request, a 429 as `over_quota` noting the detection use, no answer as `network` spending nothing,
+  and `isDetectGarmentsResponse` refusing nine boxes, an unknown category or confidence, a box out of range,
+  reversed, fractional or of three values).
 - `src/__tests__/photo-edit.test.tsx` — the photo editor route (Gesture Handler, Reanimated and
   worklets mocked; the pixel work and `adjust` mocked): the 1024 px copy, every control labeled (Cancel,
   Reset, the tabs, the eight handles, the three sliders read as "Neutral" or "Warmer, 30", the Auto switch
@@ -945,6 +968,14 @@ installs lazy globals (`fetch`, `structuredClone`, …) that conflict with a `sc
   strings match `locales/en.json`.
 - `scripts/__tests__/perf-fixtures.test.ts` — the 500 fixture specs and file names, a transparent
   SVG, and `perf:serve` refusing paths outside the fixtures folder.
+- `scripts/__tests__/detectCalibration.test.ts` — the box calibration: matching greedy by overlap and one
+  to one, under 0.5 a miss; the fictional examples' precision, recall, mean overlap and category hits; a
+  matched box with another category; nothing found giving `null`, never NaN; missing answers listed; the
+  Markdown report; `runDetectEval`'s exits (0, 2 for missing answers or no photo, 1 for a malformed file);
+  each malformed labels file naming where; the answers file's shape; `collectDetections` asking only for
+  photos without an answer, listing failures and stopping at the day's quota; and the password sign-in
+  and the function call (headers, body, a refused sign-in's message without the password, a 429 as
+  `over_quota`, a 503 or another shape as null), all on a fake fetch.
 - `scripts/__tests__/calibration.test.ts` — the Jev calibration: Spearman's ρ on a hand-computed set
   with a tie (and null, never NaN, when undefined), the predicted band and the confusion matrix, the
   weight search (on the 0.05 grid, summing to 1, deterministic, never lowering ρ, unchanged when
@@ -1179,6 +1210,22 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   final URL and the WebP, JPEG and PNG image; `no_image` for a missing image, one that's HTML, a GIF,
   empty, mistyped, failing or on a private host (never fetched); `no_product`; each page failure's
   reason; a windows-1252 page's accents; logs with outcome words only, never the link or host.
+- `supabase/functions/_shared/__tests__/detection.test.ts` — the detection request (the extraction model,
+  no thinking, 800 tokens, the image block, a schema of catalog categories, integer boxes and the confidence
+  enum with every object closed) and the prompt's rules; the parser: the recorded answer ordered top to
+  bottom (then left to right), reversed corners put in order and values rounded and clamped, slivers under
+  20 dropped, an unknown category or a malformed box or item dropped and a bad confidence read as low, the
+  first 8 valid kept, a repeat (same category, IoU 0.8 or more) kept once, the adversarial fixture
+  (`claude-adversarial-detection.json`: an instruction as a category, extra and prototype fields), an empty
+  list, and a refusal, prose, a cut-off answer, a non-list or no text failing; `boxIoU`.
+- `supabase/functions/detect-garments/__tests__/handler.test.ts` — 405 and 401 (no token, the anon key)
+  before any fetch; every 400 (not JSON, no image, no or a wrong date, another media type, bad base64, a
+  mismatched signature either way) and 413 (an image over 1.5 MB, a body over the cap), all before any
+  fetch; a JPEG accepted; the `detection` quota on the local day with the service role, then Claude with
+  the detection request; the sanitized boxes logged with their count; an empty answer; 429 with no Claude
+  call; 500 when the quota RPC fails, with no call; Claude failing, unreachable, refusing or answering prose
+  (503, the quota spent); the 30 s timeout; only the quota and Claude called; logs with outcome words only;
+  and the adversarial answer reaching the app as catalog values and 0–1000 boxes.
 - `supabase/functions/buy-check/__tests__/handler.test.ts` — 401/405 before any fetch; every 400
   (not base64, a PNG, bytes that aren't the declared type, the date, the language) and 413 for a
   body over 2.1 MB (not JSON, a declared `Content-Length` read no further, an endless stream cut
@@ -1380,6 +1427,11 @@ Supabase stack:
   server isn't possible: the guard refuses http and private addresses by design, and an allowance for
   tests would weaken it. `garmentRepository.int.test.ts` also inserts a garment with a store link's
   price, currency, brand and notes under RLS, twice, as one row.
+- `detectGarments.int.test.ts` — `detect-garments` through the real gateway with the mock Claude, which
+  answers only the detection request with `claude-detection.json` (`respondWhen(isDetectionRequest, …)`)
+  and every other call with `claude-ok.json`: the boxes in order for one `detection` use; the request
+  carrying the photo and the detection schema; no object in the bucket and no garment; a mistyped image
+  refused for free; the anon key refused; and 429 on the eleventh scan of the day with no Claude call.
 - `buyCheck.int.test.ts` — `buy-check` through the real gateway with the mock Claude: the item
   compared with the user's closet (a duplicate, the new outfits, `skip`) for one `buy_check` quota;
   no object in the bucket and no new garment; `not_garment` still spending one; a mistyped image
@@ -1572,6 +1624,8 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   quota kind; both cascade on user delete.
 - `buy_check_quota.test.sql` — the `buy_check` quota kind: five checks on a local day, the sixth
   refused, counted apart from `extraction` and from another user.
+- `detection_quota.test.sql` — the `detection` kind's limit of 10, the 11th refused, its `quota_status` row
+  on the caller's local day and the caller's own count.
 - `link_import.test.sql` — the `link_import` kind's limit of 20, the 21st refused, its `quota_status`
   row; the owner inserting a garment with price, currency, brand and notes (still `pending`);
   `extraction_status` outside the insert grant; a price without its currency, a 61-character brand and
@@ -1756,6 +1810,15 @@ the in-app language choice, and the app follows the device.
 - **Fixtures.** `node scripts/e2e.ts fixtures` regenerates the four JPEGs with `sharp`, drawn from
   `scripts/perf-fixtures.ts`'s garment shapes on a plain background. They're fictional, never
   real photos.
+- **Not a flow: "Several from one photo".** It takes exactly one photo, and the gallery step is already
+  the flows' most fragile one: Android's single-select picker returns on the first tap, iOS's needs its own
+  cell ids, and a new subflow per platform would be needed with the iOS one uncheckable on this Mac's
+  setup. The emulator's camera shoots black frames, so the camera path can't stand in. What a flow would add
+  over `find-garments.test.tsx` is the native crop on a real photo and the queue, which the photo editor's
+  subflow (the native `crop` on a stored photo) and the onboarding flow (four garments through the queue)
+  already exercise, and its extra uploads and extractions would lengthen CI's slow emulator run. It was
+  checked by hand on an emulator with the mock's fixed boxes
+  (`node integration/mockAnthropic.ts --serve ok --detect detection`).
 - **Not a flow: the export and the import.** Against the local stack the export's photo links name the
   Edge Runtime's internal gateway (`http://kong:8000`, [`database.md`](database.md#account-deletion-and-data-export-plan-5)),
   which the emulator can't reach, so an export there always takes the JSON fallback and never makes a ZIP

@@ -24,7 +24,7 @@ It runs in three places, and fetches public store pages from one of them:
   and Android. Background removal, resizing and the upload queue run here, and so do Stats and
   Diary, which are computed from the garments and wears already on the device.
 - **One Supabase project.** Auth, Postgres 17 with row-level security on every table, a private
-  Storage bucket, and fifteen Edge Functions. Every request from the app goes through the project's
+  Storage bucket, and sixteen Edge Functions. Every request from the app goes through the project's
   API gateway with the user's session token; the app holds no other credential.
 - **Three AI and data services,** called only from the Edge Functions: Anthropic (Claude Haiku
   5.5), TypeSafe (its Jev judgment model) and Open-Meteo (weather and geocoding). One function,
@@ -64,6 +64,7 @@ Open-Meteo, Apple and Expo push call goes to a mock on the host (`integration/mo
 | `for-you` | Edge Function | Ranks the wardrobe staples for the user's clothing type (41–58) by how many new outfits each opens, weighted by a Jev fit, and returns 3–5 with a Claude line and a store-search query. |
 | `trip-plan` | Edge Function | Plans a trip's outfits day by day from the closet, the destination's daily forecast and the lucky rules, with a packing list; no model call. |
 | `buy-check` | Edge Function | "Should I buy it?": sends a photo the user takes or picks through the extraction request, then finds duplicates in the closet, counts the new outfits the piece opens and picks a rule verdict. Stores nothing for a photo; given a saved wishlist item instead, it compares it again without Claude and rewrites its result. |
+| `detect-garments` | Edge Function | "Several from one photo": has Claude find up to 8 pieces in one mirror or outfit photo and answers a catalog category and a 0–1000 box for each, for the user to confirm. Stores nothing. |
 | `resale-draft` | Edge Function | "Sell it": has Claude write a listing's title and two lines from one garment's enum attributes. Stores nothing. |
 | `import-link` | Edge Function | "Add from a store link": fetches a product page and its photo through an SSRF guard (https, public addresses only, re-checked redirects, a deadline and size caps), reads JSON-LD, Open Graph and the title without AI, and returns the product and the photo. Stores nothing. |
 | `stylist` | Edge Function | "Ask your stylist": a chat with Claude about the caller's closet. Sends an enum-only closet summary and runs three tools for the model (an outfit from the lucky rules, a garment search, today's weather) over the caller's own rows, in at most three rounds within 25 s. Stores nothing. |
@@ -81,7 +82,7 @@ weights in [`ai.md`](ai.md); and the tables, policies and grants in [`database.m
 
 ## How a garment gets into the closet
 
-![Upload pipeline: a photo goes from the camera, the gallery, a cropped screenshot, a store link's product photo or an Android share, optionally through the photo editor (crop and color fix, which also takes a stored full.webp back as a replacement), into the upload queue, which uploads both WebP files and inserts the garment row; the insert trigger calls extract-attributes, which reads the photo, asks Claude and writes the attributes back only while the garment is still pending, unreviewed and unedited, and the app polls until the review queue can ask about the doubts](diagrams/upload-pipeline.svg)
+![Upload pipeline: a photo goes from the camera, the gallery, a cropped screenshot, a store link's product photo or an Android share, optionally through the photo editor (crop and color fix, which also takes a stored full.webp back as a replacement, and checks the boxes detect-garments has Claude find in one mirror or outfit photo before each piece is cropped), into the upload queue, which uploads both WebP files and inserts the garment row; the insert trigger calls extract-attributes, which reads the photo, asks Claude and writes the attributes back only while the garment is still pending, unreviewed and unedited, and the app polls until the review queue can ask about the doubts](diagrams/upload-pipeline.svg)
 
 Upload pipeline: [interactive page](diagrams/upload-pipeline.html) · [source](diagrams/upload-pipeline.json)
 
@@ -90,7 +91,12 @@ Upload pipeline: [interactive page](diagrams/upload-pipeline.html) · [source](d
    photo comes back from `import-link` and a photo shared from another app (Android) comes from
    `share-intent`, both through the app's cache and each added only on a tap after its preview. The
    camera's last shot can go through the photo editor first (crop, and color where the build has it),
-   and the edit takes its place. Each photo is copied into the app's own folder and
+   and the edit takes its place. "Several from one photo" turns one mirror or outfit photo into
+   several: its 1024 px copy goes to `detect-garments`, which spends one of 10 daily scans and has Claude
+   propose a box per piece; the user ticks, adjusts or draws the boxes (by hand when it can't help:
+   offline, over the quota, nothing found), and each kept box is cropped from the photo on the phone and
+   queued like any photo, keeping its background unless the user asks for the cut-out. The photo itself is
+   never uploaded or stored. Each photo is copied into the app's own folder and
    gets a queue row with a garment id the phone generates (and, from a store link, the page's price,
    currency, brand and name). A stored photo comes back this way too: a garment's "Edit photo"
    downloads its `full.webp`, edits it in the same editor and queues the result as a replacement,
@@ -224,6 +230,14 @@ sanitizer). Code then finds up to 3 duplicates, counts the new outfits with For 
 the verdict; the model never decides it. No photo, cache row or answer is stored; "Add to my closet"
 hands the same photo to the upload queue.
 
+**Several from one photo.** The closet's "Add from…" opens it: the app makes the photo's 1024 px copy
+with `garment-cutout`'s native crop (a region decode, upright), sends it as a WebP with the local day to
+`detect-garments`, and the function validates it, spends one of 10 daily scans and has Claude answer up
+to 8 boxes through a JSON schema. The parser keeps catalog categories and boxes it can clamp to 0–1000;
+the app pads each box 6 % and draws them for the user to confirm. Each kept box is then cut from the
+source with the same native crop (never a whole decode in JavaScript) and goes through the upload
+queue, so each piece costs one extraction like any photo. No photo, box or answer is stored.
+
 **Ask your stylist.** For you's header opens a chat. The app keeps the conversation in memory and
 sends the last turns that fit (12, 4,000 characters) with the local day and language to `stylist`.
 The function reads the closet and profile with the caller's token, spends one of 20 daily messages,
@@ -330,6 +344,8 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | The insert's webhook never arrives, or the function answers 500 | The garment stays `pending`; 10 minutes after `created_at` the app sends it to review. | The user fills in the fields. |
 | Claude refuses, times out (30 s) or answers outside the schema | `extract-attributes` marks the garment `failed` with empty attributes; nothing is retried. | The user fills in the fields. |
 | The extraction quota is used up | `over_quota`, with no Claude call. | Manual entry; the quota resets at the next UTC day. |
+| Finding the pieces fails: offline, over the 10 daily scans, Claude failing or refusing (30 s), or no piece found | The app keeps the photo and asks the user to draw a box around each piece, with copy for each case; nothing is queued until they add. | The user draws the boxes, or tries again the next day. |
+| A crop of a kept box fails on the phone | Nothing is queued and the crops already made are deleted; the screen says so. | The user taps Add again. |
 | Jev fails, times out (10 s) or answers something that doesn't parse | `rate-outfit` falls back to Claude ("estimated", no swap); `lucky-list` keeps the pre-score order for unrated outfits; `for-you` ranks that idea at the fit floor of 0.3. Each such result is cached for an hour only. | Automatic; the next call after the hour recomputes. |
 | Both Jev and Claude fail a rating | 503 `rating_unavailable`, nothing cached. | The user taps again. |
 | The stylist's Claude call fails, refuses, or the 25 s run out | 503 `analysis_unavailable`, the quota spent; the app keeps the user's message and offers "Try again". | The user retries (another of the day's 20 messages). |
@@ -373,7 +389,7 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
   the Apple tokens, the caller's own photo folder and, in `delete-account`, the auth user; the
   `extract-attributes` webhook, which has no user token, uses it for the one garment it was sent.
 - **What reaches the models.** Claude sees a garment photo (cut out where possible, 784 px) and the
-  clothing type for extraction (and a "Should I buy it?" photo the same way, stored only if the user saves it to the wishlist), one garment's enum attributes for a resale draft, and the same bucketed state as Jev for a fallback rating.
+  clothing type for extraction (and a "Should I buy it?" photo the same way, stored only if the user saves it to the wishlist), a 1024 px copy of a "Several from one photo" photo (which may show the person; never stored, only the crops the user keeps are), one garment's enum attributes for a resale draft, and the same bucketed state as Jev for a fallback rating.
   For the stylist it sees the user's own chat turns, the clothing type and styles, an enum-only
   closet summary without ids, and tool results with enum values only (the server keeps a suggested
   outfit's ids); never
@@ -439,6 +455,7 @@ Costs, from [`ai.md`](ai.md)'s "Quota and cost":
 | Jev, worst case at the quotas | about $6 a month for 4 users |
 | For you | about $0.0005 per cache miss, at most about $0.06 a month for 4 users |
 | Should I buy it? | about $0.0003 per check, at most about $0.18 a month for 4 users |
+| Several from one photo | about $0.0003 per scan, at most about $0.36 a month for 4 users, plus one extraction per piece kept |
 | Resale drafts | about $0.0001 per draft, at most about $0.30 a month for 4 users |
 | Ask your stylist | about $0.0013 per typical message, $0.0134 at worst; at most 20 a day per user |
 | Open-Meteo | free, no key |
@@ -478,7 +495,14 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   garment) rather than the whole of it, since plain gray-world turns a one-color garment gray.
 - **The crop as an image in and a rect out.** `CropCanvas` knows nothing of the queue or the camera, and
   its rect is fractions of the photo, so the same rect crops the 1024 px preview and the full-size decode,
-  and a screen that crops several boxes on one photo can reuse it.
+  and "Several from one photo" adjusts each box with it, one at a time, on the same preview.
+- **Claude's boxes, confirmed by the user, over on-device detection or Gemini.** ML Kit's object detection
+  gives coarse labels and poor boxes for clothes on a body, and adds a native dependency; Gemini's box
+  detection is better, but its API terms bar apps likely used by people under 18, and profiles can be
+  `under_18`. Claude's box accuracy is unverified, so every box is shown, adjustable, and drawn by hand when
+  the call can't help; the boxes are padded so a sleeve or a heel stays inside, and the calibration harness
+  ([`ai.md`](ai.md#calibrating-the-boxes)) measures them. The crops keep their background by default: on a
+  worn piece, the cut-out finds the person.
 - **A server-triggered extraction, over the app calling Claude.** The insert trigger starts it, so
   extraction finishes even when the app closes right after the upload.
 - **The export's ZIP built on the phone, stored and append-only, over one built by a function.** A

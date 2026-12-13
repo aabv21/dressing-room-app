@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "viewBox": [
       1068,
-      600
+      640
     ],
     "legend": {
       "entries": {
@@ -52,7 +52,7 @@
       "id": "editor",
       "type": "frontend",
       "label": "Photo editor",
-      "sublabel": "crop · color fix",
+      "sublabel": "crop · color · boxes",
       "stage": 0,
       "row": 2,
       "width": 152
@@ -82,6 +82,15 @@
       "sublabel": "pending → done or failed",
       "stage": 2,
       "row": 2,
+      "width": 136
+    },
+    {
+      "id": "detect",
+      "type": "backend",
+      "label": "detect-garments",
+      "sublabel": "boxes · 10 a day",
+      "stage": 2,
+      "row": 3,
       "width": 136
     },
     {
@@ -133,7 +142,7 @@
       "id": "edited",
       "from": "editor",
       "to": "queue",
-      "label": "edited copy"
+      "label": "edited copy · crops"
     },
     {
       "id": "reedit",
@@ -208,7 +217,47 @@
       "id": "label",
       "from": "extract",
       "to": "claude",
-      "label": "image + type"
+      "label": "image + type",
+      "fromSide": "right",
+      "toSide": "bottom",
+      "via": [
+        [
+          960,
+          271
+        ]
+      ]
+    },
+    {
+      "id": "scan",
+      "from": "editor",
+      "to": "detect",
+      "label": "1024 px copy",
+      "fromSide": "bottom",
+      "toSide": "left",
+      "via": [
+        [
+          100,
+          499
+        ]
+      ]
+    },
+    {
+      "id": "boxes",
+      "from": "detect",
+      "to": "claude",
+      "label": "image → boxes",
+      "fromSide": "right",
+      "toSide": "right",
+      "via": [
+        [
+          1050,
+          499
+        ],
+        [
+          1050,
+          157
+        ]
+      ]
     },
     {
       "id": "poll",
@@ -248,7 +297,7 @@
       "dot": "rose",
       "title": "Untrusted model output",
       "items": [
-        "Structured output limited to catalog enums",
+        "Structured output limited to catalog enums; boxes clamped to 0–1000",
         "The parser drops anything else and marks it doubtful",
         "Write-back only while pending, unreviewed and unedited (updated_at guard)"
       ]
