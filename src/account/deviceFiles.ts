@@ -1,6 +1,8 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 
+import { removePhotoCaches } from '../closet/photoCache';
+
 const EXPORT_FILE = /^dressing-room-export-.*\.(json|zip)$/;
 
 /** Where an export's photos wait between their download and their entry in the ZIP. */
@@ -30,11 +32,12 @@ export function removeImportCopies(): void {
 
 /**
  * After a confirmed deletion: drops the exports and imported copies (they hold the profile, body
- * measurements included) and expo-image's memory and disk caches (garment photos). Best effort, each
- * step on its own: a failure leaves that copy behind but never stops the rest of the cleanup.
+ * measurements included), the picker's copies and the cut-out outputs (a mirror photo may show the person),
+ * and expo-image's memory and disk caches (garment photos). Best effort, each step on its own: a failure
+ * leaves that copy behind but never stops the rest of the cleanup.
  */
 export async function forgetDeviceFiles(): Promise<void> {
-  for (const remove of [removeExports, removeImportCopies]) {
+  for (const remove of [removeExports, removeImportCopies, removePhotoCaches]) {
     try {
       remove();
     } catch {

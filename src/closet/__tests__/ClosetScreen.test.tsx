@@ -9,6 +9,7 @@ import { garment } from '../../test/garmentFixture';
 import { closetSortKey } from '../closetSort';
 import { firstOutfitNoteKey } from '../firstOutfitNote';
 import { deleteGarments, updateGarments, type Garment } from '../garmentRepository';
+import { canCropNatively } from '../photoEdit/nativeCrop';
 import { usePendingPolling } from '../ClosetProvider';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
@@ -58,6 +59,7 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
   default: () => mockWindow,
 }));
 jest.mock('../garmentRepository', () => ({ updateGarment: jest.fn(), updateGarments: jest.fn(), deleteGarments: jest.fn() }));
+jest.mock('../photoEdit/nativeCrop', () => ({ canCropNatively: jest.fn(() => true) }));
 
 type ClosetState = {
   garments: Garment[];
@@ -521,15 +523,16 @@ describe('real mode', () => {
     ['gallery', 'Photos from your gallery. Up to 30 at once'],
     ['screenshot', 'A screenshot. Crop it to the piece'],
     ['link', "A store link. Paste a product page's link"],
+    ['outfit', 'Several from one photo. A mirror or outfit photo, split into its pieces'],
   ] as const);
 
   /** "Add from…", then one of the sheet's sources. */
-  async function addFrom(source: 'gallery' | 'screenshot' | 'link'): Promise<void> {
+  async function addFrom(source: 'gallery' | 'screenshot' | 'link' | 'outfit'): Promise<void> {
     await fireEvent.press(screen.getByRole('button', { name: 'Add from…' }));
     await fireEvent.press(screen.getByRole('button', { name: SOURCES.get(source) ?? source }));
   }
 
-  test('Add from… offers the gallery, a screenshot and a store link', async () => {
+  test('Add from… offers the gallery, a screenshot, a store link and several from one photo', async () => {
     await render(<ClosetScreen />);
 
     await fireEvent.press(screen.getByRole('button', { name: 'Add from…' }));
@@ -539,6 +542,25 @@ describe('real mode', () => {
     for (const name of SOURCES.values()) {
       expect(within(sheet).getByRole('button', { name })).toBeOnTheScreen();
     }
+  });
+
+  test('Several from one photo opens its screen and closes the sheet', async () => {
+    await render(<ClosetScreen />);
+
+    await addFrom('outfit');
+
+    expect(router.push).toHaveBeenCalledWith('/find-garments');
+    expect(screen.queryByTestId('closet-add-sheet')).not.toBeOnTheScreen();
+  });
+
+  test('a build without the native crop doesn’t offer several from one photo', async () => {
+    jest.mocked(canCropNatively).mockReturnValueOnce(false);
+    await render(<ClosetScreen />);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Add from…' }));
+
+    expect(screen.queryByRole('button', { name: SOURCES.get('outfit') ?? 'outfit' })).not.toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: SOURCES.get('link') ?? 'link' })).toBeOnTheScreen();
   });
 
   test('A store link opens the link screen', async () => {

@@ -37,6 +37,18 @@ test('forgetDeviceFiles also deletes the picked copies of an imported file and c
   expect(mockClearDisk).toHaveBeenCalled();
 });
 
+test('forgetDeviceFiles deletes the picker copies and the cut-out outputs too: a mirror photo may show the person', async () => {
+  for (const dir of ['file:///cache/ImagePicker', 'file:///cache/garment-cutout']) mockFs.dirs.add(dir);
+  mockFs.files.set('file:///cache/ImagePicker/selfie.jpg', new Uint8Array([1]));
+  mockFs.files.set('file:///cache/garment-cutout/preview.jpg', new Uint8Array([1]));
+
+  await forgetDeviceFiles();
+
+  expect([...mockFs.files.keys()].sort()).toEqual(['file:///cache/other.json', 'file:///cache/photo.webp']);
+  expect(mockFs.dirs.has('file:///cache/ImagePicker')).toBe(false);
+  expect(mockFs.dirs.has('file:///cache/garment-cutout')).toBe(false);
+});
+
 test('forgetDeviceFiles still clears the image caches when a folder is already gone', async () => {
   mockFs.dirs.clear();
   mockFs.files.clear();

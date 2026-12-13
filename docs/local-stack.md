@@ -130,14 +130,17 @@ address, so it has no mock; its integration suite uses public DNS and `example.c
 `integration/mockAnthropic.ts`: `startMockAnthropic(port = 54499)` serves `POST /v1/messages` on
 `0.0.0.0`. `respondWith({ status, body })` (with an optional `delayMs`) or `respondWith({ hang: true })`
 sets the reply for every following call; `respondWithSequence([...])` answers the next calls in order
-first (a tool round, then the answer); `calls()` counts the calls and `requests()` returns their parsed
-bodies; `close()` also drops hung connections. Replies reuse the recorded fixtures in
-`supabase/functions/_shared/__tests__/fixtures/`. `extraction.int.test.ts`, `outfits.int.test.ts`,
-`buyCheck.int.test.ts` and `stylist.int.test.ts` start it. With no mock running, extraction ends
-`failed`. For a manual check in the simulator:
+first (a tool round, then the answer); `respondWhen(test, reply)` answers every call whose parsed body
+passes `test` ahead of both (`isDetectionRequest` picks `detect-garments`' calls, whose schema asks for
+`garments`); `calls()` counts the calls and `requests()` returns their parsed bodies; `close()` also drops
+hung connections. Replies reuse the recorded fixtures in `supabase/functions/_shared/__tests__/fixtures/`.
+`extraction.int.test.ts`, `outfits.int.test.ts`, `buyCheck.int.test.ts`, `detectGarments.int.test.ts` and
+`stylist.int.test.ts` start it. With no mock running, extraction ends `failed`, and "Several from one
+photo" falls back to boxes drawn by hand. For a manual check in the simulator:
 
 ```bash
 node integration/mockAnthropic.ts --serve <fixture>   # answers every call with claude-<fixture>.json (ok, low-confidence, …)
+node integration/mockAnthropic.ts --serve ok --detect detection   # and detect-garments' calls with claude-detection.json's three boxes
 ```
 
 ### Mock Jev and Open-Meteo

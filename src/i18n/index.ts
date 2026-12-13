@@ -113,7 +113,8 @@ export type PluralBase =
   | 'import.count.photos'
   | 'import.invalid'
   | 'import.report.alreadyThere'
-  | 'import.report.skipped';
+  | 'import.report.skipped'
+  | 'findGarments.found';
 
 /** `{base}.one` for exactly 1, otherwise `{base}.other` — the same en/es rule as `formatWearCount`. */
 export function pluralKey(base: PluralBase, count: number): MessageKey {

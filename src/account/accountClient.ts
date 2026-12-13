@@ -3,7 +3,6 @@
 
 import {
   FunctionsFetchError,
-  FunctionsHttpError,
   isAuthApiError,
   isAuthRetryableFetchError,
   type SupabaseClient,
@@ -12,6 +11,7 @@ import {
 import { isRecord } from '../../supabase/functions/_shared/guards.ts';
 import type { DataExport } from '../../supabase/functions/export-data/handler.ts';
 import type { Database } from '../lib/database.types';
+import { functionStatus } from '../lib/functionStatus';
 import { supabase } from '../lib/supabase';
 import { localDate } from '../lib/localDate';
 
@@ -34,10 +34,6 @@ function errorFrom(error: unknown): AccountError {
     return 'network';
   }
   return 'unknown';
-}
-
-function statusOf(error: unknown): number | undefined {
-  return error instanceof FunctionsHttpError && error.context instanceof Response ? error.context.status : undefined;
 }
 
 type SessionToken = { access_token: string; user: { id: string } };
@@ -79,7 +75,7 @@ export async function deleteAccount(client: Client = supabase): Promise<{ ok: tr
       const deleted = typeof data === 'object' && data !== null && 'outcome' in data && data.outcome === 'deleted';
       return deleted ? { ok: true } : { ok: false, error: 'unknown' };
     }
-    if (statusOf(response.error) !== 401) {
+    if (functionStatus(response.error) !== 401) {
       return { ok: false, error: errorFrom(response.error) };
     }
     const status = await tokenUser(client, session);

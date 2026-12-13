@@ -348,19 +348,19 @@ export" below for how the row is written and used.
 Backs the extraction quota (100 per user per UTC day), the rating quota (50 per user per day), the
 feeling-lucky quota (10 per user per day), the For-you quota (1 per user per day, counting cache
 misses only), the trip quota (5 per user per day), the buy-check quota (5 per user per day), the
-stylist quota (20 messages per user per day) and the store-link quota (20 links per user per day, no
-AI: every page `import-link` fetches). The limits live in `public.quota_limits` (below), not
+stylist quota (20 messages per user per day), the store-link quota (20 links per user per day, no
+AI: every page `import-link` fetches) and the photo-scan quota (10 per user per day, `detect-garments`). The limits live in `public.quota_limits` (below), not
 in the functions. All but extraction count the user's local day (see `quota_day` below), so they
 reset at the user's midnight wherever they live.
 `(user_id uuid references auth.users on delete cascade, day date, kind quota_kind, count integer
-not null default 0 check (count >= 0))`, primary key `(user_id, day, kind)`. `quota_kind` has eight
+not null default 0 check (count >= 0))`, primary key `(user_id, day, kind)`. `quota_kind` has ten
 values: `extraction` (Plan 3), `rating`/`lucky` (Plan 4, added by `alter type … add value` in
 `20261108120000_outfits_wears_caches.sql`), `for_you` (Plan 5, added the same way in
 `20261109000000_insights_account.sql`), `trip` (`20261122120000_planner_trips.sql`), `buy_check`
 (`20261123120000_buy_check_quota.sql`), `stylist` (`20261124120000_stylist_quota.sql`),
-`link_import` (`20261213120000_link_import_quota_kind.sql`) and `resale_draft`
-(`20261214120000_resale_draft_quota_kind.sql`), these two alone in their files because the next one
-seeds their limit, each the same way — each `add value` is its own statement, and the new value
+`link_import` (`20261213120000_link_import_quota_kind.sql`), `resale_draft`
+(`20261214120000_resale_draft_quota_kind.sql`) and `detection` (`20261218120000_detection_quota_kind.sql`),
+these three alone in their files because the next one seeds their limit, each the same way — each `add value` is its own statement, and the new value
 isn't referenced anywhere else in that migration, so it commits in the same transaction as the rest
 of it; Postgres only forbids using a brand new enum value in the same transaction that added it, not
 adding it). RLS is enabled with **no policies at all** and `revoke all` from
@@ -369,8 +369,8 @@ through `public.consume_quota()` and `public.quota_status()`.
 
 `public.quota_limits (kind quota_kind primary key, daily_limit integer not null check (daily_limit >=
 1))` (`20261212120000_quota_status.sql`) holds each kind's daily limit, seeded with the values above
-(the functions' former constants), plus `link_import` = 20 (`20261213120100_link_import.sql`) and `resale_draft` = 10
-(`20261214120100_wishlist_resale.sql`). A table rather than constants in SQL: the owner can raise a limit
+(the functions' former constants), plus `link_import` = 20 (`20261213120100_link_import.sql`), `resale_draft` = 10
+(`20261214120100_wishlist_resale.sql`) and `detection` = 10 (`20261218120100_detection_quota.sql`). A table rather than constants in SQL: the owner can raise a limit
 for a demo day from the SQL editor with no deploy, as with `app_config`
 ([`owner-runbook.md`](owner-runbook.md#changing-an-ai-quota)). RLS with no policies and `revoke all`
 from `anon` and `authenticated`; only the two definer functions read it. pgTAP pins one row per
@@ -385,7 +385,7 @@ acceptable at these limits; upgrade path: count on `profiles.timezone`'s day.
 function calls: `security definer`, `search_path = ''`, executable only by `service_role`. It reads the
 kind's `daily_limit` (no row: `false`), then upserts the counter for `(p_user_id, quota_day(p_day),
 p_kind)` the same way as below and returns whether it moved. Rating, the lucky list, For you,
-`trip-plan`, `buy-check` and `stylist` pass the app's local day; `extract-attributes` passes null (its
+`trip-plan`, `buy-check`, `stylist`, `import-link`, `resale-draft` and `detect-garments` pass the app's local day; `extract-attributes` passes null (its
 trigger has no client day), so extraction counts on the UTC day.
 
 `public.quota_status(p_local_day date) returns table (kind quota_kind, used integer, daily_limit

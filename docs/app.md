@@ -18,7 +18,8 @@ code (components, hooks, utils) stays outside `src/app/`.
   `for-you.tsx` For you and `profile.tsx` the Profile.
 - The root Stack in `_layout.tsx` registers, inside the signed-in guard and without the tab bar:
   `camera`, `photo-edit` ([the photo editor](#the-photo-editor-srcclosetphotoedit), a full-screen modal like
-  the camera, opened only through `openPhotoEditor`), `review`, `garment/[id]`, `rate` (pushed from Today and Build as
+  the camera, opened only through `openPhotoEditor`), `find-garments` (["Several from one
+  photo"](#several-from-one-photo-srcclosetfindgarments), a full-screen modal pushed from the closet's "Add from…"), `review`, `garment/[id]`, `rate` (pushed from Today and Build as
   `/rate?ids=<comma-separated garment ids>[&occasion=<occasion>][&saved=<saved outfit id>]`), `city` (Today's city, a modal
   sheet), `plan` (the planner, pushed from Today as `/plan`, and from Build as
   `/plan?day=<YYYY-MM-DD>&ids=<garment ids>`), `trip` ("Pack for a trip", pushed from Today),
@@ -98,7 +99,8 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
 - **"Add from…"** (`AddSourceSheet.tsx`): the closet's secondary button, beside Take photos, opens a
   sheet with "Photos from your gallery" (up to 30, `useGalleryImport`'s `pickFromGallery`), "A
   screenshot" (`pickScreenshot`: one photo through `expo-image-picker`'s `allowsEditing` crop, free on
-  Android and square on iOS, enqueued like any pick) and "A store link" (pushes `/add-link`). A picker
+  Android and square on iOS, enqueued like any pick), "A store link" (pushes `/add-link`) and "Several from
+  one photo" (pushes `/find-garments`; hidden on a build without `garment-cutout`'s native `crop`). A picker
   opens over the sheet, which closes once photos are chosen (or not), as in the Diary.
 - Both providers wrap the signed-in navigator in `src/app/_layout.tsx`, keyed by user. Both drop
   late results once their user is gone, and the queue steps refuse to upload or commit an item under
@@ -275,8 +277,8 @@ Crop and color for one photo, at capture and from a garment's detail; the route 
   nothing to edit leaves at once. One editor at a time: an open while a request is held (a double tap)
   opens nothing and answers `null`. `alpha` says the photo may be
   transparent (a cut-out), so every save is a PNG; a camera shot is a JPEG.
-- **`CropCanvas.tsx`:** image in, rect out, for any screen that crops (several boxes on one photo, later,
-  can reuse it). The photo is fitted in the canvas, inset by half a handle so the handles on its edges stay
+- **`CropCanvas.tsx`:** image in, rect out, for any screen that crops; ["Several from one
+  photo"](#several-from-one-photo-srcclosetfindgarments) adjusts one box at a time with it. The photo is fitted in the canvas, inset by half a handle so the handles on its edges stay
   whole, with the crop's eight handles (44 pt each) and its area over a scrim (its edges snapped to device
   pixels, so the panes meet without a seam), on the checkerboard when the photo may be transparent;
   a handle drag resizes, a drag inside moves, a pinch zooms up to 4× around the fingers (moving them pans),
@@ -288,7 +290,7 @@ Crop and color for one photo, at capture and from a garment's detail; the route 
   names it ("Top left corner"), its value says how much it cuts ("10% off the left, 20% off the top"), and
   increment or decrement cuts 5 % more or less on its sides. A rect from outside (Reset) animates there, or
   jumps with Reduce Motion on. `cropRect.ts` holds the geometry, all worklets: a rect in fractions of the
-  photo (at least 10 % of what shows a side), the zoom and what it shows, a box mapped back from the screen,
+  photo (at least 10 % of what shows a side, or its own size for a box that starts smaller, so a detected watch doesn't jump on its first drag), the zoom and what it shows, a box mapped back from the screen,
   and `toPixelRect`, which keeps origin plus size inside the bitmap (Android's crop checks them apart).
 - **`renderEdit.ts`:** the editor works on a copy at most 1024 px (`makePreview`), and the Color tab on that
   copy cut to the crop (`cropPreview`). Done renders once: the crop at most 2048 px (the cut-out's own cap),
@@ -305,13 +307,63 @@ Crop and color for one photo, at capture and from a garment's detail; the route 
 - **`PhotoEditor.tsx`:** Cancel, the title and Reset (back to the whole photo and neutral color), the
   Crop and Color tabs (`SegmentTabs`' dark tone), Warmth, Tint and Exposure sliders (-100 to 100, each read
   as "Warmer, 30" or "Neutral"; bipolar, so neither end is filled, and a tap seeks on iOS), the "Auto white
-  balance" switch, and, when offered, "Remove the background again". Each switch row is one 44 pt control
-  (role switch, its label and hint; a tap anywhere on it toggles), with the switch themed (white thumb,
-  accent or dark track). The color preview sits on the checkerboard when the photo may be transparent, so a
+  balance" switch, and, when offered, "Remove the background again". Each switch row (`SwitchRow.tsx`,
+  shared with "Several from one photo") is one 44 pt control (role switch, its label and hint; a tap
+  anywhere on it toggles), with the switch themed (white thumb, accent or dark track). The color preview sits on the checkerboard when the photo may be transparent, so a
   dark cut-out shows on the dark screen. It's recolored 150 ms after the settings rest; a result for older
   settings is dropped, and a failure says so under the photo. Done says "Saving…", and a failed save
   stays with its message. Every working copy is deleted when the editor closes, even one that arrives
   after; leaving while Done renders deletes the render, and the route goes back only once.
+
+### Several from one photo (`src/closet/findGarments/`)
+
+One mirror selfie, outfit photo or flat lay becomes several garments; the route is `src/app/find-garments.tsx`,
+on the photo tools' dark screen. Claude proposes the boxes ([`ai.md`](ai.md#finding-the-pieces-in-one-photo)),
+the user confirms them, and each crop goes through [the upload queue](#the-upload-queue-srcclosetupload).
+
+- **`useFindGarments.ts`:** the flow. "Take a photo" (the system camera, after the camera permission) or
+  "From gallery" (one from the library), then the photo editor's 1024 px copy (`makePreview`, the native
+  `crop` of the whole upright photo), re-encoded as a WebP 0.8 (`prepareDetectionPhoto`) and sent to
+  `detect-garments` with the local day. Its boxes arrive padded 6 % (`boxes.ts`), top to bottom, a
+  low-confidence one deselected and each keeping its background. With no boxes the user draws them, with copy
+  for each case: none found, offline (`network`), over the day's 10 scans (`over_quota`), or anything else
+  (the call failed, an answer this version can't read, a copy that couldn't be encoded). "Add N to closet"
+  crops each kept box from the source photo with the native `crop` (at most 2048 px, `CROP_TARGET`) and
+  queues the crops with each one's cut-out choice; a crop or a queue write that fails deletes the crops made,
+  queues nothing and says so, a double tap runs once, and every box control is off while it runs. "Found N
+  pieces" counts only what Claude found, not the boxes drawn after. Leaving at any step drops a late answer and
+  deletes the copy and the picked photo when it's the picker's copy in the cache (a shot or a gallery pick,
+  [below](#photo-copies-in-the-cache)), never a gallery original; leaving with a photo held asks first
+  (Discard / Keep editing, `usePreventRemove`), and Android's back while adjusting cancels the adjustment
+  instead. A build without the native `crop` leaves at once: nothing on this screen decodes the whole photo
+  in JavaScript.
+- **`boxes.ts`:** a box in 0–1000 as fractions of the photo, the 6 % padding (each side by 6 % of the box's
+  own width or height, clamped), a drawn box (the middle quarter, then adjusted), at most 8 boxes in all
+  (`MAX_BOXES`, the function's own cap), and `whereOf`, the third of the photo a box's centre is in.
+- **`FoundBoxes.tsx`:** `BoxOverlay` draws the copy contained in the stage with a numbered outline per box,
+  solid when kept and dashed when not; it's drawing only. `BoxRow` is the controls, for touch and screen
+  readers alike: a checkbox "Add 2. Jeans" whose value says where the box is ("Middle", or "Left, maybe not a
+  piece" for a low-confidence one), "Adjust the box of 2. Jeans", which opens `CropCanvas` on that box alone
+  (Done keeps the change; the header's X or Android's back cancels it), and a "Remove background" `SwitchRow` labeled with
+  the piece, off by default: on a worn piece the cut-out finds the person. The reason is said once above the
+  rows and kept as each switch's hint. "Add a box" opens the crop on a new box, added only on Done. No
+  animation of its own; `CropCanvas` jumps instead of animating with Reduce Motion on.
+- **`findGarmentsClient.ts`:** `detectGarments` through `aiClient.ts`'s `invoke` (so a use is noted for the
+  quota line), and `isDetectGarmentsResponse`, which refuses more than 8 boxes, an unknown category, a box
+  outside 0–1000 or with its corners reversed, and an unknown confidence. The intro shows the `detection`
+  quota line.
+
+### Photo copies in the cache
+
+`src/closet/photoCache.ts` owns what the photo screens leave in the cache directory: expo-image-picker's copies
+(`ImagePicker/`, a camera shot or a gallery pick) and `garment-cutout`'s outputs (`garment-cutout/`, the editor's
+working copies, "Several from one photo"'s 1024 px copy and crops, the queue's cut-outs). `isCacheCopy(uri)` says
+whether a picked file is such a copy, the app's to delete ("Several from one photo" and "Should I buy it?" delete
+it when they're done; a picker that hands back a gallery original is never deleted). A screen killed mid-way
+leaves its copies behind, so `UploadQueueProvider` sweeps both folders on mount, before the queue's first step:
+it deletes files older than 10 minutes (`SWEEP_AFTER_MS`). Every queued photo is already copied into `uploads/`,
+and no screen or queue step holds a copy that long, so a fresh one being used is never touched; a file whose age
+can't be read stays. Account deletion removes both folders whole (`forgetDeviceFiles`).
 
 ### The upload queue (`src/closet/upload/`)
 
@@ -328,7 +380,8 @@ Crop and color for one photo, at capture and from a garment's detail; the route 
   this version can't read loses the details, never the photo). Version 3 added `cut_out` (1 by default):
   `enqueueReplacement`'s `{ cutOut: false }` keeps an edited photo's own background, and prepare then
   skips the cut-out. A queue from an older build gains each missing column in place, its waiting photos
-  reading no details and still cut out.
+  reading no details and still cut out. `enqueuePhotos` takes each photo as a URI (cut out) or
+  `{ uri, cutOut }` (`PhotoToQueue`), so "Several from one photo" queues each crop with its own choice.
 - `queuePurge.ts`: the kv requests `queue.purge.<id>` to clear a forgotten account's queue. Unlike
   the account's other per-user keys, a request outlives `forgetAccountOnDevice` until the provider
   has carried it out.
@@ -338,7 +391,8 @@ Crop and color for one photo, at capture and from a garment's detail; the route 
 - `cutout.ts`: the only caller of `modules/garment-cutout` ([its README](../modules/garment-cutout/README.md)).
 - `preparePhoto.ts`: the cut-out (unless the item says not to), one decode capped at 784 px saved as WebP
   0.8, and a 256 px WebP 0.7 thumbnail built from that image. `prepareCheckPhoto` makes the same 784 px WebP for "Should I
-  buy it?" and answers it as base64, deleting the saved file and the cut-out. `prepareWishlistPhoto` makes an
+  buy it?" and answers it as base64, deleting the saved file and the cut-out; `prepareDetectionPhoto` answers
+  "Several from one photo"'s 1024 px copy as a WebP 0.8 in base64, with no cut-out. `prepareWishlistPhoto` makes an
   upload's pair when that check is saved, left in the cache for the caller to delete once sent.
 - `queueSteps.ts`: the real prepare, upload and commit steps (the commit's `insertGarment` carries the
   item's `details`); `permanentUploadError.ts`: a rejected upload that retrying can't fix.
@@ -581,11 +635,11 @@ the server ([`database.md`](database.md#publicusage_counters)).
   (`LOW_QUOTA`) and 3 or fewer left; "None left today. Resets at midnight." at 0 (or "Resets at {time}"
   when the server counted on the UTC day because the phone's date was over a day off); its label names the
   kind ("Stylist messages: …"). Under Today's occasion chips, under the rating, under For you's intro,
-  above the stylist's input, on the buy check's start and result, and in the trip form; a screen
+  above the stylist's input, on the buy check's start and result, on "Several from one photo"'s start, and in the trip form; a screen
   hides it while it shows its own over-quota message. Extraction has none: the upload queue spends
   it, not a tap.
 - `QuotaSection.tsx`: Profile's "Daily AI uses": suggestions, ratings, stylist messages, purchase
-  checks, trip plans, For you ideas and photo readings with "{left} of {limit} left" ("Queda 1 de 5"
+  checks, trip plans, For you ideas, photo readings and photo scans with "{left} of {limit} left" ("Queda 1 de 5"
   in Spanish), then "They reset at midnight." (or "They reset at {time}." when the server counted on
   the UTC day) and the photo readings' own reset time (the next UTC midnight); "Checking
   today's uses…" while loading, "Couldn't load today's uses." with Try again on failure.
@@ -842,9 +896,10 @@ answer, unless the user saves it to the [wishlist](#wishlist-srcwishlist).
   day and the app's language. "Try again" resends the prepared photo without picking again (another
   of the day's checks); "Add to my closet" hands the original photo to the upload queue once, like a
   gallery import, and shows "Added" only when `enqueue` reports it queued (a failed copy is
-  alerted); "Check another" forgets both. A camera shot lives in the app's cache, so it's deleted
-  on "Check another", on leaving the screen and after a failed decode (the queue has its own copy
-  once added); a gallery pick is never deleted.
+  alerted); "Check another" forgets both. The picker's copy (a shot or a gallery pick) lives in the app's
+  cache, so it's deleted on "Check another", on leaving the screen and after a failed decode (the queue has
+  its own copy once added); a gallery original handed back as it is never is
+  ([`photoCache.ts`](#photo-copies-in-the-cache)).
 - `buyCheckIntro.ts`: `useBuyCheckIntro`, the one-time "It tells you whether a piece adds new outfits
   or repeats one you already have." above the intro on an account's first open (kv
   `buyCheckIntro.<userId>`, marked seen on that open, shown for that whole visit).
@@ -1253,8 +1308,9 @@ the card could show, and never change Stats' stored history.
   key, so they stay (each queued crash report names its account, and a flush drops another
   account's instead of sending it).
 - `deviceFiles.ts`: `removeExports` (the JSON and ZIP exports and the export's photo folder),
-  `removeImportCopies` (expo-document-picker's `DocumentPicker/` copies) and `forgetDeviceFiles` (both,
-  plus expo-image's caches).
+  `removeImportCopies` (expo-document-picker's `DocumentPicker/` copies) and `forgetDeviceFiles` (both, the
+  picker's copies and the cut-out outputs (`removePhotoCaches`, [above](#photo-copies-in-the-cache)), plus
+  expo-image's caches).
 - The import ([`architecture.md`](architecture.md#exporting-and-importing-a-closet)): `importManifest.ts`
   (`parseManifest`, the manifest read row by row against the columns' rules, and `previewCounts`),
   `closetImport.ts` (`runImport`: new ids, the lookup by `source_id`, own id or the file row's source id

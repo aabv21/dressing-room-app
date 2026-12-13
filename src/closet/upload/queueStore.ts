@@ -168,6 +168,9 @@ function deleteIfExists(uri: string | null): void {
   }
 }
 
+/** A photo to queue: its URI (cut out), or with its own choice, such as a piece cropped from a mirror photo. */
+export type PhotoToQueue = string | { uri: string; cutOut: boolean };
+
 /**
  * Copies and queues each photo, with `details` for its garment's insert. A photo that can't be copied
  * (a full disk, a source gone meanwhile) is counted in `failed` and the rest are still queued. Each
@@ -175,13 +178,14 @@ function deleteIfExists(uri: string | null): void {
  */
 export function enqueuePhotos(
   userId: string,
-  sourceUris: readonly string[],
+  photos: readonly PhotoToQueue[],
   details: GarmentDetails | null = null,
 ): { items: QueueItem[]; failed: number } {
   const now = Date.now();
   const items: QueueItem[] = [];
   let failed = 0;
-  sourceUris.forEach((sourceUri, index) => {
+  photos.forEach((photo, index) => {
+    const { uri: sourceUri, cutOut } = typeof photo === 'string' ? { uri: photo, cutOut: true } : photo;
     const garmentId = Crypto.randomUUID();
     let copiedUri: string;
     try {
@@ -203,7 +207,7 @@ export function enqueuePhotos(
       failed: false,
       createdAt: now + index,
       details,
-      cutOut: true,
+      cutOut,
     };
     upsert(item);
     items.push(item);

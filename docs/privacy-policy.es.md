@@ -2,7 +2,7 @@
 
 [English](privacy-policy.md)
 
-Última actualización: 12 de diciembre de 2026
+Última actualización: 13 de diciembre de 2026
 
 Dressing Room es una app de clóset digital: fotografías tu ropa y la app te sugiere outfits,
 califica los outfits que armas y lleva la cuenta de lo que usas. Esta página explica qué datos
@@ -45,6 +45,12 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   ni su servidor guardan la foto ni la respuesta, salvo que la guardes en tu lista de deseos o toques
   "Agregar a mi clóset", que sube la foto como la de cualquier prenda; Anthropic trata la foto según sus
   propias reglas de conservación (ver "Cuánto tiempo se guardan").
+- **"Varias de una sola foto".** Una foto en el espejo o de un look puede mostrarte a ti además de tu
+  ropa. Una copia de máximo 1024 píxeles se envía a Anthropic para encontrar las prendas y no se guarda,
+  ni en la app ni en su servidor: las copias que hace el teléfono mientras trabajas se borran al terminar;
+  solo se guardan las prendas que conservas, cada una recortada de la foto y guardada como cualquier foto
+  de prenda. Anthropic trata la foto según sus propias reglas de
+  conservación (ver "Cuánto tiempo se guardan").
 - **Tu lista de deseos, solo lo que guardas.** De cada prenda revisada que guardas: su foto (sin fondo,
   como la de una prenda), los atributos que reconoció la revisión, su resultado (el veredicto, cuáles de tus
   prendas se parecen, cuántos outfits nuevos abre y cuándo se revisó) y, solo si los escribes, su precio, su
@@ -150,7 +156,7 @@ pantalla con las voces de texto a voz de tu propio teléfono.
 | Proveedor | Qué recibe | Para qué |
 |---|---|---|
 | Supabase | Todo lo anterior | Alojamiento: la base de datos, el inicio de sesión, el almacenamiento de fotos y las funciones del servidor que llaman a los servicios de abajo |
-| Anthropic (Claude) | Por cada prenda nueva, su foto preparada (sin fondo y de 784 píxeles como máximo) y el tipo de ropa que elegiste. Cuando el servicio de calificación no está disponible, el mismo resumen anónimo que recibe TypeSafe. Para "Para ti", solo descripciones genéricas de las prendas sugeridas, con cuántas de tus prendas y outfits combina cada una, y el idioma de la app (inglés o español) en que escribir las frases, sin nada más sobre ti. Para "¿Lo compro?", la foto que tomas o eliges (preparada igual) y tu tipo de ropa; la app y su servidor los guardan solo si guardas la prenda, y Anthropic trata la foto según sus propias reglas de conservación. Para un anuncio de reventa, la categoría, los colores, el estampado, el material, el corte, las temporadas y la formalidad de la prenda y el idioma de la app, nunca su foto, marca, talla, notas ni precio. Para "Pregúntale a tu estilista", tus mensajes del chat, el idioma en que usas la app, el resumen de tu clóset descrito arriba y, cuando sirve, el clima de hoy donde estás (temperatura, condición, temporada); ni la app ni su servidor los guardan, y Anthropic los trata según sus propias reglas de conservación. | Reconocer los atributos de cada prenda; una calificación de respaldo; las frases cortas de las tarjetas de "Para ti"; reconocer una prenda que piensas comprar; escribir un anuncio de reventa; responder el chat con tu estilista |
+| Anthropic (Claude) | Por cada prenda nueva, su foto preparada (sin fondo y de 784 píxeles como máximo) y el tipo de ropa que elegiste. Cuando el servicio de calificación no está disponible, el mismo resumen anónimo que recibe TypeSafe. Para "Para ti", solo descripciones genéricas de las prendas sugeridas, con cuántas de tus prendas y outfits combina cada una, y el idioma de la app (inglés o español) en que escribir las frases, sin nada más sobre ti. Para "¿Lo compro?", la foto que tomas o eliges (preparada igual) y tu tipo de ropa; la app y su servidor los guardan solo si guardas la prenda, y Anthropic trata la foto según sus propias reglas de conservación. Para "Varias de una sola foto", una copia de la foto (máximo 1024 píxeles), que puede mostrarte; la app y su servidor no la guardan, solo las prendas que conservas de ella, y Anthropic la trata según sus propias reglas de conservación. Para un anuncio de reventa, la categoría, los colores, el estampado, el material, el corte, las temporadas y la formalidad de la prenda y el idioma de la app, nunca su foto, marca, talla, notas ni precio. Para "Pregúntale a tu estilista", tus mensajes del chat, el idioma en que usas la app, el resumen de tu clóset descrito arriba y, cuando sirve, el clima de hoy donde estás (temperatura, condición, temporada); ni la app ni su servidor los guardan, y Anthropic los trata según sus propias reglas de conservación. | Reconocer los atributos de cada prenda; una calificación de respaldo; las frases cortas de las tarjetas de "Para ti"; reconocer una prenda que piensas comprar; encontrar las prendas de una foto; escribir un anuncio de reventa; responder el chat con tu estilista |
 | TypeSafe (Jev) | Solo un resumen anónimo: tu tipo de ropa, tipo de cuerpo, un rango de estatura (baja, media o alta), rango de edad y estilos; la ocasión, el clima y la temporada; y la categoría, los colores, el estampado, la formalidad y el corte de cada prenda. Nunca una foto, una medida exacta, una talla, tu nombre ni tu correo. | Calificar outfits y ordenar sugerencias |
 | Open-Meteo | Las coordenadas de tu ciudad, o el nombre de la ciudad cuando no las hay; para "Armar la maleta", el nombre de la ciudad de destino y el idioma de la app, y luego las coordenadas de ese lugar | El clima del día; el pronóstico diario de un viaje |
 | Apple | Tu identidad de Iniciar sesión con Apple y, cuando eliminas tu cuenta, una solicitud para revocar el acceso de la app | El inicio de sesión, y cortar ese vínculo cuando te vas |

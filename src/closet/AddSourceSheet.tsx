@@ -1,6 +1,6 @@
 // "Add from…": the closet's other ways in besides the camera, each with a one-line hint.
 import { router } from 'expo-router';
-import { Images, Link2, Smartphone, type LucideIcon } from 'lucide-react-native';
+import { Images, Link2, ScanSearch, Smartphone, type LucideIcon } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n, type MessageKey } from '../i18n';
@@ -8,14 +8,16 @@ import { BottomSheet } from '../ui/BottomSheet';
 import { SheetChoice } from '../ui/SheetChoice';
 import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
+import { canCropNatively } from './photoEdit/nativeCrop';
 import { useGalleryImport } from './useGalleryImport';
 
-type Source = 'gallery' | 'screenshot' | 'link';
+type Source = 'gallery' | 'screenshot' | 'link' | 'outfit';
 
 const SOURCES: readonly { source: Source; label: MessageKey; hint: MessageKey; icon: LucideIcon }[] = [
   { source: 'gallery', label: 'closet.addSheet.gallery', hint: 'closet.addSheet.galleryHint', icon: Images },
   { source: 'screenshot', label: 'closet.addSheet.screenshot', hint: 'closet.addSheet.screenshotHint', icon: Smartphone },
   { source: 'link', label: 'closet.addSheet.link', hint: 'closet.addSheet.linkHint', icon: Link2 },
+  { source: 'outfit', label: 'closet.addSheet.outfit', hint: 'closet.addSheet.outfitHint', icon: ScanSearch },
 ];
 
 export function AddSourceSheet({ onClose }: { onClose: () => void }): React.JSX.Element {
@@ -24,10 +26,11 @@ export function AddSourceSheet({ onClose }: { onClose: () => void }): React.JSX.
   const { pickFromGallery, pickScreenshot } = useGalleryImport();
 
   const choose = (source: Source): void => {
-    if (source === 'link') {
+    const page = source === 'link' ? '/add-link' : source === 'outfit' ? '/find-garments' : null;
+    if (page !== null) {
       // Closed first, or the sheet would stay over the pushed screen.
       onClose();
-      router.push('/add-link');
+      router.push(page);
       return;
     }
     // The picker opens over the sheet, which closes once photos are chosen (or not), as in the Diary.
@@ -36,7 +39,8 @@ export function AddSourceSheet({ onClose }: { onClose: () => void }): React.JSX.
 
   return (
     <BottomSheet visible title={t('closet.addSheet.title')} onClose={onClose} testID="closet-add-sheet">
-      {SOURCES.map(({ source, label, hint, icon: Icon }) => (
+      {/* Several from one photo crops each box with the native region decode, which builds before APK 1.4.0 lack. */}
+      {SOURCES.filter(({ source }) => source !== 'outfit' || canCropNatively()).map(({ source, label, hint, icon: Icon }) => (
         <Pressable
           key={source}
           accessibilityRole="button"

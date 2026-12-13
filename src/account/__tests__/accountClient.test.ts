@@ -138,6 +138,20 @@ describe('deleteAccount', () => {
       expect(await deleteAccount(client)).toEqual({ ok: false, error: 'reauth' });
     });
 
+    // On a phone the client's fetch is Expo's, whose answer (`FetchResponse`) isn't the global `Response`.
+    test('read off a fetch whose answer is not a global Response, it is still a 401: gone means deleted', async () => {
+      class FetchResponse {
+        readonly status = 401;
+      }
+      const { client, getUser } = fakeClient(
+        () => Promise.resolve({ data: null, error: new FunctionsHttpError(new FetchResponse()) }),
+        () => Promise.resolve({ data: { user: null }, error: new AuthApiError('User from sub claim in JWT does not exist', 403, 'user_not_found') }),
+      );
+
+      expect(await deleteAccount(client)).toEqual({ ok: true });
+      expect(getUser).toHaveBeenCalledWith(TOKEN);
+    });
+
     test('is a network failure when Auth cannot be reached', async () => {
       const { client } = fakeClient(unauthorized, () =>
         Promise.resolve({ data: { user: null }, error: new AuthRetryableFetchError('Failed to fetch', 0) }),

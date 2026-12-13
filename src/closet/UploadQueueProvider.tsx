@@ -8,6 +8,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { useI18n } from '../i18n';
 import { useOnResume } from '../lib/useOnResume';
 import { useCloset } from './ClosetProvider';
+import { sweepPhotoCaches } from './photoCache';
 import type { GarmentDetails } from './garmentDetails';
 import {
   clearQueue,
@@ -17,6 +18,7 @@ import {
   listQueue,
   removeItem,
   resetFailed,
+  type PhotoToQueue,
   type QueueItem,
 } from './upload/queueStore';
 import { dropQueuePurgeRequest, queuePurgeRequests } from './upload/queuePurge';
@@ -29,7 +31,7 @@ interface UploadQueueContextValue {
   /** Photos that gave up (a permanent error, or 8 attempts) until retried or discarded. */
   failed: number;
   /** Answers how many were queued: fewer than given when a copy failed (already alerted). `details` go into each garment's insert. */
-  enqueue: (uris: readonly string[], details?: GarmentDetails | null) => number;
+  enqueue: (photos: readonly PhotoToQueue[], details?: GarmentDetails | null) => number;
   enqueueReplacement: (garmentId: string, uri: string, options?: { cutOut?: boolean }) => void;
   /** An imported garment's photos, ready to upload (docs/app.md#the-upload-queue-srcclosetupload); rejects when they can't be stored. */
   enqueuePrepared: (garmentId: string, photos: { full: Uint8Array; thumb: Uint8Array }) => Promise<void>;
@@ -193,6 +195,12 @@ export function UploadQueueProvider({ children }: { children: ReactNode }): Reac
     }
   }, [userId]);
 
+  // Every queued photo is already copied into `uploads/`, so the picker's copies and the cut-out outputs a
+  // killed screen left behind can go; declared first, so it runs before the queue's first step.
+  useEffect(() => {
+    sweepPhotoCaches();
+  }, []);
+
   // Mount, foreground and reconnect either check an unconfirmed deletion or run the queue.
   const trigger = useCallback(() => {
     if (!verifyPendingDeletion()) {
@@ -209,12 +217,12 @@ export function UploadQueueProvider({ children }: { children: ReactNode }): Reac
   useOnResume(trigger);
 
   const enqueue = useCallback(
-    (uris: readonly string[], details: GarmentDetails | null = null) => {
-      if (userId === null || uris.length === 0) {
+    (photos: readonly PhotoToQueue[], details: GarmentDetails | null = null) => {
+      if (userId === null || photos.length === 0) {
         return 0;
       }
       // A photo that couldn't be copied (e.g. a full disk) is reported; the others still run.
-      const { items, failed } = enqueuePhotos(userId, uris, details);
+      const { items, failed } = enqueuePhotos(userId, photos, details);
       if (failed > 0) {
         Alert.alert(t('closet.addFailed'));
       }

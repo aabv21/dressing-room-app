@@ -7,6 +7,7 @@ import { isRecord } from '../../supabase/functions/_shared/guards.ts';
 import { type Occasion, SLOTS } from '../closet/catalog';
 import type { Locale } from '../i18n';
 import type { Database } from '../lib/database.types';
+import { functionStatus } from '../lib/functionStatus';
 import { supabase } from '../lib/supabase';
 import type { QuotaKind } from '../quota/quotaClient';
 import { noteQuotaUse } from '../quota/quotaStore';
@@ -29,7 +30,7 @@ const STATUS_TO_ERROR: ReadonlyMap<number, AiError> = new Map([
 
 function errorFrom(error: unknown): AiError {
   if (error instanceof FunctionsHttpError) {
-    const status = error.context instanceof Response ? error.context.status : undefined;
+    const status = functionStatus(error);
     return (status !== undefined ? STATUS_TO_ERROR.get(status) : undefined) ?? 'unknown';
   }
   if (error instanceof FunctionsFetchError || error instanceof TypeError) {
@@ -72,7 +73,16 @@ export function isRatingResult(value: unknown): value is RatingResult {
   );
 }
 
-type FunctionName = 'rate-outfit' | 'lucky-list' | 'for-you' | 'trip-plan' | 'buy-check' | 'stylist' | 'import-link' | 'resale-draft';
+type FunctionName =
+  | 'rate-outfit'
+  | 'lucky-list'
+  | 'for-you'
+  | 'trip-plan'
+  | 'buy-check'
+  | 'stylist'
+  | 'import-link'
+  | 'resale-draft'
+  | 'detect-garments';
 
 /** The quota each function spends on a cache miss. */
 const FUNCTION_QUOTA: ReadonlyMap<FunctionName, QuotaKind> = new Map([
@@ -84,6 +94,7 @@ const FUNCTION_QUOTA: ReadonlyMap<FunctionName, QuotaKind> = new Map([
   ['stylist', 'stylist'],
   ['import-link', 'link_import'],
   ['resale-draft', 'resale_draft'],
+  ['detect-garments', 'detection'],
 ]);
 
 /** Any answer may have spent a use; a call that never reached the server didn't. */
@@ -95,7 +106,7 @@ function settled<T>(name: FunctionName, outcome: AiOutcome<T>): AiOutcome<T> {
   return outcome;
 }
 
-/** One function call, its answer checked with `guard`; `trip-plan`, `buy-check`, `stylist`, `import-link` and `resale-draft` share it. */
+/** One function call, its answer checked with `guard`; `trip-plan`, `buy-check`, `stylist`, `import-link`, `resale-draft` and `detect-garments` share it. */
 export async function invoke<T>(
   name: FunctionName,
   body: Record<string, unknown>,

@@ -1,0 +1,22 @@
+[
+  {
+    "id": "example-jeans",
+    "photo": "../.maestro/fixtures/jeans.jpg",
+    "boxes": [{ "category": "jeans", "box": [335, 199, 665, 801] }]
+  },
+  {
+    "id": "example-t-shirt",
+    "photo": "../.maestro/fixtures/t-shirt.jpg",
+    "boxes": [{ "category": "t_shirt", "box": [200, 200, 800, 801] }]
+  },
+  {
+    "id": "example-shirt",
+    "photo": "../.maestro/fixtures/shirt.jpg",
+    "boxes": [{ "category": "shirt", "box": [200, 200, 800, 801] }]
+  },
+  {
+    "id": "example-sneakers",
+    "photo": "../.maestro/fixtures/sneakers.jpg",
+    "boxes": [{ "category": "sneakers", "box": [237, 537, 785, 763] }]
+  }
+]

@@ -490,6 +490,25 @@ test('a new photo and a replacement cut out by default; an edited replacement ca
   ]);
 });
 
+test('a photo can keep its background: each photo of a batch carries its own cut-out choice', async () => {
+  const { enqueuePhotos, listQueue } = await loadQueueStore();
+  registerSourceFile('file:///cache/piece-1.jpg');
+  registerSourceFile('file:///cache/piece-2.jpg');
+  registerSourceFile('file:///cache/piece-3.jpg');
+
+  const { items } = enqueuePhotos('user-1', [
+    'file:///cache/piece-1.jpg',
+    { uri: 'file:///cache/piece-2.jpg', cutOut: false },
+    { uri: 'file:///cache/piece-3.jpg', cutOut: true },
+  ]);
+
+  expect(items.map((item) => item.cutOut)).toEqual([true, false, true]);
+  expect(listQueue('user-1').map((item) => [item.garmentId, item.cutOut, item.createdAt - (items[0]?.createdAt ?? 0)])).toEqual(
+    items.map((item, index) => [item.garmentId, item.cutOut, index]),
+  );
+  expect(items.every((item) => item.sourceUri.includes('/uploads/'))).toBe(true);
+});
+
 test('enqueueReplacement deletes the old row files when nothing was running (captured)', async () => {
   const { enqueuePhotos, enqueueReplacement } = await loadQueueStore();
   registerSourceFile('file:///cache/a.jpg');
