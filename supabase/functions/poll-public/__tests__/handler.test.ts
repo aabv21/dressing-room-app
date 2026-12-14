@@ -166,7 +166,7 @@ describe('what it accepts', () => {
     ['a body that is not JSON', '{'],
     ['an unknown op', { ...VIEW, op: 'list' }],
     ['a short token', { ...VIEW, token: 'abc' }],
-    ['a token in another alphabet', { ...VIEW, token: 'AbCdEfGhIjKlMnOpQrSt+=' }],
+    ['a token in another alphabet', { ...VIEW, token: `${'A'.repeat(20)}+=` }],
     ['a voter id that is not a uuid', { ...VIEW, voterId: 'me' }],
     ['option 0', { ...VOTE, option: 0 }],
     ['option 5', { ...VOTE, option: 5 }],

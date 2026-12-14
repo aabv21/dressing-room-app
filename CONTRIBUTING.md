@@ -68,6 +68,13 @@ comparison as `pnpm check:expo` and would fail whenever a patch is still inside 
 other check is a gate. Some call Expo's servers; if a network error ever makes them flaky, set
 `EXPO_DOCTOR_WARN_ON_NETWORK_ERRORS=1` on that step.
 
+## Secret scanning
+
+gitleaks scans the whole history, so a false positive stays in a pushed commit even after a fix.
+Make the test value low-entropy (or build it at runtime) in a new commit, and add the old commit's
+fingerprint, from `gitleaks detect --redact --verbose`, to `.gitleaksignore` with a one-line reason.
+Never ignore a real secret: revoke it first.
+
 ## Bumping pinned CI tools and zizmor by hand
 
 Dependabot bumps the `uses:` actions (pinned by commit SHA with a version comment) and npm packages,
