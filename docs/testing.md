@@ -30,6 +30,8 @@ environment. `jest.setup.ts` mocks:
   in `getAllScheduledNotificationsAsync`, no tap
   response and a listener that does nothing, since the native module is absent under Jest; the
   reminder suites set these with `jest.mocked`.
+- `expo-calendar` — no access, no calendars and no events, with `EntityTypes` and `EventStatus`, since the
+  native module is absent under Jest; the calendar suites set these with `jest.mocked`.
 - `expo-sqlite/kv-store` — replaced with an in-memory `Map` behind the same synchronous
   `getItemSync`/`setItemSync`/`removeItemSync`/`getAllKeysSync` API `src/lib/kv.ts` calls, since
   there is no native SQLite module under Jest.
@@ -431,6 +433,27 @@ The Profile tab's Privacy section (data export and account deletion):
   explanation and "Open settings", a scheduling failure says so, the Spanish labels, a
   re-schedule that fails elsewhere turns the switch off, and the switch, on or off, answering
   Today's reminder offer for good.
+- `src/calendar/__tests__/occasionFromEvents.test.ts` — the keyword map in both languages (accents and
+  emoji ignored, whole words only), an unmatched weekday event between 08:00 and 18:00 as the office but
+  not outside those hours or on a weekend, a day off ("Out of office", "Vacaciones") silencing that guess,
+  personal appointments counting for nothing, the order within a title and across the day, local
+  midnight edges (an event ending at midnight or starting at the next one isn't today's), and all-day
+  events at UTC midnights (Android: tomorrow's isn't today's in Bogotá) and at local ones (iOS), never
+  triggering the work-hours guess.
+- `src/calendar/__tests__/calendarAccess.test.ts` — Android checks and asks `READ_CALENDAR` alone through
+  `PermissionsAndroid`, never expo-calendar's READ+WRITE calls; a denial or "never ask again" is no access;
+  iOS uses expo-calendar's full access and asks only while it still can; a throwing API is no access.
+- `src/calendar/__tests__/readCalendar.test.ts` — nothing read without access; today's local midnight to
+  the next from the visible event calendars only; canceled events dropped; the native side's ISO strings
+  read and an unreadable date skipped; an all-day event keeping its flag; any error null, with nothing
+  logged.
+- `src/calendar/__tests__/useCalendarOccasion.test.tsx` — off, signed out or not wanted (a choice made), it
+  reads nothing and is settled at once; on, unsettled until the read answers; back in the foreground it
+  reads again, keeping the earlier answer meanwhile; turning the switch off drops the occasion at once.
+- `src/calendar/__tests__/CalendarSection.test.tsx` — Profile's "Use my calendar": off by default with
+  its note, no permission call until it's touched, on after access is granted (announced), off with the
+  message and "Open settings" after a refusal, on with that message when access was revoked later, the
+  message gone once access is back on return to the app, and off removing the setting.
 - `src/reminder/__tests__/DailyReminderSync.test.tsx` — a reminder tap that launched the app or
   arrives while it runs opens Today and is cleared, another notification's doesn't, the listener is
   removed on unmount, a language change re-schedules an enabled reminder (never an off one), an
@@ -670,7 +693,8 @@ Accounts, onboarding and the profile:
   change and sending only the changed fields, "Saved" fading after 2 seconds, its error by the
   button until the next edit, inline validation, the
   language switch and its saves, the Laundry switch saved outside Save, the color palette's row right after
-  "Your style" (opening `/palette`), household mode as a coming-soon row, "Restore hidden suggestions"
+  "Your style" (opening `/palette`), "Use my calendar" under Calendar right after the daily reminder,
+  household mode as a coming-soon row, "Restore hidden suggestions"
   (the count, the confirm, the restore clearing the device's copy, and a failure keeping the count),
   another account signing in, and sign-out.
 - `src/__tests__/laundry.test.tsx` — Laundry day: the laundry listed with a "Washed" switch each, a
@@ -720,7 +744,11 @@ Outfits, Stats and Diary:
   wear until its own "I'll wear it" (the plan's occasion, its Undo), a piece gone or in the laundry
   left out and the button disabled without a complete outfit, a piece worn today kept with
   "Logged ✓" after it went to the laundry, no card for another day's plan, and
-  "Plan ahead" and "Pack for a trip" opening their screens.
+  "Plan ahead" and "Pack for a trip" opening their screens. The calendar's occasion: with the switch on,
+  one fetch, with the occasion today's events name and "From your calendar" under the chips; another chip,
+  stored, winning for the day after a restart; the calendar's chip cleared stored as `none` and kept
+  cleared; nothing read with the switch off; revoked access quietly fetching without one; a read that
+  never answers letting the list load after 3 s; and no event title in kv, the list request or the wear.
 - `src/__tests__/build.test.tsx` — Build's slot rows, category chips, one-pieces and the optional
   row, a pick moving on to the next empty slot, the disabled button naming what's missing,
   unavailable garments left out, and a slot row at a large text size. Opened with `?planFor=`: the
@@ -1024,7 +1052,8 @@ Shared UI, the app shell and helpers:
 - `src/lib/__tests__/` — `supabase.test.ts` (the client's options, the PKCE flow type included, a missing URL or key named in the
   error, auto-refresh with the app state), `fetchWithTimeout.test.ts` (12 s, 45 s for function
   POSTs, 60 s for uploads), `storedSession.test.ts`, `kv.test.ts` (`kvGetJson` is null for a
-  missing key, invalid JSON or a guard miss), `localDate.test.ts` (the local `YYYY-MM-DD`) and `useOnResume.test.tsx` (foreground and
+  missing key, invalid JSON or a guard miss), `localDate.test.ts` (the local `YYYY-MM-DD`), `wordMatch.test.ts`
+  (accents, case and punctuation dropped; whole words only) and `useOnResume.test.tsx` (foreground and
   reconnect, the first network report only a baseline, the latest callback without resubscribing).
 - `src/lib/__tests__/errorReport.test.ts` — crash reports: the scrubbing (emails, bearer tokens, JWTs,
   push tokens, secret query values and JSON fields, long hex or base64url runs; stack frames and ids
@@ -1090,6 +1119,10 @@ installs lazy globals (`fetch`, `structuredClone`, …) that conflict with a `sc
   uses (the closet and comparing a piece with it) in English and Spanish, the camera string also names
   the color palette's selfie and that it never leaves the phone, and `app.json`'s plugin strings match
   `locales/en.json`.
+- `scripts/__tests__/calendar-config.test.ts` — `expo-calendar`'s plugin with the English calendar string
+  and `remindersPermission: false`, `WRITE_CALENDAR` (never `READ_CALENDAR`) in `android.blockedPermissions`,
+  and both iOS calendar keys in both languages, equal, naming the occasion and that the events never leave
+  the phone, with no reminders key.
 - `scripts/__tests__/perf-fixtures.test.ts` — the 500 fixture specs and file names, a transparent
   SVG, and `perf:serve` refusing paths outside the fixtures folder.
 - `scripts/__tests__/detectCalibration.test.ts` — the box calibration: matching greedy by overlap and one

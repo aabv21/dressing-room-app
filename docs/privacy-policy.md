@@ -110,6 +110,15 @@ where it is kept, who processes it and how you can export or delete it. Question
   privacy terms. Only the resulting words reach the app, which uses a dictated city or occasion
   exactly like a typed city, a tapped occasion or a typed message. A stylist reply you have read
   aloud is spoken by your phone's own voices.
+- **Your calendar, only if you turn it on.** With Profile → "Use my calendar" on, the app reads today's
+  events from your phone's calendars, on your phone, to fill in Today's occasion (such as "office" for a
+  weekday meeting). It looks only at each event's title and time, and only the occasion that comes out is
+  used, exactly like an occasion you tap: it goes with your outfit suggestions, a rating and the outfits you
+  log. Your events' titles and times and your calendars' names never leave your phone, and the app doesn't
+  store them, log them or put them in crash reports. The app asks for calendar access only when you turn
+  the switch on, and on Android it asks only to read your calendar, never to change it. An occasion you
+  pick yourself always wins for the day; turning the switch off, or calendar access off in your phone's
+  settings, stops it.
 - **Usage counts.** How many AI requests and store links of each kind you used each day, to enforce the daily
   limits, and the results of recent AI requests, so repeating one costs nothing.
 - **Notifications from the app, only if you turn them on.** In Profile → "Notifications from the
@@ -149,8 +158,9 @@ planned outfits, the packing items you checked off for each trip, the combinatio
 for me", your last "For you" ideas, your current challenge and cached photos, so the app works offline. A photo waiting to upload is kept in the app's own
 folder until it is uploaded. If you turn on the daily reminder, its time stays on your phone and
 the phone itself schedules the notification (on a day you planned, it names the planned pieces):
-nothing about it reaches a server or a push service. Crash reports that haven't been sent yet wait
-on your phone too.
+nothing about it reaches a server or a push service. If you turn on "Use my calendar", that choice
+stays on your phone too, and your events are read there each time, never copied into the app. Crash
+reports that haven't been sent yet wait on your phone too.
 "Listen" reads the screen's text with your phone's own text-to-speech voices.
 
 ## Who processes it

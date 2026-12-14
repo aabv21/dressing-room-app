@@ -116,6 +116,15 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   palabras resultantes, y usa una ciudad, una ocasión o un mensaje dictados igual que si los
   escribieras o tocaras. Una respuesta de tu estilista que pides escuchar la leen las voces de tu
   propio teléfono.
+- **Tu calendario, solo si lo activas.** Con Perfil → "Usar mi calendario" activado, la app lee en tu
+  teléfono los eventos de hoy de los calendarios de tu teléfono para completar la ocasión de Hoy (por
+  ejemplo, "oficina" para una reunión entre semana). Solo mira el título y la hora de cada evento, y solo
+  se usa la ocasión que resulta, igual que una ocasión que tocas: va con tus sugerencias de outfits, una
+  calificación y los outfits que registras. Los títulos y horas de tus eventos y los nombres de tus
+  calendarios nunca salen de tu teléfono, y la app no los guarda, no los registra ni los pone en los
+  reportes de errores. La app pide acceso al calendario solo cuando activas el interruptor, y en Android
+  solo pide leerlo, nunca cambiarlo. Una ocasión que elijas tú siempre gana ese día; desactivar el
+  interruptor, o el acceso al calendario en la configuración de tu teléfono, lo detiene.
 - **Conteos de uso.** Cuántas solicitudes de IA y enlaces de tiendas de cada tipo usaste cada día, para aplicar los
   límites diarios, y los resultados de solicitudes recientes, para que repetir una no cueste nada.
 - **Avisos de la app, solo si los activas.** En Perfil → "Avisos de la app", "Prendas listas para
@@ -160,8 +169,9 @@ fotos en caché, para que la app funcione sin conexión. Una foto que espera par
 subirse se guarda en la carpeta propia de la app hasta que se sube. Si activas el recordatorio
 diario, su hora se queda en tu teléfono y el propio teléfono programa la notificación (un día que
 planeaste, nombra las prendas planeadas): nada de eso
-llega a un servidor ni a un servicio de notificaciones push. Los reportes de errores que aún no se
-enviaron también esperan en tu teléfono. "Escuchar" lee el texto de la
+llega a un servidor ni a un servicio de notificaciones push. Si activas "Usar mi calendario", esa
+elección también se queda en tu teléfono, y tus eventos se leen ahí cada vez, sin copiarse nunca a la
+app. Los reportes de errores que aún no se enviaron también esperan en tu teléfono. "Escuchar" lee el texto de la
 pantalla con las voces de texto a voz de tu propio teléfono.
 
 ## Quién los procesa

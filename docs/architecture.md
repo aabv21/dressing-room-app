@@ -47,7 +47,7 @@ Open-Meteo, Apple and Expo push call goes to a mock on the host (`integration/mo
 
 | Component | Runs | What it does |
 |---|---|---|
-| Expo app | Phone | Five tabs (Today, Closet, Build, For you, Profile) plus the camera, review, garment detail, rating and city screens. Keeps the closet, today's lucky list, the last For you ideas and the last fetched wear history in a key-value store for offline reading. A root error boundary and a global handler report JavaScript errors to `report_client_error`; `expo-updates` fetches JavaScript-only updates; a launch check against `min_app_version` asks a build the server no longer supports to update. |
+| Expo app | Phone | Five tabs (Today, Closet, Build, For you, Profile) plus the camera, review, garment detail, rating and city screens. Keeps the closet, today's lucky list, the last For you ideas and the last fetched wear history in a key-value store for offline reading. With "Use my calendar" on, reads today's calendar events on the phone and sends only the occasion they name, as a tapped chip would. A root error boundary and a global handler report JavaScript errors to `report_client_error`; `expo-updates` fetches JavaScript-only updates; a launch check against `min_app_version` asks a build the server no longer supports to update. |
 | Upload queue | Phone | `src/closet/upload/`: a SQLite queue that takes each photo through prepare, upload and commit, saving the stage reached before the next starts. Two items at a time, backoff from 5 s doubling to 10 min, 8 attempts. |
 | `garment-cutout` | Phone | A local native module: iOS 17+ Vision foreground masks and Android ML Kit subject segmentation remove the photo's background. Without it, the original photo is kept. From APK 1.4.0 its `crop` and `adjust` serve the photo editor: a crop that decodes only the region (Android's `BitmapRegionDecoder`; a bounded ImageIO decode on iOS) and a color fix (warmth, tint, exposure and auto white balance: a `ColorMatrix` on Android, Core Image on iOS), and its `averageColors` reads the mean color of a few regions of the color palette's selfie (a 512 px decode; Core Image on iOS), since JavaScript can't read pixels. |
 | Sign-in check | Phone, GitHub Pages, Cloudflare | `src/auth/captcha/`: while `app_config.captcha_site_key` is set, a bottom sheet with a locked-down WebView loads `web/captcha.html` from GitHub Pages (`pages.yml`), which renders Turnstile; its token goes with the password sign-in, the sign-up, a new sign-up code and the reset code, and Auth checks it with Cloudflare. Off by default. |
@@ -344,7 +344,7 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | `public.apple_tokens` | The Sign in with Apple refresh token, for revocation | Until the account is deleted |
 | `public.push_tokens` | Per opted-in phone: its Expo push token, platform, the two choices, the SHA-256 of its device secret and the last "ready to review" push time | Until both notices are turned off, the user signs out on that phone, Expo reports the token gone, or the account is deleted |
 | `public.push_claims` | A token reclaim in flight: the SHA-256 of the pushed code | 10 minutes (the daily job deletes expired ones) |
-| Phone | The session, the upload queue and its photo copies, the newest data export and the picked copy of a file being imported (both in the cache), an import's id map, offline copies of the closet, lucky list, For you ideas, wear history, plans and the current challenge, a trip's packing check-offs, cached images, the daily reminder's time and its scheduled notification, the notices' choices and push token, the device secret | Copies go after upload; the rest until sign-out or deletion clears it (sign-out turns the reminder off and keeps its time, and deletes the push token); the device secret stays with the app's data |
+| Phone | The session, the upload queue and its photo copies, the newest data export and the picked copy of a file being imported (both in the cache), an import's id map, offline copies of the closet, lucky list, For you ideas, wear history, plans and the current challenge, a trip's packing check-offs, cached images, the daily reminder's time and its scheduled notification, the "Use my calendar" switch, the notices' choices and push token, the device secret | Copies go after upload; the rest until sign-out or deletion clears it (sign-out turns the reminder off and keeps its time and the calendar switch, and deletes the push token); the device secret stays with the app's data |
 | `~/dressing-room-backups/` | Nightly dumps and photos on the owner's Mac | The newest 14 complete backups |
 
 ## What happens when something fails
@@ -426,7 +426,9 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
   photo, the profile, a prompt or a model answer.
 - **Personal data.** Weight is never collected. The city is typed, or read once from the phone's
   location (when-in-use permission) and kept as a city name with coordinates rounded to two
-  decimals. The [privacy policy](privacy-policy.md)
+  decimals. With "Use my calendar" on, today's events are read on the phone and only the occasion
+  they name is sent; titles, times and calendar names are never stored, logged or reported, and
+  Android declares no permission to write the calendar. The [privacy policy](privacy-policy.md)
   ([español](privacy-policy.es.md)) lists every processor.
 - **The sign-in check** is a WebView kept to this repo's Pages site and Cloudflare's challenges, with
   no injected script and no file access; a token counts only from the page, and the page's CSP pins its
@@ -693,6 +695,16 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   each change and on each return to the foreground, since Android's native side settles late and resets the night mode
   when it recreates the activity. The choice is a device kv key, since it
   applies before sign-in, and the native splash still follows the phone's setting for its moment on screen.
+- **The occasion from the phone's calendar by keywords on the device, over sending titles to Claude or Google
+  Calendar's API.** Claude would read "Sync with Ana re: launch" better than a keyword map, but event titles name
+  people, places and health, would cost quota, and would leave the phone; Google Calendar's OAuth needs Google's
+  app verification and reaches only Google calendars. `expo-calendar` reads every calendar the phone has, and a
+  keyword map in both languages (with an unmatched weekday event in work hours meaning the office) turns today's
+  events into the same enum a tap sends. Misses are the cost: the chip says it came from the calendar and one tap
+  overrides it for the day. Android asks only `READ_CALENDAR` (the write permission is blocked), which is why the
+  app asks through `PermissionsAndroid` rather than expo-calendar's paired calls
+  ([`native-config.md`](native-config.md#calendar)). Today waits up to 3 s for the calendar, so the lucky list is
+  fetched once, with that occasion, instead of a no-occasion list first.
 
 ## Regenerating the diagrams
 

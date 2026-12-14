@@ -644,7 +644,7 @@ the button's notice slot until the next edit, holds the color palette's row righ
 only the changed `wash_after_<slot>` columns; each stepper row is one adjustable element for a screen
 reader; the defaults come from the profile row), the daily
 reminder's section
-([below](#the-daily-reminder-srcreminder)), then Language and Appearance (`AppearanceSection.tsx`: System, Light or Dark
+([below](#the-daily-reminder-srcreminder)), "Use my calendar" ([below](#the-calendar-srccalendar)), then Language and Appearance (`AppearanceSection.tsx`: System, Light or Dark
 in a segmented control, saved and applied at once through `src/ui/appearance.ts`, [Shared UI](#shared-ui-srcui)), and lists
 household mode as "Coming soon", a row with no action.
 Account is followed by [Sign-in and security](#sign-in-and-security-srcauth), Privacy and the hidden
@@ -773,6 +773,8 @@ and the review screen's extraction note says the time from `resets_at`.
   type guard (null when absent, unreadable or of another shape). `kvKeys` lists every key for the deletion
   cleanup; once an account's data is dropped, `kvSet` refuses keys with its id as a segment until
   that account signs in again.
+- `wordMatch.ts`: `normalizeWords` (lower case, no accents, letters and digits only, padded) and
+  `hasPhrase` (whole words only), shared by dictation's and the calendar's keyword maps.
 - `useOnResume.ts`: runs a callback on returning to the foreground and when the network comes back;
   the closet, the upload queue and the wear queue catch up through it.
 - `e2eLaunch.ts`: `quietDevToastsForE2e` hides LogBox's toasts in a dev build Maestro launched: with
@@ -839,6 +841,12 @@ and the review screen's extraction note says the time from `resets_at`.
   connect); Today's list and For you are built on it.
 - `useLuckyList.ts` and `storedLucky.ts`: Today's list with debounced closet-driven refetches, the
   last good list per occasion for the day in kv `today.lucky.<userId>`, and `useTodayOccasion`.
+  Today's occasion is the user's own choice, kept for the day in kv `today.occasion.<userId>.<date>` (a
+  tap or dictation; `none` for chips cleared while the calendar is on, so its occasion doesn't come back
+  that day; cleared with the calendar off, the key goes), else [the calendar's](#the-calendar-srccalendar).
+  Until the calendar's first read answers (3 s at most), the list neither shows its stored copy nor
+  fetches, so it's fetched once, with that occasion, rather than without one first (a second `lucky`
+  quota use and an outfit that flips).
   The list hides at once an outfit with a piece that's unavailable or out of suggestions
   (`isSuggestable`: only an explicit `suggest = false`, so a closet row cached by an older build
   without the field counts as on) or that was dismissed; `skip` and `dismiss` show the next one.
@@ -1214,6 +1222,53 @@ user travels.
   `forgetAccountOnDevice` refuses the account's kv, then queues `forgetReminder` before removing
   the keys.
 
+## The calendar (`src/calendar/`)
+
+Opt-in from Profile's "Use my calendar": Today's occasion is filled in from today's events, read on the
+phone. Only the derived occasion leaves the phone, in the requests a tapped chip would send (`lucky-list`,
+the wear, the rating); event titles, times and calendar names are never stored, logged or reported. The
+native side (the plugin, the strings, the blocked write permission): [`native-config.md`](native-config.md#calendar).
+
+- `occasionFromEvents.ts`: `occasionFromEvents(events, day)`, pure. An event counts for the local day it
+  overlaps; an all-day one by its own date, read in UTC when it starts at a UTC midnight (Android stores
+  them so) and in local time otherwise (iOS), so in Bogotá tomorrow's all-day wedding, which starts at
+  19:00 today, isn't today's. Each title is matched against both languages' keywords (a calendar's titles
+  don't follow the app's language) with `wordMatch.ts`:
+  - a personal appointment ("doctor", "dentist", "cita médica", "terapia") counts for nothing;
+  - a day off ("vacation", "holiday", "day off", "OOO", "out of office", "vacaciones", "festivo",
+    "día libre") names no occasion and turns the work-hours guess off, so "Out of office" is never the
+    office;
+  - otherwise the first match in the order sport, event, office, university, going out, home, as dictation
+    reads them ("salir a correr" is sport, "fiesta en casa" going out, "work from home" the office);
+  - a timed event that matches nothing, on a weekday between 08:00 and 18:00, means the office.
+
+  The day's occasion is the first found in the order event, office, university, going out, sport, home:
+  the most demanding thing to dress for wins, and home is the weakest signal. No events or no match is null.
+- `calendarAccess.ts`: `hasCalendarAccess()` (never prompts) and `askCalendarAccess()` (asks only while the
+  system still can). Android checks and asks `READ_CALENDAR` alone through React Native's
+  `PermissionsAndroid`, since expo-calendar's own permission calls pair it with the blocked
+  `WRITE_CALENDAR` and so never report granted; iOS uses expo-calendar's full access. Any error is no access.
+- `readCalendar.ts`: `calendarOccasion(day)`: without access it reads nothing; otherwise the event
+  calendars (`getCalendars(EntityTypes.EVENT)`, Android's hidden ones left out) and their events from
+  local midnight to the next (`listEvents`), canceled ones dropped, through `occasionFromEvents`. Any
+  error is null and goes nowhere: no log and no crash report, since an error's text could carry a title.
+- `calendarSetting.ts`: the switch, per account on this device in kv `calendarOccasion.<userId>` (`on`,
+  or no key), read through `useCalendarSetting`, which every reader follows. Its `<name>.<id>` shape lets
+  account deletion clear it; sign-out keeps it, like the reminder's time.
+- `useCalendarOccasion.ts`: with the switch on (and no choice made for the day), reads on mount, on a new
+  account or day and back in the foreground (an event added, access granted in Settings), keeping the
+  earlier answer meanwhile. `settled` turns true at the first answer or after 3 s
+  (`CALENDAR_READ_TIMEOUT_MS`); a later answer still lands, and Today then fetches for it.
+- `CalendarSection.tsx`: Profile's card after the daily reminder: the switch, with a note that the
+  events are read on the phone and never leave it, and that the user's own pick always wins. Turning it
+  on asks for access then; a refusal keeps it off and says "Calendar access is off for Dressing Room.
+  Turn it on in Settings to fill in the occasion." with "Open settings". On but with access revoked later
+  (checked on mount and back in the foreground), it stays on with the same message, and Today quietly
+  goes manual.
+- On Today, a chip the calendar filled has "From your calendar. Tap another to change it." under the
+  chip row; a tap, dictation or clearing it is the user's choice for the rest of the day
+  ([Outfits](#outfits-srcoutfits)).
+
 ## Notifications from the app (`src/push/`)
 
 Two notices the server sends through Expo's push service, both off until turned on in Profile:
@@ -1311,7 +1366,7 @@ Dictation uses the community module `expo-speech-recognition` (the phone's own r
   calls `stop` (the final result still arrives). A mic unmounted while the permission prompt was
   open never starts.
 - `occasionFromSpeech.ts`: `occasionFromSpeech(text, language)` lowercases, strips accents and
-  punctuation, and looks for whole-word keywords of that language only ("trabajo", "oficina",
+  punctuation (`src/lib/wordMatch.ts`), and looks for whole-word keywords of that language only ("trabajo", "oficina",
   "reunión", "office", "home office" → office; "la u" → university; "fiesta", "salir" → going out;
   "work", "meeting" → office; "party", "going out" → going out; and so on), checked in the order
   sport, event, office, university, going out, home, so "salir a correr" is sport, "cena formal" an
