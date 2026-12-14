@@ -141,6 +141,22 @@ test('an assistant turn last answers 400 without spending the quota', async () =
   expect(await stylistQuota()).toBe(1);
 }, FUNCTION_TIMEOUT_MS);
 
+test("the color season reaches Claude as its fixed text in the profile block, and only once it's set", async () => {
+  mock.respondWith(answer('Earthy colors suit you.'));
+  const aboutBlock = async (): Promise<string> => {
+    const before = mock.requests().length;
+    expect((await invoke(chat('Which colors suit me?'))).status).toBe(200);
+    const [sent] = mock.requests().slice(before) as { system: { text: string }[] }[];
+    return sent?.system[1]?.text ?? '';
+  };
+
+  expect(await aboutBlock()).not.toContain('color season');
+  expect((await client.from('profiles').update({ color_season: 'warm_autumn' }).eq('user_id', userId)).error).toBeNull();
+  expect(await aboutBlock()).toContain(
+    "The user's color season (seasonal color analysis, a style convention): warm autumn, which favors warm, muted, earthy colors.",
+  );
+}, FUNCTION_TIMEOUT_MS);
+
 test('the 21st message of the day answers 429 over_quota without calling Claude', async () => {
   mock.respondWith(answer('Sure.'));
   for (let n = await stylistQuota(); n < DAILY_LIMIT; n += 1) {

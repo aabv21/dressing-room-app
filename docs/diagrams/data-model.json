@@ -36,7 +36,7 @@
       "id": "profiles",
       "type": "database",
       "label": "profiles",
-      "sublabel": "1 per user · body · city",
+      "sublabel": "1 per user · body · city · palette",
       "row": 0,
       "col": 1,
       "size": [

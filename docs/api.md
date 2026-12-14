@@ -139,6 +139,11 @@ A daily `pg_cron` job prunes the caches ([Server-started work](#server-started-w
 
 ## Edge Functions
 
+The functions that read the profile (`_shared/closetData.ts`'s `PROFILE_COLUMNS`) select `color_season`
+too, so the migration that adds it goes to a project before any of them is deployed. `rate-outfit`,
+`for-you` and `stylist` pass it to Claude as text ([`ai.md`](ai.md#the-color-season)); their requests and
+responses are unchanged.
+
 Each function's logic is in `supabase/functions/<name>/handler.ts`, which exports its response
 types; `index.ts` only wires Deno's environment to it.
 
@@ -554,7 +559,7 @@ All through PostgREST with the user's JWT; RLS limits every row to the caller's 
 
 | Table | App calls | Client grants beyond RLS | Module |
 | --- | --- | --- | --- |
-| `profiles` | select own; update changed columns only (never upsert); `completeOnboarding` sends `'now'` | No insert or delete policy; `created_at` kept and `onboarding_completed_at` stamped by triggers | `src/profile/profileRepository.ts` |
+| `profiles` | select own; update changed columns only (never upsert); `completeOnboarding` sends `'now'`; the color palette updates `color_season` alone (one of 12 or null) | No insert or delete policy; `created_at` kept and `onboarding_completed_at` stamped by triggers | `src/profile/profileRepository.ts`, `src/app/palette.tsx` |
 | `garments` | select all own, newest first; upsert `{ id, user_id }` ignoring duplicates (with `price`, `currency`, `brand` and `notes` when a store link found them, and the attributes too for a bought wishlist item); update attributes, status, `sold`, `pinned_on`, `suggest`, `price` with `currency`, `brand`, `size`, `notes`, `photo_version`, `reviewed_at`; the closet's bulk actions and Laundry day update `status` or `suggest` with `id=in.(…)`, at most 100 ids a request (`updateGarments`); delete | Insert only `id`, `user_id`, `price`, `currency`, `brand`, `notes` and the attribute columns; update only the attribute columns, `status`, `sold`, `photo_version`, `reviewed_at`, `pinned_on`, `suggest`, `price`, `currency`, `brand`, `size`, `notes` (the laundry columns are server-only) | `src/closet/garmentRepository.ts`, `src/closet/upload/queueSteps.ts` |
 | `wears` | select by `worn_on` range with `outfits(outfit_items(garment_id))`, pages of 1000, at most 20; a garment's history ([below](#garment-wear-history)); update `photo_updated_at` (`'now'` once an outfit photo is uploaded, null once removed); delete own, its photo first | Update only `photo_updated_at`; insert only through `log_wear` in practice | `src/stats/wearsRepository.ts`, `src/closet/garmentWears.ts` |
 | `outfits`, `outfit_items` | select saved outfits with `name`, `occasion` and `outfit_items(garment_id)`, newest first, at most 200; update a saved one's `name` and `occasion` (Rename); delete a saved one (its items cascade); otherwise through the RPCs and inside `wears` selects | Update only `name` and `occasion` of a saved outfit; delete only on `outfits`, and only a saved outfit no wear points at | `src/outfits/savedOutfits.ts` |

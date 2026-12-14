@@ -195,8 +195,8 @@ export function UploadQueueProvider({ children }: { children: ReactNode }): Reac
     }
   }, [userId]);
 
-  // Every queued photo is already copied into `uploads/`, so the picker's copies and the cut-out outputs a
-  // killed screen left behind can go; declared first, so it runs before the queue's first step.
+  // Every queued photo is already copied into `uploads/`, so what a killed screen left in the photo caches can
+  // go (all of it on a runtime's first mount); declared first, so it runs before the queue's first step.
   useEffect(() => {
     sweepPhotoCaches();
   }, []);

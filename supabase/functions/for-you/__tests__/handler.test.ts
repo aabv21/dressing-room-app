@@ -503,7 +503,7 @@ describe('the ideas', () => {
     );
   });
 
-  test('Jev sees the archetype and the bucketed user, never garment ids or measurements; Claude sees no user data', async () => {
+  test('Jev sees the archetype and the bucketed user, never garment ids or measurements; Claude sees no user data but the color season', async () => {
     const w = world();
     const { calls } = await forYou(w);
     for (const call of calls.filter((c) => c.route === 'jev')) {
@@ -517,6 +517,31 @@ describe('the ideas', () => {
     expect(claude).not.toContain('10000000-');
     expect(claude).not.toContain('pear');
     expect(claude).not.toContain('Madrid');
+    expect(claude).not.toContain("The user's color season");
+  });
+
+  test('with a color season, Claude gets its fixed text and still nothing else about the user', async () => {
+    const { calls } = await forYou(world({ profile: { ...PROFILE, color_season: 'deep_winter' } }));
+    const claude = calls.find((call) => call.route === 'claude')?.body ?? '';
+    expect(claude).toContain('deep winter, which favors deep, cool, rich colors');
+    for (const leak of ['pear', 'Madrid', '164', '25_34', '"casual"', 'deep_winter', USER_ID, '10000000-']) expect(claude).not.toContain(leak);
+  });
+
+  test("the color season reaches Claude's lines as its fixed text, and never Jev", async () => {
+    const { calls } = await forYou(world({ profile: { ...PROFILE, color_season: 'soft_autumn' } }));
+    const claude = calls.find((call) => call.route === 'claude')?.body ?? '';
+    expect(claude).toContain("The user's color season (a style convention): soft autumn, which favors soft, muted, warm colors.");
+    for (const call of calls.filter((c) => c.route === 'jev')) expect(call.body).not.toContain('autumn, which favors');
+  });
+
+  test("a user without a season keeps today's cache key; setting or changing one is a new key", async () => {
+    const keyOf = (calls: Call[]) => calls.find((call) => call.route === 'cacheGet')?.url.searchParams.get('cache_key');
+    const none = keyOf((await forYou(world())).calls);
+    // The key this request had before the season existed: existing entries stay valid on deploy.
+    expect(none).toBe('eq.57455162c9524b4d62c85569373b7a987616257c5228cbcdd915c39fd0f0f66a');
+    const warm = keyOf((await forYou(world({ profile: { ...PROFILE, color_season: 'warm_autumn' } }))).calls);
+    const cool = keyOf((await forYou(world({ profile: { ...PROFILE, color_season: 'cool_summer' } }))).calls);
+    expect(new Set([none, warm, cool]).size).toBe(3);
   });
 
   test('no profile → the everything archetypes and no audience word in the queries', async () => {

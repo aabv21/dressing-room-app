@@ -264,7 +264,8 @@ async function rate(
       result = { ...result, ...(await findSwap(ctx, outfit, result.weakestSlot, result.score)) };
     }
   } else {
-    const parsed = parseFallback(await runClaude(ctx.env, ctx.fetch, buildFallbackRequest(state)), RATING_LEVELS);
+    const request = buildFallbackRequest(state, ctx.profile?.color_season ?? null);
+    const parsed = parseFallback(await runClaude(ctx.env, ctx.fetch, request), RATING_LEVELS);
     if (parsed === null) return { outcome: 'unavailable', status: 503, body: { error: 'rating_unavailable' } };
     // No swap search: Jev just failed, and swaps are rated with Jev only.
     result = resultFrom(composeAnswers(parsed, ctx.weather), true, outfit, slots);

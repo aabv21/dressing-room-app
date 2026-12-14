@@ -2,7 +2,8 @@
 
 A local Expo native module, autolinked from `modules/` (no npm package), that removes a garment
 photo's background on the device and writes a cropped PNG with alpha to the caches directory, and, from APK
-1.4.0, crops a photo (`crop`) and fixes its light and white balance (`adjust`) for the photo editor.
+1.4.0, crops a photo (`crop`) and fixes its light and white balance (`adjust`) for the photo editor, and
+averages the colors of a few regions of a selfie (`averageColors`) for the color palette.
 
 - **iOS 17+:** Vision foreground instance masks. **Android:** ML Kit subject segmentation.
 - The source is decoded at most 2048 px on its longest side (EXIF applied) before segmenting, so
@@ -64,14 +65,34 @@ folder. Several boxes on one photo can each call it.
 - **Before APK 1.4.0** there's no `crop`: `canCrop` is false, `crop` rejects `NativeUnavailableError`, and the
   editor crops through expo-image-manipulator instead.
 
+## `averageColors(uri, rects)`
+
+Resolves one `{ red, green, blue, pixels }` per rect (fractions of the upright photo, EXIF applied), in order:
+the mean of each channel (0–255, encoded sRGB, not linear light) over `pixels` usable pixels. It writes nothing.
+JavaScript can't read pixels, so the color palette's selfie (cheeks, eyes, hair) is read here.
+
+- **Usable pixels** (`ColorSample.kt`, and its Swift port in `ColorSampler.swift`): alpha 16 or more, not blown
+  (all three channels at 250 or more: a highlight or glare) and not near black (all three below 16: shadow,
+  pupils, lashes). A region with none answers `pixels: 0` and channels 0, which the app reads as "no sample".
+- **Decode:** at most 512 px on the longest side, EXIF applied, whatever the photo's size, so memory stays about
+  1 MB. Each rect becomes whole pixels with `CropMath.pixelRegion`'s rounding (at least 1 px, inside the image).
+- **Android:** `decodeCapped` (a power-of-two sample), then `getPixels` over each region. On the IO dispatcher.
+- **iOS:** ImageIO's thumbnail decode (`PhotoOutput.decode`), then Core Image renders each region alone into an
+  RGBA8 sRGB buffer its own size (the shared context). On a global queue. Core Image's buffer is premultiplied,
+  which matches Android only for opaque pixels; a selfie is an opaque JPEG. `ColorSampler.swift` keeps clear of
+  ExpoModulesCore, so a Mac builds it with `swiftc` against `PhotoOutput.swift` and `GarmentAdjuster.swift`.
+- **Before APK 1.4.0** there's no `averageColors`: `canAverageColors` is false, `averageColors` rejects
+  `NativeUnavailableError`, and the palette offers the quiz alone.
+
 ## Tests
 
-`ColorFix.kt`'s and `CropMath.kt`'s math runs on the JVM (`android/src/test/`, JUnit 4, never in the APK):
+`ColorFix.kt`'s, `CropMath.kt`'s and `ColorSample.kt`'s math runs on the JVM (`android/src/test/`, JUnit 4, never in the APK):
 `cd android && ANDROID_HOME=$HOME/Library/Android/sdk ./gradlew :garment-cutout:testDebugUnitTest` after a
 prebuild ([`docs/testing.md`](../../docs/testing.md#the-native-modules-jvm-tests-modulesgarment-cutoutandroidsrctest)).
 
 App code calls `cutOut` only through `src/closet/upload/cutout.ts`'s `cutOutGarment`, which never throws
 and returns `null` whenever there is no cut-out; the original photo is then kept. It calls `adjust` only
-through `src/closet/photoEdit/colorFix.ts`, and `crop` only through `src/closet/photoEdit/nativeCrop.ts`. Native changes need
+through `src/closet/photoEdit/colorFix.ts`, `crop` only through `src/closet/photoEdit/nativeCrop.ts`, and
+`averageColors` only through `src/palette/colorSampling.ts`. Native changes need
 a rebuild (`pnpm expo run:ios` / `pnpm expo run:android`), not just Fast Refresh. The live checks on
 real phones are in [`docs/owner-runbook.md`](../../docs/owner-runbook.md#5-live-checks-on-the-phone).

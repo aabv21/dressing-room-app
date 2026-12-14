@@ -31,6 +31,13 @@ test('the camera and photo strings cover the closet and comparing a piece with i
   }
 });
 
+test('the camera string also names the selfie for the color palette, and that it stays on the phone', () => {
+  expect(en.ios.NSCameraUsageDescription).toMatch(/selfie for your color palette/);
+  expect(en.ios.NSCameraUsageDescription).toMatch(/never leaves your phone/);
+  expect(es.ios.NSCameraUsageDescription).toMatch(/selfie para tu paleta de colores/);
+  expect(es.ios.NSCameraUsageDescription).toMatch(/nunca sale de tu teléfono/);
+});
+
 test("app.json's plugin strings are locales/en.json's", () => {
   expect(pluginOptions('expo-camera').cameraPermission).toBe(en.ios.NSCameraUsageDescription);
   expect(pluginOptions('expo-image-picker').photosPermission).toBe(en.ios.NSPhotoLibraryUsageDescription);

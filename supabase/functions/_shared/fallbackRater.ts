@@ -1,6 +1,7 @@
 // The Claude fallback rater when Jev fails (docs/ai.md#claude-fallback). Confidence is 0 (one sampled
 // index has no spread); the untrusted output is re-checked by `parseFallback`.
 
+import { type ColorSeason, colorSeasonText } from './colorSeasons.ts';
 import { firstText } from './extraction.ts';
 import { isRecord } from './guards.ts';
 import {
@@ -33,6 +34,7 @@ function rubric(): string {
   }).join('\n\n');
   return `You rate outfits for a personal closet app, following a fixed rubric.
 The input is a JSON state: \`user\` (clothing type, body type, height bucket, age group, liked styles), \`context\` (occasion, weather, season) and \`outfit\` (one entry per piece: slot, category, colors, pattern, formality from 1 = very casual to 5 = formal, fit).
+When present, \`user.color_season\` is the user's seasonal color palette, a style convention rather than a rule: it may count a little in color_harmony when the colors suit it, and never in the other answers.
 Judge each dimension on its own and answer with the index of the level that describes the outfit best (0 is the worst level).
 
 ${dimensions}
@@ -68,7 +70,12 @@ function fallbackSchema(state: RatingState): Record<string, unknown> {
   };
 }
 
-export function buildFallbackRequest(state: RatingState): Record<string, unknown> {
+/**
+ * The Claude request for `state`. A color season rides in the state's `user` as its fixed text, for this
+ * request only: Jev's state never carries it (docs/ai.md#the-color-season).
+ */
+export function buildFallbackRequest(state: RatingState, colorSeason: ColorSeason | null = null): Record<string, unknown> {
+  const sent = colorSeason === null ? state : { ...state, user: { ...state.user, color_season: colorSeasonText(colorSeason) } };
   return {
     model: FALLBACK_MODEL,
     max_tokens: FALLBACK_MAX_TOKENS,
@@ -78,7 +85,7 @@ export function buildFallbackRequest(state: RatingState): Record<string, unknown
     messages: [
       {
         role: 'user',
-        content: [{ type: 'text', text: `Rate this outfit. The state:\n${JSON.stringify(state)}` }],
+        content: [{ type: 'text', text: `Rate this outfit. The state:\n${JSON.stringify(sent)}` }],
       },
     ],
     output_config: { format: { type: 'json_schema', schema: fallbackSchema(state) } },

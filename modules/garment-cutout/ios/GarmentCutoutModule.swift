@@ -53,6 +53,16 @@ public class GarmentCutoutModule: Module {
         throw CropFailedException(String(describing: error))
       }
     }.runOnQueue(DispatchQueue.global(qos: .userInitiated))
+
+    AsyncFunction("averageColors") { (uri: String, rects: [CropRectRecord]) -> [[String: Any]] in
+      do {
+        let means = try ColorSampler.average(
+          uri: uri, rects: rects.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) })
+        return means.map { ["red": $0.red, "green": $0.green, "blue": $0.blue, "pixels": $0.pixels] }
+      } catch {
+        throw AverageColorsFailedException(String(describing: error))
+      }
+    }.runOnQueue(DispatchQueue.global(qos: .userInitiated))
   }
 }
 
@@ -180,6 +190,12 @@ private final class AdjustFailedException: GenericException<String> {
 private final class CropFailedException: GenericException<String> {
   override var reason: String {
     "Photo crop failed: \(param)"
+  }
+}
+
+private final class AverageColorsFailedException: GenericException<String> {
+  override var reason: String {
+    "Color sampling failed: \(param)"
   }
 }
 
