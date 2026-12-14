@@ -58,6 +58,13 @@ describe('the quiz', () => {
     expect(seeButton()).toBeDisabled();
   });
 
+  test('the selfie button is said once: its explanation is the visible line under it, not a repeated hint', async () => {
+    await render(<PaletteScreen />);
+    const button = screen.getByRole('button', { name: 'Start from a selfie' });
+    expect(button.props.accessibilityHint).toBeUndefined();
+    expect(screen.getByText(/It suggests answers for you to check/)).toBeOnTheScreen();
+  });
+
   test('See your palette waits for all five answers', async () => {
     await render(<PaletteScreen />);
     await fireEvent.press(answer(QUESTION.veins, 'Green or olive'));
@@ -149,6 +156,24 @@ describe('a saved season', () => {
   });
 });
 
+describe('a failed clear', () => {
+  test('keeps the result, says why, and leaves the shared profile alone', async () => {
+    resetAuth({ profile: { color_season: 'cool_summer' } });
+    mockedSave.mockResolvedValue({ ok: false, error: 'profile.error.network' });
+    const alert = jest.spyOn(Alert, 'alert');
+    await render(<PaletteScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Clear' }));
+    const buttons = alert.mock.calls[0]?.[2] as AlertButton[];
+    buttons.find((button) => button.style === 'destructive')?.onPress?.();
+
+    expect(await screen.findByText("Couldn't save. Check your internet and try again.")).toBeOnTheScreen();
+    expect(mockedSave).toHaveBeenCalledWith('user-1', { color_season: null });
+    expect(screen.getByText('Cool summer')).toBeOnTheScreen();
+    expect(screen.getAllByTestId('palette-swatch')).toHaveLength(12);
+    expect(currentAuth().replaceProfileLocal).not.toHaveBeenCalled();
+  });
+});
+
 describe('the selfie', () => {
   test('its suggestions prefill the answers, each marked; changing one drops its mark', async () => {
     mockedOpenSelfie.mockResolvedValue({ veins: 'blue', jewelry: 'silver', hair: 'black' });
@@ -162,6 +187,30 @@ describe('the selfie', () => {
 
     await fireEvent.press(answer(QUESTION.veins, 'Green or olive'));
     expect(screen.getAllByText('Suggested from your selfie')).toHaveLength(2);
+  });
+
+  test('a selfie fills only the questions still open: an answer already picked stays, unmarked', async () => {
+    mockedOpenSelfie.mockResolvedValue({ veins: 'green', jewelry: 'gold', hair: 'black' });
+    await render(<PaletteScreen />);
+    await fireEvent.press(answer(QUESTION.veins, 'Blue or purple'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Start from a selfie' }));
+
+    expect(await screen.findByText('Your selfie suggested some answers. Check each one.')).toBeOnTheScreen();
+    expect(answer(QUESTION.veins, 'Blue or purple')).toBeChecked();
+    expect(answer(QUESTION.veins, 'Green or olive')).not.toBeChecked();
+    expect(answer(QUESTION.jewelry, 'Gold')).toBeChecked();
+    expect(screen.getAllByText('Suggested from your selfie')).toHaveLength(2);
+  });
+
+  test('a selfie whose suggestions were all answered already says the answers stay', async () => {
+    mockedOpenSelfie.mockResolvedValue({ veins: 'green' });
+    await render(<PaletteScreen />);
+    await fireEvent.press(answer(QUESTION.veins, 'Blue or purple'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Start from a selfie' }));
+
+    expect(await screen.findByText(/already answered what your selfie could suggest/)).toBeOnTheScreen();
+    expect(answer(QUESTION.veins, 'Blue or purple')).toBeChecked();
+    expect(screen.queryByText('Suggested from your selfie')).toBeNull();
   });
 
   test('a selfie that suggested nothing says so, and a closed camera changes nothing', async () => {

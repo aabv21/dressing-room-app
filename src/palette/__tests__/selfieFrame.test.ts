@@ -16,24 +16,28 @@ test('the oval sits in the middle of the 3:4 viewfinder, head-shaped', () => {
   expect(OVAL.x + OVAL.width / 2).toBeCloseTo(0.5, 9);
 });
 
-describe('toPhotoRect', () => {
-  test('a photo with the viewfinder’s shape is shown whole: the rect is the same', () => {
+describe('toPhotoRect (the preview shows the whole photo, letterboxed: contain)', () => {
+  test('a photo with the viewfinder’s shape fills it exactly: the rect is the same (iOS crops the photo to the preview)', () => {
     expectRect(toPhotoRect(rect, VIEWFINDER, { width: 3000, height: 4000 }), rect);
   });
 
-  test('a taller photo is cropped top and bottom: the rect moves down into the visible middle', () => {
-    // 9:16 in a 3:4 viewfinder shows the middle 75 % of the photo's height.
-    expectRect(toPhotoRect(rect, VIEWFINDER, { width: 900, height: 1600 }), { x: 0.1, y: 0.125 + 0.2 * 0.75, width: 0.3, height: 0.3 });
+  test('a taller photo is shown with bars left and right: the rect is measured on the narrower picture', () => {
+    // 9:16 contained in 300 × 400 is 225 px wide, 37.5 px in from each side.
+    expectRect(toPhotoRect(rect, VIEWFINDER, { width: 900, height: 1600 }), {
+      x: (30 - 37.5) / 225,
+      y: 0.2,
+      width: 90 / 225,
+      height: 0.4,
+    });
   });
 
-  test('a wider photo is cropped left and right', () => {
-    // 4:3 landscape in a 3:4 viewfinder shows the middle 56.25 % of the photo's width.
-    const shown = 0.5625;
+  test('a wider photo is shown with bars above and below', () => {
+    // 4:3 landscape contained in 300 × 400 is 225 px tall, 87.5 px down from the top.
     expectRect(toPhotoRect(rect, VIEWFINDER, { width: 4000, height: 3000 }), {
-      x: (1 - shown) / 2 + 0.1 * shown,
-      y: 0.2,
-      width: 0.3 * shown,
-      height: 0.4,
+      x: 0.1,
+      y: (80 - 87.5) / 225,
+      width: 0.3,
+      height: 160 / 225,
     });
   });
 });
@@ -68,11 +72,10 @@ describe('sampleRects', () => {
     expect((rects[0]?.x ?? 0) * 2 + (rects[0]?.width ?? 0)).toBeCloseTo(1, 9);
   });
 
-  test('every rect stays inside the photo, whatever its shape', () => {
+  test('every rect stays inside a photo of the viewfinder’s shape or a taller one (a wider one is clamped when sampled)', () => {
     for (const photo of [
       { width: 3000, height: 4000 },
       { width: 900, height: 1600 },
-      { width: 4000, height: 3000 },
     ]) {
       for (const r of sampleRects(VIEWFINDER, photo)) {
         expect(r.x).toBeGreaterThanOrEqual(0);

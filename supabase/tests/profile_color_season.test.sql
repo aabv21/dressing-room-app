@@ -4,7 +4,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(8);
+select plan(10);
 
 insert into auth.users (id, instance_id, aud, role, email, encrypted_password, raw_app_meta_data, raw_user_meta_data)
 values
@@ -28,6 +28,18 @@ select enum_has_labels(
 select col_type_is('public', 'profiles', 'color_season', 'color_season', 'profiles.color_season is a color_season');
 
 select col_is_null('public', 'profiles', 'color_season', 'profiles.color_season is nullable: no palette until the quiz');
+
+select isnt(
+  obj_description('public.color_season'::regtype, 'pg_type'),
+  null,
+  'the color_season type says what it is'
+);
+
+select isnt(
+  col_description('public.profiles'::regclass, (select attnum from pg_attribute where attrelid = 'public.profiles'::regclass and attname = 'color_season')),
+  null,
+  'profiles.color_season says what it is and what is never stored'
+);
 
 -- User A.
 set local role authenticated;

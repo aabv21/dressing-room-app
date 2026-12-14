@@ -26,6 +26,13 @@ export function isComplete(draft: Draft): draft is QuizAnswers {
   return Object.values(draft).every((answer) => answer !== null);
 }
 
+/** A selfie's suggestions in the questions still open; an answer the person already picked stays. */
+export function fillUnanswered(draft: Draft, suggestion: Partial<QuizAnswers>): { draft: Draft; filled: QuestionId[] } {
+  const open = new Set(Object.entries(draft).flatMap(([id, answer]) => (answer === null ? [id] : [])));
+  const kept = Object.entries(suggestion).filter(([id]) => open.has(id));
+  return { draft: { ...draft, ...Object.fromEntries(kept) }, filled: kept.map(([id]) => id as QuestionId) };
+}
+
 // Warm +1, cool -1 (hue); deep +1, light -1 (depth). Anything not listed leans neither way.
 const HAIR_HUE: Partial<Record<QuizAnswers['hair'], number>> = { platinum_ash: -1, golden_blond: 1, red: 1 };
 const HAIR_DEPTH: Partial<Record<QuizAnswers['hair'], number>> = { platinum_ash: -1, golden_blond: -1, dark_brown: 1, black: 1 };
@@ -36,26 +43,61 @@ const LEAN = { green: 1, blue: -1, gold: 1, silver: -1, low: -1, high: 1 } as co
 const lean = (answer: string, table: Partial<Record<string, number>>): number =>
   Object.entries(table).find(([key]) => key === answer)?.[1] ?? 0;
 
+type Family = 'spring' | 'summer' | 'autumn' | 'winter';
+
 /**
- * The season for a full set of answers. Hue, depth and clarity are scored on one integer scale (each
- * -6…6); the strongest picks the season's family (ties: hue, then depth, then clarity) and the other two
- * pick between its two seasons. All three at 0 is soft autumn.
+ * The family, the usual way: contrast first (cool and high is winter, cool and low summer, warm and high
+ * spring, warm and low autumn), depth at medium contrast. A neutral undertone takes its quadrant from both.
+ */
+function familyOf(hue: number, depth: number, contrast: number): Family {
+  if (hue > 0) return contrast > 0 || (contrast === 0 && depth < 0) ? 'spring' : 'autumn';
+  if (hue < 0) return contrast > 0 || (contrast === 0 && depth > 0) ? 'winter' : 'summer';
+  if (contrast > 0) return depth < 0 ? 'spring' : 'winter';
+  if (contrast < 0) return depth > 0 ? 'autumn' : 'summer';
+  if (depth > 0) return 'winter';
+  return depth < 0 ? 'spring' : 'summer';
+}
+
+type Trait = 'bright' | 'soft' | 'light' | 'deep' | 'true';
+
+// Each family's three seasons by the trait that makes them, in tie order.
+const FAMILY_SEASONS = new Map<Family, readonly (readonly [Trait, ColorSeason])[]>([
+  ['spring', [['bright', 'bright_spring'], ['light', 'light_spring'], ['true', 'warm_spring']]],
+  ['summer', [['soft', 'soft_summer'], ['light', 'light_summer'], ['true', 'cool_summer']]],
+  ['autumn', [['soft', 'soft_autumn'], ['deep', 'deep_autumn'], ['true', 'warm_autumn']]],
+  ['winter', [['bright', 'bright_winter'], ['deep', 'deep_winter'], ['true', 'cool_winter']]],
+]);
+
+// One scale for the three traits, weighted so each season keeps a fair share of the answer sets.
+function strengthOf(trait: Trait, hue: number, depth: number, contrast: number): number {
+  switch (trait) {
+    case 'light':
+      return -4 * depth;
+    case 'deep':
+      return 4 * depth;
+    case 'bright':
+      return 6 * contrast;
+    case 'soft':
+      return -6 * contrast;
+    case 'true':
+      return 3 * Math.abs(hue);
+  }
+}
+
+/**
+ * The season for a full set of answers (docs/app.md#the-color-palette-srcpalette): `familyOf`, then the
+ * family's season whose trait is strongest (ties: bright or soft, then light or deep, then true). A neutral
+ * undertone is never a true warm or cool season.
  */
 export function seasonFor(answers: QuizAnswers): ColorSeason {
   const hue = 2 * lean(answers.veins, LEAN) + 2 * lean(answers.jewelry, LEAN) + lean(answers.hair, HAIR_HUE) + lean(answers.eyes, EYE_HUE);
-  const depth = 2 * (2 * lean(answers.hair, HAIR_DEPTH) + lean(answers.eyes, EYE_DEPTH));
-  const clarity = 6 * lean(answers.contrast, LEAN);
-  const strongest = Math.max(Math.abs(hue), Math.abs(depth), Math.abs(clarity));
-
-  if (strongest === 0) return 'soft_autumn';
-  if (Math.abs(hue) === strongest) {
-    if (hue > 0) return clarity - depth > 0 ? 'warm_spring' : 'warm_autumn';
-    return clarity + depth > 0 ? 'cool_winter' : 'cool_summer';
+  const depth = 2 * lean(answers.hair, HAIR_DEPTH) + lean(answers.eyes, EYE_DEPTH);
+  const contrast = lean(answers.contrast, LEAN);
+  let best: { season: ColorSeason; strength: number } | null = null;
+  for (const [trait, season] of FAMILY_SEASONS.get(familyOf(hue, depth, contrast)) ?? []) {
+    if (trait === 'true' && hue === 0) continue;
+    const strength = strengthOf(trait, hue, depth, contrast);
+    if (best === null || strength > best.strength) best = { season, strength };
   }
-  if (Math.abs(depth) === strongest) {
-    if (depth > 0) return 2 * hue - clarity >= 0 ? 'deep_autumn' : 'deep_winter';
-    return 2 * hue + clarity > 0 ? 'light_spring' : 'light_summer';
-  }
-  if (clarity > 0) return hue - depth > 0 ? 'bright_spring' : 'bright_winter';
-  return 2 * hue + depth >= 0 ? 'soft_autumn' : 'soft_summer';
+  return best?.season ?? 'soft_summer';
 }

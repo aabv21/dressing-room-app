@@ -14,8 +14,17 @@ export function isCacheCopy(uri: string): boolean {
   return uri.startsWith(cacheRoot());
 }
 
-/** At launch: deletes the files in the three folders older than `SWEEP_AFTER_MS` (a file of unknown age stays). Never throws. */
+// Set by the first sweep of this JavaScript runtime (a launch, or an update's restart).
+let sweptBefore = false;
+
+/**
+ * The first call of a runtime clears the three folders whatever their age: only signed-in screens and the queue
+ * write there, all after this runs, so what's there belongs to a process that's gone. Later calls (another account
+ * signing in) delete files older than `SWEEP_AFTER_MS` (one of unknown age stays). Never throws.
+ */
 export function sweepPhotoCaches(now: number = Date.now()): void {
+  const everything = !sweptBefore;
+  sweptBefore = true;
   for (const name of PHOTO_CACHE_FOLDERS) {
     try {
       const folder = new Directory(Paths.cache, name);
@@ -23,7 +32,7 @@ export function sweepPhotoCaches(now: number = Date.now()): void {
       for (const entry of folder.list()) {
         if (!(entry instanceof File)) continue;
         const modified = entry.lastModified;
-        if (modified === null || now - modified <= SWEEP_AFTER_MS) continue;
+        if (!everything && (modified === null || now - modified <= SWEEP_AFTER_MS)) continue;
         try {
           entry.delete();
         } catch {

@@ -1603,6 +1603,7 @@ export const es: Record<MessageKey, string> = {
   'palette.selfieHint': 'Opcional. Sugiere respuestas para que las revises. La foto se lee en tu teléfono y se borra de inmediato.',
   'palette.selfieDone': 'Tu selfie sugirió algunas respuestas. Revisa cada una.',
   'palette.selfieNone': 'Tu selfie no sugirió ninguna respuesta. Intenta de nuevo con luz de día o responde tú.',
+  'palette.selfieKept': 'Ya respondiste lo que tu selfie podía sugerir, así que tus respuestas se quedan.',
   'palette.suggested': 'Sugerido por tu selfie',
   'palette.question.veins': 'Con luz de día, las venas del interior de tu muñeca se ven más bien…',
   'palette.answer.veins.green': 'Verdes u oliva',

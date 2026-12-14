@@ -503,7 +503,7 @@ describe('the ideas', () => {
     );
   });
 
-  test('Jev sees the archetype and the bucketed user, never garment ids or measurements; Claude sees no user data', async () => {
+  test('Jev sees the archetype and the bucketed user, never garment ids or measurements; Claude sees no user data but the color season', async () => {
     const w = world();
     const { calls } = await forYou(w);
     for (const call of calls.filter((c) => c.route === 'jev')) {
@@ -517,6 +517,14 @@ describe('the ideas', () => {
     expect(claude).not.toContain('10000000-');
     expect(claude).not.toContain('pear');
     expect(claude).not.toContain('Madrid');
+    expect(claude).not.toContain("The user's color season");
+  });
+
+  test('with a color season, Claude gets its fixed text and still nothing else about the user', async () => {
+    const { calls } = await forYou(world({ profile: { ...PROFILE, color_season: 'deep_winter' } }));
+    const claude = calls.find((call) => call.route === 'claude')?.body ?? '';
+    expect(claude).toContain('deep winter, which favors deep, cool, rich colors');
+    for (const leak of ['pear', 'Madrid', '164', '25_34', '"casual"', 'deep_winter', USER_ID, '10000000-']) expect(claude).not.toContain(leak);
   });
 
   test("the color season reaches Claude's lines as its fixed text, and never Jev", async () => {

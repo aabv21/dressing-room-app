@@ -24,18 +24,20 @@ export const REGIONS = {
 } as const;
 
 /**
- * A rect in viewfinder fractions as fractions of the upright photo. The preview fills the viewfinder by
- * cropping the photo's longer side equally (cover), so only the photo's middle is on screen.
+ * A rect in viewfinder fractions as fractions of the upright photo. The preview shows the whole photo, scaled to
+ * fit and centered (Android's `ratio` makes it contain; iOS crops the photo to the preview, so the shapes match
+ * and this is the identity). A rect over a bar maps outside 0–1, and the sampling clamps it.
  */
 export function toPhotoRect(rect: NativeCropRect, viewfinder: Size, photo: Size): NativeCropRect {
-  const viewAspect = viewfinder.width / viewfinder.height;
-  const photoAspect = photo.width / photo.height;
-  if (photoAspect > viewAspect) {
-    const shown = viewAspect / photoAspect;
-    return { x: (1 - shown) / 2 + rect.x * shown, y: rect.y, width: rect.width * shown, height: rect.height };
-  }
-  const shown = photoAspect / viewAspect;
-  return { x: rect.x, y: (1 - shown) / 2 + rect.y * shown, width: rect.width, height: rect.height * shown };
+  const scale = Math.min(viewfinder.width / photo.width, viewfinder.height / photo.height);
+  const shownWidth = (photo.width * scale) / viewfinder.width;
+  const shownHeight = (photo.height * scale) / viewfinder.height;
+  return {
+    x: (rect.x - (1 - shownWidth) / 2) / shownWidth,
+    y: (rect.y - (1 - shownHeight) / 2) / shownHeight,
+    width: rect.width / shownWidth,
+    height: rect.height / shownHeight,
+  };
 }
 
 const inOval = ({ x, y, width, height }: NativeCropRect): NativeCropRect => ({

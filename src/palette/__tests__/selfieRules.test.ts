@@ -43,6 +43,14 @@ describe('the undertone, from the cheeks', () => {
     expect(undertone(lch(70, 20, 45.1))).toEqual(['unsure', 'both']);
   });
 
+  test('a cheek sample that is not skin-like (chroma 6 or more outside 0°–100°) suggests no undertone, contrast or dark eyes', () => {
+    for (const skin of [lch(70, 20, -0.1), lch(70, 20, -45), lch(70, 20, 100.1), lch(60, 40, 180)]) {
+      expect(suggestFromLab({ skin, hair: { L: 10, a: 0, b: 0 }, eyes: { L: 20, a: 5, b: 10 } })).toEqual({ hair: 'black' });
+    }
+    expect(undertone(lch(70, 20, 0))).toEqual(['blue', 'silver']);
+    expect(undertone(lch(70, 20, 100))).toEqual(['green', 'gold']);
+  });
+
   test('a nearly gray sample (chroma under 6) says nothing about the hue: neutral', () => {
     expect(undertone(lch(70, 5.9, 75))).toEqual(['unsure', 'both']);
     expect(undertone(lch(70, 6, 75))).toEqual(['green', 'gold']);
@@ -64,6 +72,34 @@ describe('the hair', () => {
     expect(hair(lch(40, 30, 60.1))).toBe('brown');
     expect(hair(lch(64.9, 30, 50))).toBe('red');
     expect(hair(lch(65, 30, 50))).toBe('golden_blond');
+  });
+
+  test('red only between 10° and 60°: a saturated sample at a negative hue is never red', () => {
+    expect(hair(lch(30, 25, 10.01))).toBe('red');
+    expect(hair(lch(40, 30, 9.9))).toBeUndefined();
+    expect(hair(lch(40, 30, -10))).toBeUndefined();
+    expect(hair(lch(40, 45, -60))).toBeUndefined();
+  });
+
+  test('a saturated sample outside hair hues (10°–100°) suggests no hair at all, light or dark', () => {
+    expect(hair(lch(20, 25, -80))).toBeUndefined();
+    expect(hair(lch(70, 30, 100.1))).toBeUndefined();
+    expect(hair(lch(70, 30, 160))).toBeUndefined();
+    expect(hair(lch(70, 30, 100))).toBe('golden_blond');
+  });
+
+  test('a nearly gray sample keeps its lightness reading whatever its hue', () => {
+    expect(hair(lch(10, 5, -120))).toBe('black');
+    expect(hair(lch(60, 19.9, -90))).toBe('platinum_ash');
+  });
+
+  test('a blue, purple or teal wall or cap at the top of the oval suggests neither hair nor contrast', () => {
+    for (const color of [rgb(60, 90, 200), rgb(110, 50, 130), rgb(40, 130, 140), rgb(20, 30, 70)]) {
+      const suggested = suggestAnswers({ skin: rgb(233, 190, 160), hair: color, eyes: null });
+      expect(suggested.hair).toBeUndefined();
+      expect(suggested.contrast).toBeUndefined();
+      expect(suggested.veins).toBe('green');
+    }
   });
 
   test('brown under 52; above, golden blond with b 18 or more, else platinum or ash', () => {

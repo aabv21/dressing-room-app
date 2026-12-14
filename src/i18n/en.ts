@@ -1600,6 +1600,7 @@ export const en = {
   'palette.selfieHint': 'Optional. It suggests answers for you to check. The photo is read on your phone and deleted right away.',
   'palette.selfieDone': 'Your selfie suggested some answers. Check each one.',
   'palette.selfieNone': 'Your selfie didn\'t suggest any answer. Try again in daylight, or answer yourself.',
+  'palette.selfieKept': "You'd already answered what your selfie could suggest, so your answers stay.",
   'palette.suggested': 'Suggested from your selfie',
   'palette.question.veins': 'In daylight, the veins on your inner wrist look mostly…',
   'palette.answer.veins.green': 'Green or olive',

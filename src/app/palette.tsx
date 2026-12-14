@@ -8,7 +8,7 @@ import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../auth/AuthProvider';
 import { type MessageKey, useI18n } from '../i18n';
 import { canSampleColors } from '../palette/colorSampling';
-import { type Draft, EMPTY_DRAFT, isComplete, QUESTIONS, type QuestionId, seasonFor } from '../palette/quiz';
+import { type Draft, EMPTY_DRAFT, fillUnanswered, isComplete, QUESTIONS, type QuestionId, seasonFor } from '../palette/quiz';
 import type { ColorSeason } from '../palette/seasons';
 import { openSelfie } from '../palette/selfieSession';
 import { SwatchGrid } from '../palette/SwatchGrid';
@@ -20,6 +20,20 @@ import { ChipGroup } from '../ui/ChipGroup';
 import { Screen } from '../ui/Screen';
 import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles, useTheme } from '../ui/useTheme';
+
+/** What the selfie did: filled some questions, found nothing, or found only what was already answered. */
+type SelfieNote = 'done' | 'none' | 'kept';
+
+function selfieNoteKey(note: SelfieNote): MessageKey {
+  switch (note) {
+    case 'done':
+      return 'palette.selfieDone';
+    case 'none':
+      return 'palette.selfieNone';
+    case 'kept':
+      return 'palette.selfieKept';
+  }
+}
 
 function leave(): void {
   if (router.canGoBack()) router.back();
@@ -58,7 +72,7 @@ function Quiz({
 }: {
   draft: Draft;
   suggested: ReadonlySet<QuestionId>;
-  selfieNote: 'done' | 'none' | null;
+  selfieNote: SelfieNote | null;
   onAnswer: (question: QuestionId, answer: string | null) => void;
   onSelfie: () => void;
 }): React.JSX.Element {
@@ -72,14 +86,14 @@ function Quiz({
       <Text style={styles.muted}>{t('palette.convention')}</Text>
       {canSampleColors() ? (
         <View style={styles.card}>
-          <Pressable accessibilityRole="button" accessibilityHint={t('palette.selfieHint')} onPress={onSelfie} style={styles.selfie}>
+          <Pressable accessibilityRole="button" onPress={onSelfie} style={styles.selfie}>
             <Camera size={18} color={c.ink} />
             <Text style={styles.selfieLabel}>{t('palette.selfie')}</Text>
           </Pressable>
           <Text style={styles.muted}>{t('palette.selfieHint')}</Text>
           {selfieNote === null ? null : (
             <Text style={styles.note} accessibilityLiveRegion="polite">
-              {t(selfieNote === 'done' ? 'palette.selfieDone' : 'palette.selfieNone')}
+              {t(selfieNoteKey(selfieNote))}
             </Text>
           )}
         </View>
@@ -114,7 +128,7 @@ export default function PaletteScreen(): React.JSX.Element {
   const [retaking, setRetaking] = useState(false);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [suggested, setSuggested] = useState<ReadonlySet<QuestionId>>(new Set());
-  const [selfieNote, setSelfieNote] = useState<'done' | 'none' | null>(null);
+  const [selfieNote, setSelfieNote] = useState<SelfieNote | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<MessageKey | undefined>(undefined);
   const showResult = saved !== null && !retaking;
@@ -163,10 +177,12 @@ export default function PaletteScreen(): React.JSX.Element {
   async function startSelfie(): Promise<void> {
     const suggestion = await openSelfie();
     if (suggestion === null) return;
-    const answered = Object.keys(suggestion) as QuestionId[];
-    setDraft((current) => ({ ...current, ...suggestion }));
-    setSuggested(new Set(answered));
-    setSelfieNote(answered.length === 0 ? 'none' : 'done');
+    // The quiz can't change while the camera covers it, so this render's draft is the current one.
+    const { draft: next, filled } = fillUnanswered(draft, suggestion);
+    setDraft(next);
+    setSuggested(new Set(filled));
+    if (filled.length > 0) setSelfieNote('done');
+    else setSelfieNote(Object.keys(suggestion).length > 0 ? 'kept' : 'none');
   }
 
   const notice = error === undefined ? {} : { notice: <ActionNotice tone="error">{t(error)}</ActionNotice> };

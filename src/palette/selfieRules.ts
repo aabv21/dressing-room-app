@@ -30,6 +30,12 @@ export function srgbToLab({ red, green, blue }: Rgb): Lab {
 
 const chroma = ({ a, b }: Lab): number => Math.hypot(a, b);
 const hueAngle = ({ a, b }: Lab): number => (Math.atan2(b, a) * 180) / Math.PI;
+const hueWithin = (sample: Lab, from: number, to: number): boolean => hueAngle(sample) >= from && hueAngle(sample) <= to;
+
+// Hair runs from red through brown to blond, and skin from pink to olive: a saturated sample at another hue is
+// a wall, a cap or a scarf in the oval, and says nothing. A nearly gray one reads by its lightness alone.
+const hairLike = (hair: Lab): boolean => chroma(hair) < 20 || hueWithin(hair, 10, 100);
+const skinLike = (skin: Lab): boolean => chroma(skin) < 6 || hueWithin(skin, 0, 100);
 
 function undertone(skin: Lab): Pick<QuizAnswers, 'veins' | 'jewelry'> {
   // A nearly gray sample says nothing about the hue.
@@ -44,7 +50,7 @@ function undertone(skin: Lab): Pick<QuizAnswers, 'veins' | 'jewelry'> {
 function hairOf(hair: Lab): QuizAnswers['hair'] {
   if (hair.L < 14) return 'black';
   if (hair.L < 30) return 'dark_brown';
-  if (chroma(hair) >= 25 && hueAngle(hair) <= 60 && hair.L < 65) return 'red';
+  if (chroma(hair) >= 25 && hueWithin(hair, 10, 60) && hair.L < 65) return 'red';
   if (hair.L < 52) return 'brown';
   return hair.b >= 18 ? 'golden_blond' : 'platinum_ash';
 }
@@ -63,9 +69,11 @@ function contrastOf(hair: Lab, skin: Lab): QuizAnswers['contrast'] {
   return 'medium';
 }
 
-/** The answers the samples suggest; an answer whose sample is missing or unclear is left out. */
+/** The answers the samples suggest; an answer whose sample is missing, unclear or not skin or hair is left out. */
 export function suggestFromLab(samples: { skin: Lab | null; hair: Lab | null; eyes: Lab | null }): Partial<QuizAnswers> {
-  const { skin, hair, eyes } = samples;
+  const skin = samples.skin !== null && skinLike(samples.skin) ? samples.skin : null;
+  const hair = samples.hair !== null && hairLike(samples.hair) ? samples.hair : null;
+  const { eyes } = samples;
   const eyeColor = eyes === null ? undefined : eyesOf(eyes, skin);
   return {
     ...(skin === null ? {} : undertone(skin)),

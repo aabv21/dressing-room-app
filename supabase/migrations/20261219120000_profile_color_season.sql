@@ -16,3 +16,9 @@ create type public.color_season as enum (
 );
 
 alter table public.profiles add column color_season public.color_season;
+
+comment on type public.color_season is
+  'A seasonal color palette, from light spring to bright winter; the app''s quiz picks one (a style convention, not a measurement).';
+
+comment on column public.profiles.color_season is
+  'The color palette''s season; null until the quiz. Neither the answers nor the selfie''s samples are stored.';
