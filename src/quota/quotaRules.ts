@@ -2,8 +2,7 @@
 import type { Locale } from '../i18n';
 import type { Database } from '../lib/database.types';
 
-/** The AI kinds Profile's "Daily AI uses" lists; a poll isn't one, and its screen says when they're spent. */
-export type QuotaKind = Exclude<Database['public']['Enums']['quota_kind'], 'poll'>;
+export type QuotaKind = Database['public']['Enums']['quota_kind'];
 
 /** `resetsAt`: null when the counter resets at the user's local midnight. */
 export type QuotaCount = { used: number; limit: number; resetsAt: string | null };
@@ -12,7 +11,7 @@ export type QuotaCount = { used: number; limit: number; resetsAt: string | null 
 export type QuotaStatus = ReadonlyMap<QuotaKind, QuotaCount>;
 
 /** Every kind the app knows, in the order Profile lists them. */
-export const QUOTA_KINDS: readonly QuotaKind[] = ['lucky', 'rating', 'stylist', 'buy_check', 'trip', 'for_you', 'extraction', 'detection', 'link_import', 'resale_draft'];
+export const QUOTA_KINDS: readonly QuotaKind[] = ['lucky', 'rating', 'stylist', 'buy_check', 'trip', 'for_you', 'extraction', 'detection', 'link_import', 'resale_draft', 'poll'];
 
 /** At or under this many left, an entry point says so. */
 export const LOW_QUOTA = 3;

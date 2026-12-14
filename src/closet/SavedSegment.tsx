@@ -11,6 +11,7 @@ import type { RequestError } from '../lib/requestResult';
 import { localDate } from '../lib/localDate';
 import { OutfitStack } from '../outfits/OutfitStack';
 import { PollEntry } from '../polls/PollEntry';
+import { pollChoices } from '../polls/pollModel';
 import { filterSaved, SAVED_LIMIT, savedOccasions } from '../outfits/savedList';
 import { deleteSavedOutfit, type SavedOutfit } from '../outfits/savedOutfits';
 import { useSavedOutfits } from '../outfits/useSavedOutfits';
@@ -232,7 +233,7 @@ export function SavedSegment(): React.JSX.Element {
   const count = saved?.length ?? 0;
   return (
     <View style={styles.body}>
-      <PollEntry savedCount={count} />
+      <PollEntry savedCount={pollChoices(saved ?? [], (garmentId) => byId.has(garmentId)).length} />
       {count === 0 ? null : <Text style={styles.muted}>{t(pluralKey('saved.count', count), { count })}</Text>}
       {failed ? (
         <View style={styles.failed}>

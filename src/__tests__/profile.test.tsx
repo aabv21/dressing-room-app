@@ -554,7 +554,7 @@ test('lists the daily AI uses under About', async () => {
 
   expect(await screen.findByLabelText('Outfit suggestions, 7 of 10 left')).toBeOnTheScreen();
   const headers = screen.getAllByRole('header').map((header) => header.props.accessibilityLabel as string);
-  expect(headers.indexOf('Daily AI uses')).toBeGreaterThan(headers.indexOf('About'));
+  expect(headers.indexOf('Daily uses')).toBeGreaterThan(headers.indexOf('About'));
 });
 
 test('"Sign-in and security" follows the account, with the changes for an email account', async () => {

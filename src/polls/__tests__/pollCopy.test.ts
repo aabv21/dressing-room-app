@@ -11,8 +11,8 @@ test.each([
   [{ expiresAt: at(320), closedAt: null }, 'Open · 5 h 20 min left', 'Abierta · quedan 5 h 20 min'],
   [{ expiresAt: at(120), closedAt: null }, 'Open · 2 h left', 'Abierta · quedan 2 h'],
   [{ expiresAt: at(12), closedAt: null }, 'Open · 12 min left', 'Abierta · quedan 12 min'],
-  [{ expiresAt: at(-1), closedAt: null }, 'Ended', 'Terminó'],
-  [{ expiresAt: at(60), closedAt: at(-5) }, 'Closed early', 'Cerrada antes'],
+  [{ expiresAt: at(-1), closedAt: null }, 'Ended', 'Terminada'],
+  [{ expiresAt: at(60), closedAt: at(-5) }, 'Closed early', 'Cerrada antes de tiempo'],
 ])('%j reads %p', (poll, english, spanish) => {
   expect(pollStateLine(poll, NOW, en)).toBe(english);
   expect(pollStateLine(poll, NOW, es)).toBe(spanish);

@@ -1,5 +1,5 @@
 // What the app derives from a poll row: its state, the time left, the totals, when it's removed, and the row's checks.
-import { leaders, pollFromRow, pollState, removalAt, timeLeft, totalVotes, type Poll } from '../pollModel';
+import { leaders, pollChoices, pollFromRow, pollState, removalAt, timeLeft, totalVotes, type Poll } from '../pollModel';
 
 const NOW = Date.parse('2026-12-14T12:00:00Z');
 const at = (minutes: number): string => new Date(NOW + minutes * 60 * 1000).toISOString();
@@ -42,6 +42,18 @@ describe('totals', () => {
     expect(leaders(poll())).toEqual([2]);
     expect(leaders(poll({ counts: [2, 2] }))).toEqual([1, 2]);
     expect(leaders(poll({ counts: [0, 0] }))).toEqual([]);
+  });
+});
+
+describe('pollChoices', () => {
+  test('only saved outfits with a piece still in the closet: the others have nothing to show', () => {
+    const inCloset = new Set(['g-1', 'g-2']);
+    const saved = [
+      { id: 'o-1', garmentIds: ['g-1', 'gone'] },
+      { id: 'o-2', garmentIds: ['gone', 'also-gone'] },
+      { id: 'o-3', garmentIds: ['g-2'] },
+    ];
+    expect(pollChoices(saved, (garmentId) => inCloset.has(garmentId)).map(({ id }) => id)).toEqual(['o-1', 'o-3']);
   });
 });
 

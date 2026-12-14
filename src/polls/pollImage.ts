@@ -19,10 +19,11 @@ function deleteQuietly(uri: string): void {
 /** The WebP's bytes; every temporary file and decoded image is let go, also on failure. */
 export async function capturePollImage(target: Parameters<typeof captureRef>[0]): Promise<Uint8Array<ArrayBuffer>> {
   const png = await captureRef(target, { format: 'png', quality: 1, result: 'tmpfile' });
-  const context = ImageManipulator.manipulate(png);
+  let context: ReturnType<typeof ImageManipulator.manipulate> | null = null;
   const images: ImageRef[] = [];
   let webp: string | null = null;
   try {
+    context = ImageManipulator.manipulate(png);
     let image = await context.renderAsync();
     images.push(image);
     if (Math.max(image.width, image.height) > POLL_IMAGE_MAX) {
@@ -33,7 +34,7 @@ export async function capturePollImage(target: Parameters<typeof captureRef>[0])
     return await new File(webp).bytes();
   } finally {
     for (const rendered of images) rendered.release();
-    context.release();
+    context?.release();
     releaseCapture(png);
     if (webp !== null) deleteQuietly(webp);
   }

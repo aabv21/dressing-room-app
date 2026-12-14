@@ -1,10 +1,10 @@
-// "Ask your friends": pick 2 to 4 saved outfits, a question and how long it stays open, then publish the poll and
-// share its link (docs/app.md#polls-srcpolls). Pushed from the Closet tab's Saved segment.
+// "Ask your friends": pick 2 to 4 saved outfits, a question and how long it stays open, preview the cards friends get,
+// then publish the poll and share its link (docs/app.md#polls-srcpolls). Pushed from the Closet tab's Saved segment.
 import { randomUUID } from 'expo-crypto';
-import { router } from 'expo-router';
-import { Check, Link } from 'lucide-react-native';
+import { router, usePreventRemove } from 'expo-router';
+import { Check, Eye, Link } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '../auth/AuthProvider';
 import { useCloset } from '../closet/ClosetProvider';
@@ -20,10 +20,12 @@ import type { SavedOutfit } from '../outfits/savedOutfits';
 import { useSavedOutfits } from '../outfits/useSavedOutfits';
 import { createPoll } from '../polls/createPoll';
 import { capturePollImage } from '../polls/pollImage';
-import { DEFAULT_POLL_HOURS, POLL_HOURS, POLL_QUESTIONS, type PollHours, type PollQuestion } from '../polls/pollModel';
+import { DEFAULT_POLL_HOURS, POLL_HOURS, POLL_QUESTIONS, pollChoices, type PollHours, type PollQuestion } from '../polls/pollModel';
 import type { CreatePollError } from '../polls/pollRepository';
 import { pollUrl } from '../polls/pollLink';
 import { sharePollLink } from '../polls/sharePollLink';
+import { QuotaLine } from '../quota/QuotaLine';
+import { noteQuotaUse } from '../quota/quotaStore';
 import { POLL_MAX_OPTIONS, POLL_MIN_OPTIONS } from '../../supabase/functions/_shared/pollRules.ts';
 import { announceForAccessibility } from '../ui/a11y';
 import { ActionNotice } from '../ui/ActionNotice';
@@ -35,6 +37,8 @@ import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles, useTheme } from '../ui/useTheme';
 
 type CreateError = CreatePollError | 'capture';
+
+type Step = 'pick' | 'preview';
 
 type CaptureTarget = Parameters<typeof capturePollImage>[0];
 
@@ -85,39 +89,64 @@ export default function NewPollScreen(): React.JSX.Element {
   const { userId } = useAuth();
   const { garments, thumbUrls } = useCloset();
   const { saved, failed, reload } = useSavedOutfits(true);
+  const [step, setStep] = useState<Step>('pick');
   const [picked, setPicked] = useState<string[]>([]);
   const [question, setQuestion] = useState<PollQuestion>('which_one');
   const [hours, setHours] = useState<PollHours>(DEFAULT_POLL_HOURS);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<CreateError | null>(null);
   const [full, setFull] = useState(false);
+  // The id an unclear try used: the poll may exist, so the next try finds out instead of making a second one.
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  // Set once the poll is made: the leave guard lets go first, then the screen gives way to the poll.
+  const [openId, setOpenId] = useState<string | null>(null);
   const cards = useRef(new Map<string, CaptureTarget>());
+  // A create that outlives the screen (a deep link took over) neither shares nor navigates.
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
+  const gone = useCallback((): boolean => !mounted.current, []);
 
   const byId = useMemo(() => new Map(garments.map((g) => [g.id, g])), [garments]);
   const piecesOf = useCallback((outfit: SavedOutfit) => outfit.garmentIds.flatMap((id) => byId.get(id) ?? []), [byId]);
-  // An outfit whose every piece left the closet has nothing to show.
-  const choices = useMemo(() => (saved ?? []).filter((outfit) => piecesOf(outfit).length > 0), [saved, piecesOf]);
+  const choices = useMemo(() => pollChoices(saved ?? [], (garmentId) => byId.has(garmentId)), [saved, byId]);
   const chosen = useMemo(() => picked.flatMap((id) => choices.find((outfit) => outfit.id === id) ?? []), [picked, choices]);
 
-  // The capture waits for every thumbnail of the picked outfits, or a few seconds at most.
+  // The capture waits for every thumbnail of the cards on screen, or a few seconds at most.
   const expected = useMemo(() => chosen.flatMap((outfit) => piecesOf(outfit).flatMap((g) => (thumbUrls.has(g.id) ? [g.id] : []))), [chosen, piecesOf, thumbUrls]);
   const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
-  // The selection the wait ran out for; a new pick starts the wait over.
   const pickKey = picked.join(',');
   const [waitedFor, setWaitedFor] = useState<string | null>(null);
   useEffect(() => {
+    if (step !== 'preview') return undefined;
     const timer = setTimeout(() => {
       setWaitedFor(pickKey);
     }, IMAGE_WAIT_MS);
     return () => {
       clearTimeout(timer);
     };
-  }, [pickKey]);
-  const waited = waitedFor === pickKey;
+  }, [step, pickKey]);
+  const waited = step === 'preview' && waitedFor === pickKey;
   const settle = useCallback((garmentId: string) => {
     setSettled((current) => (current.has(garmentId) ? current : new Set(current).add(garmentId)));
   }, []);
   const ready = waited || expected.every((id) => settled.has(id));
+
+  // Back from the preview returns to the picks; while the link is being made, leaving waits.
+  usePreventRemove(openId === null && (busy || step === 'preview'), () => {
+    if (busy) {
+      announceForAccessibility(t('poll.new.wait'));
+      return;
+    }
+    setStep('pick');
+  });
+  useEffect(() => {
+    if (openId !== null) router.replace({ pathname: '/poll/[id]', params: { id: openId } });
+  }, [openId]);
 
   const toggle = useCallback(
     (id: string) => {
@@ -153,36 +182,97 @@ export default function NewPollScreen(): React.JSX.Element {
     try {
       for (const outfit of chosen) images.push(await capturePollImage(cards.current.get(outfit.id) ?? null));
     } catch {
-      fail('capture');
+      if (!gone()) fail('capture');
       return;
     }
-    const result = await createPoll({ userId, pollId: randomUUID(), question, hours, day: localDate(), images });
+    const pollId = pendingId ?? randomUUID();
+    const result = await createPoll({ userId, pollId, question, hours, day: localDate(), images, retry: pendingId !== null });
+    // Any answer may have spent a use; only a request that never reached the server didn't.
+    if (result.ok || result.error !== 'network') noteQuotaUse('poll', !result.ok && result.error === 'over_quota');
+    if (gone()) return;
     if (!result.ok) {
+      setPendingId(result.unclear ? pollId : null);
       fail(result.error);
       return;
     }
-    await sharePollLink(t('poll.share.message', { question: t(`poll.question.${question}`), url: pollUrl(result.token) }));
+    setPendingId(null);
+    // A poll an earlier, unclear try made has no link on this phone: it opens without the share sheet.
+    if (result.token !== null) {
+      await sharePollLink(t('poll.share.message', { question: t(`poll.question.${question}`), url: pollUrl(result.token) }));
+      if (gone()) return;
+    }
     sending.current = false;
     setBusy(false);
-    router.replace({ pathname: '/poll/[id]', params: { id: result.pollId } });
-  }, [chosen, hours, question, t, userId]);
+    setOpenId(result.pollId);
+  }, [chosen, gone, hours, pendingId, question, t, userId]);
 
   const count = picked.length;
-  const cta = useMemo<React.ComponentProps<typeof AnchoredCta>>(
-    () => ({
+  const cta = useMemo<React.ComponentProps<typeof AnchoredCta>>(() => {
+    if (step === 'pick') {
+      return {
+        primary: {
+          label: count < POLL_MIN_OPTIONS ? t('poll.new.needTwo') : t('poll.new.next'),
+          tone: 'commit',
+          icon: Eye,
+          disabled: count < POLL_MIN_OPTIONS,
+          onPress: () => {
+            setError(null);
+            setStep('preview');
+          },
+        },
+      };
+    }
+    return {
       primary: {
-        label: busy ? t('poll.new.creating') : count < POLL_MIN_OPTIONS ? t('poll.new.needTwo') : t('poll.new.create'),
+        label: busy ? t('poll.new.creating') : t('poll.new.create'),
         tone: 'commit',
         icon: Link,
-        disabled: busy || count < POLL_MIN_OPTIONS || !ready,
+        disabled: busy || !ready,
         onPress: () => {
           void create();
         },
       },
       ...(error === null ? {} : { notice: <ActionNotice tone="error">{t(`poll.error.${error}`)}</ActionNotice> }),
-    }),
-    [busy, count, create, error, ready, t],
-  );
+    };
+  }, [busy, count, create, error, ready, step, t]);
+
+  if (step === 'preview') {
+    return (
+      <Screen
+        title={t('poll.new.preview')}
+        chrome="none"
+        headerAccessory={
+          <BackChevron
+            label={t('poll.new.backToPicks')}
+            disabled={busy}
+            onPress={() => {
+              setStep('pick');
+            }}
+          />
+        }
+        cta={cta}
+      >
+        <Text style={styles.intro}>{t('poll.new.check')}</Text>
+        <View style={styles.previews}>
+          {chosen.map((outfit, index) => (
+            <View key={outfit.id} style={styles.preview}>
+              <Text style={styles.previewLabel}>{t('poll.new.option', { n: index + 1 })}</Text>
+              {/* Without `collapsable={false}` Android drops the view the capture needs. */}
+              <View
+                collapsable={false}
+                testID={`poll-card-${outfit.id}`}
+                ref={(view) => {
+                  cards.current.set(outfit.id, view);
+                }}
+              >
+                <ShareCard garments={piecesOf(outfit)} thumbUrls={thumbUrls} score={null} onImageSettled={settle} />
+              </View>
+            </View>
+          ))}
+        </View>
+      </Screen>
+    );
+  }
 
   let outfits: React.ReactNode;
   if (saved === null && !failed) {
@@ -217,8 +307,9 @@ export default function NewPollScreen(): React.JSX.Element {
   }
 
   return (
-    <Screen title={t('poll.new.title')} chrome="none" headerAccessory={<BackChevron label={t('poll.new.back')} onPress={leaveToCloset} disabled={busy} />} cta={cta}>
+    <Screen title={t('poll.new.title')} chrome="none" headerAccessory={<BackChevron label={t('poll.new.back')} onPress={leaveToCloset} />} cta={cta}>
       <Text style={styles.intro}>{t('poll.new.intro')}</Text>
+      <QuotaLine kind="poll" always />
 
       <Text style={styles.section} accessibilityRole="header">
         {t('poll.new.question')}
@@ -239,7 +330,11 @@ export default function NewPollScreen(): React.JSX.Element {
       <ChipGroup
         multiple={false}
         accessibilityLabel={t('poll.new.length')}
-        options={POLL_HOURS.map((value) => ({ value: String(value), label: t('poll.new.hours', { count: value }) }))}
+        options={POLL_HOURS.map((value) => ({
+          value: String(value),
+          label: t('poll.new.hours', { count: value }),
+          accessibilityLabel: t('poll.new.hoursLabel', { count: value }),
+        }))}
         selected={[String(hours)]}
         onChange={([next]: string[]) => {
           const value = POLL_HOURS.find((option) => String(option) === next);
@@ -259,30 +354,6 @@ export default function NewPollScreen(): React.JSX.Element {
         </Text>
       ) : null}
       <View style={styles.choices}>{outfits}</View>
-
-      {chosen.length === 0 ? null : (
-        <>
-          <Text style={styles.section} accessibilityRole="header">
-            {t('poll.new.preview')}
-          </Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.previews} style={styles.previewRow}>
-            {chosen.map((outfit, index) => (
-              <View key={outfit.id} style={styles.preview}>
-                <Text style={styles.previewLabel}>{t('poll.new.option', { n: index + 1 })}</Text>
-                {/* Without `collapsable={false}` Android drops the view the capture needs. */}
-                <View
-                  collapsable={false}
-                  ref={(view) => {
-                    cards.current.set(outfit.id, view);
-                  }}
-                >
-                  <ShareCard garments={piecesOf(outfit)} thumbUrls={thumbUrls} score={null} onImageSettled={settle} />
-                </View>
-              </View>
-            ))}
-          </ScrollView>
-        </>
-      )}
     </Screen>
   );
 }
@@ -375,13 +446,9 @@ const useStyles = makeStyles((c) =>
       borderColor: c.selected,
       backgroundColor: c.selected,
     },
-    previewRow: {
-      marginHorizontal: -spacing.md,
-    },
     previews: {
-      gap: spacing.md,
-      paddingHorizontal: spacing.md,
-      paddingBottom: spacing.sm,
+      alignItems: 'center',
+      gap: spacing.lg,
     },
     preview: {
       gap: spacing.xs,

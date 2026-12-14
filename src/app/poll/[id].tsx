@@ -3,7 +3,7 @@
 import { Image } from 'expo-image';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { RotateCw, Share2 } from 'lucide-react-native';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '../../auth/AuthProvider';
@@ -43,7 +43,7 @@ function OptionResult({ poll, position, imageUrl }: { poll: Poll; position: numb
     <View
       style={[styles.option, leading ? styles.optionLeading : null]}
       accessible
-      accessibilityLabel={t('poll.optionLabel', { n: position, votes: votesText(count, t), percent })}
+      accessibilityLabel={t(leading ? 'poll.optionLabelLeading' : 'poll.optionLabel', { n: position, votes: votesText(count, t), percent })}
       testID={`poll-option-${String(position)}`}
     >
       <View style={styles.frame}>
@@ -114,6 +114,15 @@ export default function PollScreen(): React.JSX.Element {
   }, [userId, pollId, optionCount]);
 
   const open = ready !== null && pollState(ready, now) === 'open';
+
+  // The total is the one thing worth hearing as it changes; iOS has no live regions, so it's announced there once.
+  const total = ready === null ? null : totalVotes(ready);
+  const heardTotal = useRef<number | null>(null);
+  useEffect(() => {
+    if (total === null) return;
+    if (heardTotal.current !== null && heardTotal.current !== total) announceForAccessibility(votesText(total, t));
+    heardTotal.current = total;
+  }, [total, t]);
   useEffect(() => {
     if (!focused || !open) return undefined;
     const timer = setInterval(() => {
@@ -191,7 +200,8 @@ export default function PollScreen(): React.JSX.Element {
         }
       : null;
 
-  let title = t('poll.question.which_one');
+  // Neutral until the poll is here: loading, a failed read or a deleted poll asks no question.
+  let title = t('poll.title');
   let body: React.ReactNode;
   if (load.status === 'loading') {
     body = <ActivityIndicator color={c.accent} style={styles.loading} />;
@@ -216,13 +226,16 @@ export default function PollScreen(): React.JSX.Element {
   } else {
     const { poll } = load;
     title = t(`poll.question.${poll.question}`);
-    const total = totalVotes(poll);
+    const pollTotal = totalVotes(poll);
     body = (
       <>
-        <Text style={styles.state} accessibilityLiveRegion="polite">
-          {`${pollStateLine(poll, now, t)} · ${votesText(total, t)}`}
-        </Text>
-        {total === 0 && open ? <Text style={styles.muted}>{t('poll.noVotes')}</Text> : null}
+        <View style={styles.stateRow}>
+          <Text style={styles.state}>{`${pollStateLine(poll, now, t)} ·`}</Text>
+          <Text style={styles.state} accessibilityLiveRegion="polite">
+            {votesText(totalVotes(poll), t)}
+          </Text>
+        </View>
+        {pollTotal === 0 && open ? <Text style={styles.muted}>{t('poll.noVotes')}</Text> : null}
         <View style={styles.options}>
           {Array.from({ length: poll.optionCount }, (_, index) => (
             <OptionResult key={index + 1} poll={poll} position={index + 1} imageUrl={images.get(index + 1)} />
@@ -269,6 +282,11 @@ const useStyles = makeStyles((c) =>
   StyleSheet.create({
     loading: {
       paddingVertical: spacing.lg,
+    },
+    stateRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      columnGap: 4,
     },
     state: {
       color: c.accentText,

@@ -1,4 +1,4 @@
-// An AI entry point's "3 of 10 left today", shown only when few or none are left (`showQuotaLine`).
+// An entry point's "3 of 10 left today", shown only when few or none are left (`showQuotaLine`), or always.
 import { type StyleProp, StyleSheet, Text, type TextStyle } from 'react-native';
 
 import { pluralKey, useI18n } from '../i18n';
@@ -8,11 +8,12 @@ import type { QuotaKind } from './quotaRules';
 import { formatResetTime, quotaLeft, showQuotaLine } from './quotaRules';
 import { useQuota } from './quotaStore';
 
-export function QuotaLine({ kind, style }: { kind: QuotaKind; style?: StyleProp<TextStyle> }): React.JSX.Element | null {
+/** `always`: show the count however many are left (a kind with few a day, such as polls). */
+export function QuotaLine({ kind, style, always = false }: { kind: QuotaKind; style?: StyleProp<TextStyle>; always?: boolean }): React.JSX.Element | null {
   const styles = useStyles();
   const { t, locale } = useI18n();
   const count = useQuota(kind);
-  if (count === null || !showQuotaLine(count)) return null;
+  if (count === null || !(always || showQuotaLine(count))) return null;
   const left = quotaLeft(count);
   let text = t(pluralKey('quota.left', left), { left, limit: count.limit });
   if (left === 0) {

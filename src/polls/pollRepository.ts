@@ -20,7 +20,11 @@ export const POLL_LIST_LIMIT = 20;
 /** The poll screen's own image links. */
 export const POLL_IMAGE_URL_TTL_S = 60 * 60;
 
-export type CreatePollError = 'network' | 'over_quota' | 'disabled' | 'images_missing' | 'unknown';
+/** `network` and `server` leave it unclear whether the poll was made; `upload_refused` is Storage turning the images down. */
+export type CreatePollError = 'network' | 'server' | 'over_quota' | 'disabled' | 'images_missing' | 'upload_refused' | 'unknown';
+
+/** `refused`: Storage answered a 4xx; `network`: no answer, or a 5xx worth a retry. */
+export type UploadResult = 'ok' | 'network' | 'refused';
 export type CreatePollOutcome = { ok: true; result: PollCreateResponse } | { ok: false; error: CreatePollError };
 
 /** `{uid}/polls/{pollId}/{n}.webp`, the same path `_shared/photoStore.ts`'s `pollImagePath` checks. */
@@ -64,18 +68,31 @@ export async function deletePoll(userId: string, poll: Pick<Poll, 'id' | 'option
   return runRequest(() => client.from('polls').delete().eq('id', poll.id));
 }
 
-/** Uploads `images` as options 1 to n; false at the first that fails. */
-export async function uploadPollImages(userId: string, pollId: string, images: readonly Uint8Array<ArrayBuffer>[], client: Client = supabase): Promise<boolean> {
+const storageStatus = (error: object): number => {
+  const status = 'status' in error ? error.status : 'statusCode' in error ? error.statusCode : undefined;
+  return Number(status) || 0;
+};
+
+/** Uploads `images` as options 1 to n (upserts, so a retry overwrites); stops at the first that fails. */
+export async function uploadPollImages(
+  userId: string,
+  pollId: string,
+  images: readonly Uint8Array<ArrayBuffer>[],
+  client: Client = supabase,
+): Promise<UploadResult> {
   try {
     for (const [index, bytes] of images.entries()) {
       // An exact ArrayBuffer, not a view into a pooled buffer: React Native's fetch sends it as-is.
       const body = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
       const { error } = await client.storage.from(BUCKET).upload(pollImagePath(userId, pollId, index + 1), body, { contentType: 'image/webp', upsert: true });
-      if (error !== null) return false;
+      if (error !== null) {
+        const status = storageStatus(error);
+        return status >= 400 && status < 500 ? 'refused' : 'network';
+      }
     }
-    return true;
+    return 'ok';
   } catch {
-    return false;
+    return 'network';
   }
 }
 
@@ -113,6 +130,7 @@ const STATUS_TO_ERROR: ReadonlyMap<number, CreatePollError> = new Map([
 function errorFrom(error: unknown): CreatePollError {
   if (error instanceof FunctionsHttpError) {
     const status = functionStatus(error);
+    if (status !== undefined && status >= 500) return 'server';
     return (status === undefined ? undefined : STATUS_TO_ERROR.get(status)) ?? 'unknown';
   }
   return error instanceof FunctionsFetchError || error instanceof TypeError ? 'network' : 'unknown';

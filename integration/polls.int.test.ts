@@ -397,7 +397,7 @@ describe('between two users', () => {
 describe("the app's poll repository", () => {
   test('uploads, publishes, lists, reads the live counts, signs the images, closes and deletes, as the owner only', async () => {
     const pollId = randomUUID();
-    expect(await uploadPollImages(owner.id, pollId, [PHOTO, PHOTO], owner.client)).toBe(true);
+    expect(await uploadPollImages(owner.id, pollId, [PHOTO, PHOTO], owner.client)).toBe('ok');
     const created = await invokePollCreate({ pollId, question: 'event', options: 2, hours: 3, day: null }, owner.client);
     expect(created.ok).toBe(true);
     const token = created.ok ? created.result.token : '';

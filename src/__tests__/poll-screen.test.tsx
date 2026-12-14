@@ -1,5 +1,5 @@
 // One poll: the counts and the time left, Share link only from the phone that made it, Close poll and Delete poll.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { Alert, type AlertButton } from 'react-native';
 
@@ -13,11 +13,13 @@ import { sharePollLink } from '../polls/sharePollLink';
 const POLL_ID = '50000000-0000-4000-8000-000000000001';
 const TOKEN = 'AbCdEfGhIjKlMnOpQrStUv';
 
+const mockFocus = { focused: true };
 jest.mock('expo-router', () => ({
   router: { back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => true) },
-  useIsFocused: () => true,
+  useIsFocused: () => mockFocus.focused,
   useLocalSearchParams: () => ({ id: '50000000-0000-4000-8000-000000000001' }),
 }));
+jest.mock('../ui/a11y', () => ({ announceForAccessibility: jest.fn() }));
 jest.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ userId: 'user-1' }) }));
 jest.mock('../polls/pollRepository', () => ({ getPoll: jest.fn(), signPollImages: jest.fn(), closePoll: jest.fn(), deletePoll: jest.fn() }));
 jest.mock('../polls/sharePollLink', () => ({ sharePollLink: jest.fn(() => Promise.resolve()) }));
@@ -43,6 +45,7 @@ function lastAlertButtons(spy: jest.SpyInstance): AlertButton[] {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockFocus.focused = true;
   kvRemove(pollLinksKey('user-1'));
   storePollToken('user-1', POLL_ID, TOKEN);
   jest.mocked(getPoll).mockResolvedValue(poll());
@@ -54,7 +57,13 @@ beforeEach(() => {
 test('shows the question, the time left, the total and each option’s count and share, the leader marked', async () => {
   await render(<PollScreen />);
   expect(await screen.findByText('Which one should I wear?')).toBeOnTheScreen();
-  expect(screen.getByText(/^Open · 5 h (19|20) min left · 8 votes$/)).toBeOnTheScreen();
+  expect(screen.getByText(/^Open · 5 h (19|20) min left ·$/)).toBeOnTheScreen();
+  expect(screen.getByText('8 votes')).toBeOnTheScreen();
+  // Only the total speaks up when it changes, not the minute countdown.
+  expect(screen.getByText('8 votes').props.accessibilityLiveRegion).toBe('polite');
+  expect(screen.getByText(/^Open ·/).props.accessibilityLiveRegion).toBeUndefined();
+  expect(screen.getByLabelText('Option 2: 5 votes, 63%, most votes')).toBeOnTheScreen();
+  expect(screen.getByLabelText('Option 1: 3 votes, 38%')).toBeOnTheScreen();
   expect(within(screen.getByTestId('poll-option-1')).getByText('3 votes · 38%')).toBeOnTheScreen();
   expect(within(screen.getByTestId('poll-option-2')).getByText('5 votes · 63%')).toBeOnTheScreen();
   expect(within(screen.getByTestId('poll-option-2')).getByText('Most votes')).toBeOnTheScreen();
@@ -87,7 +96,7 @@ test('closes an open poll after a confirmation, then reads it again', async () =
   await waitFor(() => {
     expect(closePoll).toHaveBeenCalledWith(POLL_ID);
   });
-  expect(await screen.findByText('Closed early · 8 votes')).toBeOnTheScreen();
+  expect(await screen.findByText('Closed early ·')).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Close poll' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Share link' })).toBeNull();
 });
@@ -121,13 +130,93 @@ test('a failed delete stays and says so', async () => {
 test('an ended poll reads as ended, with no close', async () => {
   jest.mocked(getPoll).mockResolvedValue(poll({ expiresAt: at(-10), createdAt: at(-100) }));
   await render(<PollScreen />);
-  expect(await screen.findByText('Ended · 8 votes')).toBeOnTheScreen();
+  expect(await screen.findByText('Ended ·')).toBeOnTheScreen();
   expect(screen.queryByRole('button', { name: 'Close poll' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Delete poll' })).toBeOnTheScreen();
 });
 
-test('a poll that is gone says so', async () => {
+test('a poll that is gone says so, under a neutral title', async () => {
   jest.mocked(getPoll).mockResolvedValue(null);
   await render(<PollScreen />);
   expect(await screen.findByText('This poll was deleted.')).toBeOnTheScreen();
+  expect(screen.getByText('Poll')).toBeOnTheScreen();
+  expect(screen.queryByText('Which one should I wear?')).toBeNull();
+});
+
+test('while loading the title is neutral, not a question the poll may not ask', async () => {
+  jest.mocked(getPoll).mockReturnValue(new Promise(() => undefined));
+  await render(<PollScreen />);
+  expect(screen.getByText('Poll')).toBeOnTheScreen();
+  expect(screen.queryByText('Which one should I wear?')).toBeNull();
+});
+
+test('a failed first load offers Try again, under a neutral title, and Try again loads it', async () => {
+  jest.mocked(getPoll).mockRejectedValueOnce(new Error('offline'));
+  await render(<PollScreen />);
+  expect(await screen.findByText("Couldn't load the poll.")).toBeOnTheScreen();
+  expect(screen.getByText('Poll')).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('Which one should I wear?')).toBeOnTheScreen();
+});
+
+describe('the 15-second refresh', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const tick = async (): Promise<void> => {
+    await act(async () => {
+      jest.advanceTimersByTime(15_000);
+      await Promise.resolve();
+    });
+  };
+
+  test('reads an open poll again every 15 s, and announces the total once when it changes', async () => {
+    const { announceForAccessibility } = jest.requireMock<{ announceForAccessibility: jest.Mock }>('../ui/a11y');
+    await render(<PollScreen />);
+    await screen.findByText('8 votes');
+    expect(announceForAccessibility).not.toHaveBeenCalled();
+    jest.mocked(getPoll).mockResolvedValue(poll({ counts: [3, 6] }));
+    await tick();
+    expect(await screen.findByText('9 votes')).toBeOnTheScreen();
+    expect(announceForAccessibility).toHaveBeenCalledWith('9 votes');
+    await tick();
+    expect(announceForAccessibility).toHaveBeenCalledTimes(1);
+  });
+
+  test('a failed refresh keeps the poll on screen', async () => {
+    await render(<PollScreen />);
+    await screen.findByText('8 votes');
+    jest.mocked(getPoll).mockRejectedValue(new Error('offline'));
+    await tick();
+    expect(screen.getByText('8 votes')).toBeOnTheScreen();
+    expect(screen.queryByText("Couldn't load the poll.")).toBeNull();
+  });
+
+  test.each([
+    ['ended', { expiresAt: at(-10), createdAt: at(-100) }],
+    ['closed', { closedAt: at(-1) }],
+  ])('stops once the poll is %s', async (_label, overrides) => {
+    jest.mocked(getPoll).mockResolvedValue(poll(overrides));
+    await render(<PollScreen />);
+    await screen.findByText('8 votes');
+    const reads = jest.mocked(getPoll).mock.calls.length;
+    await tick();
+    await tick();
+    expect(jest.mocked(getPoll).mock.calls.length).toBe(reads);
+  });
+
+  test('stops while the screen is out of focus', async () => {
+    const view = await render(<PollScreen />);
+    await screen.findByText('8 votes');
+    mockFocus.focused = false;
+    await view.rerender(<PollScreen />);
+    const reads = jest.mocked(getPoll).mock.calls.length;
+    await tick();
+    await tick();
+    expect(jest.mocked(getPoll).mock.calls.length).toBe(reads);
+  });
 });

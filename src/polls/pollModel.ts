@@ -47,6 +47,11 @@ export function leaders(poll: Pick<Poll, 'counts'>): number[] {
   return top === 0 ? [] : poll.counts.flatMap((count, index) => (count === top ? [index + 1] : []));
 }
 
+/** The saved outfits a poll can show: those with a piece still in the closet (the create screen and the entry agree). */
+export function pollChoices<T extends { garmentIds: readonly string[] }>(saved: readonly T[], inCloset: (garmentId: string) => boolean): T[] {
+  return saved.filter((outfit) => outfit.garmentIds.some(inCloset));
+}
+
 export function removalAt(poll: Pick<Poll, 'expiresAt'>): string {
   return new Date(Date.parse(poll.expiresAt) + KEEP_DAYS * 24 * 60 * 60 * 1000).toISOString();
 }

@@ -11,9 +11,11 @@ const mockSaves: { format?: string; compress?: number }[] = [];
 const mockReleased: string[] = [];
 let mockStart: Size = { width: 780, height: 1170 };
 
+const mockFail = { manipulate: false };
 jest.mock('expo-image-manipulator', () => ({
   ImageManipulator: {
     manipulate: () => {
+      if (mockFail.manipulate) throw new Error('cannot decode');
       let size = mockStart;
       const context = {
         resize: (target: { width?: number; height?: number }) => {
@@ -57,7 +59,7 @@ beforeEach(() => {
   jest.mocked(releaseCapture).mockClear();
 });
 
-test('captures PNG, scales the long side to 600 px, mockSaves WebP and answers its bytes', async () => {
+test('captures PNG, scales the long side to 600 px, saves WebP and answers its bytes', async () => {
   const target = { current: null };
   expect(await capturePollImage(target)).toEqual(new Uint8Array([82, 73, 70, 70]));
   expect(captureRef).toHaveBeenCalledWith(target, { format: 'png', quality: 1, result: 'tmpfile' });
@@ -75,4 +77,14 @@ test('a card already within 600 px keeps its size', async () => {
   await capturePollImage({ current: null });
   expect(mockResizes).toEqual([]);
   mockStart = { width: 780, height: 1170 };
+});
+
+test('a capture the manipulator can’t open still lets the PNG go', async () => {
+  mockFail.manipulate = true;
+  try {
+    await expect(capturePollImage({ current: null })).rejects.toThrow('cannot decode');
+    expect(releaseCapture).toHaveBeenCalledWith('file:///cache/outfit.png');
+  } finally {
+    mockFail.manipulate = false;
+  }
 });
