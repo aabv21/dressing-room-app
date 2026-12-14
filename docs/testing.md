@@ -7,6 +7,10 @@ emulator.
 
 ## Jest projects (`jest.config.ts`)
 
+Every project runs in `America/Bogota` (UTC−5, no daylight saving): `jest.config.ts` sets `TZ`
+before the workers start, so a test about local days gives the same result on any machine, CI's
+UTC included. Setting `process.env.TZ` inside a test doesn't move the zone.
+
 ### `app`
 
 Component and hook tests under `src/**/*.test.[jt]sx?`, running under `jest-expo`'s React Native

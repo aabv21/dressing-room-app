@@ -231,15 +231,8 @@ test('after its end, only a rule counted from wears alone can complete: the rest
   expect(CHALLENGE_KINDS.filter(completesAfterEnd)).toEqual(['log_days', 'rewear_forgotten', 'distinct_outfits', 'top_rated_again']);
 });
 
+// The suite runs in America/Bogota (jest.config.ts): a test can't move the process's zone.
 describe('local days in a zone west of UTC', () => {
-  const zone = process.env.TZ;
-  beforeAll(() => {
-    process.env.TZ = 'America/Bogota';
-  });
-  afterAll(() => {
-    process.env.TZ = zone;
-  });
-
   test('a piece that left at 22:00 on Dec 13 in Bogota (03:00 UTC on Dec 14) left before the window', () => {
     const before = piece('a', { status: 'donated', left_at: '2026-12-14T03:00:00.000Z' });
     const inside = piece('b', { status: 'donated', left_at: '2026-12-14T06:00:00.000Z' });
