@@ -63,6 +63,8 @@ function pairs(c: Palette): Pair[] {
   // An Off switch's track against the card, and a missing photo's placeholder icon on its tile.
   add(['switchOff', c.switchOff], surface, NON_TEXT);
   add(['onThumbFill', c.onThumbFill], ['thumbFill', c.thumbFill], NON_TEXT);
+  // The challenge's progress fill against its empty track.
+  add(['accentText', c.accentText], ['track', c.track], NON_TEXT);
   return list;
 }
 

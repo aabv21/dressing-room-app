@@ -99,6 +99,18 @@ describe('parseManifest', () => {
     expect(previewCounts(parsed(manifest, entries))).toEqual({ garments: 3, outfits: 1, wears: 2, plans: 1, trips: 1, wishlist: 1, photos: 4 });
   });
 
+  test("a file's challenges are left out of the import: nothing in the plan or the preview names them", () => {
+    const { manifest, entries } = valid();
+    expect(manifest.challenges).toEqual([expect.objectContaining({ id: id(601), kind: 'log_days' })]);
+
+    const plan = parsed(manifest, entries);
+
+    expect(plan.invalid).toBe(0);
+    expect(Object.keys(plan).sort()).toEqual(['dismissed', 'exportedAt', 'garments', 'invalid', 'outfits', 'plans', 'trips', 'wears', 'wishlist']);
+    expect(JSON.stringify(plan)).not.toContain(id(601));
+    expect(previewCounts(plan)).toEqual({ garments: 3, outfits: 1, wears: 2, plans: 1, trips: 1, wishlist: 1, photos: 4 });
+  });
+
   test('a newer format asks for an update, and anything else is not an export', () => {
     const { manifest, entries } = valid();
 

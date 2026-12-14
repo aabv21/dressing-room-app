@@ -107,6 +107,18 @@ test('the app speaks in the second person, never as I or we', () => {
   expect(appVoice(es).filter(([, text]) => esFirstPerson.test(text))).toEqual([]);
 });
 
+test('challenge copy encourages and never shames: no streaks, misses or falling behind', () => {
+  const challengeText = (table: Record<string, string>): string =>
+    Object.entries(table)
+      .filter(([key]) => key.startsWith('challenge.') || key.startsWith('stats.kpi.challenge.'))
+      .map(([, text]) => text)
+      .join(' ')
+      .toLowerCase();
+  expect(challengeText(en).length).toBeGreaterThan(0);
+  for (const word of ['streak', 'missed', 'failed', 'behind', 'lost', "don't break", 'fell short', 'only ']) expect(challengeText(en)).not.toContain(word);
+  for (const word of ['racha', 'fallaste', 'perdiste', 'atrasad', 'no lograste', 'solo ']) expect(challengeText(es)).not.toContain(word);
+});
+
 test('the body-type warning suggests, kindly, instead of judging', () => {
   expect(en['rating.reason.body_flattery.warn']).toBe('Another cut may suit you better (from your profile)');
   expect(es['rating.reason.body_flattery.warn']).toBe('Otro corte podría quedarte mejor (según tu perfil)');

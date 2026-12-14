@@ -156,6 +156,8 @@ function Guards() {
         <Stack.Screen name="laundry" />
         {/* The monthly and yearly recap, pushed from Stats and Today's card. */}
         <Stack.Screen name="recap" />
+        {/* The challenge, pushed from Stats' challenge tile. */}
+        <Stack.Screen name="challenge" />
         {/* The rating, pushed from Today and Build with the outfit's garment ids. */}
         <Stack.Screen name="rate" />
         {/* The planner and trip packing, pushed from Today. */}

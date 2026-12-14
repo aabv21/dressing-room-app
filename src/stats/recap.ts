@@ -1,6 +1,6 @@
 // The recap of a month or a year, from the garments and wears in memory: what each figure means and
 // when it's left out is in docs/app.md#the-recap.
-import { isActive } from '../closet/closetSelectors';
+import { isActive, leftClosetOn } from '../closet/closetSelectors';
 import type { Garment } from '../closet/garmentRepository';
 import { priceOf } from '../closet/price';
 import { localDate } from '../lib/localDate';
@@ -54,12 +54,10 @@ export type Recap = {
 
 const localDay = (timestamp: string): string => localDate(new Date(timestamp));
 
-/**
- * Whether the piece was in the closet on some day of the period.
- * NOTE: no donation date is stored, so a donated row edited later counts as there until that edit; upgrade: a `left_at` column, if shares look low.
- */
+/** Whether the piece was in the closet on some day of the period (`leftClosetOn` says when one left). */
 function wasInCloset(g: Garment, { from, to }: RecapPeriod): boolean {
-  return localDay(g.created_at) <= to && (isActive(g) || localDay(g.updated_at) >= from);
+  const left = leftClosetOn(g);
+  return localDay(g.created_at) <= to && (left === null || left >= from);
 }
 
 function closetShare(garments: readonly Garment[], wornIds: ReadonlySet<string>, period: RecapPeriod): Recap['closet'] {

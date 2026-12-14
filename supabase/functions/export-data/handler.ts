@@ -40,6 +40,8 @@ export type DataExport = {
   /** Pieces saved from "Should I buy it?", with the check's last result. */
   wishlistItems: Row[];
   wishlistPhotos: ExportWishlistPhoto[];
+  /** Every challenge the user started, open or closed. */
+  challenges: Row[];
 };
 
 // The app downloads every photo into its export file at once, so a link only has to outlive that;
@@ -122,7 +124,7 @@ export async function handleExportData(request: Request, deps: ExportDataDeps): 
 
   const { env, fetch: fetchFn } = deps;
   try {
-    const [profiles, garments, outfits, wears, dismissedOutfits, plannedOutfits, savedTrips, pushPreferences, wishlistItems] = await Promise.all([
+    const [profiles, garments, outfits, wears, dismissedOutfits, plannedOutfits, savedTrips, pushPreferences, wishlistItems, challenges] = await Promise.all([
       readAll(env, fetchFn, auth, userId, 'profiles', '*', 'user_id'),
       readAll(env, fetchFn, auth, userId, 'garments', '*', 'created_at,id'),
       readAll(env, fetchFn, auth, userId, 'outfits', '*,items:outfit_items(garment_id)', 'created_at,id'),
@@ -132,6 +134,7 @@ export async function handleExportData(request: Request, deps: ExportDataDeps): 
       readAll(env, fetchFn, auth, userId, 'saved_trips', '*', 'created_at,id'),
       readAll(env, fetchFn, auth, userId, 'push_tokens', PUSH_PREFERENCE_COLUMNS, 'updated_at,platform'),
       readAll(env, fetchFn, auth, userId, 'wishlist_items', '*', 'created_at,id'),
+      readAll(env, fetchFn, auth, userId, 'challenges', '*', 'created_at,id'),
     ]);
     const { photos, wearPhotos, wishlistPhotos } = await photosOf(env, fetchFn, userId, garments, wears, wishlistItems);
     const body: DataExport = {
@@ -148,6 +151,7 @@ export async function handleExportData(request: Request, deps: ExportDataDeps): 
       wearPhotos,
       wishlistItems,
       wishlistPhotos,
+      challenges,
     };
     return reply('exported', 200, body);
   } catch {

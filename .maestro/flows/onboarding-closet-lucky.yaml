@@ -129,3 +129,29 @@ appId: com.aabv21.dressingroom
     visible: "1 outfit logged"
     timeout: 30000
 - assertVisible: "What you wear most"
+
+# A challenge from Stats' fourth tile: start "No repeats" (its goal is at least 2 outfits, so the one wear
+# above never completes it), see it running, then end it. Each run's user is fresh, so nothing carries over.
+- tapOn:
+    id: "challenge-tile"
+- extendedWaitUntil:
+    visible:
+      id: "challenge-kind-distinct_outfits"
+    timeout: 30000
+- tapOn:
+    id: "challenge-kind-distinct_outfits"
+- tapOn: "Start challenge"
+- extendedWaitUntil:
+    visible:
+      id: "challenge-card"
+    timeout: 30000
+- assertVisible: "1 of [0-9]+ outfits"
+- tapOn:
+    id: "challenge-end"
+- extendedWaitUntil:
+    visible: "End this challenge\\?"
+    timeout: 15000
+- tapOn: "End it"
+- extendedWaitUntil:
+    visible: "Wrapped up: 1 of [0-9]+ outfits\\. Each step counted\\."
+    timeout: 30000

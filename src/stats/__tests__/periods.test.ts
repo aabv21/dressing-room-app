@@ -1,4 +1,4 @@
-import { addDays, daysBetween, monthGrid, periodRange } from '../periods';
+import { addDays, daysBetween, endOfMonth, endOfWeek, monthGrid, periodRange } from '../periods';
 
 describe('addDays', () => {
   test('shifts a day string forward and backward across month and year boundaries', () => {
@@ -63,5 +63,23 @@ describe('daysBetween', () => {
   test('crosses a year end and a DST change without drift', () => {
     expect(daysBetween('2025-12-31', '2026-01-01')).toBe(1);
     expect(daysBetween('2026-03-07', '2026-03-09')).toBe(2);
+  });
+});
+
+describe('endOfWeek', () => {
+  test('the Sunday that ends a Monday-first week', () => {
+    expect(endOfWeek('2026-12-14')).toBe('2026-12-20'); // a Monday
+    expect(endOfWeek('2026-12-17')).toBe('2026-12-20');
+    expect(endOfWeek('2026-12-20')).toBe('2026-12-20'); // that Sunday itself
+    expect(endOfWeek('2026-12-28')).toBe('2027-01-03'); // across the year
+  });
+});
+
+describe('endOfMonth', () => {
+  test("the month's last day, leap Februaries included", () => {
+    expect(endOfMonth('2026-12-14')).toBe('2026-12-31');
+    expect(endOfMonth('2026-11-01')).toBe('2026-11-30');
+    expect(endOfMonth('2028-02-03')).toBe('2028-02-29');
+    expect(endOfMonth('2027-02-28')).toBe('2027-02-28');
   });
 });

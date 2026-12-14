@@ -8,6 +8,8 @@ import {
   mostWorn,
   slotBalance,
   unusedSixMonths,
+  wasUnusedOn,
+  wornShare,
 } from '../statsModel';
 import type { WearWithItems } from '../wearsRepository';
 
@@ -43,6 +45,7 @@ function garment(overrides: Partial<Garment> = {}): Garment {
     counted_since: '2026-01-01',
     suggest: true,
     sold: false,
+    left_at: null,
     source_id: null,
     price: null,
     brand: null,
@@ -73,8 +76,8 @@ describe('activeGarments', () => {
 });
 
 describe('kpis', () => {
-  test('an empty history gives 0 / 0 / null / 0', () => {
-    expect(kpis([], [], 'week', '2026-11-09')).toEqual({ wornPct: 0, outfits: 0, avgScore: null, streak: 0 });
+  test('an empty history gives 0 / 0 / null, and no streak', () => {
+    expect(kpis([], [], 'week', '2026-11-09')).toEqual({ wornPct: 0, outfits: 0, avgScore: null });
   });
 
   test('3 of 10 garments worn gives 30%', () => {
@@ -92,38 +95,13 @@ describe('kpis', () => {
     expect(kpis([], wears, 'week', '2026-11-09').avgScore).toBe(85);
   });
 
-  test('a streak with no wear today but yesterday counts from yesterday, and a gap breaks it', () => {
-    const wears = [
-      wear({ wornOn: '2026-11-08' }),
-      wear({ wornOn: '2026-11-07' }),
-      wear({ wornOn: '2026-11-06' }),
-      // gap at 2026-11-05
-      wear({ wornOn: '2026-11-04' }),
-    ];
-    expect(kpis([], wears, 'week', '2026-11-09').streak).toBe(3);
-  });
-
-  test('a past day logged later fills its gap: the streak and the period count it on its own day', () => {
+  test('a past day logged later counts on its own day, wherever it lands in the list', () => {
     const before = [wear({ wornOn: '2026-11-09' }), wear({ wornOn: '2026-11-07' }), wear({ wornOn: '2026-11-06' })];
-    expect(kpis([], before, 'week', '2026-11-09').streak).toBe(1);
-
-    // Wherever it lands in the list (a queued wear comes first), its worn day is what counts.
+    // A queued wear comes first in the list; its worn day is what counts.
     const after = [wear({ wornOn: '2026-11-08', score: 60 }), ...before];
-    expect(kpis([], after, 'week', '2026-11-09')).toMatchObject({ streak: 4, outfits: 4, avgScore: 60 });
+    expect(kpis([], after, 'week', '2026-11-09')).toMatchObject({ outfits: 4, avgScore: 60 });
     // A past day before the period changes nothing in it.
     expect(kpis([], [...after, wear({ wornOn: '2026-10-20' })], 'week', '2026-11-09').outfits).toBe(4);
-  });
-
-  test('a streak looks back past the period start', () => {
-    const wears = [
-      wear({ wornOn: '2026-11-09' }),
-      wear({ wornOn: '2026-10-25' }),
-      wear({ wornOn: '2026-10-24' }),
-    ];
-    // Week period only covers 2026-11-03..09, but the streak must still see the Oct wears
-    // feeding into today's single-day streak (no gap between them and today breaks it at 1,
-    // since 2026-11-08 has no wear).
-    expect(kpis([], wears, 'week', '2026-11-09').streak).toBe(1);
   });
 
   test('donated garments are excluded from the denominator but their wears still count toward outfits', () => {
@@ -135,7 +113,7 @@ describe('kpis', () => {
     expect(result.wornPct).toBe(0); // the only active garment (`available`) was never worn.
   });
 
-  test('scopes wornPct/outfits/avgScore to the period but the streak to full history', () => {
+  test('scopes wornPct, outfits and avgScore to the period', () => {
     const wears = [
       wear({ wornOn: '2026-11-09', score: 100 }),
       wear({ wornOn: '2026-10-01', score: 0 }), // outside the week period
@@ -143,6 +121,33 @@ describe('kpis', () => {
     const result = kpis([], wears, 'week', '2026-11-09');
     expect(result.outfits).toBe(1);
     expect(result.avgScore).toBe(100);
+  });
+});
+
+describe('wasUnusedOn', () => {
+  test('owned more than 6 months before the day and unworn in them, the Unused list\'s rule', () => {
+    const old = '2026-01-10T12:00:00.000Z';
+    expect(wasUnusedOn(garment({ created_at: old, last_worn_at: null }), '2026-11-09')).toBe(true);
+    expect(wasUnusedOn(garment({ created_at: old, last_worn_at: '2026-05-01T00:00:00.000Z' }), '2026-11-09')).toBe(true);
+    expect(wasUnusedOn(garment({ created_at: old, last_worn_at: '2026-06-01T00:00:00.000Z' }), '2026-11-09')).toBe(false);
+    expect(wasUnusedOn(garment({ created_at: '2026-06-01T12:00:00.000Z', last_worn_at: null }), '2026-11-09')).toBe(false);
+  });
+});
+
+describe('wornShare', () => {
+  test("the share of the active closet the wears touch, rounded like Stats' KPI", () => {
+    const garments = Array.from({ length: 3 }, () => garment());
+    const wears = [wear({ garmentIds: [garments[0]?.id ?? ''] }), wear({ garmentIds: [garments[0]?.id ?? ''] })];
+    expect(wornShare(garments, wears)).toBe(33);
+    expect(wornShare(garments, [...wears, wear({ garmentIds: [garments[1]?.id ?? ''] })])).toBe(67);
+  });
+
+  test('an empty closet is 0%, and donated pieces count on neither side', () => {
+    expect(wornShare([], [wear({ garmentIds: ['gone'] })])).toBe(0);
+    const kept = garment();
+    const donated = garment({ status: 'donated' });
+    expect(wornShare([kept, donated], [wear({ garmentIds: [donated.id] })])).toBe(0);
+    expect(wornShare([kept, donated], [wear({ garmentIds: [kept.id, donated.id] })])).toBe(100);
   });
 });
 

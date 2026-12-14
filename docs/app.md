@@ -26,7 +26,7 @@ code (components, hooks, utils) stays outside `src/app/`.
   `buy-check` ("Should I buy it?", pushed from For you's header and Today's "More ideas"), `wishlist` (pushed
   from that check), `sell/[id]` ("Sell it", pushed from Stats' unused pieces and the garment detail) and `stylist` ("Ask your stylist",
   pushed from the same two), `laundry` (Laundry day, pushed from the closet's banner and from
-  Today's laundry cause), `recap` ([the recap](#the-recap), pushed from Stats and Today's card), `change-password` and `change-email` (pushed from Profile's
+  Today's laundry cause), `recap` ([the recap](#the-recap), pushed from Stats and Today's card), `challenge` (["Your challenge"](#challenges-srcchallenges), pushed from Stats' challenge tile), `change-password` and `change-email` (pushed from Profile's
   [Sign-in and security](#sign-in-and-security-srcauth)), `palette` (["Your color palette"](#the-color-palette-srcpalette), pushed from
   Profile) and `selfie` (its optional selfie, a full-screen modal opened only through `openSelfie`), `import` ("Import a closet", pushed from Profile's Privacy section;
   [below](#account-privacy-srcaccount)), and `add-link` ("Add from a store link",
@@ -142,7 +142,7 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   slot, category and color filters (a category chip row appears when the slot holds more than one
   category).
 - **The Closet tab's segments** (`SegmentTabs.tsx`): Items (the grid, with `GoalCard`'s first-outfit
-  goal), Stats (`StatsSegment.tsx`: period chips, KPI tiles, most worn, colors, balance, cost per wear,
+  goal), Stats (`StatsSegment.tsx`: period chips, KPI tiles (the fourth is the challenge's, [below](#challenges-srcchallenges)), most worn, colors, balance, cost per wear,
   the unused-for-6-months list with Suggest tomorrow and Donate, computed by `src/stats/`, and the
   Donated card) and Diary
   (`DiarySegment.tsx`: a Monday-first month calendar with each worn day's thumbnail; a tapped day's
@@ -895,6 +895,8 @@ and the review screen's extraction note says the time from `resets_at`.
   order, one flush per user, only under that user's stored session, drops a wear the server refuses
   as `invalid` and stops at any other failure; `withQueuedWears` adds unsent wears to Stats and
   Diary. `WearQueueFlusher.tsx` flushes on mount, foreground and reconnect.
+- `undoWindow.ts`: the app's one undo window (`useUndoWindowMs`: 5 s, 15 s with a screen reader), with no other
+  app import, so the challenge hook can hold a let-go completion for it; `useWearLog.ts` re-exports it.
 - `useWearLog.ts`: "I'll wear it" for Today and the rating screen: one wear at a time, one wear id
   per outfit until it succeeds, logged or queued, marked worn, announced, and the failed or queued
   note kept with the outfit it was for. A logged wear is announced with "Undo available", and for 5
@@ -1326,7 +1328,9 @@ Dictation uses the community module `expo-speech-recognition` (the phone's own r
 ## Stats and Diary (`src/stats/`)
 
 All computed on the device. `periods.ts` (local `YYYY-MM-DD` day math anchored in UTC, the period
-ranges and the Monday-first month grid), `statsModel.ts` (the KPIs, most worn, color shares, slot
+ranges, the Monday-first month grid, `endOfWeek` and `endOfMonth`, and `STATS_HISTORY_DAYS`, the year Stats
+and the challenge screen read), `statsModel.ts` (the KPIs, with `wornShare` shared by the worn KPI and the
+closet-share challenge, most worn, color shares, slot
 balance, the unused list, `costPerWearByCurrency` and the diary by day), `wearsRepository.ts` (`listWears` in pages of 1000,
 at most 20, with each wear's photo time; `deleteWear`, its outfit photo first, the trigger then lowering
 the counts; and `attachWearPhoto` and `removeWearPhoto`), `storedWears.ts` (the last fetched
@@ -1392,6 +1396,77 @@ The system doesn't say whether the image was sent, so the screen only says that 
 only if that month has enough days. kv `recapCard.<userId>` holds the last month answered: "No, thanks" or
 seeing that recap complete ends the offer, and the next month asks again. Last month's wears are read only while
 the card could show, and never change Stats' stored history.
+
+## Challenges (`src/challenges/`)
+
+One personal challenge at a time, in place of a streak: a kind, a goal and a window the user picks. Missing a
+day costs nothing, nothing is sent as a notification, and progress is computed on the phone from the closet and
+the same year of wears Stats reads, so it costs no AI use. The row lives in `public.challenges`
+([`database.md`](database.md#publicchallenges)).
+
+- `challengeKinds.ts`: the catalog (`CHALLENGE_KINDS`, the table's enum in its order) and the `Challenge` shape,
+  with no other import, so the repository also loads under the integration tests' plain Node.
+- `challengeRules.ts`: every rule, pure, the one module both Stats' tile and the screen call, so their numbers
+  can't disagree. The window is `startsOn` to the earlier of `endsOn` and today, local days, both ends included;
+  "in the closet" means still in the closet's list (a deleted piece counts nowhere it needs the garment):
+  - `log_days`: distinct days with an outfit logged (the recap's `loggedDays`); they needn't be in a row.
+    Goal 1 to the window's days (at most 92), half of them suggested.
+  - `rewear_forgotten`: distinct pieces worn in the window that were in the closet 90 days before its start
+    (the recap's `QUIET_DAYS`) and not worn in those 90 days. Goal 1 to the pieces that qualify at the start
+    (at most 30), 5 suggested; unavailable when none does.
+  - `distinct_outfits`: distinct combinations (`outfitIdentity`) worn in the window. Goal 2–60, half the days
+    suggested.
+  - `every_shoe`: distinct shoes worn in the window. Goal 2 to the active shoes (at most 30), all suggested;
+    unavailable with fewer than 2.
+  - `top_rated_again`: distinct combinations worn in the window that scored 85 or more (`TOP_RATED_SCORE`, the
+    rating's "great" band) on an earlier day, at most 169 days before the start (`TOP_RATED_LOOKBACK_DAYS`: with
+    the 182-day span and the 14-day summary, Stats' loaded year). Goal 1 to the combinations that did before the
+    start (at most 10), 2 suggested; unavailable when none did.
+  - `let_go`: donated or sold pieces whose leaving day (`leftClosetOn`, from `garments.left_at`, the recap's too)
+    is in the window and that weren't worn in the 6 months before they left (`wasUnusedOn`, the rule of Stats'
+    "Unused for 6 months" list). Goal 1 to the active pieces unused for 6 months at the start (at most 20), 3
+    suggested; unavailable when none is.
+  - `color_variety`: distinct colors (each worn piece's first three) in the window. Goal 2 to the active
+    closet's colors (at most 20), 5 suggested; unavailable below 2.
+  - `closet_share`: Stats' `wornShare` over the window's wears, a percent of today's active closet. Goal 10–100
+    in steps of 10, 30 suggested.
+
+  The windows: "This week" runs from today to the coming Sunday (Monday-first, like the Diary's grid), "This
+  month" to the month's last day, and "Custom" starts today to 30 days ahead and lasts at most 92 days. A
+  window never starts in the past, so a new challenge starts from zero. `challengeState` reads it as
+  `scheduled`, `running`, `paused`, `completed` or `ended`: past its end, an incomplete challenge has ended,
+  and a paused one only once 182 days after its start have passed. Resuming moves the end later by the
+  whole days it rested (`resumedEnd`), up to 182 days after the start; outfits logged while it rests still
+  count. `shownChallenge` keeps a closed one on screen for 14 days after it closed, then the picker returns.
+  Past its end, only a rule counted from wears alone (`completesAfterEnd`: outfit days, forgotten pieces, no
+  repeats, favorites again) can still complete; the others read today's closet, which may have changed since.
+- `challengeRepository.ts`: the newest row, the start (closing a lapsed open one first; a `23505` reloads to
+  tell the user's own retried start from another phone's, `'taken'`), pause, resume, end and complete, each
+  only while the row is still open, and a write that reaches no row answers the newest one. Pause also needs
+  `ends_on` on or after the phone's day, and resume `starts_on` within the 182 days a resume can reach, so a
+  screen left open past midnight can't pause or resume a challenge that has ended.
+- `challengeStore.ts`: the newest challenge in kv `challenge.v1.<userId>` (`{ challenge }`, null for "none
+  yet"), shared through `useSyncExternalStore`, read offline. Sign-out drops it with the display caches.
+- `useChallenge.ts`: `useChallenge` reads on focus, keeps the copy and runs the writes; a read that began before
+  a write (a module-level counter) never overwrites it. `useChallengeStatus` gives the shown challenge, its state
+  and progress, and records the completion once (a module-level set keeps Stats and the screen from both writing
+  it), announcing it on iOS; Android hears the tile's and the card's live regions. A failed completion is tried
+  again on the next focus or reload (`retry`). A let-go goal reached by a donation waits out the undo window
+  (`src/outfits/undoWindow.ts`) before it's recorded, so an Undo inside it records nothing. A challenge past its
+  end that reached its goal inside its window completes too, since the app may not have been opened that day.
+- `ChallengeKpi.tsx`: Stats' fourth tile, "4/5" with the days left, paused, done or wrapped up, or "try a
+  challenge"; a link to the screen whose screen-reader label reads "4 of 5, …".
+- `ChallengeCard.tsx`, `ChallengePicker.tsx`, `challengeCopy.ts` and `src/app/challenge.tsx`: the screen. The
+  card shows the goal, how the kind counts, a progress bar (a solid `accentText` fill on `track`, a progressbar
+  with its label and value) and one calm line per state; Pause and End sit under it as pill buttons, and End
+  asks first. The picker lists the eight kinds (an unavailable one disabled, with the reason), the window and
+  the goal stepper (one adjustable element, plus 44 pt buttons). The anchored CTA is Start, Resume or "Pick a
+  new challenge". The screen keeps one id per pick across retries (so a lost answer's retry finds its own row,
+  and "another device" means one), reads the day again when the app comes back to the foreground, starts a window
+  on the day of the tap and never on a custom start before it. While the outfits load the card shows no count,
+  and a failed read offers a retry. testIDs `challenge-tile`, `challenge-kind-<kind>`, `challenge-card`,
+  `challenge-pause` and `challenge-end` serve the Maestro flow. The copy never counts what was missed: a challenge past its end "wrapped up", and "each step
+  counted".
 
 ## Account privacy (`src/account/`)
 

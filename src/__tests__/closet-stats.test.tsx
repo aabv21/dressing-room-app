@@ -8,6 +8,9 @@ import { AccessibilityInfo, Alert } from 'react-native';
 
 import BuildScreen from '../app/(tabs)/build';
 import ClosetScreen from '../app/(tabs)/closet';
+import type { Challenge } from '../challenges/challengeKinds';
+import { completeChallenge, fetchLatestChallenge } from '../challenges/challengeRepository';
+import { challengeKey } from '../challenges/challengeStore';
 import { deleteGarment, updateGarment, type Garment } from '../closet/garmentRepository';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { kvRemove, kvSet } from '../lib/kv';
@@ -43,6 +46,7 @@ jest.mock('../outfits/outfitRepository', () => require('../test/outfitClientsMoc
 // The Diary segment reads the signed-in user (its deletes clear Today's worn record).
 jest.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ userId: 'user-1' }) }));
 jest.mock('../closet/garmentRepository', () => ({ updateGarment: jest.fn(), deleteGarment: jest.fn() }));
+jest.mock('../challenges/challengeRepository', () => ({ fetchLatestChallenge: jest.fn(), completeChallenge: jest.fn() }));
 
 const mockStore: { garments: Garment[]; listeners: Set<() => void> } = { garments: [], listeners: new Set() };
 function mockSetGarments(next: Garment[]): void {
@@ -146,6 +150,20 @@ const mockedUpdate = jest.mocked(updateGarment);
 const mockedDelete = jest.mocked(deleteGarment);
 const mockedPush = jest.mocked(router.push);
 const mockedLocalDate = jest.mocked(localDate);
+const mockedFetchChallenge = jest.mocked(fetchLatestChallenge);
+const mockedComplete = jest.mocked(completeChallenge);
+
+/** Outfits logged on 4 of its days by the fixture's history (Nov 4–7); today, Nov 8, leaves 2 days. */
+const CHALLENGE: Challenge = {
+  id: 'c-1',
+  kind: 'log_days',
+  target: 5,
+  startsOn: '2026-11-04',
+  endsOn: '2026-11-09',
+  pausedAt: null,
+  completedAt: null,
+  endedAt: null,
+};
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -157,6 +175,9 @@ beforeEach(() => {
   mockedLocalDate.mockReturnValue('2026-11-08');
   kvRemove(storedWearsKey('user-1'));
   kvRemove(wearQueueKey('user-1'));
+  kvRemove(challengeKey('user-1'));
+  mockedFetchChallenge.mockResolvedValue(null);
+  mockedComplete.mockResolvedValue({ ok: true, challenge: { ...CHALLENGE, completedAt: '2026-11-08T12:00:00.000Z' } });
 });
 
 const tab = (name: string) => screen.getByRole('tab', { name });
@@ -206,8 +227,60 @@ describe('stats', () => {
     expect(screen.getByText('outfits logged')).toBeOnTheScreen();
     expect(screen.getByText('77%')).toBeOnTheScreen();
     expect(screen.getByText('average outfit score')).toBeOnTheScreen();
-    expect(screen.getByText('7 days')).toBeOnTheScreen();
-    expect(screen.getByText('in a row')).toBeOnTheScreen();
+    expect(screen.queryByText('in a row')).not.toBeOnTheScreen();
+  });
+
+  test('with no challenge, the fourth tile offers one and opens the challenge screen', async () => {
+    await openStats();
+
+    const tile = await screen.findByRole('link', { name: 'Try a challenge' });
+    expect(screen.getByText('try a challenge')).toBeOnTheScreen();
+    await fireEvent.press(tile);
+    expect(mockedPush).toHaveBeenCalledWith('/challenge');
+  });
+
+  test("a running challenge shows its progress from the same year of wears, and the days left", async () => {
+    mockedFetchChallenge.mockResolvedValue(CHALLENGE);
+    await openStats();
+
+    expect(await screen.findByText('4/5')).toBeOnTheScreen();
+    expect(screen.getByText('challenge · 2 days left')).toBeOnTheScreen();
+    expect(screen.getByRole('link', { name: '4 of 5, challenge · 2 days left' })).toBeOnTheScreen();
+    expect(mockedComplete).not.toHaveBeenCalled();
+  });
+
+  test('reaching the target records the completion once and reads as done', async () => {
+    mockedFetchChallenge.mockResolvedValue({ ...CHALLENGE, target: 4 });
+    mockedComplete.mockResolvedValue({ ok: true, challenge: { ...CHALLENGE, target: 4, completedAt: '2026-11-08T12:00:00.000Z' } });
+    await openStats();
+
+    expect(await screen.findByText('challenge done')).toBeOnTheScreen();
+    expect(screen.getByText('4/4')).toBeOnTheScreen();
+    expect(mockedComplete).toHaveBeenCalledTimes(1);
+    expect(mockedComplete).toHaveBeenCalledWith('c-1');
+  });
+
+  test("the tile's label is a polite live region, so TalkBack hears the completion", async () => {
+    mockedFetchChallenge.mockResolvedValue(CHALLENGE);
+    await openStats();
+
+    expect(await screen.findByText('challenge · 2 days left')).toHaveProp('accessibilityLiveRegion', 'polite');
+  });
+
+  test('a paused challenge says so', async () => {
+    mockedFetchChallenge.mockResolvedValue({ ...CHALLENGE, pausedAt: '2026-11-06T12:00:00.000Z' });
+    await openStats();
+
+    expect(await screen.findByText('challenge paused')).toBeOnTheScreen();
+    expect(screen.getByText('4/5')).toBeOnTheScreen();
+  });
+
+  test('the challenge tile survives a failed read: the other tiles render and it offers a challenge', async () => {
+    mockedFetchChallenge.mockRejectedValue(new Error('relation "challenges" does not exist'));
+    await openStats();
+
+    expect(screen.getByText('77%')).toBeOnTheScreen();
+    expect(await screen.findByRole('link', { name: 'Try a challenge' })).toBeOnTheScreen();
   });
 
   test('opens the recap, also while the history is loading', async () => {
@@ -466,8 +539,8 @@ describe('stats', () => {
     // The outfits KPI plus the four balance rows.
     expect(screen.getAllByText('0')).toHaveLength(5);
     expect(screen.getByLabelText('Top, 0')).toBeOnTheScreen();
-    expect(screen.getByText('—')).toBeOnTheScreen();
-    expect(screen.getByText('0 days')).toBeOnTheScreen();
+    // The average score and the challenge tile.
+    expect(screen.getAllByText('—')).toHaveLength(2);
     expect(screen.getByText('Nothing logged in this period yet.')).toBeOnTheScreen();
     expect(screen.queryByText('Your colors')).not.toBeOnTheScreen();
     expect(screen.queryByText('Unused for 6 months')).not.toBeOnTheScreen();
@@ -559,6 +632,32 @@ describe('undoing a donation, and the Donated list', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  test('a let-go goal reached by a donation waits out the undo window, and an Undo inside it records nothing', async () => {
+    // The donation's local stamp is "now": Nov 8, inside the challenge.
+    jest.useFakeTimers({ now: Date.parse('2026-11-08T12:00:00.000Z') });
+    // Started Nov 8; the coat hasn't been worn since it was added in January.
+    mockedFetchChallenge.mockResolvedValue({ ...CHALLENGE, kind: 'let_go', target: 1, startsOn: '2026-11-08', endsOn: '2026-11-15' });
+    // The tee left in February, long before the challenge.
+    mockSetGarments(CLOSET.map((g) => (g.id === DONATED_TEE ? { ...g, left_at: '2026-02-01T12:00:00.000Z' } : g)));
+    // A timestamp reads as its own day; only "now" is Nov 8.
+    const actual = jest.requireActual<typeof import('../lib/localDate')>('../lib/localDate');
+    mockedLocalDate.mockImplementation((now?: Date) => (now === undefined ? '2026-11-08' : actual.localDate(now)));
+    await openStats();
+    await screen.findByText('0/1');
+    await donateCoat();
+    expect(screen.getByText('1/1')).toBeOnTheScreen();
+    expect(mockedComplete).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('0/1')).toBeOnTheScreen();
+    // Longer than the undo window: nothing was recorded.
+    await act(async () => {
+      jest.advanceTimersByTime(5200);
+      await Promise.resolve();
+    });
+    expect(mockedComplete).not.toHaveBeenCalled();
   });
 
   test('Undo right after Donate puts the coat back where it was', async () => {

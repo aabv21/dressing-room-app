@@ -2,7 +2,7 @@
 
 [English](privacy-policy.md)
 
-Última actualización: 13 de diciembre de 2026
+Última actualización: 14 de diciembre de 2026
 
 Dressing Room es una app de clóset digital: fotografías tu ropa y la app te sugiere outfits,
 califica los outfits que armas y lleva la cuenta de lo que usas. Esta página explica qué datos
@@ -91,7 +91,7 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   conservación (ver "Cuánto tiempo se guardan").
 - **Tu clóset.** Los atributos de cada prenda (categoría, colores, estampado, material, formalidad,
   temporadas, abrigo, corte, ocasiones), su estado (disponible, en la lavandería, en préstamo,
-  donada o vendida), cuántas veces la usas, si la sacaste de las sugerencias y, solo si los escribes, cuánto
+  donada o vendida) y cuándo la donaste o vendiste, cuántas veces la usas, si la sacaste de las sugerencias y, solo si los escribes, cuánto
   pagaste por ella y en qué moneda (para mostrar su costo por uso), su marca, su talla y tus propias
   notas (se usan solo en la app, para mostrarlas y buscarlas; nunca se envían a los servicios de IA).
 - **Lo que usas.** Los outfits que guardas o registras como usados, con el día, la ocasión y el
@@ -103,6 +103,10 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   guardas no se almacena.
 - **Lo que no quieres que te sugiera.** Las combinaciones de outfit que marcaste con "No es para
   mí", para no sugerirlas de nuevo.
+- **Tus retos, solo si empiezas uno.** Cada reto que eliges en Estadísticas: su tipo (como "usa prendas que no te pones
+  hace 3 meses"), tu meta, sus días de inicio y fin, y cuándo lo pausaste, lo cumpliste o lo terminaste. Tu avance no se
+  guarda: la app lo calcula en tu teléfono con los outfits que registraste y tu clóset. Nada de un reto se envía a los
+  servicios de IA, y la app no manda recordatorios sobre él.
 - **Tu voz, solo cuando tocas un micrófono.** Dictar una ciudad, la ocasión de Hoy o un mensaje a tu estilista usa el
   micrófono solo durante esa sesión (tocas para empezar y vuelves a tocar o haces una pausa para
   terminar); la app nunca graba ni guarda el audio. El reconocedor de voz de tu propio teléfono lo
@@ -151,7 +155,7 @@ cambie. La app se comunica con Supabase por conexiones cifradas y no guarda ning
 
 Tu teléfono guarda además una copia de tu clóset, los outfits que registraste, las sugerencias de outfit del día, tus outfits
 guardados, tus outfits planeados, las prendas que marcaste como empacadas en cada viaje, las
-combinaciones que marcaste con "No es para mí", tus últimas ideas de "Para ti" y
+combinaciones que marcaste con "No es para mí", tus últimas ideas de "Para ti", tu reto actual y
 fotos en caché, para que la app funcione sin conexión. Una foto que espera para
 subirse se guarda en la carpeta propia de la app hasta que se sube. Si activas el recordatorio
 diario, su hora se queda en tu teléfono y el propio teléfono programa la notificación (un día que
@@ -213,7 +217,7 @@ Cada proveedor de arriba aplica sus propias reglas de conservación a lo que rec
 
 - **Exportar.** Perfil → Privacidad → "Exportar mis datos" te da un archivo ZIP con tu perfil (incluidas tu zona
   horaria, tus medidas y la temporada de tu paleta de colores), tus prendas (con los precios, marcas, tallas y notas que hayas escrito), tus outfits, tus usos,
-  tus outfits planeados, tus viajes guardados, tu lista de deseos, las combinaciones que marcaste con "No es para mí" y tus
+  tus outfits planeados, tus viajes guardados, tu lista de deseos, tus retos, las combinaciones que marcaste con "No es para mí" y tus
   preferencias de avisos (sin el token push), más las fotos de tus prendas, outfits y lista de deseos como archivos de
   imagen. El teléfono arma el archivo y lo pasa al menú de compartir; la app guarda solo el más reciente, en su caché, y
   lo borra con tu cuenta. Si una foto no se puede descargar, recibes solo los datos, con enlaces a tus fotos que funcionan

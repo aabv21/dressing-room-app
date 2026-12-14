@@ -51,7 +51,7 @@ export function garmentRow(n: number, overrides: Record<string, unknown> = {}): 
 /**
  * A small closet's export: three garments (one priced and sized, one the AI never read), a saved
  * outfit, a worn outfit with its wear (with a photo) and a wear without one, a plan for 2026-12-12,
- * a trip, a wishlist item with photos, a dismissed combination and a phone's push choices.
+ * a trip, a wishlist item with photos, a dismissed combination, a phone's push choices and a challenge.
  */
 export function exportFixture(): DataExport {
   return {
@@ -139,5 +139,8 @@ export function exportFixture(): DataExport {
       },
     ],
     wishlistPhotos: [{ itemId: id(501), full: url(`wishlist/${id(501)}/full.webp`), thumb: url(`wishlist/${id(501)}/thumb.webp`) }],
+    challenges: [
+      { id: id(601), user_id: SOURCE_USER, kind: 'log_days', target: 5, starts_on: '2026-12-07', ends_on: '2026-12-13', paused_at: null, completed_at: null, ended_at: null, created_at: '2026-12-07T09:00:00+00:00' },
+    ],
   };
 }

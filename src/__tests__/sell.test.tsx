@@ -178,7 +178,7 @@ describe('Mark as sold', () => {
     expect(updateGarment).toHaveBeenCalledWith('garment-1', { status: 'donated', sold: true });
     // With the day it left, which the recap reads before the server's row arrives.
     const row = mockReplaceLocal.mock.calls[0]?.[0] as Garment;
-    expect(row).toEqual({ ...JEANS, status: 'donated', sold: true, updated_at: row.updated_at });
+    expect(row).toEqual({ ...JEANS, status: 'donated', sold: true, updated_at: row.updated_at, left_at: row.updated_at });
     expect(Date.parse(row.updated_at)).toBeGreaterThanOrEqual(before);
   });
 

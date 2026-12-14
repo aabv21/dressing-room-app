@@ -6,12 +6,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '../auth/AuthProvider';
+import { ChallengeKpi } from '../challenges/ChallengeKpi';
 import { formatWearCount, pluralKey, useI18n } from '../i18n';
 import type { RequestError } from '../lib/requestResult';
 import { localDate } from '../lib/localDate';
 import { pieceLabel } from '../outfits/outfitDisplay';
 import { useUndoWindowMs } from '../outfits/useWearLog';
-import { addDays, daysBetween, periodRange, STREAK_HISTORY_DAYS, type Period } from '../stats/periods';
+import { addDays, daysBetween, periodRange, STATS_HISTORY_DAYS, type Period } from '../stats/periods';
 import {
   colorShares,
   costPerWearByCurrency,
@@ -298,7 +299,7 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
   const { userId } = useAuth();
   const focused = useIsFocused();
   const [period, setPeriod] = useState<Period>('month');
-  // Fetched on focus: the streak needs a year back, which covers every period's range too, so a
+  // Fetched on focus: a year back covers every period's range and the challenge's look-back, so a
   // period switch only re-derives from the same history. Offline, the stored year shows.
   const rangeEnd = localDate();
   const {
@@ -307,7 +308,7 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
     offlineSince,
     failed: loadFailed,
     reload,
-  } = useWears(addDays(rangeEnd, -STREAK_HISTORY_DAYS), rangeEnd, { enabled: focused, record: 'replace' });
+  } = useWears(addDays(rangeEnd, -STATS_HISTORY_DAYS), rangeEnd, { enabled: focused, record: 'replace' });
   // A pin tapped past midnight moves "today" forward before the next focus refetches.
   const [tapDay, setToday] = useState<string | null>(null);
   const today = tapDay !== null && tapDay > historyDay ? tapDay : historyDay;
@@ -484,8 +485,8 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
       const result = await updateGarment(g.id, { status });
       setSaving(false);
       if (result.ok) {
-        // Leaving Donated clears `sold` in the database too (`garments_clear_sold`).
-        replaceLocal({ ...latest(g), status, sold: false });
+        // Leaving Donated clears `sold` and `left_at` in the database too (`garments_clear_sold`, `garments_track_left_at`).
+        replaceLocal({ ...latest(g), status, sold: false, left_at: null });
         announceForAccessibility(announcement);
         return true;
       }
@@ -619,10 +620,7 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
             <KpiTile value={`${String(kpi.wornPct)}%`} label={t(`stats.kpi.worn.${period}`)} />
             <KpiTile value={String(kpi.outfits)} label={t(pluralKey('stats.kpi.outfits', kpi.outfits))} />
             <KpiTile value={kpi.avgScore === null ? '—' : `${String(kpi.avgScore)}%`} label={t('stats.kpi.score')} />
-            <KpiTile
-              value={t(pluralKey('stats.kpi.streak', kpi.streak), { count: kpi.streak })}
-              label={t('stats.kpi.streakLabel')}
-            />
+            <ChallengeKpi enabled={focused} garments={garments} wears={history ?? []} today={today} />
           </View>
 
           <Card title={t('stats.mostWorn.title')}>
