@@ -239,14 +239,14 @@ isOneToOne: false
                   ]
                 },"poll_votes": {
                   Row: {
-                    "created_at": string,"ip_hash": string,"poll_id": string,"position": number,"voter_id": string
+                    "created_at": string,"ip_hash": string,"net_hash": string,"poll_id": string,"position": number,"voter_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"ip_hash": string,"poll_id": string,"position": number,"voter_id": string
+                    "created_at"?: string,"ip_hash": string,"net_hash": string,"poll_id": string,"position": number,"voter_id": string
                   }
                   Update: {
-                    "created_at"?: string,"ip_hash"?: string,"poll_id"?: string,"position"?: number,"voter_id"?: string
+                    "created_at"?: string,"ip_hash"?: string,"net_hash"?: string,"poll_id"?: string,"position"?: number,"voter_id"?: string
                   }
                   Relationships: [
                     {
@@ -259,14 +259,14 @@ isOneToOne: false
                   ]
                 },"polls": {
                   Row: {
-                    "closed_at": string | null,"created_at": string,"expires_at": string,"id": string,"option_count": number,"question": Database["public"]['Enums']["poll_question"],"token_hash": string,"user_id": string
+                    "closed_at": string | null,"created_at": string,"expires_at": string,"id": string,"option_count": number,"question": Database["public"]['Enums']["poll_question"],"token_hash": string,"user_id": string,"vote_salt": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "closed_at"?: string | null,"created_at"?: string,"expires_at": string,"id": string,"option_count": number,"question": Database["public"]['Enums']["poll_question"],"token_hash": string,"user_id": string
+                    "closed_at"?: string | null,"created_at"?: string,"expires_at": string,"id": string,"option_count": number,"question": Database["public"]['Enums']["poll_question"],"token_hash": string,"user_id": string,"vote_salt"?: string | null
                   }
                   Update: {
-                    "closed_at"?: string | null,"created_at"?: string,"expires_at"?: string,"id"?: string,"option_count"?: number,"question"?: Database["public"]['Enums']["poll_question"],"token_hash"?: string,"user_id"?: string
+                    "closed_at"?: string | null,"created_at"?: string,"expires_at"?: string,"id"?: string,"option_count"?: number,"question"?: Database["public"]['Enums']["poll_question"],"token_hash"?: string,"user_id"?: string,"vote_salt"?: string | null
                   }
                   Relationships: [
                     
@@ -452,7 +452,7 @@ isOneToOne: false
           }
           Functions: {
             "cast_poll_vote":
-{ Args: { "p_ip_hash": string,"p_position": number,"p_token_hash": string,"p_voter_id": string }; Returns: string
+{ Args: { "p_ip_hash": string,"p_net_hash": string,"p_position": number,"p_token_hash": string,"p_voter_id": string }; Returns: string
                            },
 "claim_review_push":
 { Args: { "p_user_id": string }; Returns: {
@@ -502,8 +502,8 @@ isOneToOne: false
 "poll_view":
 { Args: { "p_token_hash": string,"p_voter_id": string }; Returns: Json
                            },
-"poll_vote_salt":
-{ Args: Record<PropertyKey, never>; Returns: string
+"poll_vote_salts":
+{ Args: { "p_token_hash": string }; Returns: Json
                            },
 "polls_to_sweep":
 { Args: { "p_limit": number }; Returns: {

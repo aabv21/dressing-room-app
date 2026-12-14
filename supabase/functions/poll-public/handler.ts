@@ -6,7 +6,7 @@ import { isRecord, oneOf, UUID } from '../_shared/guards.ts';
 import { readBoundedText, reply } from '../_shared/http.ts';
 import { pollImagePath, signedUrls } from '../_shared/photoStore.ts';
 import { POLL_MAX_OPTIONS, POLL_MIN_OPTIONS, POLL_QUESTIONS, type PollQuestion } from '../_shared/pollRules.ts';
-import { allowedOrigins, clientIp, corsHeaders, ipHash, POLL_TOKEN, pollTokenHash } from '../_shared/polls.ts';
+import { allowedOrigins, clientNetwork, corsHeaders, ipHash, POLL_TOKEN, pollTokenHash } from '../_shared/polls.ts';
 import { restJson, serviceHeaders, UpstreamError } from '../_shared/rest.ts';
 import { verifyTurnstile } from '../_shared/turnstile.ts';
 
@@ -160,20 +160,33 @@ async function viewOf(deps: PollPublicDeps, tokenHash: string, voterId: string, 
   };
 }
 
+const SALT = /^[0-9a-f]{64}$/;
+
+/** Today's salt, and the poll's own (null once the cleanup dropped it, or for no such poll). */
+async function voteSalts(deps: PollPublicDeps, tokenHash: string): Promise<{ day: string; poll: string | null }> {
+  const salts = await rpc(deps, 'poll_vote_salts', { p_token_hash: tokenHash });
+  if (!isRecord(salts) || typeof salts.day_salt !== 'string' || !SALT.test(salts.day_salt)) throw new UpstreamError('poll_vote_salts: unexpected answer');
+  const poll = salts.poll_salt;
+  return { day: salts.day_salt, poll: typeof poll === 'string' && SALT.test(poll) ? poll : null };
+}
+
 async function vote(deps: PollPublicDeps, request: Request, input: Extract<Input, { op: 'vote' }>, tokenHash: string, siteKey: string | null): Promise<Answer> {
-  const network = clientIp(request.headers);
-  const words = { ip: network.source };
-  // Only while the page shows the widget: the owner set a site key, and the function has the secret.
-  if (deps.env.turnstileSecret !== '' && siteKey !== null) {
+  const network = clientNetwork(request.headers);
+  // Only while the page shows the widget: the owner set a site key, and the function has the secret. The word tells
+  // the owner a site key without the secret, where the page shows a check nothing verifies.
+  const checked = deps.env.turnstileSecret !== '' && siteKey !== null;
+  const words = { ip: network.source, captcha: checked ? 'checked' : 'off' };
+  if (checked) {
     const passed = input.captchaToken !== null && (await verifyTurnstile(deps.fetch, deps.env.turnstileSecret, input.captchaToken, CAPTCHA_ACTION));
     if (!passed) return { outcome: 'captcha', status: 403, body: { error: 'captcha' }, words };
   }
-  const salt = await rpc(deps, 'poll_vote_salt', {});
-  if (typeof salt !== 'string' || !/^[0-9a-f]{64}$/.test(salt)) throw new UpstreamError('poll_vote_salt: unexpected answer');
+  const salts = await voteSalts(deps, tokenHash);
   const outcome = await rpc(deps, 'cast_poll_vote', {
     p_token_hash: tokenHash,
     p_voter_id: input.voterId,
-    p_ip_hash: await ipHash(salt, network.ip),
+    p_ip_hash: await ipHash(salts.day, network.hourly),
+    // Without the poll's salt the poll can't take this vote anyway (gone, or ended and cleaned up).
+    p_net_hash: await ipHash(salts.poll ?? salts.day, network.perPoll),
     p_position: input.option,
   });
   if (outcome === 'voted' || outcome === 'already_voted') {
@@ -188,10 +201,7 @@ async function vote(deps: PollPublicDeps, request: Request, input: Extract<Input
 async function answer(request: Request, deps: PollPublicDeps): Promise<Answer> {
   if (request.method !== 'POST') return { outcome: 'invalid', status: 405, body: { error: 'method_not_allowed' } };
   const body = await readBoundedText(request, MAX_BODY_BYTES);
-  if (!body.ok) {
-    const error = body.status === 411 ? 'length_required' : 'too_large';
-    return { outcome: error, status: body.status, body: { error } };
-  }
+  if (!body.ok) return { outcome: 'too_large', status: 413, body: { error: 'too_large' } };
   const input = parseInput(body.text);
   if (input === null) return INVALID;
   try {

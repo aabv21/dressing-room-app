@@ -4,7 +4,7 @@
 // vote with every cap, its CORS, expiry and the daily cleanup with poll-sweep, RLS between two users, and the account
 // deletion's cascade and Storage sweep. Needs `pnpm db:start` (restarted after a new function) and the local env.
 
-import { createHmac, randomInt, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -96,6 +96,31 @@ const view = (token: string, voterId: string = randomUUID(), ip?: string) =>
   publicCall({ op: 'view', token, voterId }, ip === undefined ? {} : { ip });
 const vote = (token: string, option: number, voterId: string = randomUUID(), ip: string = newIp()) =>
   publicCall({ op: 'vote', token, voterId, option }, { ip });
+
+/** Today's salt for the hourly network hash (the day's salt is the same for every poll). */
+async function daySalt(): Promise<string> {
+  const salts = await serviceClient().rpc('poll_vote_salts', { p_token_hash: '0'.repeat(64) });
+  expect(salts.error).toBeNull();
+  return (salts.data as { day_salt: string }).day_salt;
+}
+
+const hmacHex = (salt: string, value: string): string => createHmac('sha256', Buffer.from(salt, 'hex')).update(value).digest('hex');
+
+/** A poll stored straight through the service role's RPC, for tests that need many quickly (no images, no quota). */
+async function quickPoll(user: User): Promise<{ pollId: string; token: string }> {
+  const token = randomBytes(16).toString('base64url');
+  const pollId = randomUUID();
+  const created = await serviceClient().rpc('create_poll', {
+    p_id: pollId,
+    p_user_id: user.id,
+    p_token_hash: createHash('sha256').update(token).digest('hex'),
+    p_question: 'which_one',
+    p_option_count: 2,
+    p_hours: 24,
+  });
+  expect(created.error).toBeNull();
+  return { pollId, token };
+}
 
 async function counts(pollId: string): Promise<number[]> {
   const { data, error } = await serviceClient().from('poll_options').select('position, votes').eq('poll_id', pollId).order('position');
@@ -224,8 +249,7 @@ describe('voting', () => {
   test("without Cloudflare's header, rotating x-forwarded-for buys nothing: every such vote shares one bucket under the same caps", async () => {
     const { token } = await createPoll(owner);
     // The shared bucket's hourly count outlives a run; start this one from zero.
-    const salt = await serviceClient().rpc('poll_vote_salt');
-    const unknown = createHmac('sha256', Buffer.from(String(salt.data), 'hex')).update('unknown').digest('hex');
+    const unknown = hmacHex(await daySalt(), 'unknown');
     expect((await serviceClient().from('poll_votes').delete().eq('ip_hash', `\\x${unknown}`)).error).toBeNull();
     const forged = (n: number) =>
       publicCall({ op: 'vote', token, voterId: randomUUID(), option: 1 }, { ip: null, headers: { 'x-forwarded-for': `203.0.113.${String(n)}` } });
@@ -237,12 +261,31 @@ describe('voting', () => {
     const seeded = await createPoll(owner);
     const target = await createPoll(owner);
     const ip = newIp();
-    const salt = await serviceClient().rpc('poll_vote_salt');
-    expect(salt.error).toBeNull();
-    const hash = createHmac('sha256', Buffer.from(String(salt.data), 'hex')).update(ip).digest('hex');
-    const rows = Array.from({ length: 30 }, () => ({ poll_id: seeded.pollId, voter_id: randomUUID(), position: 1, ip_hash: `\\x${hash}` }));
+    const hash = hmacHex(await daySalt(), ip);
+    const rows = Array.from({ length: 30 }, () => ({ poll_id: seeded.pollId, voter_id: randomUUID(), position: 1, ip_hash: `\\x${hash}`, net_hash: `\\x${hash}` }));
     expect((await serviceClient().from('poll_votes').insert(rows)).error).toBeNull();
     expect(await vote(target.token, 1, randomUUID(), ip)).toMatchObject({ status: 429, body: { error: 'rate_limited' } });
+  });
+
+  test('ten votes at once from one network into one poll: exactly three count', async () => {
+    const { pollId, token } = await quickPoll(owner);
+    const ip = newIp();
+    const answers = await Promise.all(Array.from({ length: 10 }, () => vote(token, 1, randomUUID(), ip)));
+    expect(answers.filter(({ status }) => status === 200)).toHaveLength(3);
+    expect(answers.filter(({ status, body }) => status === 409 && body?.error === 'network_limit')).toHaveLength(7);
+    expect(await counts(pollId)).toEqual([3, 0]);
+  });
+
+  test('votes at once from one network across polls stop at thirty in the hour', async () => {
+    const seeded = await quickPoll(owner);
+    const ip = newIp();
+    const hash = hmacHex(await daySalt(), ip);
+    const rows = Array.from({ length: 28 }, () => ({ poll_id: seeded.pollId, voter_id: randomUUID(), position: 1, ip_hash: `\\x${hash}`, net_hash: `\\x${hash}` }));
+    expect((await serviceClient().from('poll_votes').insert(rows)).error).toBeNull();
+    const targets = await Promise.all(Array.from({ length: 5 }, () => quickPoll(owner)));
+    const answers = await Promise.all(targets.map(({ token }) => vote(token, 2, randomUUID(), ip)));
+    expect(answers.filter(({ status }) => status === 200)).toHaveLength(2);
+    expect(answers.filter(({ status, body }) => status === 429 && body?.error === 'rate_limited')).toHaveLength(3);
   });
 
   test('two hundred votes a poll, then 409 full', async () => {
@@ -330,7 +373,7 @@ describe('between two users', () => {
     }
     expect((await anonClient().from('polls').select('id')).error?.code).toBe('42501');
     expect((await anonClient().from('poll_options').select('poll_id')).error?.code).toBe('42501');
-    expect((await other.client.rpc('poll_vote_salt')).error).not.toBeNull();
+    expect((await other.client.rpc('poll_vote_salts', { p_token_hash: '0'.repeat(64) })).error).not.toBeNull();
   });
 
   test("B can't put an image into A's poll folder", async () => {

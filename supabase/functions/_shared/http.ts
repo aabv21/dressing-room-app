@@ -28,16 +28,15 @@ export async function readJson(request: Request): Promise<unknown> {
   }
 }
 
-export type BoundedText = { ok: true; text: string } | { ok: false; status: 411 | 413 };
+export type BoundedText = { ok: true; text: string } | { ok: false; status: 413 };
 
 /**
  * The body as text, read as a stream that stops past `maxBytes` (413), so a chunked or lying body can't fill memory.
- * A request without a numeric Content-Length is refused unread (411): a browser's fetch of a string body sends one.
+ * A Content-Length over the cap is refused unread; a missing one changes nothing, since the stream's count is the limit.
  */
 export async function readBoundedText(request: Request, maxBytes: number): Promise<BoundedText> {
   const declared = request.headers.get('content-length');
-  if (declared === null || !/^\d+$/.test(declared)) return { ok: false, status: 411 };
-  if (Number(declared) > maxBytes) return { ok: false, status: 413 };
+  if (declared !== null && /^\d+$/.test(declared) && Number(declared) > maxBytes) return { ok: false, status: 413 };
   const reader = request.body?.getReader();
   if (reader === undefined) return { ok: true, text: '' };
   const chunks: Uint8Array[] = [];

@@ -3,8 +3,8 @@
 
 import type { PollSweepEnv, ServiceEnv } from '../_shared/env.ts';
 import { isRecord, UUID } from '../_shared/guards.ts';
-import { fetchWithDeadline, reply, secretMatches } from '../_shared/http.ts';
-import { pollImagePath, removeObjects } from '../_shared/photoStore.ts';
+import { fetchWithDeadline, mapLimit, reply, secretMatches } from '../_shared/http.ts';
+import { LIST_CONCURRENCY, listPollImages, pollImagePath, removeObjects } from '../_shared/photoStore.ts';
 import { POLL_MAX_OPTIONS, POLL_MIN_OPTIONS } from '../_shared/pollRules.ts';
 import { POSTGREST_TIMEOUT_MS, restJson, serviceHeaders, UpstreamError } from '../_shared/rest.ts';
 
@@ -64,9 +64,11 @@ export async function handlePollSweep(request: Request, deps: PollSweepDeps): Pr
     for (let batch = 0; batch < SWEEP_BATCHES; batch += 1) {
       const due = await duePolls(deps);
       if (due.length === 0) break;
-      // Images before rows: a row left behind is retried tomorrow, an image without its row never would be.
-      const paths = due.flatMap((poll) => Array.from({ length: poll.optionCount }, (_, index) => pollImagePath(poll.userId, poll.id, index + 1)));
-      await removeObjects(deps.env, deps.fetch, paths);
+      // Images before rows: a row left behind is retried tomorrow, an image without its row never would be. The
+      // folder's listing catches any other file in it, so nothing outlives the row.
+      const listed = await mapLimit(due, LIST_CONCURRENCY, (poll) => listPollImages(deps.env, deps.fetch, poll.userId, poll.id));
+      const expected = due.flatMap((poll) => Array.from({ length: poll.optionCount }, (_, index) => pollImagePath(poll.userId, poll.id, index + 1)));
+      await removeObjects(deps.env, deps.fetch, [...new Set([...expected, ...listed.flat()])]);
       await deleteRows(deps, due.map((poll) => poll.id));
       swept += due.length;
     }

@@ -12,7 +12,9 @@ const POLL_ID = '50000000-0000-4000-8000-000000000001';
 const VOTER = '60000000-0000-4000-8000-000000000001';
 const TOKEN = 'AbCdEfGhIjKlMnOpQrStUv';
 const TOKEN_HASH = createHash('sha256').update(TOKEN).digest('hex');
-const SALT = 'ab'.repeat(32);
+const DAY_SALT = 'ab'.repeat(32);
+const POLL_SALT = 'cd'.repeat(32);
+const hmac = (salt: string, value: string): string => createHmac('sha256', Buffer.from(salt, 'hex')).update(value).digest('hex');
 const PAGE = 'https://aabv21.github.io';
 const LOCAL = 'http://127.0.0.1:54497';
 const EXPIRES_AT = '2026-12-15T15:00:00+00:00';
@@ -27,7 +29,7 @@ const ENV: ServiceEnv & PollEnv = {
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-type Route = 'config' | 'view' | 'salt' | 'cast' | 'sign' | 'turnstile' | 'other';
+type Route = 'config' | 'view' | 'salts' | 'cast' | 'sign' | 'turnstile' | 'other';
 type Call = { route: Route; url: URL; body: string };
 type World = Record<Exclude<Route, 'other'>, (call: Call) => Response>;
 
@@ -35,7 +37,7 @@ function routeOf(url: URL): Route {
   if (url.origin === 'https://challenges.cloudflare.com') return 'turnstile';
   if (url.pathname === '/rest/v1/rpc/public_app_config') return 'config';
   if (url.pathname === '/rest/v1/rpc/poll_view') return 'view';
-  if (url.pathname === '/rest/v1/rpc/poll_vote_salt') return 'salt';
+  if (url.pathname === '/rest/v1/rpc/poll_vote_salts') return 'salts';
   if (url.pathname === '/rest/v1/rpc/cast_poll_vote') return 'cast';
   if (url.pathname === '/storage/v1/object/sign/garments') return 'sign';
   return 'other';
@@ -63,7 +65,7 @@ function world(overrides: Partial<World> = {}): { calls: Call[]; fetch: typeof f
   const answers: World = {
     config: () => json(200, { polls: true, captcha_site_key: null }),
     view: () => json(200, viewRow()),
-    salt: () => json(200, SALT),
+    salts: () => json(200, { day_salt: DAY_SALT, poll_salt: POLL_SALT }),
     cast: () => json(200, 'voted'),
     sign: signed,
     turnstile: () => json(200, { success: true, action: 'poll_vote' }),
@@ -207,9 +209,10 @@ describe('what it accepts', () => {
     const lying = await send({ 'content-length': '100' });
     expect(lying.status).toBe(413);
     expect(pulls.count).toBeLessThanOrEqual(3);
+    // Without a Content-Length (a chunked body) the same streamed cap applies: nothing is refused just for the header.
     const chunked = await send({ 'transfer-encoding': 'chunked' });
-    expect(chunked.status).toBe(411);
-    expect(await chunked.json()).toEqual({ error: 'length_required' });
+    expect(chunked.status).toBe(413);
+    expect(await chunked.json()).toEqual({ error: 'too_large' });
     expect(calls).toHaveLength(0);
   });
 
@@ -299,30 +302,44 @@ describe('viewing', () => {
 });
 
 describe('voting', () => {
-  test("hashes the voter's network with the day's salt, votes, then answers the counts", async () => {
+  test("hashes the voter's network with the day's salt for the hour and the poll's salt for the poll, votes, then answers the counts", async () => {
     const { calls, response, body } = await call(VOTE, { headers: CF }, { view: () => json(200, viewRow({ my_vote: 2, counts: [0, 1] })) });
     expect(response.status).toBe(200);
     expect(body).toMatchObject({ myVote: 2, counts: [0, 1] });
-    expect(routes(calls)).toEqual(['config', 'salt', 'cast', 'view', 'sign']);
+    expect(routes(calls)).toEqual(['config', 'salts', 'cast', 'view', 'sign']);
+    expect(JSON.parse(calls[1]?.body ?? '')).toEqual({ p_token_hash: TOKEN_HASH });
     expect(JSON.parse(calls[2]?.body ?? '')).toEqual({
       p_token_hash: TOKEN_HASH,
       p_voter_id: VOTER,
-      p_ip_hash: createHmac('sha256', Buffer.from(SALT, 'hex')).update('203.0.113.7').digest('hex'),
+      p_ip_hash: hmac(DAY_SALT, '203.0.113.7'),
+      p_net_hash: hmac(POLL_SALT, '203.0.113.7'),
       p_position: 2,
     });
     for (const sent of calls) expect(sent.body).not.toContain('203.0.113.7');
-    expect(info).toHaveBeenCalledWith(JSON.stringify({ outcome: 'voted', ip: 'cf' }));
+    expect(info).toHaveBeenCalledWith(JSON.stringify({ outcome: 'voted', ip: 'cf', captcha: 'off' }));
     expect(JSON.stringify(info.mock.calls)).not.toContain('203.0.113.7');
   });
 
   test("x-forwarded-for, forged or not, is never a network: without Cloudflare's header the vote counts in the shared unknown bucket", async () => {
-    const hashOf = (ip: string): string => createHmac('sha256', Buffer.from(SALT, 'hex')).update(ip).digest('hex');
-    const sentHash = (calls: readonly Call[]): string => (JSON.parse(calls[2]?.body ?? '') as { p_ip_hash: string }).p_ip_hash;
+    const sent = (calls: readonly Call[]) => JSON.parse(calls[2]?.body ?? '') as { p_ip_hash: string; p_net_hash: string };
     const forged = await call(VOTE, { headers: { 'x-forwarded-for': '6.6.6.6, 198.51.100.1' } });
-    expect(sentHash(forged.calls)).toBe(hashOf('unknown'));
-    expect(info).toHaveBeenCalledWith(JSON.stringify({ outcome: 'voted', ip: 'none' }));
+    expect(sent(forged.calls)).toMatchObject({ p_ip_hash: hmac(DAY_SALT, 'unknown'), p_net_hash: hmac(POLL_SALT, 'unknown') });
+    expect(info).toHaveBeenCalledWith(JSON.stringify({ outcome: 'voted', ip: 'none', captcha: 'off' }));
     const both = await call(VOTE, { headers: { ...CF, 'x-forwarded-for': '6.6.6.6' } });
-    expect(sentHash(both.calls)).toBe(hashOf('203.0.113.7'));
+    expect(sent(both.calls).p_ip_hash).toBe(hmac(DAY_SALT, '203.0.113.7'));
+  });
+
+  test('an IPv6 voter counts as its /64 for the hour and its /56 in the poll', async () => {
+    const { calls } = await call(VOTE, { headers: { 'cf-connecting-ip': '2001:db8:85a3:8d3:1319:8a2e:370:7348' } });
+    expect(JSON.parse(calls[2]?.body ?? '')).toMatchObject({
+      p_ip_hash: hmac(DAY_SALT, '2001:db8:85a3:8d3::/64'),
+      p_net_hash: hmac(POLL_SALT, '2001:db8:85a3:800::/56'),
+    });
+  });
+
+  test("a poll whose own salt is gone (ended and cleaned up) still gets an answer: its vote hashes under the day's salt", async () => {
+    const { calls } = await call(VOTE, { headers: CF }, { salts: () => json(200, { day_salt: DAY_SALT, poll_salt: null }), cast: () => json(200, 'closed') });
+    expect(JSON.parse(calls[2]?.body ?? '')).toMatchObject({ p_net_hash: hmac(DAY_SALT, '203.0.113.7') });
   });
 
   test('a second vote by the same voter answers the result they already gave', async () => {
@@ -342,12 +359,13 @@ describe('voting', () => {
     const { response, body, calls } = await call(VOTE, { headers: CF }, { cast: () => json(200, outcome) });
     expect(response.status).toBe(status);
     expect(body).toEqual({ error });
-    expect(routes(calls)).toEqual(['config', 'salt', 'cast']);
+    expect(routes(calls)).toEqual(['config', 'salts', 'cast']);
   });
 
   test('500 on an outcome this version does not know, or a failed call', async () => {
     expect((await call(VOTE, { headers: CF }, { cast: () => json(200, 'maybe') })).response.status).toBe(500);
-    expect((await call(VOTE, { headers: CF }, { salt: () => json(500, {}) })).response.status).toBe(500);
+    expect((await call(VOTE, { headers: CF }, { salts: () => json(500, {}) })).response.status).toBe(500);
+    expect((await call(VOTE, { headers: CF }, { salts: () => json(200, { day_salt: 'zz', poll_salt: null }) })).response.status).toBe(500);
     expect((await call(VOTE, { headers: CF }, { cast: () => json(500, {}) })).response.status).toBe(500);
   });
 });
@@ -360,21 +378,25 @@ describe('the Turnstile check on a vote', () => {
   test('with a secret and a site key, a vote needs a token Cloudflare accepts for poll_vote', async () => {
     const passed = await call({ ...VOTE, captchaToken: 'solved' }, { headers: CF }, withKey, SECRET);
     expect(passed.response.status).toBe(200);
-    expect(routes(passed.calls).slice(0, 3)).toEqual(['config', 'turnstile', 'salt']);
+    expect(routes(passed.calls).slice(0, 3)).toEqual(['config', 'turnstile', 'salts']);
     expect(Object.fromEntries(new URLSearchParams(passed.calls[1]?.body ?? ''))).toEqual({ secret: 'turnstile-secret', response: 'solved' });
+    expect(info).toHaveBeenCalledWith(JSON.stringify({ outcome: 'voted', ip: 'cf', captcha: 'checked' }));
 
     const refused = await call({ ...VOTE, captchaToken: 'solved' }, { headers: CF }, { ...withKey, turnstile: () => json(200, { success: false }) }, SECRET);
     expect(refused.response.status).toBe(403);
     expect(refused.body).toEqual({ error: 'captcha' });
     expect(routes(refused.calls)).toEqual(['config', 'turnstile']);
+    expect(info).toHaveBeenCalledWith(JSON.stringify({ outcome: 'captcha', ip: 'cf', captcha: 'checked' }));
 
     const missing = await call(VOTE, { headers: CF }, withKey, SECRET);
     expect(missing.response.status).toBe(403);
     expect(routes(missing.calls)).toEqual(['config']);
   });
 
-  test('no check without the secret, or while the site key is off (the page shows no widget then)', async () => {
+  test('no check without the secret, or while the site key is off (the page shows no widget then), and the log says so', async () => {
     expect(routes((await call(VOTE, { headers: CF }, withKey, ENV)).calls)).not.toContain('turnstile');
+    // A site key with no secret: the page shows the widget but nothing checks it, which the owner sees in the log.
+    expect(info).toHaveBeenLastCalledWith(JSON.stringify({ outcome: 'voted', ip: 'cf', captcha: 'off' }));
     expect(routes((await call(VOTE, { headers: CF }, {}, SECRET)).calls)).not.toContain('turnstile');
   });
 

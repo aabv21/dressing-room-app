@@ -172,10 +172,12 @@ describe('readBoundedText', () => {
     expect(await readBoundedText(post(text, String(encoder.encode(text).length)), 64)).toEqual({ ok: true, text });
   });
 
-  test.each([[null], ['abc'], ['-1'], ['1e3'], ['']])('411 without a numeric Content-Length (%p), reading nothing', async (length) => {
-    const { stream, state } = streamed(['{}']);
-    expect(await readBoundedText(post(stream, length), 64)).toEqual({ ok: false, status: 411 });
-    expect(state.pulled).toBe(0);
+  test.each([[null], ['abc'], ['-1'], ['']])('without a numeric Content-Length (%p) the stream is still read, and still capped', async (length) => {
+    const small = streamed(['{}']);
+    expect(await readBoundedText(post(small.stream, length), 64)).toEqual({ ok: true, text: '{}' });
+    const big = streamed(['x'.repeat(40), 'y'.repeat(40), 'never read']);
+    expect(await readBoundedText(post(big.stream, length), 64)).toEqual({ ok: false, status: 413 });
+    expect(big.state.cancelled).toBe(true);
   });
 
   test('413 when the declared length is over the cap, reading nothing', async () => {

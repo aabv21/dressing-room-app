@@ -62,7 +62,11 @@ create table public.polls (
   expires_at timestamptz not null,
   closed_at timestamptz,
   created_at timestamptz not null default now(),
+  -- Keys the per-poll network cap's hashes for the poll's whole life, so the cap doesn't reset each day; dropped by
+  -- poll_cleanup() once the poll ends, after which its votes' network hashes can't be tied back to an address.
+  vote_salt bytea default extensions.gen_random_bytes(32),
   constraint polls_token_hash_key unique (token_hash),
+  constraint polls_vote_salt_check check (vote_salt is null or octet_length(vote_salt) = 32),
   constraint polls_token_hash_check check (octet_length(token_hash) = 32),
   constraint polls_option_count_check check (option_count between 2 and 4),
   constraint polls_expiry_check check (expires_at > created_at and expires_at <= created_at + interval '72 hours'),
@@ -96,12 +100,16 @@ create table public.poll_votes (
   -- A random id the voter's browser keeps for this poll.
   voter_id uuid not null,
   position smallint not null,
-  -- HMAC-SHA-256 of the voter's IP under that UTC day's salt, computed in poll-public; the IP itself is never stored.
+  -- HMAC-SHA-256 of the voter's network (an IPv6 /64) under that UTC day's salt, for the hourly cap; and of its
+  -- wider network (an IPv6 /56) under the poll's own salt, for the per-poll cap. Computed in poll-public; the IP
+  -- itself is never stored.
   ip_hash bytea not null,
+  net_hash bytea not null,
   created_at timestamptz not null default now(),
   primary key (poll_id, voter_id),
   foreign key (poll_id, position) references public.poll_options (poll_id, position) on delete cascade,
-  constraint poll_votes_ip_hash_check check (octet_length(ip_hash) = 32)
+  constraint poll_votes_ip_hash_check check (octet_length(ip_hash) = 32),
+  constraint poll_votes_net_hash_check check (octet_length(net_hash) = 32)
 );
 
 comment on table public.poll_votes is
@@ -110,7 +118,7 @@ comment on table public.poll_votes is
 
 -- The hourly limit counts one network's votes across polls; the per-poll cap counts them in one poll.
 create index poll_votes_ip_hash_created_at_idx on public.poll_votes (ip_hash, created_at);
-create index poll_votes_poll_id_ip_hash_idx on public.poll_votes (poll_id, ip_hash);
+create index poll_votes_poll_id_net_hash_idx on public.poll_votes (poll_id, net_hash);
 
 create table public.poll_salts (
   day date primary key,
@@ -131,7 +139,7 @@ alter table public.poll_salts enable row level security;
 
 revoke all on public.polls, public.poll_options, public.poll_votes, public.poll_salts from anon, authenticated;
 
--- Every column but token_hash; closing is the only write, and deleting takes the counts with it.
+-- Every column but token_hash and vote_salt; closing is the only write, and deleting takes the counts with it.
 grant select (id, user_id, question, option_count, expires_at, closed_at, created_at) on public.polls to authenticated;
 grant update (closed_at) on public.polls to authenticated;
 grant delete on public.polls to authenticated;
@@ -219,8 +227,8 @@ comment on function public.create_poll(uuid, uuid, text, public.poll_question, s
   'Creates a poll and its option rows in one transaction; 23505 on a reused id or token hash, 22023 on hours '
   'outside 1..72, 23514 on 1 or over 4 options. Service role only (poll-create).';
 
-create function public.poll_vote_salt()
-returns text
+create function public.poll_vote_salts(p_token_hash text)
+returns jsonb
 language plpgsql
 security definer
 set search_path = ''
@@ -229,12 +237,15 @@ declare
   v_day date := (now() at time zone 'utc')::date;
 begin
   insert into public.poll_salts (day) values (v_day) on conflict (day) do nothing;
-  return (select encode(s.salt, 'hex') from public.poll_salts s where s.day = v_day);
+  return jsonb_build_object(
+    'day_salt', (select encode(s.salt, 'hex') from public.poll_salts s where s.day = v_day),
+    'poll_salt', (select encode(p.vote_salt, 'hex') from public.polls p where p.token_hash = decode(p_token_hash, 'hex')));
 end;
 $$;
 
-comment on function public.poll_vote_salt() is
-  'Today''s (UTC) salt for the votes'' IP hashes, as hex, created on first use. Service role only (poll-public).';
+comment on function public.poll_vote_salts(text) is
+  'The salts a vote''s network hashes take: today''s (UTC, created on first use) for the hourly cap, and the poll''s '
+  'own for the per-poll cap (null for no such poll, or one whose salt the cleanup dropped). Service role only (poll-public).';
 
 create function public.poll_view(p_token_hash text, p_voter_id uuid)
 returns jsonb
@@ -265,7 +276,7 @@ comment on function public.poll_view(text, uuid) is
   'The poll a token hash names, with the voter''s own vote and, only when they voted, the counts; null when '
   'there is none. Service role only (poll-public).';
 
-create function public.cast_poll_vote(p_token_hash text, p_voter_id uuid, p_ip_hash text, p_position smallint)
+create function public.cast_poll_vote(p_token_hash text, p_voter_id uuid, p_ip_hash text, p_net_hash text, p_position smallint)
 returns text
 language plpgsql
 security definer
@@ -273,6 +284,7 @@ set search_path = ''
 as $$
 declare
   v_ip bytea := decode(p_ip_hash, 'hex');
+  v_net bytea := decode(p_net_hash, 'hex');
   v_poll public.polls%rowtype;
 begin
   -- One vote at a time per network, then per poll, so no cap below can be raced.
@@ -293,23 +305,24 @@ begin
   if (select coalesce(sum(votes), 0) from public.poll_options where poll_id = v_poll.id) >= 200 then
     return 'full';
   end if;
-  -- A household or a carrier's shared address still gets a few votes in.
-  if (select count(*) from public.poll_votes where poll_id = v_poll.id and ip_hash = v_ip) >= 3 then
+  -- A household or a carrier's shared address still gets a few votes in; the poll's own salt keeps this cap for the
+  -- poll's whole life.
+  if (select count(*) from public.poll_votes where poll_id = v_poll.id and net_hash = v_net) >= 3 then
     return 'network_limit';
   end if;
   if (select count(*) from public.poll_votes where ip_hash = v_ip and created_at > now() - interval '1 hour') >= 30 then
     return 'rate_limited';
   end if;
-  insert into public.poll_votes (poll_id, voter_id, position, ip_hash) values (v_poll.id, p_voter_id, p_position, v_ip);
+  insert into public.poll_votes (poll_id, voter_id, position, ip_hash, net_hash) values (v_poll.id, p_voter_id, p_position, v_ip, v_net);
   update public.poll_options set votes = votes + 1 where poll_id = v_poll.id and position = p_position;
   return 'voted';
 end;
 $$;
 
-comment on function public.cast_poll_vote(text, uuid, text, smallint) is
+comment on function public.cast_poll_vote(text, uuid, text, text, smallint) is
   'One vote: voted, already_voted (this voter id), not_found, closed (closed or expired), invalid (no such option), '
-  'full (200 votes), network_limit (3 from one IP hash in this poll) or rate_limited (30 from one IP hash in an '
-  'hour). Service role only (poll-public).';
+  'full (200 votes), network_limit (3 from one network hash in this poll) or rate_limited (30 from one daily IP hash '
+  'in an hour). Service role only (poll-public).';
 
 create function public.polls_to_sweep(p_limit integer)
 returns table (id uuid, user_id uuid, option_count smallint)
@@ -329,14 +342,14 @@ comment on function public.polls_to_sweep(integer) is
   'Polls over 7 days past their expiry, oldest first, at most p_limit (1..1000). Service role only (poll-sweep).';
 
 revoke execute on function public.create_poll(uuid, uuid, text, public.poll_question, smallint, integer) from public, anon, authenticated;
-revoke execute on function public.poll_vote_salt() from public, anon, authenticated;
+revoke execute on function public.poll_vote_salts(text) from public, anon, authenticated;
 revoke execute on function public.poll_view(text, uuid) from public, anon, authenticated;
-revoke execute on function public.cast_poll_vote(text, uuid, text, smallint) from public, anon, authenticated;
+revoke execute on function public.cast_poll_vote(text, uuid, text, text, smallint) from public, anon, authenticated;
 revoke execute on function public.polls_to_sweep(integer) from public, anon, authenticated;
 grant execute on function public.create_poll(uuid, uuid, text, public.poll_question, smallint, integer) to service_role;
-grant execute on function public.poll_vote_salt() to service_role;
+grant execute on function public.poll_vote_salts(text) to service_role;
 grant execute on function public.poll_view(text, uuid) to service_role;
-grant execute on function public.cast_poll_vote(text, uuid, text, smallint) to service_role;
+grant execute on function public.cast_poll_vote(text, uuid, text, text, smallint) to service_role;
 grant execute on function public.polls_to_sweep(integer) to service_role;
 
 -- The daily cleanup -------------------------------------------------------------------------------
@@ -359,6 +372,10 @@ begin
   where p.id = v.poll_id and p.expires_at < now() - interval '7 days';
 
   delete from public.poll_salts where day < (now() at time zone 'utc')::date;
+
+  -- A poll that ended takes no more votes, so its own salt has nothing left to key.
+  update public.polls set vote_salt = null
+  where vote_salt is not null and (closed_at is not null or expires_at <= now());
 
   delete from cron.job_run_details d
   using cron.job j
@@ -386,7 +403,8 @@ $$;
 alter function public.poll_cleanup() owner to postgres;
 
 comment on function public.poll_cleanup() is
-  'Deletes the votes of polls over 7 days past their expiry and every salt before today (UTC), then asks the '
+  'Deletes the votes of polls over 7 days past their expiry, every salt before today (UTC) and the vote salt of every '
+  'poll that ended, then asks the '
   'poll-sweep function to remove those polls'' images and rows. Run daily by the pg_cron job poll-cleanup; no '
   'client grants.';
 

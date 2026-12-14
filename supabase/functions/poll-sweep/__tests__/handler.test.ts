@@ -13,18 +13,19 @@ const poll = (n: number, optionCount = 2) => ({ id: `50000000-0000-4000-8000-${n
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-type Route = 'due' | 'remove' | 'delete' | 'other';
+type Route = 'due' | 'list' | 'remove' | 'delete' | 'other';
 type Call = { route: Route; url: URL; body: string; method: string };
 
 function routeOf(url: URL, method: string): Route {
   if (url.pathname === '/rest/v1/rpc/polls_to_sweep') return 'due';
+  if (url.pathname === '/storage/v1/object/list/garments') return 'list';
   if (url.pathname === '/storage/v1/object/garments' && method === 'DELETE') return 'remove';
   if (url.pathname === '/rest/v1/polls' && method === 'DELETE') return 'delete';
   return 'other';
 }
 
-/** Answers `batches` in turn to the due-polls RPC, then an empty list. */
-function world(batches: unknown[][], answers: { remove?: () => Response; delete?: () => Response } = {}) {
+/** Answers `batches` in turn to the due-polls RPC, then an empty list; a folder lists `files` (by prefix), else nothing. */
+function world(batches: unknown[][], answers: { remove?: () => Response; delete?: () => Response; files?: Record<string, string[]> } = {}) {
   const calls: Call[] = [];
   let next = 0;
   const fakeFetch: typeof fetch = (input, init) => {
@@ -33,6 +34,11 @@ function world(batches: unknown[][], answers: { remove?: () => Response; delete?
     const route = routeOf(url, method);
     calls.push({ route, url, method, body: typeof init?.body === 'string' ? init.body : '' });
     if (route === 'due') return Promise.resolve(json(200, batches[next++] ?? []));
+    if (route === 'list') {
+      const { prefix, offset } = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as { prefix: string; offset: number };
+      const names = offset > 0 ? [] : (new Map(Object.entries(answers.files ?? {})).get(prefix) ?? []);
+      return Promise.resolve(json(200, names.map((name) => ({ name, id: `obj-${name}`, metadata: { size: 1 } }))));
+    }
     if (route === 'remove') return Promise.resolve(answers.remove?.() ?? json(200, []));
     if (route === 'delete') return Promise.resolve(answers.delete?.() ?? new Response(null, { status: 204 }));
     return Promise.reject(new Error(`unexpected ${url.href}`));
@@ -69,17 +75,28 @@ describe('poll-sweep', () => {
     const response = await handlePollSweep(post(), { env: ENV, fetch });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ swept: 2 });
-    expect(calls.map(({ route }) => route)).toEqual(['due', 'remove', 'delete', 'due']);
-    expect(JSON.parse(calls[0]?.body ?? '')).toEqual({ p_limit: SWEEP_BATCH });
-    expect(JSON.parse(calls[1]?.body ?? '')).toEqual({
+    const steps = calls.filter(({ route }) => route !== 'list');
+    expect(steps.map(({ route }) => route)).toEqual(['due', 'remove', 'delete', 'due']);
+    expect(JSON.parse(steps[0]?.body ?? '')).toEqual({ p_limit: SWEEP_BATCH });
+    expect(JSON.parse(steps[1]?.body ?? '')).toEqual({
       prefixes: [
         `${OWNER}/polls/${poll(1).id}/1.webp`,
         `${OWNER}/polls/${poll(1).id}/2.webp`,
         ...[1, 2, 3, 4].map((n) => `${OWNER}/polls/${poll(2).id}/${String(n)}.webp`),
       ],
     });
-    expect(calls[2]?.url.searchParams.get('id')).toBe(`in.(${poll(1).id},${poll(2).id})`);
+    expect(steps[2]?.url.searchParams.get('id')).toBe(`in.(${poll(1).id},${poll(2).id})`);
     expect(info).toHaveBeenCalledWith(JSON.stringify({ outcome: 'swept', swept: '2' }));
+  });
+
+  test("also removes any other file in a due poll's folder, so nothing outlives its row", async () => {
+    const folder = `${OWNER}/polls/${poll(1).id}/`;
+    const { calls, fetch } = world([[poll(1, 2)]], { files: { [folder]: ['1.webp', '2.webp', 'stray.webp'] } });
+    expect((await handlePollSweep(post(), { env: ENV, fetch })).status).toBe(200);
+    const removed = calls.find(({ route }) => route === 'remove');
+    expect((JSON.parse(removed?.body ?? '{}') as { prefixes: string[] }).prefixes.sort()).toEqual(
+      [`${folder}1.webp`, `${folder}2.webp`, `${folder}stray.webp`].sort(),
+    );
   });
 
   test('nothing due: nothing removed', async () => {
@@ -100,7 +117,7 @@ describe('poll-sweep', () => {
     const { calls, fetch } = world([[poll(1)]], { remove: () => json(500, {}) });
     const response = await handlePollSweep(post(), { env: ENV, fetch });
     expect(response.status).toBe(500);
-    expect(calls.map(({ route }) => route)).toEqual(['due', 'remove']);
+    expect(calls.filter(({ route }) => route !== 'list').map(({ route }) => route)).toEqual(['due', 'remove']);
   });
 
   test('500 on a due row of another shape', async () => {

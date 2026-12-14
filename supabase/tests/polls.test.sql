@@ -4,7 +4,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(67);
+select plan(71);
 
 insert into auth.users (id, instance_id, aud, role, email, encrypted_password, raw_app_meta_data, raw_user_meta_data)
 values
@@ -26,7 +26,7 @@ select enum_has_labels(
 select has_index('public', 'polls', 'polls_user_id_created_at_idx', 'polls has the newest-first index per user');
 select has_index('public', 'polls', 'polls_expires_at_idx', 'polls has the expiry index the sweep reads');
 select has_index('public', 'poll_votes', 'poll_votes_ip_hash_created_at_idx', 'poll_votes has the hourly-limit index');
-select has_index('public', 'poll_votes', 'poll_votes_poll_id_ip_hash_idx', 'poll_votes has the per-poll network index');
+select has_index('public', 'poll_votes', 'poll_votes_poll_id_net_hash_idx', 'poll_votes has the per-poll network index');
 select ok(
   (select bool_and(c.relrowsecurity) from pg_class c
    where c.oid in ('public.polls'::regclass, 'public.poll_options'::regclass, 'public.poll_votes'::regclass, 'public.poll_salts'::regclass)),
@@ -38,6 +38,7 @@ select is(public.public_app_config() -> 'polls', 'false'::jsonb, 'the polls flag
 -- Privileges -------------------------------------------------------------------------------------
 
 select ok(not has_column_privilege('authenticated', 'public.polls', 'token_hash', 'SELECT'), 'no client reads a token hash');
+select ok(not has_column_privilege('authenticated', 'public.polls', 'vote_salt', 'SELECT'), 'no client reads a poll''s vote salt');
 select ok(
   has_column_privilege('authenticated', 'public.polls', 'closed_at', 'UPDATE')
     and not has_column_privilege('authenticated', 'public.polls', 'expires_at', 'UPDATE')
@@ -72,9 +73,9 @@ select ok(
      and not has_function_privilege('public', f, 'EXECUTE'))
    from unnest(array[
      'public.create_poll(uuid, uuid, text, public.poll_question, smallint, integer)'::regprocedure,
-     'public.poll_vote_salt()'::regprocedure,
+     'public.poll_vote_salts(text)'::regprocedure,
      'public.poll_view(text, uuid)'::regprocedure,
-     'public.cast_poll_vote(text, uuid, text, smallint)'::regprocedure,
+     'public.cast_poll_vote(text, uuid, text, text, smallint)'::regprocedure,
      'public.polls_to_sweep(integer)'::regprocedure]) f),
   'the poll RPCs are for the service role only'
 );
@@ -85,7 +86,7 @@ select ok(
   'no client runs the cleanup job'
 );
 select is(
-  (select p.prosecdef and p.proconfig = array['search_path=""'] from pg_proc p where p.oid = 'public.cast_poll_vote(text, uuid, text, smallint)'::regprocedure),
+  (select p.prosecdef and p.proconfig = array['search_path=""'] from pg_proc p where p.oid = 'public.cast_poll_vote(text, uuid, text, text, smallint)'::regprocedure),
   true,
   'cast_poll_vote is security definer with an empty search_path'
 );
@@ -198,7 +199,7 @@ select is(
 );
 select is(public.poll_view(repeat('ff', 32), 'cccccccc-0000-4000-8000-000000000001'), null, 'an unknown hash views nothing');
 select is(
-  public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000001', repeat('01', 32), 2::smallint),
+  public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000001', repeat('01', 32), repeat('01', 32), 2::smallint),
   'voted',
   'a first vote counts'
 );
@@ -208,24 +209,24 @@ select is(
   'after voting the voter sees the counts'
 );
 select is(
-  public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000001', repeat('02', 32), 1::smallint),
+  public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000001', repeat('02', 32), repeat('02', 32), 1::smallint),
   'already_voted',
   'the same voter id votes once, from any network'
 );
 select is(
-  public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000002', repeat('01', 32), 3::smallint),
+  public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000002', repeat('01', 32), repeat('01', 32), 3::smallint),
   'invalid',
   'an option past the poll''s last is refused'
 );
 select is(
-  public.cast_poll_vote(repeat('ff', 32), 'cccccccc-0000-4000-8000-000000000002', repeat('01', 32), 1::smallint),
+  public.cast_poll_vote(repeat('ff', 32), 'cccccccc-0000-4000-8000-000000000002', repeat('01', 32), repeat('01', 32), 1::smallint),
   'not_found',
   'an unknown hash is not found'
 );
 select is(
-  (select array[public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000002', repeat('01', 32), 1::smallint),
-                public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000003', repeat('01', 32), 1::smallint),
-                public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000004', repeat('01', 32), 1::smallint)]),
+  (select array[public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000002', repeat('01', 32), repeat('01', 32), 1::smallint),
+                public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000003', repeat('01', 32), repeat('01', 32), 1::smallint),
+                public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000004', repeat('01', 32), repeat('01', 32), 1::smallint)]),
   array['voted', 'voted', 'network_limit'],
   'three votes per poll from one network, then no more'
 );
@@ -235,24 +236,35 @@ select is(
   'each counted vote adds one to its option'
 );
 
--- Thirty from one network in an hour, across polls, then no more.
-insert into public.poll_votes (poll_id, voter_id, position, ip_hash)
-select 'bbbbbbbb-0000-4000-8000-000000000002', gen_random_uuid(), 1, decode(repeat('09', 32), 'hex') from generate_series(1, 30);
+-- The per-poll cap counts the poll's own network hash, so it holds across days, when the hourly hash changes.
 select is(
-  public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000005', repeat('09', 32), 1::smallint),
+  (select array[public.cast_poll_vote(repeat('b2', 32), 'cccccccc-0000-4000-8000-00000000000a', repeat('21', 32), repeat('e1', 32), 1::smallint),
+                public.cast_poll_vote(repeat('b2', 32), 'cccccccc-0000-4000-8000-00000000000b', repeat('22', 32), repeat('e1', 32), 1::smallint),
+                public.cast_poll_vote(repeat('b2', 32), 'cccccccc-0000-4000-8000-00000000000c', repeat('23', 32), repeat('e1', 32), 1::smallint),
+                public.cast_poll_vote(repeat('b2', 32), 'cccccccc-0000-4000-8000-00000000000d', repeat('24', 32), repeat('e1', 32), 1::smallint)]),
+  array['voted', 'voted', 'voted', 'network_limit'],
+  'three votes per poll from one network, even under four different days'' hashes'
+);
+
+-- Thirty from one network in an hour, across polls, then no more.
+insert into public.poll_votes (poll_id, voter_id, position, ip_hash, net_hash)
+select 'bbbbbbbb-0000-4000-8000-000000000002', gen_random_uuid(), 1, decode(repeat('09', 32), 'hex'), decode(repeat('09', 32), 'hex')
+from generate_series(1, 30);
+select is(
+  public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000005', repeat('09', 32), repeat('09', 32), 1::smallint),
   'rate_limited',
   'the 31st vote in an hour from one network is refused'
 );
 update public.poll_votes set created_at = now() - interval '61 minutes' where ip_hash = decode(repeat('09', 32), 'hex');
 select is(
-  public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000005', repeat('09', 32), 1::smallint),
+  public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000005', repeat('09', 32), repeat('09', 32), 1::smallint),
   'voted',
   'and allowed again once those are over an hour old'
 );
 
 update public.poll_options set votes = 100 where poll_id = 'aaaaaaaa-0000-4000-8000-000000000001';
 select is(
-  public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000006', repeat('0a', 32), 1::smallint),
+  public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000006', repeat('0a', 32), repeat('0a', 32), 1::smallint),
   'full',
   'a poll takes 200 votes at most'
 );
@@ -260,7 +272,7 @@ select is(
 update public.polls set expires_at = now() - interval '1 second', created_at = now() - interval '1 hour'
 where id = 'aaaaaaaa-0000-4000-8000-000000000001';
 select is(
-  public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000007', repeat('0b', 32), 1::smallint),
+  public.cast_poll_vote(repeat('a1', 32), 'cccccccc-0000-4000-8000-000000000007', repeat('0b', 32), repeat('0b', 32), 1::smallint),
   'closed',
   'an expired poll takes no vote'
 );
@@ -287,15 +299,23 @@ select throws_ok(
 );
 reset role;
 select is(
-  public.cast_poll_vote(repeat('b2', 32), 'cccccccc-0000-4000-8000-000000000008', repeat('0c', 32), 1::smallint),
+  public.cast_poll_vote(repeat('b2', 32), 'cccccccc-0000-4000-8000-000000000008', repeat('0c', 32), repeat('0c', 32), 1::smallint),
   'closed',
   'a closed poll takes no vote'
 );
 
 -- The daily salt ---------------------------------------------------------------------------------
 
-select ok(public.poll_vote_salt() ~ '^[0-9a-f]{64}$', 'the salt is 32 random bytes, as hex');
-select is(public.poll_vote_salt(), public.poll_vote_salt(), 'one salt per UTC day');
+select ok(
+  (select (s ->> 'day_salt') ~ '^[0-9a-f]{64}$' and (s ->> 'poll_salt') ~ '^[0-9a-f]{64}$' from public.poll_vote_salts(repeat('b2', 32)) s),
+  'the day''s salt and the poll''s are 32 random bytes each, as hex'
+);
+select is(
+  public.poll_vote_salts(repeat('b2', 32)) ->> 'day_salt',
+  public.poll_vote_salts(repeat('ff', 32)) ->> 'day_salt',
+  'one day salt per UTC day, whatever the poll'
+);
+select is(public.poll_vote_salts(repeat('ff', 32)) -> 'poll_salt', 'null'::jsonb, 'no poll salt for a token no poll has');
 
 -- Cleanup ----------------------------------------------------------------------------------------
 
@@ -304,7 +324,7 @@ select lives_ok(
   $$ select public.create_poll('dddddddd-0000-4000-8000-000000000003', '11111111-1111-1111-1111-111111111111', repeat('d3', 32), 'work', 2::smallint, 24) $$,
   'a third poll for the cleanup'
 );
-select public.cast_poll_vote(repeat('d3', 32), 'cccccccc-0000-4000-8000-000000000009', repeat('0d', 32), 1::smallint);
+select public.cast_poll_vote(repeat('d3', 32), 'cccccccc-0000-4000-8000-000000000009', repeat('0d', 32), repeat('0d', 32), 1::smallint);
 -- The first poll ended six days ago, the third eight.
 update public.polls set created_at = now() - interval '7 days', expires_at = now() - interval '6 days'
 where id = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -315,6 +335,8 @@ select is(
   array['dddddddd-0000-4000-8000-000000000003'::uuid],
   'only a poll over 7 days past its expiry is due for the sweep'
 );
+-- An open poll keeps its vote salt through the cleanup.
+select public.create_poll('eeeeeeee-0000-4000-8000-000000000004', '22222222-2222-2222-2222-222222222222', repeat('e4', 32), 'today', 2::smallint, 24);
 select public.poll_cleanup();
 select is(
   (select count(*)::int from public.poll_votes where poll_id = 'dddddddd-0000-4000-8000-000000000003'),
@@ -329,6 +351,11 @@ select is(
   (select array_agg(day) from public.poll_salts),
   array[(now() at time zone 'utc')::date],
   'and deletes every salt but today''s'
+);
+select is(
+  (select array_agg(id order by id) from public.polls where vote_salt is null),
+  array['aaaaaaaa-0000-4000-8000-000000000001'::uuid, 'bbbbbbbb-0000-4000-8000-000000000002'::uuid, 'dddddddd-0000-4000-8000-000000000003'::uuid],
+  'and drops the vote salt of every poll that ended or was closed, so its votes'' network hashes can''t be tied back'
 );
 select is(
   (select schedule from cron.job where jobname = 'poll-cleanup'),
