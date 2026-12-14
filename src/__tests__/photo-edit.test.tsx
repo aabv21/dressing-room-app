@@ -33,7 +33,7 @@ import { adjustPhoto, canFixColor } from '../closet/photoEdit/colorFix';
 import { currentEditRequest, finishEdit, openPhotoEditor, type EditRequest, type EditResult } from '../closet/photoEdit/editSession';
 import { cropPreview, makePreview, renderEdit } from '../closet/photoEdit/renderEdit';
 import { deletePhoto } from '../closet/upload/preparePhoto';
-import { colors, layout } from '../ui/theme';
+import { palettes, layout } from '../ui/theme';
 
 const SHOT: EditRequest = { source: { uri: 'file:///cache/shot.jpg', alpha: false }, offerCutOut: false };
 const STORED: EditRequest = { source: { uri: 'file:///cache/garment-edit-g-1.webp', alpha: true }, offerCutOut: true };
@@ -157,9 +157,9 @@ test('the sliders are bipolar (no fill from the left), seek on a tap on iOS, and
   }
   // React Native's Switch hands its colors to the native view as these props (iOS under Jest).
   const toggle = screen.getByTestId('photo-edit-auto-switch', { includeHiddenElements: true });
-  expect(toggle).toHaveProp('thumbTintColor', colors.surface);
-  expect(toggle).toHaveProp('onTintColor', colors.accent);
-  expect(toggle).toHaveProp('tintColor', colors.inkSoft);
+  expect(toggle).toHaveProp('thumbTintColor', palettes.light.onFill);
+  expect(toggle).toHaveProp('onTintColor', palettes.light.accentBright);
+  expect(toggle).toHaveProp('tintColor', palettes.light.nightTrack);
 });
 
 test('a photo that may be transparent sits on the checkerboard, in both tabs', async () => {

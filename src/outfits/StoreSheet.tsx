@@ -5,8 +5,8 @@ import { Pressable, StyleSheet, Text } from 'react-native';
 
 import { useI18n } from '../i18n';
 import { BottomSheet } from '../ui/BottomSheet';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import type { StoreLink } from './storeLinks';
 
 const BUTTON_HEIGHT = 48;
@@ -24,6 +24,7 @@ export function StoreSheet({
   onPick: (link: StoreLink) => void;
   onClose: () => void;
 }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   return (
@@ -40,7 +41,7 @@ export function StoreSheet({
           style={({ pressed }) => [styles.store, pressed ? styles.pressed : null]}
         >
           <Text style={styles.storeLabel}>{link.name}</Text>
-          <ExternalLink size={16} color={colors.accentText} />
+          <ExternalLink size={16} color={c.accentText} />
         </Pressable>
       ))}
       <Pressable accessibilityRole="button" accessibilityLabel={t('forYou.stores.cancel')} onPress={onClose} style={styles.cancel}>

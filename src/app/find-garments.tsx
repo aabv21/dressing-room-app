@@ -364,7 +364,7 @@ const useStyles = makeStyles((c) =>
       paddingHorizontal: spacing.sm,
       borderRadius: radii.pill,
       borderWidth: 1,
-      borderColor: c.glass[42],
+      borderColor: c.nightGlass,
     },
     addBoxLabel: {
       color: c.onFill,

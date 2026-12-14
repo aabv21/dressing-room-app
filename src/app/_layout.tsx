@@ -23,7 +23,7 @@ import { ErrorScreen } from '../ui/ErrorScreen';
 import { UpdateBanner } from '../ui/UpdateBanner';
 import { UpdateRequired } from '../ui/UpdateRequired';
 import { OnboardingArrivalContext } from '../ui/onboardingArrival';
-import { colors } from '../ui/theme';
+import { useTheme } from '../ui/useTheme';
 
 // The splash stays up until `AuthProvider` first settles (auth event, then the profile when signed
 // in), so no intermediate route flashes before the guards know which group to show.
@@ -73,6 +73,7 @@ type Settled = { status: 'signedOut' | 'signedIn'; onboardingComplete: boolean; 
 // Finishing onboarding lands on the Closet (first goal: favorites); every other way in opens on Today.
 // `lastSettled` is state set during render, not a ref: it's read during render (react-hooks/refs).
 function Guards() {
+  const c = useTheme();
   const { status, userId, onboardingComplete } = useAuth();
   const [lastSettled, setLastSettled] = useState<Settled | null>(null);
   const [arrivalPending, setArrivalPending] = useState(false);
@@ -191,7 +192,7 @@ function Guards() {
         )}
         {status === 'loading' ? (
           <View style={styles.busyOverlay} pointerEvents="none" testID="auth-busy-overlay">
-            <ActivityIndicator color={colors.accent} />
+            <ActivityIndicator color={c.accent} />
           </View>
         ) : null}
         <UpdateBanner />

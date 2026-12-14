@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 
 import { garment } from '../../test/garmentFixture';
-import { colors } from '../../ui/theme';
+import { palettes } from '../../ui/theme';
 import { OutfitStack } from '../OutfitStack';
 
 test('a piece label wraps to a second line at a large text size instead of cutting off its color', async () => {
@@ -23,7 +23,7 @@ test('a thumbnail sits on a neutral fill inside a hairline border, so a white ga
     />,
   );
   const thumb = StyleSheet.flatten(screen.getByTestId('outfit-thumb-g1').props.style) as Record<string, unknown>;
-  expect(thumb).toMatchObject({ backgroundColor: colors.thumbFill, borderColor: colors.hairline });
+  expect(thumb).toMatchObject({ backgroundColor: palettes.light.thumbFill, borderColor: palettes.light.hairline });
   expect(thumb.borderWidth).toBeGreaterThan(0);
-  expect(colors.thumbFill).not.toBe(colors.tint);
+  expect(palettes.light.thumbFill).not.toBe(palettes.light.tint);
 });

@@ -2,9 +2,11 @@
 import { ChevronLeft } from 'lucide-react-native';
 import { Pressable, StyleSheet } from 'react-native';
 
-import { colors, layout } from './theme';
+import { layout } from './theme';
+import { useTheme } from './useTheme';
 
 export function BackChevron({ label, onPress, disabled = false }: { label: string; onPress: () => void; disabled?: boolean }): React.JSX.Element {
+  const c = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
@@ -16,7 +18,7 @@ export function BackChevron({ label, onPress, disabled = false }: { label: strin
       style={[styles.button, disabled ? styles.disabled : null]}
       onPress={onPress}
     >
-      <ChevronLeft size={22} color={colors.ink} />
+      <ChevronLeft size={22} color={c.ink} />
     </Pressable>
   );
 }

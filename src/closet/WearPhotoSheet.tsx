@@ -210,7 +210,7 @@ const useStyles = makeStyles((c) =>
       fontWeight: '700',
     },
     onCommit: {
-      color: c.onFill,
+      color: c.onCommit,
       ...fonts.button,
     },
     danger: {

@@ -19,8 +19,8 @@ import type { AnchoredCta, CtaAction } from '../ui/AnchoredCta';
 import { BackChevron } from '../ui/BackChevron';
 import { Screen } from '../ui/Screen';
 import { TextField } from '../ui/TextField';
-import { colors, fonts, fontSizes, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fonts, fontSizes, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 
 type Cta = ComponentProps<typeof AnchoredCta>;
 
@@ -63,6 +63,7 @@ function ProductCard({ product, photoUri }: { product: LinkProduct; photoUri: st
 }
 
 export default function AddLinkScreen(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const { state, find, add, reset, fallbackDetails } = useLinkImport();
@@ -108,7 +109,7 @@ export default function AddLinkScreen(): React.JSX.Element {
       textContentType="URL"
       returnKeyType="go"
       onSubmitEditing={findField}
-      leading={<Link2 size={16} color={colors.muted} />}
+      leading={<Link2 size={16} color={c.muted} />}
     />
   );
   const intro = (
@@ -116,7 +117,7 @@ export default function AddLinkScreen(): React.JSX.Element {
       <Text style={styles.intro}>{t('addLink.intro')}</Text>
       {linkField}
       <View style={styles.row}>
-        <Lock size={13} color={colors.muted} />
+        <Lock size={13} color={c.muted} />
         <Text style={styles.muted}>{t('addLink.privacy')}</Text>
       </View>
     </>
@@ -137,7 +138,7 @@ export default function AddLinkScreen(): React.JSX.Element {
     case 'finding':
       body = (
         <View style={styles.row} accessible accessibilityLabel={t('addLink.finding')} accessibilityLiveRegion="polite">
-          <ActivityIndicator color={colors.accent} />
+          <ActivityIndicator color={c.accent} />
           <Text style={styles.muted}>{t('addLink.finding')}</Text>
         </View>
       );
@@ -223,7 +224,7 @@ const useStyles = makeStyles((c) =>
       alignItems: 'center',
       backgroundColor: c.glass[75],
       borderWidth: 1,
-      borderColor: c.glass[95],
+      borderColor: c.rim,
       borderRadius: radii.card,
       padding: spacing.md,
       gap: spacing.sm - 2,

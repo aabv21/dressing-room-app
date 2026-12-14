@@ -15,8 +15,8 @@ import { BackChevron } from '../ui/BackChevron';
 import { LinkText } from '../ui/LinkText';
 import { Screen } from '../ui/Screen';
 import { TextField } from '../ui/TextField';
-import { colors, fontSizes, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fontSizes, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 
 type Step =
   | { kind: 'loading' }
@@ -31,6 +31,7 @@ function leave(): void {
 }
 
 export default function ChangeEmailScreen(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const { email: signedInEmail } = useAuth();
@@ -142,7 +143,7 @@ export default function ChangeEmailScreen(): React.JSX.Element {
   if (step.kind === 'loading') {
     return (
       <Screen title={title} chrome="none" headerAccessory={back}>
-        <ActivityIndicator color={colors.accent} accessibilityLabel={t('security.email.loading')} />
+        <ActivityIndicator color={c.accent} accessibilityLabel={t('security.email.loading')} />
       </Screen>
     );
   }
@@ -275,7 +276,7 @@ const useStyles = makeStyles((c) =>
       lineHeight: 22,
     },
     note: {
-      color: c.accent,
+      color: c.accentText,
       fontSize: fontSizes.bodySmall,
       fontWeight: '600',
     },
@@ -286,7 +287,7 @@ const useStyles = makeStyles((c) =>
       columnGap: spacing.md,
     },
     link: {
-      color: c.accent,
+      color: c.accentText,
       fontWeight: '700',
       fontSize: fontSizes.bodySmall,
     },

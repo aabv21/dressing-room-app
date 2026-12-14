@@ -25,12 +25,13 @@ import { BackChevron } from '../../ui/BackChevron';
 import { Screen } from '../../ui/Screen';
 import { SheetChoice } from '../../ui/SheetChoice';
 import { TextField } from '../../ui/TextField';
-import { colors, fontSizes, spacing } from '../../ui/theme';
-import { makeStyles } from '../../ui/useTheme';
+import { fontSizes, spacing } from '../../ui/theme';
+import { makeStyles, useTheme } from '../../ui/useTheme';
 
 type Cta = ComponentProps<typeof AnchoredCta>;
 
 function SellGarment({ garment }: { garment: Garment }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t, locale } = useI18n();
   const { thumbUrls, replaceLocal } = useCloset();
@@ -75,7 +76,7 @@ function SellGarment({ garment }: { garment: Garment }): React.JSX.Element {
   } else if (state.step === 'drafting') {
     body = (
       <View style={styles.row} accessible accessibilityLabel={t('sell.writing')} accessibilityLiveRegion="polite">
-        <ActivityIndicator color={colors.accent} />
+        <ActivityIndicator color={c.accent} />
         <Text style={styles.muted}>{t('sell.writing')}</Text>
       </View>
     );
@@ -171,6 +172,7 @@ function Back(): React.JSX.Element {
 }
 
 export default function SellScreen(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -179,7 +181,7 @@ export default function SellScreen(): React.JSX.Element {
   if (garment !== undefined) return <SellGarment key={garment.id} garment={garment} />;
   return (
     <Screen title={t('sell.title')} chrome="none" headerAccessory={<Back />}>
-      {status === 'loading' ? <ActivityIndicator color={colors.accent} /> : <Text style={styles.intro}>{t('sell.error.not_found')}</Text>}
+      {status === 'loading' ? <ActivityIndicator color={c.accent} /> : <Text style={styles.intro}>{t('sell.error.not_found')}</Text>}
     </Screen>
   );
 }

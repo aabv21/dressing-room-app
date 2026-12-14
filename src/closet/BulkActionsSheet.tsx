@@ -16,8 +16,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { pluralKey, useI18n, type MessageKey } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { BottomSheet } from '../ui/BottomSheet';
-import { colors, fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import type { BulkAction } from './useBulkActions';
 
 const ACTIONS: readonly { action: BulkAction; label: MessageKey; icon: LucideIcon }[] = [
@@ -41,6 +41,7 @@ export function BulkActionsSheet({
   onChoose: (action: BulkAction) => void;
   onClose: () => void;
 }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const [asking, setAsking] = useState<Question | null>(null);
@@ -68,7 +69,7 @@ export function BulkActionsSheet({
               }}
               style={styles.row}
             >
-              <Icon size={18} color={danger ? colors.error : colors.ink} />
+              <Icon size={18} color={danger ? c.error : c.ink} />
               <Text style={[styles.rowText, danger ? styles.danger : null]}>{t(label)}</Text>
             </Pressable>
           );
@@ -85,7 +86,7 @@ export function BulkActionsSheet({
             }}
             style={[styles.confirm, asking === 'delete' ? styles.confirmDanger : null]}
           >
-            <Text style={styles.confirmText}>{t(asking === 'delete' ? 'closet.bulk.delete' : 'closet.bulk.donate')}</Text>
+            <Text style={[styles.confirmText, asking === 'delete' ? styles.confirmDangerText : null]}>{t(asking === 'delete' ? 'closet.bulk.delete' : 'closet.bulk.donate')}</Text>
           </Pressable>
         </View>
       )}
@@ -136,8 +137,11 @@ const useStyles = makeStyles((c) =>
     confirmDanger: {
       backgroundColor: c.error,
     },
+    confirmDangerText: {
+      color: c.onError,
+    },
     confirmText: {
-      color: c.onFill,
+      color: c.onCommit,
       fontSize: fontSizes.body,
       ...fonts.button,
     },

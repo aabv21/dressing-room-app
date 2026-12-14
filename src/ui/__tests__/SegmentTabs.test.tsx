@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 
 import { SegmentTabs } from '../../closet/SegmentTabs';
-import { colors } from '../theme';
+import { palettes } from '../theme';
 
 const options = [
   { value: 'items', label: 'Items' },
@@ -39,7 +39,7 @@ test('pressing a segment is a selection tick', async () => {
 test('the selected segment is the accent violet, like a selected chip', async () => {
   await render(<SegmentTabs options={options} value="stats" onChange={jest.fn()} accessibilityLabel="Closet sections" />);
   expect(StyleSheet.flatten(screen.getByRole('tab', { name: 'Stats' }).props.style)).toMatchObject({
-    backgroundColor: colors.selected,
+    backgroundColor: palettes.light.selected,
   });
-  expect(StyleSheet.flatten(screen.getByText('Stats').props.style)).toMatchObject({ color: colors.onFill });
+  expect(StyleSheet.flatten(screen.getByText('Stats').props.style)).toMatchObject({ color: palettes.light.onFill });
 });

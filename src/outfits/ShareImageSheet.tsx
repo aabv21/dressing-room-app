@@ -7,8 +7,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from
 import { useI18n, type MessageKey } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { BottomSheet } from '../ui/BottomSheet';
-import { colors, fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { shareOutfitImage } from './shareOutfit';
 
 const BUTTON_HEIGHT = 48;
@@ -34,6 +34,7 @@ type SheetProps = {
  * card taller than the screen is still captured whole.
  */
 function ShareSheetBody({ title, imageIds, card, onClose, onShared }: Omit<SheetProps, 'visible'>): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const target = useRef<ViewInstance>(null);
@@ -95,7 +96,7 @@ function ShareSheetBody({ title, imageIds, card, onClose, onShared }: Omit<Sheet
         }}
         style={[styles.send, disabled ? styles.dimmed : null]}
       >
-        <Share2 size={16} color={colors.onFill} />
+        <Share2 size={16} color={c.onCommit} />
         <Text style={styles.sendLabel}>{t('share.send')}</Text>
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={t('share.close')} onPress={onClose} style={styles.close}>
@@ -141,7 +142,7 @@ const useStyles = makeStyles((c) =>
       backgroundColor: c.commit,
     },
     sendLabel: {
-      color: c.onFill,
+      color: c.onCommit,
       fontSize: fontSizes.body,
       ...fonts.button,
     },

@@ -27,8 +27,8 @@ import { KpiTile } from '../ui/charts/KpiTile';
 import { ChipGroup } from '../ui/ChipGroup';
 import { LinkText } from '../ui/LinkText';
 import { Screen } from '../ui/Screen';
-import { colors, fonts, fontSizes, radii, shadows, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fonts, fontSizes, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 
 const KINDS: readonly RecapKind[] = ['lastMonth', 'thisMonth', 'year'];
 const PHOTO_SIZE = 64;
@@ -110,6 +110,7 @@ function RecapBody({
 }
 
 export default function RecapScreen(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t, locale } = useI18n();
   const { userId } = useAuth();
@@ -179,7 +180,7 @@ export default function RecapScreen(): React.JSX.Element {
       </View>
     );
   } else if (data === null) {
-    body = <ActivityIndicator color={colors.accent} style={styles.loading} testID="recap-loading" />;
+    body = <ActivityIndicator color={c.accent} style={styles.loading} testID="recap-loading" />;
   } else if (ready === null) {
     body = (
       <View style={styles.card}>
@@ -274,7 +275,7 @@ const useStyles = makeStyles((c) =>
       borderWidth: 1,
       borderColor: c.surface,
       backgroundColor: c.glass[85],
-      boxShadow: shadows.card,
+      boxShadow: c.shadows.card,
     },
     cardTitle: {
       color: c.ink,

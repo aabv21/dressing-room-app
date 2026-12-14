@@ -227,12 +227,12 @@ const useStyles = makeStyles((c) =>
       lineHeight: 22,
     },
     link: {
-      color: c.accent,
+      color: c.accentText,
       fontWeight: '700',
       fontSize: fontSizes.bodySmall,
     },
     sent: {
-      color: c.accent,
+      color: c.accentText,
       fontSize: fontSizes.bodySmall,
       fontWeight: '600',
     },

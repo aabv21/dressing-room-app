@@ -19,8 +19,8 @@ import { type ChatMessage, useStylist } from '../stylist/useStylist';
 import { announceForAccessibility } from '../ui/a11y';
 import { BackChevron } from '../ui/BackChevron';
 import { Screen, ScreenTitle } from '../ui/Screen';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { useDictation } from '../voice/dictation';
 import { ListenButton } from '../voice/ListenButton';
 import { MicButton } from '../voice/MicButton';
@@ -42,6 +42,7 @@ function SmallButton({
   onPress: () => void;
   disabled?: boolean;
 }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   return (
     <Pressable
@@ -52,7 +53,7 @@ function SmallButton({
       onPress={onPress}
       style={({ pressed }) => [styles.small, pressed ? styles.pressed : null, disabled ? styles.disabled : null]}
     >
-      <Icon size={14} color={colors.accentText} strokeWidth={2.5} />
+      <Icon size={14} color={c.accentText} strokeWidth={2.5} />
       <Text style={styles.smallLabel}>{label}</Text>
     </Pressable>
   );
@@ -155,6 +156,7 @@ function Examples({ onPick }: { onPick: (text: string) => void }): React.JSX.Ele
 }
 
 export default function StylistScreen(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
@@ -228,7 +230,7 @@ export default function StylistScreen(): React.JSX.Element {
           </View>
           <Text style={styles.intro}>{t('stylist.intro')}</Text>
           <View style={styles.row}>
-            <Lock size={13} color={colors.muted} />
+            <Lock size={13} color={c.muted} />
             <Text style={styles.muted}>{t('stylist.privacy')}</Text>
           </View>
           <View style={styles.switchRow}>
@@ -237,7 +239,7 @@ export default function StylistScreen(): React.JSX.Element {
               accessibilityRole="switch"
               accessibilityLabel={t('stylist.speakReplies')}
               value={speakReplies}
-              trackColor={{ true: colors.accent, false: colors.track }}
+              trackColor={{ true: c.accent, false: c.track }}
               onValueChange={(next) => {
                 setSpeakReplies(next);
                 if (!next) stopSpeaking();
@@ -250,7 +252,7 @@ export default function StylistScreen(): React.JSX.Element {
           ))}
           {stylist.sending ? (
             <View style={styles.row} accessible accessibilityLabel={t('stylist.thinking')} accessibilityLiveRegion="polite">
-              <ActivityIndicator color={colors.accent} />
+              <ActivityIndicator color={c.accent} />
               <Text style={styles.muted}>{t('stylist.thinking')}</Text>
             </View>
           ) : null}
@@ -282,7 +284,7 @@ export default function StylistScreen(): React.JSX.Element {
           <TextInput
             accessibilityLabel={t('stylist.input')}
             placeholder={t('stylist.input')}
-            placeholderTextColor={colors.muted}
+            placeholderTextColor={c.muted}
             value={draft}
             onChangeText={setDraft}
             editable={!overQuota}
@@ -299,7 +301,7 @@ export default function StylistScreen(): React.JSX.Element {
             onPress={send}
             style={[styles.send, canSend ? null : styles.disabled]}
           >
-            <Send size={18} color={colors.onFill} />
+            <Send size={18} color={c.onFill} />
           </Pressable>
         </View>
       </KeyboardAvoidingView>
@@ -373,7 +375,7 @@ const useStyles = makeStyles((c) =>
       alignSelf: 'flex-start',
       backgroundColor: c.glass[85],
       borderWidth: 1,
-      borderColor: c.glass[95],
+      borderColor: c.rim,
     },
     replyRow: {
       flexDirection: 'row',

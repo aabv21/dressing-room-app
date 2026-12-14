@@ -19,7 +19,7 @@ import { isWornToday, markWornToday } from '../outfits/wornToday';
 import { readStoredWears, storedWearsKey, storeWears } from '../stats/storedWears';
 import { attachWearPhoto, deleteWear, listWears, removeWearPhoto, type WearWithItems } from '../stats/wearsRepository';
 import { garment } from '../test/garmentFixture';
-import { colors } from '../ui/theme';
+import { palettes } from '../ui/theme';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('@shopify/flash-list', () => require('../test/flashListMock'));
@@ -213,7 +213,7 @@ describe('month view', () => {
     await openDiary();
     // Oct 3 is unworn, Oct 28 is worn: both read in the muted ink or darker, never the old light grey.
     const unworn = within(screen.getByTestId('diary-cell-2026-10-03')).getByText('3');
-    expect(unworn).toHaveStyle({ color: colors.muted });
+    expect(unworn).toHaveStyle({ color: palettes.light.muted });
     expect(unworn).toHaveProp('maxFontSizeMultiplier', 1.45);
     expect(within(screen.getByTestId('diary-cell-2026-10-28')).getByText('28')).toHaveProp('maxFontSizeMultiplier', 1.45);
     expect(screen.getByTestId('diary-thumb-2026-10-28')).toHaveStyle({ width: '58%' });

@@ -20,8 +20,8 @@ import { Screen } from '../../ui/Screen';
 import { useWaitStage } from '../../ui/useWaitStage';
 import { ListenButton } from '../../voice/ListenButton';
 import { ideaSpeech } from '../../voice/speechText';
-import { colors, fonts, fontSizes, layout, radii, shadows, spacing } from '../../ui/theme';
-import { makeStyles } from '../../ui/useTheme';
+import { fonts, fontSizes, layout, radii, spacing } from '../../ui/theme';
+import { makeStyles, useTheme } from '../../ui/useTheme';
 
 type Translate = ReturnType<typeof useI18n>['t'];
 
@@ -41,6 +41,7 @@ function errorCopy(error: AiError): 'over_quota' | 'network' | 'unavailable' | '
 }
 
 function IdeaCard({ idea }: { idea: ForYouCard }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t, locale } = useI18n();
   const name = pieceLabel(idea, t);
@@ -82,7 +83,7 @@ function IdeaCard({ idea }: { idea: ForYouCard }): React.JSX.Element {
         }}
         style={({ pressed }) => [styles.search, pressed ? styles.pressed : null]}
       >
-        <Search size={14} color={colors.accentText} strokeWidth={2.5} />
+        <Search size={14} color={c.accentText} strokeWidth={2.5} />
         <Text style={styles.searchLabel}>{search}</Text>
       </Pressable>
       <StoreSheet
@@ -122,6 +123,7 @@ function LoadingCards(): React.JSX.Element {
 
 /** Shown when the cards are the last good ones because the latest fetch failed. */
 function Note({ error }: { error: AiError }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   let Icon = TriangleAlert;
@@ -135,7 +137,7 @@ function Note({ error }: { error: AiError }): React.JSX.Element {
   }
   return (
     <View style={styles.note} accessible accessibilityLiveRegion="polite">
-      <Icon size={13} color={colors.muted} />
+      <Icon size={13} color={c.muted} />
       <Text style={styles.noteText}>{text}</Text>
     </View>
   );
@@ -143,6 +145,7 @@ function Note({ error }: { error: AiError }): React.JSX.Element {
 
 /** "Ask your stylist" and "Should I buy it?": reachable whatever state the ideas are in. */
 function HeaderEntries(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   return (
@@ -155,7 +158,7 @@ function HeaderEntries(): React.JSX.Element {
         }}
         style={({ pressed }) => [styles.entry, pressed ? styles.pressed : null]}
       >
-        <MessageCircle size={14} color={colors.accentText} strokeWidth={2.5} />
+        <MessageCircle size={14} color={c.accentText} strokeWidth={2.5} />
         <Text style={styles.searchLabel}>{t('stylist.entry')}</Text>
       </Pressable>
       <Pressable
@@ -166,7 +169,7 @@ function HeaderEntries(): React.JSX.Element {
         }}
         style={({ pressed }) => [styles.entry, pressed ? styles.pressed : null]}
       >
-        <ShoppingBag size={14} color={colors.accentText} strokeWidth={2.5} />
+        <ShoppingBag size={14} color={c.accentText} strokeWidth={2.5} />
         <Text style={styles.searchLabel}>{t('buyCheck.entry')}</Text>
       </Pressable>
     </View>
@@ -252,7 +255,7 @@ const useStyles = makeStyles((c) =>
       borderRadius: radii.cell + 4,
       padding: spacing.sm + 4,
       gap: spacing.sm - 2,
-      boxShadow: shadows.card,
+      boxShadow: c.shadows.card,
     },
     cardHeader: {
       flexDirection: 'row',

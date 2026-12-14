@@ -31,8 +31,8 @@ import { ProportionBar } from '../ui/charts/ProportionBar';
 import { ChipGroup } from '../ui/ChipGroup';
 import { useLargeText } from '../ui/layout';
 import { MiniButton } from '../ui/MiniButton';
-import { colors, fonts, fontSizes, layout, radii, shadows, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import type { GarmentColor } from './catalog';
 import { useCloset } from './ClosetProvider';
 import { formatMonthDay } from './dayLabels';
@@ -291,6 +291,7 @@ function DonatedRow({
 
 /** A color tap hands `onColorSelect` the colors to filter Items by ("Other": every color not shown). */
 export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorFilter) => void }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t, locale } = useI18n();
   const { garments, thumbUrls, replaceLocal, removeLocal } = useCloset();
@@ -599,7 +600,7 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
         <View style={styles.failed}>
           <Text style={styles.error}>{t('stats.error')}</Text>
           <Pressable accessibilityRole="button" onPress={reload} style={styles.retry}>
-            <RotateCw size={14} color={colors.accentText} />
+            <RotateCw size={14} color={c.accentText} />
             <Text style={styles.retryLabel}>{t('stats.retry')}</Text>
           </Pressable>
         </View>
@@ -610,7 +611,7 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
 
       {kpi === null ? (
         loadFailed ? null : (
-          <ActivityIndicator color={colors.accent} style={styles.loading} />
+          <ActivityIndicator color={c.accent} style={styles.loading} />
         )
       ) : (
         <>
@@ -651,9 +652,9 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
         }}
         style={styles.recap}
       >
-        <CalendarHeart size={18} color={colors.accentText} />
+        <CalendarHeart size={18} color={c.accentText} />
         <Text style={styles.recapLabel}>{t('recap.entry')}</Text>
-        <ChevronRight size={18} color={colors.accentText} />
+        <ChevronRight size={18} color={c.accentText} />
       </Pressable>
 
       {segments.length === 0 ? null : (
@@ -776,7 +777,7 @@ const useStyles = makeStyles((c) =>
       borderRadius: radii.cell + 4,
       padding: spacing.sm + 4,
       gap: spacing.sm,
-      boxShadow: shadows.card,
+      boxShadow: c.shadows.card,
     },
     // Wraps the aside under the title when a large text size leaves no room for both.
     cardHeader: {

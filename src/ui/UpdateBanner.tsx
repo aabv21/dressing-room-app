@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useI18n } from '../i18n';
 import { useUpdateReady } from '../lib/appUpdates';
-import { fonts, fontSizes, layout, radii, shadows, spacing } from './theme';
+import { fonts, fontSizes, layout, radii, spacing } from './theme';
 import { makeStyles } from './useTheme';
 
 export function UpdateBanner({ enabled }: { enabled?: boolean }): React.JSX.Element | null {
@@ -62,7 +62,7 @@ const useStyles = makeStyles((c) =>
       borderWidth: 1,
       borderColor: c.hairline,
       backgroundColor: c.surface,
-      boxShadow: shadows.card,
+      boxShadow: c.shadows.card,
     },
     message: {
       flexShrink: 1,

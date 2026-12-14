@@ -6,21 +6,22 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useI18n } from '../i18n';
 import { BottomSheet } from '../ui/BottomSheet';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { CLOSET_SORTS, type ClosetSort } from './closetSort';
 
 export function ClosetSearchField({ value, onChange }: { value: string; onChange: (next: string) => void }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   return (
     <View style={styles.search}>
-      <Search size={16} color={colors.muted} />
+      <Search size={16} color={c.muted} />
       <TextInput
         value={value}
         onChangeText={onChange}
         placeholder={t('closet.search')}
-        placeholderTextColor={colors.muted}
+        placeholderTextColor={c.muted}
         accessibilityLabel={t('closet.search')}
         autoCorrect={false}
         autoCapitalize="none"
@@ -37,7 +38,7 @@ export function ClosetSearchField({ value, onChange }: { value: string; onChange
           }}
           style={styles.clear}
         >
-          <X size={16} color={colors.muted} />
+          <X size={16} color={c.muted} />
         </Pressable>
       )}
     </View>
@@ -46,6 +47,7 @@ export function ClosetSearchField({ value, onChange }: { value: string; onChange
 
 /** The pill naming the current order; its sheet lists the orders as radio rows. */
 export function SortControl({ value, onChange }: { value: ClosetSort; onChange: (next: ClosetSort) => void }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -63,7 +65,7 @@ export function SortControl({ value, onChange }: { value: ClosetSort; onChange: 
         }}
         style={styles.pill}
       >
-        <ArrowUpDown size={14} color={colors.accentText} />
+        <ArrowUpDown size={14} color={c.accentText} />
         <Text style={styles.pillText}>{label}</Text>
       </Pressable>
       {open ? (
@@ -84,7 +86,7 @@ export function SortControl({ value, onChange }: { value: ClosetSort; onChange: 
                   style={styles.row}
                 >
                   <Text style={[styles.rowText, checked ? styles.rowChecked : null]}>{t(`closet.sort.${sort}`)}</Text>
-                  {checked ? <Check size={18} color={colors.accentText} /> : null}
+                  {checked ? <Check size={18} color={c.accentText} /> : null}
                 </Pressable>
               );
             })}

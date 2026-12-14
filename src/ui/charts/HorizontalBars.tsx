@@ -8,8 +8,8 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { useLargeText } from '../layout';
-import { colors, fontSizes, layout, spacing } from '../theme';
-import { makeStyles } from '../useTheme';
+import { fontSizes, layout, spacing } from '../theme';
+import { makeStyles, useTheme } from '../useTheme';
 
 const GROW_DURATION_MS = 450;
 const LABEL_WIDTH = 92;
@@ -60,8 +60,9 @@ export function HorizontalBars(props: {
   color?: string;
   valueWidth?: number;
 }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
-  const { rows, selectedId = null, onSelect, detail, color = colors.accent, valueWidth = VALUE_WIDTH } = props;
+  const { rows, selectedId = null, onSelect, detail, color = c.accent, valueWidth = VALUE_WIDTH } = props;
   const max = Math.max(1, ...rows.map((row) => row.value));
   const { fontScale } = useWindowDimensions();
   const stacked = useLargeText();

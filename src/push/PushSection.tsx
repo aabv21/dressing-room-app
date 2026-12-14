@@ -6,8 +6,8 @@ import { StyleSheet, Switch, Text, View } from 'react-native';
 import { useI18n, type MessageKey } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { OpenSettingsLink } from '../ui/OpenSettingsLink';
-import { colors, fontSizes, layout, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fontSizes, layout, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { setPushPreferences, type PushPreferences } from './pushRegistration';
 import { usePushSettings } from './pushStore';
 
@@ -39,6 +39,7 @@ function NoticeRow({
   disabled: boolean;
   onChange: (value: boolean) => void;
 }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   return (
     <View style={styles.row}>
@@ -51,7 +52,7 @@ function NoticeRow({
         accessibilityHint={hint}
         value={value}
         disabled={disabled}
-        trackColor={{ true: colors.accent, false: colors.track }}
+        trackColor={{ true: c.accent, false: c.track }}
         onValueChange={onChange}
       />
     </View>

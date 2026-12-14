@@ -12,8 +12,8 @@ import { OptionCard } from '../ui/OptionCard';
 import { useLargeText } from '../ui/layout';
 import { Silhouette } from '../ui/Silhouette';
 import { TextField } from '../ui/TextField';
-import { colors, fontSizes, layout, selectionRing, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fontSizes, layout, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { silhouettesFor, suggestBodyType } from './bodyType';
 import type { BodyAnswers, ClothingType } from './bodyType';
 import { defaultHeightFor, withClothingType } from './profileDraft';
@@ -111,6 +111,7 @@ export function BodySection({
   /** An unsaved height reads as the default (onboarding: Next saves it) or "not set" (Profile: saves nothing). */
   unsetHeight?: 'default' | 'notSet';
 }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t, locale } = useI18n();
   // At the largest text sizes each body type takes a full row, so no label breaks mid-word.
@@ -274,8 +275,8 @@ export function BodySection({
           onValueChange={(next) => {
             onChange({ heightCm: Math.round(next) });
           }}
-          minimumTrackTintColor={colors.accent}
-          maximumTrackTintColor={colors.track}
+          minimumTrackTintColor={c.accent}
+          maximumTrackTintColor={c.track}
           {...(thumbImage !== undefined ? { thumbImage } : {})}
           style={styles.slider}
         />
@@ -298,7 +299,7 @@ export function BodySection({
         testID="body-optional-toggle"
       >
         <Text style={styles.accordionLabel}>{t('onboarding.body.optional')}</Text>
-        {optionalShown ? <ChevronUp size={18} color={colors.muted} /> : <ChevronDown size={18} color={colors.muted} />}
+        {optionalShown ? <ChevronUp size={18} color={c.muted} /> : <ChevronDown size={18} color={c.muted} />}
       </Pressable>
 
       {optionalShown ? (
@@ -422,6 +423,7 @@ export function BodySection({
 // Style ---------------------------------------------------------------------------------------
 
 export function StyleSection({ value, onChange }: SectionProps): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const { request: requestCity } = useCurrentCity();
@@ -496,7 +498,7 @@ export function StyleSection({ value, onChange }: SectionProps): React.JSX.Eleme
         textContentType="addressCity"
         maxLength={80}
         testID="style-city"
-        leading={<MapPin size={16} color={colors.accentText} />}
+        leading={<MapPin size={16} color={c.accentText} />}
         trailing={
           <Pressable
             accessibilityRole="button"
@@ -558,7 +560,7 @@ const useStyles = makeStyles((c) =>
     },
     cellOn: {
       borderColor: c.accent,
-      boxShadow: selectionRing,
+      boxShadow: c.selectionRing,
     },
     cellLabel: {
       color: c.ink,

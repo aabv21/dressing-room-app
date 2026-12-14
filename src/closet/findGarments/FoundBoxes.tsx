@@ -181,7 +181,7 @@ const useStyles = makeStyles((c) =>
     rowBlock: {
       paddingVertical: spacing.xs,
       borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: c.glass[42],
+      borderBottomColor: c.nightGlass,
     },
     row: {
       flexDirection: 'row',

@@ -279,7 +279,7 @@ const useStyles = makeStyles((c) =>
       minHeight: 44,
     },
     link: {
-      color: c.accent,
+      color: c.accentText,
       fontWeight: '700',
       fontSize: fontSizes.bodySmall,
     },

@@ -1,6 +1,6 @@
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { androidRipple, pressedStyle, tapHaptic } from './feedback';
+import { useAndroidRipple, pressedStyle, tapHaptic } from './feedback';
 import { fontSizes, layout, radii } from './theme';
 import { makeStyles } from './useTheme';
 
@@ -32,6 +32,7 @@ export function ChipGroup<T extends string>(props: {
   accessibilityLabel?: string;
   testID?: string;
 }): React.JSX.Element {
+  const androidRipple = useAndroidRipple();
   const styles = useStyles();
   const {
     options,

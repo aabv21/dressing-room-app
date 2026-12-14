@@ -218,7 +218,7 @@ const useStyles = makeStyles((c) =>
       minWidth: 160,
       paddingHorizontal: 20,
       borderRadius: 999,
-      backgroundColor: c.surface,
+      backgroundColor: c.onFill,
       alignItems: 'center',
       justifyContent: 'center',
     },

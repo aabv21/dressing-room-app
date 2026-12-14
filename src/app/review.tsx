@@ -28,8 +28,8 @@ import { BackChevron } from '../ui/BackChevron';
 import { CtaBackdrop } from '../ui/CtaBackdrop';
 import { ScreenTitle, useScreenContentInsets } from '../ui/Screen';
 import { SheetChoice } from '../ui/SheetChoice';
-import { colors, fonts, fontSizes, gradients, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fonts, fontSizes, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 
 const CLOCK_TICK_MS = 30_000;
 const ERROR_ROOM = 56;
@@ -107,6 +107,7 @@ function ReviewCard(props: {
   /** "Confirm the N the AI was sure of", shown when at least two garments need no answer. */
   batch: { count: number; running: boolean; failed: boolean; onPress: () => void } | null;
 }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { garment, now, clothingType, index, total, onSkip, onConfirmed, original, onKeep, batch } = props;
   const { t, locale } = useI18n();
@@ -163,7 +164,7 @@ function ReviewCard(props: {
     );
 
   return (
-    <LinearGradient colors={gradients.background} style={styles.fill}>
+    <LinearGradient colors={c.gradients.background} style={styles.fill}>
       <ScrollView
         style={styles.fill}
         contentContainerStyle={[
@@ -179,7 +180,7 @@ function ReviewCard(props: {
         </View>
         <View style={styles.track}>
           <LinearGradient
-            colors={gradients.ai}
+            colors={c.gradients.ai}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
             style={[styles.trackFill, { width: `${String((index / total) * 100)}%` }]}
@@ -195,7 +196,7 @@ function ReviewCard(props: {
                 onPress={batch.onPress}
                 style={({ pressed }) => [styles.batchButton, pressed || batch.running ? styles.batchButtonDim : null]}
               >
-                <Check size={16} color={colors.accentText} />
+                <Check size={16} color={c.accentText} />
                 <Text style={styles.batchLabel}>{t('review.confirmSure', { count: batch.count })}</Text>
               </Pressable>
             ) : null}
@@ -266,13 +267,14 @@ function ReviewCard(props: {
 
 /** Once the closet makes an outfit (the closet's goal rule), Today comes first. */
 function CaughtUp({ outfitReady }: { outfitReady: boolean }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const { userId } = useAuth();
   const insets = useScreenContentInsets('none');
   const back = { label: t('review.done.back'), onPress: leaveToCloset };
   return (
-    <LinearGradient colors={gradients.background} style={styles.fill}>
+    <LinearGradient colors={c.gradients.background} style={styles.fill}>
       <View style={[styles.content, { paddingTop: insets.top }]}>
         <View style={styles.titleRow}>
           <BackChevron label={t('review.back')} onPress={leaveToCloset} />

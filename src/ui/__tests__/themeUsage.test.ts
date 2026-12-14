@@ -1,9 +1,10 @@
-// Font sizes and color literals live only in `theme.ts`, and colors reach new code only through `useTheme`
-// or `makeStyles`; the files still reading the static palette are listed, and the list only shrinks.
+// Font sizes and color literals live only in `theme.ts`, and colors reach every file only through `useTheme`
+// or `makeStyles`, so a scheme change reaches every read.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, posix, relative } from 'node:path';
 import ts from 'typescript';
 
+import { NIGHT_TOKENS } from '../../test/nightTokens';
 import { fontSizes } from '../theme';
 
 const SRC = join(__dirname, '..', '..');
@@ -60,9 +61,9 @@ const isStyleSheetCreate = (node: ts.Node): boolean =>
   node.expression.expression.text === 'StyleSheet' &&
   node.expression.name.text === 'create';
 
-/** A `colors.<token>` read inside `StyleSheet.create(…)`: built once at import, so it never follows the scheme. */
+/** A `colors.<token>` or `palettes.<scheme>` read inside `StyleSheet.create(…)`: built once at import, so it never follows the scheme. */
 function readsColorsInSheet(node: ts.Node): boolean {
-  if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.expression) || node.expression.text !== 'colors') return false;
+  if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.expression) || !['colors', 'palettes'].includes(node.expression.text)) return false;
   for (let parent = node.parent as ts.Node | undefined; parent !== undefined; parent = parent.parent) {
     if (isStyleSheetCreate(parent)) return true;
   }
@@ -118,71 +119,11 @@ test('the type scale never goes below 11 pt', () => {
   expect(Math.min(...Object.values(fontSizes))).toBeGreaterThanOrEqual(11);
 });
 
-/** The one module that reads `colors` to hand out the palette. */
+/** The one module that reads `palettes` to hand out the scheme's palette. */
 const PALETTE_HOME = 'ui/useTheme.ts';
 
-/**
- * The files that still read the static light `colors` (inline at render or at module scope); a scheme
- * change doesn't reach those reads. The list only shrinks, and the dark palette empties it.
- */
-const STATIC_COLOR_READERS: ReadonlySet<string> = new Set([
-  'app/_layout.tsx',
-  'app/(auth)/forgot-password.tsx',
-  'app/(auth)/sign-in.tsx',
-  'app/(onboarding)/_layout.tsx',
-  'app/(tabs)/closet.tsx',
-  'app/(tabs)/for-you.tsx',
-  'app/(tabs)/profile.tsx',
-  'app/add-link.tsx',
-  'app/buy-check.tsx',
-  'app/camera.tsx',
-  'app/change-email.tsx',
-  'app/city.tsx',
-  'app/garment/[id].tsx',
-  'app/laundry.tsx',
-  'app/plan.tsx',
-  'app/rate.tsx',
-  'app/recap.tsx',
-  'app/review.tsx',
-  'app/sell/[id].tsx',
-  'app/stylist.tsx',
-  'app/trip.tsx',
-  'app/wishlist.tsx',
-  'closet/AddSourceSheet.tsx',
-  'closet/BulkActionsSheet.tsx',
-  'closet/ClosetToolbar.tsx',
-  'closet/DiarySegment.tsx',
-  'closet/GarmentHistory.tsx',
-  'closet/LaundryNote.tsx',
-  'closet/SavedSegment.tsx',
-  'closet/StatsSegment.tsx',
-  'outfits/ScoreRing.tsx',
-  'outfits/ShareImageSheet.tsx',
-  'outfits/StoreSheet.tsx',
-  'outfits/today/CardHeader.tsx',
-  'outfits/today/MoreIdeas.tsx',
-  'outfits/today/OfflineNote.tsx',
-  'planner/PlannedTodayCard.tsx',
-  'profile/AboutSection.tsx',
-  'profile/LaundrySection.tsx',
-  'profile/ProfileForm.tsx',
-  'profile/SecuritySection.tsx',
-  'push/PushSection.tsx',
-  'quota/QuotaSection.tsx',
-  'reminder/ReminderSection.tsx',
-  'stats/RecapPhoto.tsx',
-  'ui/ActionNotice.tsx',
-  'ui/AnchoredCta.tsx',
-  'ui/BackChevron.tsx',
-  'ui/charts/HorizontalBars.tsx',
-  'ui/feedback.ts',
-  'ui/GlassTabBar.tsx',
-  'ui/Screen.tsx',
-  'ui/Silhouette.tsx',
-  'ui/TextField.tsx',
-  'voice/ListenButton.tsx',
-  'voice/MicButton.tsx',
-]);
+/** What `theme.ts` exports, or used to, that holds a scheme's colors: read anywhere but `PALETTE_HOME`, it freezes one scheme. */
+const PALETTE_EXPORTS: ReadonlySet<string> = new Set(['palettes', 'colors', 'gradients', 'shadows', 'selectionRing']);
 
 const isThemeModule = (file: string, specifier: string): boolean => {
   const path = specifier.startsWith('@/')
@@ -194,9 +135,9 @@ const isThemeModule = (file: string, specifier: string): boolean => {
 };
 
 const namesColors = (elements: ts.NodeArray<ts.ImportSpecifier | ts.ExportSpecifier>): boolean =>
-  elements.some((element) => !element.isTypeOnly && (element.propertyName ?? element.name).text === 'colors');
+  elements.some((element) => !element.isTypeOnly && PALETTE_EXPORTS.has((element.propertyName ?? element.name).text));
 
-/** Whether `text` (the file `file`, relative to `src/`) takes the value `colors` from the theme: by name or alias, the whole module, a re-export or a `require`. A type-only import doesn't. */
+/** Whether `text` (the file `file`, relative to `src/`) takes a palette value from the theme: by name or alias, the whole module, a re-export or a `require`. A type-only import doesn't. */
 function importsStaticColors(file: string, text: string): boolean {
   const kind = file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
@@ -235,18 +176,52 @@ test('the static-colors check sees an alias, the whole module, a re-export and a
   expect(importsStaticColors(file, "export * from '../ui/theme';")).toBe(true);
   expect(importsStaticColors(file, "const theme = require('../ui/theme');")).toBe(true);
   expect(importsStaticColors('ui/Example.tsx', "import { colors } from './theme';")).toBe(true);
+  expect(importsStaticColors(file, "import { palettes } from '../ui/theme';")).toBe(true);
+  expect(importsStaticColors(file, "import { gradients, spacing } from '../ui/theme';")).toBe(true);
+  expect(importsStaticColors(file, "import { shadows as s } from '@/ui/theme';")).toBe(true);
+  expect(importsStaticColors(file, "export { selectionRing } from '../ui/theme';")).toBe(true);
 
   expect(importsStaticColors(file, "import type { colors } from '../ui/theme';")).toBe(false);
   expect(importsStaticColors(file, "import { type colors, spacing } from '../ui/theme';")).toBe(false);
   expect(importsStaticColors(file, "import { fontSizes, spacing } from '../ui/theme';")).toBe(false);
   expect(importsStaticColors(file, "import { colors } from './theme';")).toBe(false);
+  expect(importsStaticColors(file, "import { type Palette, spacing } from '../ui/theme';")).toBe(false);
 });
 
-test('no file outside the allowlist reads the static colors: new code goes through useTheme or makeStyles', () => {
-  expect(staticColorReaders().filter((file) => !STATIC_COLOR_READERS.has(file))).toEqual([]);
+test('no file outside useTheme.ts takes a palette from theme.ts: colors come through useTheme or makeStyles', () => {
+  expect(staticColorReaders()).toEqual([]);
 });
 
-test('the static-colors allowlist only shrinks: a file that stopped reading colors leaves it', () => {
-  const readers = staticColorReaders();
-  expect([...STATIC_COLOR_READERS].filter((file) => !readers.includes(file))).toEqual([]);
+/** The screens that are dark in either scheme: the camera, the photo editor, "Several from one photo" and the selfie. */
+const ALWAYS_DARK = [
+  'app/camera.tsx',
+  'app/photo-edit.tsx',
+  'app/find-garments.tsx',
+  'app/selfie.tsx',
+  'closet/ShotStrip.tsx',
+  'closet/findGarments/FoundBoxes.tsx',
+  'closet/photoEdit/CropCanvas.tsx',
+  'closet/photoEdit/PhotoEditor.tsx',
+  'closet/photoEdit/SwitchRow.tsx',
+  'palette/OvalGuide.tsx',
+  'perf/PerfHud.tsx',
+];
+
+// The error pill reads on dark in both palettes (theme.test.ts's error-on-errorTint pair).
+const READABLE_ON_NIGHT: ReadonlySet<string> = new Set([...NIGHT_TOKENS, 'error', 'errorTint']);
+
+/** Every `c.<token>` (the palette's conventional name) a file reads. */
+function tokensRead(file: string): string[] {
+  const source = ts.createSourceFile(file, readFileSync(join(SRC, file), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'c') found.push(node.name.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+test.each(ALWAYS_DARK)('%s reads only the tokens that are the same in both palettes', (file) => {
+  expect(tokensRead(file).filter((token) => !READABLE_ON_NIGHT.has(token))).toEqual([]);
 });

@@ -19,8 +19,8 @@ import { AnchoredCta } from '../ui/AnchoredCta';
 import { BackChevron } from '../ui/BackChevron';
 import { CtaBackdrop } from '../ui/CtaBackdrop';
 import { ScreenTitle, useScreenContentInsets } from '../ui/Screen';
-import { colors, fontSizes, gradients, layout, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 
 const THUMB_SIZE = 40;
 
@@ -37,6 +37,7 @@ function LaundryRow({
   disabled: boolean;
   onChange: (washed: boolean) => void;
 }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const label = pieceLabel(garment, t);
@@ -57,7 +58,7 @@ function LaundryRow({
         accessibilityLabel={t('laundry.washed.piece', { piece: label })}
         value={washed}
         disabled={disabled}
-        trackColor={{ true: colors.accent, false: colors.track }}
+        trackColor={{ true: c.accent, false: c.track }}
         onValueChange={onChange}
       />
     </View>
@@ -65,6 +66,7 @@ function LaundryRow({
 }
 
 export default function LaundryScreen(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const insets = useScreenContentInsets('none');
@@ -127,7 +129,7 @@ export default function LaundryScreen(): React.JSX.Element {
   }, [inLaundry, patchLocal, refresh, report, t]);
 
   return (
-    <LinearGradient colors={gradients.background} style={styles.fill}>
+    <LinearGradient colors={c.gradients.background} style={styles.fill}>
       <ScrollView style={styles.fill} contentContainerStyle={[styles.content, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <View style={styles.header}>
           <BackChevron label={t('laundry.back')} onPress={leaveToCloset} />

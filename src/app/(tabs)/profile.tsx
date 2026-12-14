@@ -19,8 +19,8 @@ import type { BodyField } from '../../profile/validation';
 import { announceForAccessibility } from '../../ui/a11y';
 import { ActionNotice } from '../../ui/ActionNotice';
 import { Screen } from '../../ui/Screen';
-import { colors, fonts, fontSizes, layout, radii, spacing } from '../../ui/theme';
-import { makeStyles } from '../../ui/useTheme';
+import { fonts, fontSizes, layout, radii, spacing } from '../../ui/theme';
+import { makeStyles, useTheme } from '../../ui/useTheme';
 import { LanguageToggle } from '../../ui/LanguageToggle';
 import type { RequestError } from '../../lib/requestResult';
 import { clearDismissed } from '../../outfits/storedDismissed';
@@ -47,6 +47,7 @@ function SectionHeading({ children }: { children: string }): React.JSX.Element {
 
 /** Sign out waits while an export or deletion runs, so a late answer can't land on the next account. */
 function AccountSection({ privacyBusy }: { privacyBusy: boolean }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const { email } = useAuth();
@@ -71,7 +72,7 @@ function AccountSection({ privacyBusy }: { privacyBusy: boolean }): React.JSX.El
           onPress={signOut.signOut}
           style={[styles.signOut, disabled ? styles.disabled : null]}
         >
-          <LogOut size={16} color={colors.ink} />
+          <LogOut size={16} color={c.ink} />
           <Text style={styles.signOutLabel}>{t('auth.signOut')}</Text>
         </Pressable>
         {signOut.error !== undefined ? (
@@ -92,6 +93,7 @@ function exportLabel(exporting: ReturnType<typeof usePrivacyActions>['exporting'
 
 /** Export (a ZIP via the share sheet), Import a closet and Delete account (two confirms); all disabled while an export or deletion runs. */
 function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyActions>): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const busy = exporting.busy || deleting.busy;
@@ -109,7 +111,7 @@ function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyAct
           onPress={exporting.run}
           style={[styles.signOut, busy ? styles.disabled : null]}
         >
-          {exporting.busy ? <ActivityIndicator size="small" color={colors.ink} /> : <Download size={16} color={colors.ink} />}
+          {exporting.busy ? <ActivityIndicator size="small" color={c.ink} /> : <Download size={16} color={c.ink} />}
           <Text style={styles.signOutLabel}>{exportLabel(exporting, t)}</Text>
         </Pressable>
         <Pressable
@@ -122,7 +124,7 @@ function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyAct
           }}
           style={[styles.signOut, busy ? styles.disabled : null]}
         >
-          <Upload size={16} color={colors.ink} />
+          <Upload size={16} color={c.ink} />
           <Text style={styles.signOutLabel}>{t('profile.privacy.import')}</Text>
         </Pressable>
         <Pressable
@@ -133,7 +135,7 @@ function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyAct
           onPress={deleting.run}
           style={[styles.signOut, styles.danger, busy ? styles.disabled : null]}
         >
-          {deleting.busy ? <ActivityIndicator size="small" color={colors.error} /> : <Trash2 size={16} color={colors.error} />}
+          {deleting.busy ? <ActivityIndicator size="small" color={c.error} /> : <Trash2 size={16} color={c.error} />}
           <Text style={[styles.signOutLabel, styles.dangerLabel]}>
             {deleting.busy ? t('profile.privacy.deleting') : t('profile.privacy.delete')}
           </Text>
@@ -157,6 +159,7 @@ function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyAct
 
 /** Today's "Not for me" combinations, counted on focus and restored all at once after a confirm. */
 function HiddenSuggestionsSection(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const { userId } = useAuth();
@@ -216,7 +219,7 @@ function HiddenSuggestionsSection(): React.JSX.Element {
         onPress={confirm}
         style={[styles.signOut, disabled ? styles.disabled : null]}
       >
-        {restoring ? <ActivityIndicator size="small" color={colors.ink} /> : <Eye size={16} color={colors.ink} />}
+        {restoring ? <ActivityIndicator size="small" color={c.ink} /> : <Eye size={16} color={c.ink} />}
         <Text style={styles.signOutLabel}>{label}</Text>
       </Pressable>
       {count === null ? null : (
@@ -235,6 +238,7 @@ function HiddenSuggestionsSection(): React.JSX.Element {
 
 /** A preview of a later feature: one row, not a control. */
 function HouseholdSection(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const title = t('profile.household.title');
@@ -243,7 +247,7 @@ function HouseholdSection(): React.JSX.Element {
   return (
     <View style={styles.card} accessible accessibilityLabel={`${title}, ${soon.toLocaleLowerCase()}. ${body}`}>
       <View style={styles.household}>
-        <Users size={18} color={colors.muted} />
+        <Users size={18} color={c.muted} />
         <View style={styles.householdText}>
           <View style={styles.householdHead}>
             <Text style={styles.rowLabel}>{title}</Text>
@@ -276,6 +280,7 @@ function AccountAndPrivacy(): React.JSX.Element {
  * `AuthProvider` applies `profile.language` on sign-in and retries a failed save there.
  */
 function LanguageSection({ onSave }: { onSave: (language: 'en' | 'es' | null) => Promise<MessageKey | undefined> }) {
+  const c = useTheme();
   const styles = useStyles();
   const { t, locale } = useI18n();
   const { preference, setPreference } = useLocalePreference();
@@ -311,7 +316,7 @@ function LanguageSection({ onSave }: { onSave: (language: 'en' | 'es' | null) =>
         >
           <Text style={styles.rowLabel}>{t('profile.language.device')}</Text>
           <View style={[styles.checkbox, followsDevice ? styles.checkboxOn : null]}>
-            {followsDevice ? <Check size={14} color={colors.onFill} strokeWidth={3} /> : null}
+            {followsDevice ? <Check size={14} color={c.onFill} strokeWidth={3} /> : null}
           </View>
         </Pressable>
         {error !== undefined ? (
@@ -479,6 +484,7 @@ function ProfileEditor({ userId, initial }: { userId: string; initial: ProfilePa
 }
 
 export default function ProfileScreen() {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const { userId, profile, profileStatus, refreshProfile } = useAuth();
@@ -511,7 +517,7 @@ export default function ProfileScreen() {
           {t('onboarding.loadError')}
         </Text>
       ) : (
-        <ActivityIndicator style={styles.spinner} color={colors.accent} accessibilityLabel={t('onboarding.loading')} />
+        <ActivityIndicator style={styles.spinner} color={c.accent} accessibilityLabel={t('onboarding.loading')} />
       )}
       <AccountAndPrivacy />
     </Screen>

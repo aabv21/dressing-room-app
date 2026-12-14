@@ -4,8 +4,8 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { formatWearCount, useI18n, type Locale } from '../i18n';
-import { androidRipple, pressedStyle, tapHaptic } from '../ui/feedback';
-import { fontSizes, radii, selectionRing, spacing, textScale } from '../ui/theme';
+import { useAndroidRipple, pressedStyle, tapHaptic } from '../ui/feedback';
+import { fontSizes, radii, spacing, textScale } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 
 export type GridItem = {
@@ -50,6 +50,7 @@ const GridCell = memo(function GridCell({
   /** Undefined when the grid has no selection (the closet); otherwise whether this cell is chosen. */
   selected?: boolean | undefined;
 }): React.JSX.Element {
+  const androidRipple = useAndroidRipple();
   const styles = useStyles();
   // Keyed on the URI rather than a plain boolean: FlashList recycles this component instance for
   // other items, and a `failed` flag would otherwise hide every later item's image in this cell.
@@ -252,7 +253,7 @@ const useStyles = makeStyles((c) =>
     },
     cellInner: {
       aspectRatio: 1,
-      backgroundColor: c.surface,
+      backgroundColor: c.photoTile,
       borderRadius: radii.cell,
       alignItems: 'center',
       justifyContent: 'center',
@@ -263,7 +264,7 @@ const useStyles = makeStyles((c) =>
     cellSelected: {
       borderWidth: 2,
       borderColor: c.accent,
-      boxShadow: selectionRing,
+      boxShadow: c.selectionRing,
     },
     // A cut-out is cropped to the garment, so it gets a margin inside the cell.
     image: {

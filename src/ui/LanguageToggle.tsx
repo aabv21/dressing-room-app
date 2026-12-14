@@ -77,7 +77,7 @@ const useStyles = makeStyles((c) =>
       color: c.muted,
     },
     labelOn: {
-      color: c.onFill,
+      color: c.onCommit,
     },
   }),
 );

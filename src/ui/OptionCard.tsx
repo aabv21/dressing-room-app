@@ -1,8 +1,8 @@
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { androidRipple, pressedStyle, tapHaptic } from './feedback';
+import { useAndroidRipple, pressedStyle, tapHaptic } from './feedback';
 
-import { fontSizes, layout, selectionRing, textScale } from './theme';
+import { fontSizes, layout, textScale } from './theme';
 import { makeStyles } from './useTheme';
 
 /** A large single-choice card: emoji, bold title, muted subtitle. */
@@ -14,6 +14,7 @@ export function OptionCard(props: {
   onPress: () => void;
   testID?: string;
 }): React.JSX.Element {
+  const androidRipple = useAndroidRipple();
   const styles = useStyles();
   const { emoji, title, subtitle, selected, onPress, testID } = props;
   return (
@@ -61,7 +62,7 @@ const useStyles = makeStyles((c) =>
     },
     cardOn: {
       borderColor: c.accent,
-      boxShadow: selectionRing,
+      boxShadow: c.selectionRing,
     },
     emoji: {
       fontSize: fontSizes.display,

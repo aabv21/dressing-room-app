@@ -16,12 +16,13 @@ import { useUploadQueue } from '../closet/UploadQueueProvider';
 import { pluralKey, useI18n } from '../i18n';
 import { AnchoredCta } from '../ui/AnchoredCta';
 import { tapHaptic } from '../ui/feedback';
-import { colors, fonts, fontSizes, layout } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fonts, fontSizes, layout } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 
 const JPEG_QUALITY = 0.8;
 
 function PermissionGate({ children }: { children: React.ReactNode }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
@@ -51,7 +52,7 @@ function PermissionGate({ children }: { children: React.ReactNode }): React.JSX.
           }}
           style={[styles.closeButton, styles.deniedClose, { top: insets.top + 12 }]}
         >
-          <X size={20} color={colors.onFill} />
+          <X size={20} color={c.onFill} />
         </Pressable>
         <Text style={styles.deniedText}>{t('camera.permission.denied')}</Text>
         <Pressable
@@ -82,6 +83,7 @@ function PermissionGate({ children }: { children: React.ReactNode }): React.JSX.
 }
 
 function BurstCamera(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
@@ -196,7 +198,7 @@ function BurstCamera(): React.JSX.Element {
     <View style={[styles.fill, { paddingTop: insets.top + 12 }]}>
       <View style={styles.titleRow}>
         <Pressable accessibilityRole="button" accessibilityLabel={t('camera.close')} onPress={close} style={styles.closeButton}>
-          <X size={20} color={colors.onFill} />
+          <X size={20} color={c.onFill} />
         </Pressable>
         <Text style={styles.title} accessibilityRole="header">
           {t('camera.title')}
@@ -290,7 +292,7 @@ const useStyles = makeStyles((c) =>
       minWidth: 160,
       paddingHorizontal: 20,
       borderRadius: 999,
-      backgroundColor: c.surface,
+      backgroundColor: c.onFill,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -323,7 +325,7 @@ const useStyles = makeStyles((c) =>
     },
     flash: {
       ...StyleSheet.absoluteFill,
-      backgroundColor: c.surface,
+      backgroundColor: c.onFill,
     },
     closeButton: {
       width: layout.minHitTarget,

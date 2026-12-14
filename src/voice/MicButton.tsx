@@ -3,8 +3,8 @@ import { Mic, Square } from 'lucide-react-native';
 import { Pressable, StyleSheet } from 'react-native';
 
 import { useI18n } from '../i18n';
-import { colors, layout, radii } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { layout, radii } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import type { useDictation } from './dictation';
 
 export function MicButton({
@@ -16,6 +16,7 @@ export function MicButton({
   label: string;
   size?: number;
 }): React.JSX.Element | null {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   if (!dictation.available) return null;
@@ -30,7 +31,7 @@ export function MicButton({
       hitSlop={slop}
       style={[styles.button, { width: size, height: size }, dictation.listening ? styles.listening : null]}
     >
-      <Icon size={Math.round(size * 0.45)} color={dictation.listening ? colors.onFill : colors.accentText} />
+      <Icon size={Math.round(size * 0.45)} color={dictation.listening ? c.onFill : c.accentText} />
     </Pressable>
   );
 }

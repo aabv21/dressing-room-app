@@ -12,11 +12,12 @@ import { useI18n } from '../../i18n';
 import { announceForAccessibility } from '../../ui/a11y';
 import { LinkText } from '../../ui/LinkText';
 import { Screen } from '../../ui/Screen';
-import { colors, fontSizes } from '../../ui/theme';
-import { makeStyles } from '../../ui/useTheme';
+import { fontSizes } from '../../ui/theme';
+import { makeStyles, useTheme } from '../../ui/useTheme';
 import { TextField } from '../../ui/TextField';
 
 export default function SignInScreen() {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const [email, setEmail] = useState('');
@@ -81,7 +82,7 @@ export default function SignInScreen() {
               }
             }}
           >
-            <ChevronLeft size={22} color={colors.ink} />
+            <ChevronLeft size={22} color={c.ink} />
           </Pressable>
         }
         cta={{
@@ -178,7 +179,7 @@ const useStyles = makeStyles((c) =>
       minHeight: 44,
     },
     link: {
-      color: c.accent,
+      color: c.accentText,
       fontWeight: '700',
       fontSize: fontSizes.bodySmall,
     },

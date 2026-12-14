@@ -913,22 +913,30 @@ Shared UI, the app shell and helpers:
   (`useBottomChrome` and `useLargeText`), `SocialButton.test.tsx` (on Android, Apple's black style: the black fill at
   48 pt, the decorative logo hidden from screen readers, the title in the brand button face at `appleTitle`, white,
   "Continuar con Apple" in Spanish, a press, and nothing while disabled; on iOS Apple's native button),
-  `theme.test.ts` (text contrast, including the selected label; Apple's button pure black and white, its title 43 % of
+  `theme.test.ts` (in both palettes, every named pair against its floor: 4.5:1 for text (`ink`, `inkSoft`, `muted`,
+  `accentText`, `error`, `positiveText` and `warning` on `surface`; `ink`, `muted` and `accentText` on each screen stop
+  and on each frosted card's glass composited over each stop; the tab bar's labels; white on `selected`, `accent` and
+  the AI stops; `onCommit` on `commit`; `onError` on `error`; `error` on `errorTint`; text on `tint`; the camera's text
+  on `night`; Apple's title), and 3:1 for non-text (`accent` on `surface` and each stop, the rating's marks, a chosen
+  fill on `surface`); both palettes have the same tokens, the night tokens are equal in both, the garment tiles stay a
+  light neutral, the AI gradient doesn't change; Apple's button black on light and white on dark, its title 43 % of
   the CTA height; the brand roles' weights, ExtraBold for
   `display` and Bold for `heading` and `button`, each a face `app.json`'s `expo-font` embeds, by family and weight on
   Android and by file on iOS, with the file present and no embedded face left unused), `themeUsage.test.ts` (no component
   hard-codes a font size; no `fontFamily` key outside `theme.ts`, written out, quoted or as a shorthand, so a style
   gets the brand face only by spreading a `fonts` role; no color literal, a hex or an `rgb(a)`/`hsl(a)` call in any string or JSX text, outside `theme.ts`,
-  parsed with the TypeScript compiler so comments and doc anchors never match; no `colors.` read inside a
-  `StyleSheet.create`, so every themed sheet goes through `makeStyles`; no file outside the frozen
-  `STATIC_COLOR_READERS` list imports the value `colors` (by name or alias, the whole module, a re-export or a
-  `require`; a type-only import doesn't count), and a listed file that stopped reading it fails until it leaves the
-  list, so the list only shrinks; no style sets `elevation` or a `shadow*` prop, since on a see-through card they
-  paint the shadow under it too, so shadows are a `boxShadow` from `theme.ts`'s `shadows`; and the type scale stays
+  parsed with the TypeScript compiler so comments and doc anchors never match; no `colors.` or `palettes.` read inside a
+  `StyleSheet.create`, so every themed sheet goes through `makeStyles`; no file but `useTheme.ts` imports a palette
+  value (`palettes`, or the removed `colors`, `gradients`, `shadows` and `selectionRing`: by name or alias, the whole
+  module, a re-export or a `require`; a type-only import doesn't count); the always-dark screens (the camera, its shot
+  strip, the photo editor, "Several from one photo" and the selfie) read only the night tokens, plus the error pill's;
+  no style sets `elevation` or a `shadow*` prop, since on a see-through card they
+  paint the shadow under it too, so shadows are a `boxShadow` from the palette's `shadows`; and the type scale stays
   at 11 pt or more),
-  `useTheme.test.tsx` (`useTheme` answers the light palette, also for a dark scheme for now, `null` and an unknown
-  scheme read as light, `makeStyles` hands the factory the palette, builds one sheet per scheme shared by every
-  caller, and a dark scheme gets its own sheet), `useWaitStage.test.tsx`
+  `useTheme.test.tsx` (`useTheme` answers the light palette, and the dark one for a dark scheme; `null` and an unknown
+  scheme read as light; `useScheme` follows the phone; `makeStyles` hands the factory the palette, builds one sheet per
+  scheme shared by every caller, and a dark scheme gets its own sheet from the dark palette; `LightOnly` keeps the light
+  palette, sheet and scheme under a dark phone), `useWaitStage.test.tsx`
   (the wait's stages at 6 and 20 s, starting over for each wait, its timers cleared on unmount), `Screen.test.tsx`
   (the status-bar scrim above scrolled content, the CTA backdrop with no chrome, the title shown as written
   in the brand display face and read as a header, the hero's line break and its 2x text-size cap, the title

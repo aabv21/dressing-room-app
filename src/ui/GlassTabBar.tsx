@@ -7,8 +7,8 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { tapHaptic } from './feedback';
 import { TABS, useBottomChrome } from './layout';
-import { colors, fontSizes, shadows, textScale } from './theme';
-import { makeStyles } from './useTheme';
+import { fontSizes, textScale } from './theme';
+import { makeStyles, useScheme, useTheme } from './useTheme';
 
 // NOTE: expo-blur blurs only on iOS, so Android gets a near-opaque frosted fill; upgrade path: wrap the
 // tab navigator's scenes in a BlurTargetView and pass it as `blurTarget`.
@@ -16,6 +16,7 @@ const blurAvailable = Platform.OS === 'ios';
 
 function Material(): React.JSX.Element {
   const styles = useStyles();
+  const scheme = useScheme();
   if (isLiquidGlassAvailable()) {
     return <GlassView glassEffectStyle="regular" style={StyleSheet.absoluteFill} />;
   }
@@ -23,7 +24,7 @@ function Material(): React.JSX.Element {
   if (blurAvailable) {
     return (
       <View style={StyleSheet.absoluteFill}>
-        <BlurView tint="light" intensity={40} style={StyleSheet.absoluteFill} />
+        <BlurView tint={scheme} intensity={40} style={StyleSheet.absoluteFill} />
         <View style={[StyleSheet.absoluteFill, styles.blurOverlay]} />
       </View>
     );
@@ -33,6 +34,7 @@ function Material(): React.JSX.Element {
 }
 
 export function GlassTabBar(props: BottomTabBarProps): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { state, emitter, navigateToTab } = props;
   const { t } = useI18n();
@@ -47,7 +49,7 @@ export function GlassTabBar(props: BottomTabBarProps): React.JSX.Element {
         {/* NOTE: white at 0 alpha, not `transparent` (transparent BLACK, a grey blend); start/end aim at 115deg,
             but expo-linear-gradient applies them per axis, so a non-square capsule renders another angle. */}
         <LinearGradient
-          colors={[colors.glass[65], colors.glass[0]]}
+          colors={[c.glass[65], c.glass[0]]}
           start={{ x: 0.047, y: 0.289 }}
           end={{ x: 0.953, y: 0.711 }}
           locations={[0, 0.4]}
@@ -96,9 +98,9 @@ export function GlassTabBar(props: BottomTabBarProps): React.JSX.Element {
                   testID={`tab-lens-${tab.route}`}
                 />
                 <View style={styles.tabContent}>
-                  <Icon size={18} color={selected ? colors.accentText : colors.tabInactive} />
+                  <Icon size={18} color={selected ? c.accentText : c.tabInactive} />
                   <Text
-                    style={[styles.label, { color: selected ? colors.accentText : colors.tabInactive }]}
+                    style={[styles.label, { color: selected ? c.accentText : c.tabInactive }]}
                     maxFontSizeMultiplier={textScale.compact}
                     numberOfLines={1}
                   >
@@ -122,14 +124,14 @@ const useStyles = makeStyles((c) =>
       right: 10,
       height: 56,
       borderRadius: 30,
-      boxShadow: shadows.tabBar,
+      boxShadow: c.shadows.tabBar,
     },
     capsule: {
       flex: 1,
       borderRadius: 30,
       overflow: 'hidden',
       borderWidth: 1,
-      borderColor: c.glass[80],
+      borderColor: c.rim,
     },
     blurOverlay: {
       backgroundColor: c.glass[42],
@@ -167,7 +169,7 @@ const useStyles = makeStyles((c) =>
       left: 0,
       borderRadius: 24,
       backgroundColor: c.glass[90],
-      boxShadow: shadows.tabLens,
+      boxShadow: c.shadows.tabLens,
     },
     label: {
       fontSize: fontSizes.micro,

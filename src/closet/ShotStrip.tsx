@@ -111,7 +111,7 @@ const useStyles = makeStyles((c) =>
       borderRadius: TILE_SIZE / 2,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: c.surface,
+      backgroundColor: c.onFill,
     },
     tile: {
       width: TILE_SIZE,
@@ -121,7 +121,7 @@ const useStyles = makeStyles((c) =>
       borderColor: c.night,
       marginLeft: OVERLAP,
       overflow: 'hidden',
-      backgroundColor: c.commit,
+      backgroundColor: c.night,
     },
     firstTile: {
       marginLeft: 0,
@@ -140,7 +140,7 @@ const useStyles = makeStyles((c) =>
       width: 18,
       height: 18,
       borderRadius: 9,
-      backgroundColor: c.surface,
+      backgroundColor: c.onFill,
       alignItems: 'center',
       justifyContent: 'center',
     },

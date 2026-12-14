@@ -3,14 +3,15 @@ import { CalendarDays, Luggage, MessageCircle, ShoppingBag } from 'lucide-react-
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n } from '../../i18n';
-import { colors, fonts, fontSizes, layout, radii, spacing } from '../../ui/theme';
-import { makeStyles } from '../../ui/useTheme';
+import { fonts, fontSizes, layout, radii, spacing } from '../../ui/theme';
+import { makeStyles, useTheme } from '../../ui/useTheme';
 
 /**
  * The other AI helpers, below the outfit so the card keeps its place: the stylist and "Should I buy it?"
  * (otherwise only on For you's header), the planner and trip packing. Pills wrap at large text.
  */
 export function MoreIdeas(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const links = [
@@ -36,7 +37,7 @@ export function MoreIdeas(): React.JSX.Element {
             }}
             style={styles.planLink}
           >
-            <Icon size={15} color={colors.accentText} />
+            <Icon size={15} color={c.accentText} />
             <Text style={styles.planLinkText}>{label}</Text>
           </Pressable>
         ))}

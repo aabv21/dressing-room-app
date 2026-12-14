@@ -16,8 +16,8 @@ import { AnchoredCta } from '../ui/AnchoredCta';
 import { OpenSettingsLink } from '../ui/OpenSettingsLink';
 import { ScreenTitle, useScreenContentInsets } from '../ui/Screen';
 import { TextField } from '../ui/TextField';
-import { colors, fontSizes, gradients, layout, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fontSizes, layout, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { useDictation, type DictationProblem } from '../voice/dictation';
 import { MicButton } from '../voice/MicButton';
 
@@ -49,6 +49,7 @@ function samePatch(a: CityPatch, b: CityPatch): boolean {
 }
 
 export default function CityScreen(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const { userId, profile, profileStatus, refreshProfile, replaceProfileLocal } = useAuth();
@@ -134,7 +135,7 @@ export default function CityScreen(): React.JSX.Element {
   let body: React.ReactNode;
   let cta: React.ReactNode = null;
   if (load.status === 'loading') {
-    body = <ActivityIndicator style={styles.spinner} color={colors.accent} accessibilityLabel={t('onboarding.loading')} />;
+    body = <ActivityIndicator style={styles.spinner} color={c.accent} accessibilityLabel={t('onboarding.loading')} />;
   } else if (load.status === 'error') {
     body = (
       <Text style={styles.text} accessibilityLiveRegion="polite">
@@ -174,7 +175,7 @@ export default function CityScreen(): React.JSX.Element {
             void save();
           }}
           testID="city-name"
-          leading={<MapPin size={16} color={colors.accentText} />}
+          leading={<MapPin size={16} color={c.accentText} />}
           trailing={
             <View style={styles.trailing}>
               <MicButton dictation={dictation} label={t('dictate.city')} size={32} />
@@ -226,7 +227,7 @@ export default function CityScreen(): React.JSX.Element {
   }
 
   return (
-    <LinearGradient colors={gradients.background} style={styles.fill}>
+    <LinearGradient colors={c.gradients.background} style={styles.fill}>
       <ScrollView
         style={styles.fill}
         keyboardShouldPersistTaps="handled"
@@ -246,7 +247,7 @@ export default function CityScreen(): React.JSX.Element {
             onPress={close}
             style={styles.closeButton}
           >
-            <X size={22} color={colors.ink} />
+            <X size={22} color={c.ink} />
           </Pressable>
         </View>
         <Text style={styles.intro}>{t('city.intro')}</Text>

@@ -1,11 +1,32 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { colors, fonts, fontSizes, layout } from '../theme';
+import { NIGHT_TOKENS } from '../../test/nightTokens';
+import { fonts, fontSizes, layout, palettes, type Palette } from '../theme';
 
-function luminance(hex: string): number {
-  const channels = [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16) / 255);
-  const [r = 0, g = 0, b = 0] = channels.map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+/** `#rrggbb` or `rgb(a)(r,g,b[,a])` as 0-255 channels and an alpha. */
+function channels(color: string): { rgb: [number, number, number]; alpha: number } {
+  if (color.startsWith('#')) {
+    const [r = 0, g = 0, b = 0] = [1, 3, 5].map((start) => parseInt(color.slice(start, start + 2), 16));
+    return { rgb: [r, g, b], alpha: 1 };
+  }
+  const [r = 0, g = 0, b = 0, alpha = 1] = (/\(([^)]*)\)/.exec(color)?.[1] ?? '').split(',').map(Number);
+  return { rgb: [r, g, b], alpha };
+}
+
+/** `top` painted over the opaque `bottom`, as `#rrggbb`. */
+function over(top: string, bottom: string): string {
+  const { rgb, alpha } = channels(top);
+  const [r, g, b] = channels(bottom).rgb;
+  const mix = (value: number, base: number): string => Math.round(value * alpha + base * (1 - alpha)).toString(16).padStart(2, '0');
+  return `#${mix(rgb[0], r)}${mix(rgb[1], g)}${mix(rgb[2], b)}`;
+}
+
+function luminance(color: string): number {
+  const [r = 0, g = 0, b = 0] = channels(color).rgb.map((value) => {
+    const c = value / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
@@ -14,33 +35,98 @@ function contrast(foreground: string, background: string): number {
   return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
 }
 
-// The cards and screens behind text are white or near-white; the screen gradient's lightest stop
-// is white and its tinted stops sit behind the CTA zone, not behind body text.
-test.each([
-  ['ink', colors.ink],
-  ['muted', colors.muted],
-  ['accent', colors.accent],
-  ['accentText', colors.accentText],
-  ['error', colors.error],
-  ['positiveText', colors.positiveText],
-  ['warning', colors.warning],
-])('%s text meets WCAG AA (4.5:1) on white', (_token, hex) => {
-  expect(contrast(hex, '#ffffff')).toBeGreaterThanOrEqual(4.5);
+const TEXT = 4.5;
+// WCAG 1.4.11: icons, spinners, switch tracks and a chosen chip's fill against what's around them.
+const NON_TEXT = 3;
+
+type Pair = { fg: string; bg: string; min: number; fgColor: string; bgColor: string };
+
+// The alphas the frosted cards use as a fill; 42 and 65 only tint the tab bar's blur and sheen.
+const CARD_GLASS: readonly string[] = ['60', '70', '75', '80', '85', '90', '95'];
+
+/** Every text/background and non-text/background pair the screens draw, named, for one palette. */
+function pairs(c: Palette): Pair[] {
+  const list: Pair[] = [];
+  const add = ([fg, fgColor]: readonly [string, string], [bg, bgColor]: readonly [string, string], min: number): void => {
+    list.push({ fg, bg, min, fgColor, bgColor });
+  };
+  const stops = c.gradients.background.map((color, i) => [`screen stop ${String(i)}`, color] as const);
+  const cards = Object.entries(c.glass).filter(([alpha]) => CARD_GLASS.includes(alpha));
+  const tabBar = Object.entries(c.glass).filter(([alpha]) => alpha === '85');
+  const surface = ['surface', c.surface] as const;
+  const bodyText = [['ink', c.ink], ['muted', c.muted], ['accentText', c.accentText]] as const;
+  for (const fg of [...bodyText, ['inkSoft', c.inkSoft], ['error', c.error], ['positiveText', c.positiveText], ['warning', c.warning]] as const) add(fg, surface, TEXT);
+  for (const [name, color] of stops) {
+    for (const fg of bodyText) {
+      add(fg, [name, color], TEXT);
+      for (const [alpha, glass] of cards) add(fg, [`glass ${alpha} card over ${name}`, over(glass, color)], TEXT);
+    }
+    for (const [, glass] of tabBar) {
+      add(['tabInactive', c.tabInactive], [`tab bar over ${name}`, over(glass, color)], TEXT);
+      add(['accentText', c.accentText], [`tab bar over ${name}`, over(glass, color)], TEXT);
+    }
+    add(['accent', c.accent], [name, color], NON_TEXT);
+  }
+  const onFill = ['onFill', c.onFill] as const;
+  add(onFill, ['selected', c.selected], TEXT);
+  add(onFill, ['accent', c.accent], TEXT);
+  c.gradients.ai.forEach((color, i) => {
+    add(onFill, [`ai stop ${String(i)}`, color], TEXT);
+  });
+  add(['onCommit', c.onCommit], ['commit', c.commit], TEXT);
+  add(['error', c.error], ['errorTint', c.errorTint], TEXT);
+  add(['onError', c.onError], ['error', c.error], TEXT);
+  add(['accentText', c.accentText], ['tint', c.tint], TEXT);
+  add(['ink', c.ink], ['tint', c.tint], TEXT);
+  add(onFill, ['night', c.night], TEXT);
+  add(['mutedOnDark', c.mutedOnDark], ['night', c.night], TEXT);
+  add(['onAppleFill', c.onAppleFill], ['appleFill', c.appleFill], TEXT);
+  add(['accent', c.accent], surface, NON_TEXT);
+  add(['positive', c.positive], surface, NON_TEXT);
+  add(['warning', c.warning], surface, NON_TEXT);
+  add(['selected', c.selected], surface, NON_TEXT);
+  return list;
+}
+
+describe.each(Object.entries(palettes))('the %s palette', (_scheme, palette) => {
+  test.each(pairs(palette).map((pair) => [`${pair.fg} on ${pair.bg}`, pair] as const))('%s meets its contrast floor', (_name, pair) => {
+    expect(contrast(pair.fgColor, pair.bgColor)).toBeGreaterThanOrEqual(pair.min);
+  });
 });
 
-test('error text meets WCAG AA on its own tint', () => {
-  expect(contrast(colors.error, colors.errorTint)).toBeGreaterThanOrEqual(4.5);
+/** The leaf paths of a palette, e.g. `glass.60` or `gradients.background.0`. */
+function leafPaths(value: unknown, prefix = ''): string[] {
+  if (typeof value === 'string') return [prefix];
+  return Object.entries(value as Record<string, unknown>).flatMap(([key, child]) => leafPaths(child, prefix === '' ? key : `${prefix}.${key}`));
+}
+
+test('both palettes define the same tokens', () => {
+  expect(leafPaths(palettes.dark).sort()).toEqual(leafPaths(palettes.light).sort());
 });
 
-test('the selected label meets WCAG AA on the selected fill', () => {
-  expect(contrast(colors.onFill, colors.selected)).toBeGreaterThanOrEqual(4.5);
+const nightTokens = (palette: Palette): [string, unknown][] =>
+  Object.entries(palette).filter(([token]) => (NIGHT_TOKENS as readonly string[]).includes(token));
+
+test("the always-dark screens' tokens are the same in both palettes", () => {
+  expect(nightTokens(palettes.light)).toHaveLength(NIGHT_TOKENS.length);
+  expect(nightTokens(palettes.dark)).toEqual(nightTokens(palettes.light));
+});
+
+// A white-background photo or a black cut-out stays readable on a light neutral tile in either scheme.
+test.each(Object.entries(palettes))('garment tiles stay light in the %s palette', (_scheme, palette) => {
+  expect(luminance(palette.photoTile)).toBeGreaterThanOrEqual(0.6);
+  expect(luminance(palette.thumbFill)).toBeGreaterThanOrEqual(0.6);
+});
+
+test('the AI gradient stays on brand in both palettes', () => {
+  expect(palettes.dark.gradients.ai).toEqual(palettes.light.gradients.ai);
 });
 
 // Apple's rules for a custom Sign in with Apple button: black or white only, and the title at 43 % of the
 // button's height (the height is 233 % of the title, rounded).
-test("Android's Apple button is Apple's black style: a black fill, a white logo and title", () => {
-  expect(colors.appleFill).toBe('#000000');
-  expect(colors.onAppleFill).toBe('#ffffff');
+test("Android's Apple button is Apple's black style on light and its white style on dark", () => {
+  expect([palettes.light.appleFill, palettes.light.onAppleFill]).toEqual(['#000000', '#ffffff']);
+  expect([palettes.dark.appleFill, palettes.dark.onAppleFill]).toEqual(['#ffffff', '#000000']);
 });
 
 test("the Apple button's title keeps Apple's proportion to the button's height", () => {

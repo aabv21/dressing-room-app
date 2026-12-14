@@ -33,8 +33,8 @@ import { CtaBackdrop } from '../../ui/CtaBackdrop';
 import { ScreenTitle, useScreenContentInsets } from '../../ui/Screen';
 import { SheetChoice } from '../../ui/SheetChoice';
 import { TextField } from '../../ui/TextField';
-import { colors, fonts, fontSizes, gradients, layout, radii, spacing } from '../../ui/theme';
-import { makeStyles } from '../../ui/useTheme';
+import { fonts, fontSizes, layout, radii, spacing } from '../../ui/theme';
+import { makeStyles, useTheme } from '../../ui/useTheme';
 
 type GarmentStatus = Garment['status'];
 
@@ -62,6 +62,7 @@ function changedText(draft: string | null, stored: string | null | undefined): s
 }
 
 function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: () => void }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t, locale } = useI18n();
   const insets = useScreenContentInsets('none');
@@ -344,7 +345,7 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
   }
 
   return (
-    <LinearGradient colors={gradients.background} style={styles.fill}>
+    <LinearGradient colors={c.gradients.background} style={styles.fill}>
       <ScrollView
         style={styles.fill}
         contentContainerStyle={[
@@ -366,7 +367,7 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
             style={[styles.iconButton, styles.deleteButton, deleting || busy ? styles.dimmed : null]}
             onPress={confirmDelete}
           >
-            <Trash2 size={20} color={colors.error} />
+            <Trash2 size={20} color={c.error} />
           </Pressable>
         </View>
         {replacing ? <Text style={styles.notice}>{t('garment.replacing')}</Text> : null}
@@ -387,7 +388,7 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
             }}
             style={[styles.editPhoto, deleting || replacing || openingEditor ? styles.dimmed : null]}
           >
-            <Crop size={16} color={colors.onFill} />
+            <Crop size={16} color={c.onFill} />
             <Text style={styles.editPhotoLabel}>{t('garment.editPhoto')}</Text>
           </Pressable>
         </View>
@@ -432,7 +433,7 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
             accessibilityHint={t('garment.suggest.hint')}
             value={suggest}
             disabled={statusLocked}
-            trackColor={{ true: colors.accent, false: colors.track }}
+            trackColor={{ true: c.accent, false: c.track }}
             onValueChange={(next) => {
               void changeSuggest(next);
             }}
@@ -544,11 +545,12 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
 }
 
 function NotFound(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const insets = useScreenContentInsets('none');
   return (
-    <LinearGradient colors={gradients.background} style={styles.fill}>
+    <LinearGradient colors={c.gradients.background} style={styles.fill}>
       <View style={[styles.content, styles.notFound, { paddingTop: insets.top }]}>
         <Text style={styles.notFoundTitle} accessibilityRole="header">
           {t('garment.notFound.title')}
@@ -561,6 +563,7 @@ function NotFound(): React.JSX.Element {
 }
 
 export default function GarmentDetailScreen(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -576,13 +579,13 @@ export default function GarmentDetailScreen(): React.JSX.Element {
   }, [id, removeLocal]);
 
   if (leaving) {
-    return <LinearGradient colors={gradients.background} style={styles.fill} />;
+    return <LinearGradient colors={c.gradients.background} style={styles.fill} />;
   }
   if (garment === undefined) {
     // On a cold deep link the closet may still be loading: wait for it before saying "not found".
     return status === 'loading' ? (
-      <LinearGradient colors={gradients.background} style={[styles.fill, styles.loading]}>
-        <ActivityIndicator color={colors.accent} accessibilityLabel={t('closet.loading')} />
+      <LinearGradient colors={c.gradients.background} style={[styles.fill, styles.loading]}>
+        <ActivityIndicator color={c.accent} accessibilityLabel={t('closet.loading')} />
       </LinearGradient>
     ) : (
       <NotFound />

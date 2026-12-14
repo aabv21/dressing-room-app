@@ -6,8 +6,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useI18n, type MessageKey } from '../i18n';
 import { BottomSheet } from '../ui/BottomSheet';
 import { SheetChoice } from '../ui/SheetChoice';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { canCropNatively } from './photoEdit/nativeCrop';
 import { useGalleryImport } from './useGalleryImport';
 
@@ -21,6 +21,7 @@ const SOURCES: readonly { source: Source; label: MessageKey; hint: MessageKey; i
 ];
 
 export function AddSourceSheet({ onClose }: { onClose: () => void }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const { pickFromGallery, pickScreenshot } = useGalleryImport();
@@ -50,7 +51,7 @@ export function AddSourceSheet({ onClose }: { onClose: () => void }): React.JSX.
           }}
           style={styles.row}
         >
-          <Icon size={20} color={colors.ink} />
+          <Icon size={20} color={c.ink} />
           <View style={styles.text}>
             <Text style={styles.label}>{t(label)}</Text>
             <Text style={styles.hint}>{t(hint)}</Text>
