@@ -270,4 +270,15 @@ describe('KpiTile', () => {
     await render(<KpiTile value="62%" label="of your closet worn this month" />);
     expect(screen.getByLabelText('62% of your closet worn this month')).toHaveProp('accessible', true);
   });
+
+  test('with onPress it is one link, 44 pt tall at least, read by its own label when given', async () => {
+    const onPress = jest.fn();
+    await render(<KpiTile value="4/5" label="challenge · 2 days left" accessibilityLabel="4 of 5, challenge · 2 days left" onPress={onPress} />);
+
+    const link = screen.getByRole('link', { name: '4 of 5, challenge · 2 days left' });
+    expect(link).toHaveStyle({ minHeight: 44 });
+    await fireEvent.press(link);
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('4/5')).toBeOnTheScreen();
+  });
 });

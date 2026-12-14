@@ -50,6 +50,8 @@ jest.mock('../stats/wearsRepository', () => ({
   removeWearPhoto: jest.fn(),
   wearPhotoPath: (userId: string, wearId: string, variant: string) => `${userId}/wears/${wearId}/${variant}.webp`,
 }));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/challengeClientsMock.ts
+jest.mock('../challenges/challengeRepository', () => require('../test/challengeClientsMock'));
 jest.mock('../closet/upload/preparePhoto', () => ({ prepareOutfitPhoto: jest.fn(), deletePhoto: jest.fn() }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/savedClientsMock.ts
 jest.mock('../outfits/savedOutfits', () => require('../test/savedClientsMock'));

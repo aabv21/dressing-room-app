@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { signInWithEmail } from '../src/auth/emailAuth';
+import { completeChallenge, fetchLatestChallenge, pauseChallenge, resumeChallenge, startChallenge } from '../src/challenges/challengeRepository';
 import type { Database } from '../src/lib/database.types';
 import { anonClient, createUser, deleteUser, loadIntegrationEnv, uniqueEmail } from './helpers';
 
@@ -17,15 +18,23 @@ type Client = SupabaseClient<Database>;
 
 const PASSWORD = 'Password123!';
 
-let owner: { id: string; client: Client };
-let other: { id: string; client: Client };
+let owner: { id: string; email: string; client: Client };
+let other: { id: string; email: string; client: Client };
+let phones: { id: string; email: string; client: Client };
 
-async function signedInUser(label: string): Promise<{ id: string; client: Client }> {
+async function signedInUser(label: string): Promise<{ id: string; email: string; client: Client }> {
   const email = uniqueEmail(label);
   const id = await createUser(email, PASSWORD);
   const client = anonClient();
   expect(await signInWithEmail(email, PASSWORD, client)).toEqual({ ok: true });
-  return { id, client };
+  return { id, email, client };
+}
+
+/** Another phone signed in to the same account. */
+async function secondPhone(user: { email: string }): Promise<Client> {
+  const client = anonClient();
+  expect(await signInWithEmail(user.email, PASSWORD, client)).toEqual({ ok: true });
+  return client;
 }
 
 const week = { kind: 'log_days', target: 4, starts_on: '2026-12-14', ends_on: '2026-12-20' } as const;
@@ -33,11 +42,13 @@ const week = { kind: 'log_days', target: 4, starts_on: '2026-12-14', ends_on: '2
 beforeAll(async () => {
   owner = await signedInUser('challenges-owner');
   other = await signedInUser('challenges-other');
+  phones = await signedInUser('challenges-phones');
 });
 
 afterAll(async () => {
   await deleteUser(owner.id);
   await deleteUser(other.id);
+  await deleteUser(phones.id);
 });
 
 test('a user starts a challenge, and a second open one is refused with 23505', async () => {
@@ -94,4 +105,45 @@ test("another user can't read, change or add to someone's challenges", async () 
 
   const own = await owner.client.from('challenges').select('ended_at').is('completed_at', null);
   expect(own.data).toEqual([{ ended_at: null }]);
+});
+
+describe('the app’s repository', () => {
+  const choice = { kind: 'log_days', target: 3, startsOn: '2026-12-14', endsOn: '2026-12-20' } as const;
+
+  test('two phones start at once: the second hears it is taken; a retried start of the same id succeeds', async () => {
+    const id = randomUUID();
+    const first = await startChallenge({ id, ...choice }, null, phones.client);
+    expect(first.ok && first.challenge).toMatchObject({ id, kind: 'log_days', target: 3, pausedAt: null });
+
+    const retried = await startChallenge({ id, ...choice }, null, phones.client);
+    expect(retried.ok && retried.challenge.id).toBe(id);
+
+    const other = await secondPhone(phones);
+    expect(await startChallenge({ id: randomUUID(), ...choice, kind: 'let_go' }, null, other)).toEqual({ ok: false, error: 'taken' });
+  });
+
+  test('pause, resume and complete, then a lapsed one closes as the next starts', async () => {
+    const open = await fetchLatestChallenge(phones.client);
+    const id = open?.id ?? '';
+
+    const paused = await pauseChallenge(id, phones.client);
+    expect(paused.ok && paused.challenge.pausedAt).toEqual(expect.any(String));
+    // A second pause from a stale phone keeps the first stamp.
+    const again = await pauseChallenge(id, await secondPhone(phones));
+    expect(again.ok && again.challenge.pausedAt).toBe(paused.ok ? paused.challenge.pausedAt : null);
+
+    const resumed = await resumeChallenge(id, '2026-12-22', phones.client);
+    expect(resumed.ok && resumed.challenge).toMatchObject({ pausedAt: null, endsOn: '2026-12-22' });
+
+    const completed = await completeChallenge(id, phones.client);
+    expect(completed.ok && completed.challenge.completedAt).toEqual(expect.any(String));
+
+    // A challenge past its end stays open until the next start closes it.
+    const lapsedId = randomUUID();
+    expect((await startChallenge({ id: lapsedId, kind: 'log_days', target: 2, startsOn: '2026-11-01', endsOn: '2026-11-07' }, null, phones.client)).ok).toBe(true);
+    const next = await startChallenge({ id: randomUUID(), ...choice }, lapsedId, phones.client);
+    expect(next.ok).toBe(true);
+    const lapsed = await phones.client.from('challenges').select('ended_at').eq('id', lapsedId).single();
+    expect(lapsed.data?.ended_at).toEqual(expect.any(String));
+  });
 });

@@ -33,6 +33,8 @@ jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: jest.fn() }));
 jest.mock('expo-crypto', () => ({ randomUUID: jest.fn() }));
 jest.mock('../lib/localDate', () => ({ localDate: () => '2026-11-21' }));
 jest.mock('../stats/wearsRepository', () => ({ listWears: jest.fn(() => new Promise(() => undefined)), deleteWear: jest.fn() }));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/challengeClientsMock.ts
+jest.mock('../challenges/challengeRepository', () => require('../test/challengeClientsMock'));
 jest.mock('../outfits/savedOutfits', () => ({ listSavedOutfits: jest.fn(), deleteSavedOutfit: jest.fn(), renameSavedOutfit: jest.fn() }));
 jest.mock('../outfits/outfitRepository', () => ({ logWear: jest.fn() }));
 jest.mock('../closet/garmentRepository', () => ({ updateGarment: jest.fn() }));

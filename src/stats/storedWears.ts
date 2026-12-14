@@ -2,7 +2,7 @@
 import { isRecord } from '../../supabase/functions/_shared/guards.ts';
 import { OCCASIONS } from '../closet/catalog';
 import { kvGetJson, kvSet } from '../lib/kv';
-import { addDays, STREAK_HISTORY_DAYS } from './periods';
+import { addDays, STATS_HISTORY_DAYS } from './periods';
 import type { WearWithItems } from './wearsRepository';
 
 /** The record's kv key; its `<name>.<id>` shape lets the account cleanup clear it. */
@@ -64,7 +64,7 @@ export function wearsInRange(stored: StoredWears, from: string, to: string): Wea
 export function mergeFetchFrom(stored: StoredWears | null, from: string, today: string): string {
   if (stored === null) return from;
   const next = addDays(stored.to, 1);
-  return from > next && stored.to >= addDays(today, -STREAK_HISTORY_DAYS) ? next : from;
+  return from > next && stored.to >= addDays(today, -STATS_HISTORY_DAYS) ? next : from;
 }
 
 /**

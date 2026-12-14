@@ -1,5 +1,6 @@
 import { isCompleteOutfit } from '../../supabase/functions/_shared/outfitRules.ts';
 import type { MessageKey } from '../i18n';
+import { localDate } from '../lib/localDate';
 import { GARMENT_FIELDS, slotOf, type GarmentCategory, type GarmentColor, type GarmentField, type Slot } from './catalog';
 import type { GridItem } from './ClosetGrid';
 import type { Garment } from './garmentRepository';
@@ -27,6 +28,14 @@ export function isSold(g: { status: Garment['status']; sold?: boolean | undefine
  */
 export function donatedLocally(): Pick<Garment, 'status' | 'updated_at'> {
   return { status: 'donated', updated_at: new Date().toISOString() };
+}
+
+/**
+ * The local day a donated or sold piece left the closet, read from its row's last change; null while active.
+ * NOTE: no donation date is stored, so a donated row edited later reads as leaving on that edit; upgrade: a `left_at` column, if the recap or the let-go challenge look off.
+ */
+export function leftClosetOn(g: Garment): string | null {
+  return isActive(g) ? null : localDate(new Date(g.updated_at));
 }
 
 /** Stats' Donated card: the garments `isActive` leaves out, in closet order. */
