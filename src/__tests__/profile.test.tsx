@@ -115,6 +115,7 @@ function profileRow(overrides: Partial<Profile> = {}): Profile {
     city_lat: 4.711,
     city_lon: -74.0721,
     language: null,
+    color_season: null,
     onboarding_completed_at: '2026-11-01T00:00:00Z',
     ...LAUNDRY_DEFAULTS,
     created_at: '2026-11-01T00:00:00Z',
@@ -433,6 +434,15 @@ test('a failed profile read shows a retry (and sign-out) instead of an empty for
 
   expect(await screen.findByTestId('profile-form')).toBeTruthy();
   expect(screen.getByTestId('body-height-value')).toHaveTextContent('1.90 m');
+});
+
+test('the color palette sits right after Your style and opens its screen', async () => {
+  const router = await openProfile(profileRow({ color_season: 'soft_summer' }));
+
+  const headers = screen.getAllByRole('header').map((header) => header.props.accessibilityLabel as string | undefined);
+  expect(headers.indexOf('Color palette')).toBe(headers.indexOf('Your style') + 1);
+  await fireEvent.press(screen.getByRole('button', { name: 'Color palette, Soft summer' }));
+  expect(router).toHavePathname('/palette');
 });
 
 test('the daily reminder section sits in Profile, off until turned on', async () => {

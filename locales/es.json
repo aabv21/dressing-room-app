@@ -1,6 +1,6 @@
 {
   "ios": {
-    "NSCameraUsageDescription": "Dressing Room usa tu cámara para fotografiar ropa para tu clóset o para comparar una prenda con él.",
+    "NSCameraUsageDescription": "Dressing Room usa tu cámara para fotografiar ropa para tu clóset o para comparar una prenda con él y, si quieres, para tomar una selfie para tu paleta de colores que nunca sale de tu teléfono.",
     "NSPhotoLibraryUsageDescription": "Dressing Room usa las fotos que elijas para agregar ropa a tu clóset o para comparar una prenda con él.",
     "NSLocationWhenInUseUsageDescription": "Dressing Room usa tu ubicación una vez para encontrar tu ciudad, así las sugerencias de outfits pueden ajustarse al clima.",
     "NSMicrophoneUsageDescription": "Dressing Room usa el micrófono solo mientras tocas para dictar una ciudad, una ocasión o un mensaje a tu estilista.",

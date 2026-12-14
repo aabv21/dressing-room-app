@@ -15,6 +15,7 @@ import {
   type Style,
   STYLES,
 } from './catalog.ts';
+import { COLOR_SEASONS, type ColorSeason } from './colorSeasons.ts';
 import type { SupabaseEnv } from './env.ts';
 import { isIsoDate, isRecord, numberOrNull, oneOf, stringOrNull, strings, UUID } from './guards.ts';
 import { userIdFromJwt } from './http.ts';
@@ -35,14 +36,18 @@ export type ProfileRow = {
   city_name: string | null;
   city_lat: number | null;
   city_lon: number | null;
+  /** The color palette's season, which only the Claude requests read (docs/ai.md#the-color-season). */
+  color_season: ColorSeason | null;
   updated_at: string | null;
 };
 
-export const PROFILE_COLUMNS = 'clothing_type,body_type,height_cm,age_group,styles,city_name,city_lat,city_lon,updated_at';
+export const PROFILE_COLUMNS =
+  'clothing_type,body_type,height_cm,age_group,styles,city_name,city_lat,city_lon,color_season,updated_at';
 
 /**
  * The profile fields an outfit result depends on, for the cache keys: not `updated_at` (a language
- * toggle would throw away results and spend quota) nor the city name (it only labels the weather).
+ * toggle would throw away results and spend quota), the city name (it only labels the weather) nor the
+ * color season (Jev's score never reads it; For you adds it to its own key).
  */
 export function profileIdentity(profile: ProfileRow | null): string {
   if (profile === null) return 'null';
@@ -69,6 +74,7 @@ export function profileFrom(row: Record<string, unknown>): ProfileRow {
     city_name: stringOrNull(row.city_name),
     city_lat: numberOrNull(row.city_lat),
     city_lon: numberOrNull(row.city_lon),
+    color_season: oneOf(COLOR_SEASONS, row.color_season),
     updated_at: stringOrNull(row.updated_at),
   };
 }

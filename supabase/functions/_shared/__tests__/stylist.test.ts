@@ -130,7 +130,7 @@ describe('closetSummary', () => {
 
 describe('buildStylistRequest', () => {
   const messages = [{ role: 'user', content: 'What should I wear?' }];
-  const profile = { clothing_type: 'masculine' as const, styles: ['classic' as const] };
+  const profile = { clothing_type: 'masculine' as const, styles: ['classic' as const], color_season: null };
 
   it('sends the fixed prompt, then the language, the profile enums and the closet summary', () => {
     const request = buildStylistRequest({ garments: closet(), profile, language: 'es' }, messages, { final: false });
@@ -155,6 +155,26 @@ describe('buildStylistRequest', () => {
     expect(request.output_config).toEqual({ effort: 'low' });
     expect(request).not.toHaveProperty('temperature');
     expect(request).not.toHaveProperty('top_p');
+  });
+
+  it("a user without a season gets the same profile text as before; a season adds one line with its fixed text", () => {
+    const about = (season: 'cool_winter' | null): string =>
+      (buildStylistRequest({ garments: [], profile: { ...profile, color_season: season }, language: 'en' }, messages, {
+        final: false,
+      }).system as { text: string }[])[1]?.text ?? '';
+    expect(about(null)).toBe(
+      'Answer in English.\nThe user\'s clothing type: "masculine"; liked styles: ["classic"].\nThe closet summary (JSON): []',
+    );
+    expect(about('cool_winter')).toBe(
+      'Answer in English.\nThe user\'s clothing type: "masculine"; liked styles: ["classic"].\n' +
+        "The user's color season (seasonal color analysis, a style convention): cool winter, which favors cool, clear, icy colors.\n" +
+        'The closet summary (JSON): []',
+    );
+  });
+
+  it('the fixed prompt says how to use a color season: where it matters, without insisting', () => {
+    expect(STYLIST_SYSTEM_PROMPT).toContain('color season');
+    expect(STYLIST_SYSTEM_PROMPT).toContain('without insisting');
   });
 
   it('the final call allows no tools, so it must answer', () => {

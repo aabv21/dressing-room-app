@@ -2,8 +2,9 @@
 // supabase/functions/_shared/__tests__/fallbackRater.test.ts
 import { readFileSync } from 'node:fs';
 
+import { profileFrom } from '../closetData.ts';
 import { buildFallbackRequest, FALLBACK_MAX_TOKENS, FALLBACK_MODEL, parseFallback } from '../fallbackRater.ts';
-import { RATING_DIMENSIONS, RATING_LEVELS, type RatingState } from '../rating.ts';
+import { RATING_DIMENSIONS, RATING_LEVELS, ratingState, type RatingState } from '../rating.ts';
 
 function fixture(name: string): unknown {
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- a fixed fixture directory next to this test, not user input.
@@ -100,6 +101,41 @@ describe('buildFallbackRequest', () => {
     const text = request.messages[0]?.content.map((block) => block.text).join('\n') ?? '';
     expect(text).toContain(JSON.stringify(STATE));
     for (const field of ['height_cm', 'waist_cm', 'hips_cm', 'chest_cm', '_cm']) expect(text).not.toContain(field);
+  });
+});
+
+describe('the color season', () => {
+  type Body = { system: string; messages: { content: { text: string }[] }[] };
+  const userText = (body: unknown): string => (body as Body).messages[0]?.content[0]?.text ?? '';
+
+  it('a user without a season gets the state exactly as before, with no color_season key', () => {
+    expect(userText(buildFallbackRequest(STATE, null))).toBe(`Rate this outfit. The state:\n${JSON.stringify(STATE)}`);
+    expect(buildFallbackRequest(STATE, null)).toEqual(buildFallbackRequest(STATE));
+  });
+
+  it("a season rides in the state's user as its fixed text, after the other fields", () => {
+    const text = userText(buildFallbackRequest(STATE, 'warm_autumn'));
+    const state = JSON.parse(text.replace('Rate this outfit. The state:\n', '')) as RatingState & {
+      user: { color_season?: string };
+    };
+    expect(state.user).toEqual({ ...STATE.user, color_season: 'warm autumn, which favors warm, muted, earthy colors' });
+    expect(state.outfit).toEqual(STATE.outfit);
+    expect(state.context).toEqual(STATE.context);
+  });
+
+  it('the rubric stays one fixed text for every user, and says the season is a convention for color_harmony only', () => {
+    const { system } = buildFallbackRequest(STATE, 'deep_winter') as Body;
+    expect(system).toBe((buildFallbackRequest(STATE) as Body).system);
+    expect(system).toContain('`user.color_season`');
+    expect(system).toContain('style convention');
+    expect(system).toContain('color_harmony');
+  });
+
+  it("Jev's state never carries the season: no Jev question reads it", () => {
+    const profile = profileFrom({ clothing_type: 'feminine', styles: [], color_season: 'warm_autumn' });
+    const state = ratingState(profile, { occasion: null, weather: null, season: null }, []);
+    expect(JSON.stringify(state)).not.toContain('season":"warm');
+    expect(Object.keys(state.user)).not.toContain('color_season');
   });
 });
 

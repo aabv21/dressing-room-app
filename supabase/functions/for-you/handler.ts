@@ -10,6 +10,7 @@ import {
   type Season,
 } from '../_shared/catalog.ts';
 import { loadGarments, loadProfile, profileIdentity, type ProfileRow } from '../_shared/closetData.ts';
+import type { ColorSeason } from '../_shared/colorSeasons.ts';
 import type { ClaudeEnv, GeocodingEnv, JevEnv, SupabaseEnv } from '../_shared/env.ts';
 import { isIsoDate, isRecord } from '../_shared/guards.ts';
 import {
@@ -91,7 +92,10 @@ async function readInput(request: Request): Promise<{ language: Language; date: 
 
 const byId = (a: RuleGarment, b: RuleGarment): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-/** The cache key (docs/ai.md#the-for-you-function, step 3); the season keeps ideas from lagging a week behind. */
+/**
+ * The cache key (docs/ai.md#the-for-you-function, step 3); the season keeps ideas from lagging a week behind.
+ * The color season joins it only when set, so the keys of users without one didn't change.
+ */
 function cacheKey(
   wardrobe: readonly RuleGarment[],
   profile: ProfileRow | null,
@@ -102,8 +106,16 @@ function cacheKey(
     .filter((g) => g.category !== null)
     .sort(byId)
     .map((g) => [...garmentFingerprint(g), g.suggest]);
+  const colorSeason = profile?.color_season ?? null;
   return sha256Hex(
-    JSON.stringify({ v: CACHE_VERSION, fingerprint, profile: profileIdentity(profile), language, season }),
+    JSON.stringify({
+      v: CACHE_VERSION,
+      fingerprint,
+      profile: profileIdentity(profile),
+      language,
+      season,
+      ...(colorSeason === null ? {} : { colorSeason }),
+    }),
   );
 }
 
@@ -169,11 +181,12 @@ async function writeLines(
   fetchFn: typeof fetch,
   ideas: readonly RankedIdea[],
   language: Language,
+  colorSeason: ColorSeason | null,
   timeoutMs: number,
 ): Promise<Map<string, string>> {
   if (timeoutMs <= MIN_LINES_TIMEOUT_MS) return new Map<string, string>();
   const ids = ideas.map(({ archetype }) => archetype.id);
-  const body = await runClaude(env, fetchFn, buildLinesRequest(ideas, language), timeoutMs);
+  const body = await runClaude(env, fetchFn, buildLinesRequest(ideas, language, colorSeason), timeoutMs);
   return parseLines(body, ids) ?? new Map<string, string>();
 }
 
@@ -279,7 +292,7 @@ export async function handleForYou(request: Request, deps: ForYouDeps): Promise<
     const fitted = await fitAll({ env, fetch: fetchFn, user, startedAt, now }, candidates);
     const ideas = finalRank(fitted);
     const linesTimeout = Math.min(CLAUDE_TIMEOUT_MS, LINES_DEADLINE_MS - (now() - startedAt));
-    const lines = await writeLines(env, fetchFn, ideas, language, linesTimeout);
+    const lines = await writeLines(env, fetchFn, ideas, language, profile?.color_season ?? null, linesTimeout);
     const cards = ideas.map((idea) => toCard(idea, lines.get(idea.archetype.id), clothingType, language));
 
     const degraded = fitted.some(({ fit }) => fit === null) || cards.some((card) => card.line === null);

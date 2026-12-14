@@ -31,8 +31,11 @@ create or edit them by hand. Native behavior lives in `app.json` and its config 
   `NSLocationWhenInUseUsageDescription`, `NSMicrophoneUsageDescription` and
   `NSSpeechRecognitionUsageDescription` as `{"ios": {...}}`. `ios.infoPlist.CFBundleAllowMixedLocalizations: true`
   makes iOS pick the translated string instead of the base one. The camera and photo strings name both uses,
-  the closet and comparing a piece with it ("Should I buy it?"); `app.json`'s plugin strings repeat
+  the closet and comparing a piece with it ("Should I buy it?"), and the camera string also names the color
+  palette's optional selfie and that it never leaves the phone; `app.json`'s plugin strings repeat
   the English ones (`scripts/__tests__/usage-strings.test.ts`).
+- **The color palette's selfie** uses expo-camera's front camera (`facing="front"`) under the same camera
+  permission and strings; it adds no permission or plugin.
 - **The Diary's outfit photo** takes its shot with expo-image-picker's `launchCameraAsync`, after
   `requestCameraPermissionsAsync`, under the same declarations: Android needs `android.permission.CAMERA`
   granted for that too, since the manifest declares it. The strings don't name the diary yet: changing
@@ -182,9 +185,10 @@ up native changes. The local modules `modules/garment-cutout` and `modules/share
 documented in their READMEs ([garment-cutout](../modules/garment-cutout/README.md),
 [share-intent](../modules/share-intent/README.md)).
 
-`garment-cutout`'s `crop` and `adjust` (the photo editor's bounded crop and color fix) are native and change
-the fingerprint, so they need APK 1.4.0. On an older build's module both are missing: the editor then crops
-in JavaScript, on libraries every build has (`react-native-gesture-handler`, `react-native-reanimated`,
-`expo-image-manipulator`), and offers no color fix. Both arrive with 1.4.0 anyway: no EAS Update reaches 1.3.0 any more
+`garment-cutout`'s `crop` and `adjust` (the photo editor's bounded crop and color fix) and `averageColors`
+(the color palette's selfie sampling) are native and change the fingerprint, so they need APK 1.4.0, and so
+does the camera string's new selfie clause. On an older build's module all three are missing: the editor then
+crops in JavaScript, on libraries every build has (`react-native-gesture-handler`, `react-native-reanimated`,
+`expo-image-manipulator`), and offers no color fix, and the color palette offers the quiz alone. All three arrive with 1.4.0 anyway: no EAS Update reaches 1.3.0 any more
 ([`owner-runbook.md`](owner-runbook.md#2-hosted-project)). The module's JVM tests add JUnit 4 as a
 `testImplementation` only, so nothing ships with it.

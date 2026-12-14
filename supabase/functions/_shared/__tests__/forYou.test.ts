@@ -559,6 +559,27 @@ describe('buildLinesRequest', () => {
     expect(() => buildLinesRequest([], 'en')).toThrow();
   });
 
+  it('a user without a season gets the same text as before; a season adds one fixed sentence before the ideas', () => {
+    const text = (body: unknown): string =>
+      (body as { messages: { content: { text: string }[] }[] }).messages[0]?.content[0]?.text ?? '';
+    const plain = text(buildLinesRequest(ideas, 'en', null));
+    expect(plain).toBe(text(buildLinesRequest(ideas, 'en')));
+    expect(plain).toMatch(/^Write the lines in English\. The ideas:\n\[/);
+    expect(text(buildLinesRequest(ideas, 'en', 'soft_summer'))).toBe(
+      plain.replace(
+        'Write the lines in English. ',
+        "Write the lines in English. The user's color season (a style convention): soft summer, which favors soft, muted, cool colors. ",
+      ),
+    );
+  });
+
+  it('the system prompt stays fixed, and lets a line mention the season only when the colors suit it', () => {
+    const system = (body: unknown): string => (body as { system: string }).system;
+    expect(system(buildLinesRequest(ideas, 'en', 'warm_autumn'))).toBe(request.system);
+    expect(request.system).toContain('color season');
+    expect(request.system).toContain('only when');
+  });
+
   it('asks for { lines: [{ id, text }] } with the ids as an enum and no unsupported keywords', () => {
     expect(request.output_config.format.type).toBe('json_schema');
     const { schema } = request.output_config.format;

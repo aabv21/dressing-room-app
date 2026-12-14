@@ -64,7 +64,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Dressing Room uses your camera to photograph clothes for your closet or to compare a piece with it."
+          "cameraPermission": "Dressing Room uses your camera to photograph clothes for your closet or to compare a piece with it, and, if you choose, to take a selfie for your color palette that never leaves your phone."
         }
       ],
       [

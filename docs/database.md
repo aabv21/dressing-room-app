@@ -31,6 +31,7 @@ every client write is an update — see [Writing a profile](#writing-a-profile-u
 | `city_lat`                 | `double precision`    | nullable; CHECK -90–90; must be null iff `city_lon` is null      |
 | `city_lon`                 | `double precision`    | nullable; CHECK -180–180; must be null iff `city_lat` is null    |
 | `language`                 | `app_language`        | nullable; null means "follow the device"                        |
+| `color_season`             | `color_season`        | nullable; the color palette's season, set by the app's quiz ([`app.md`](app.md#the-color-palette-srcpalette)); nothing else about the palette is stored |
 | `timezone`                 | `text`                | nullable; the phone's IANA zone, stored by the app when it changes; the trigger `profiles_check_timezone` refuses (`23514`) a name `pg_timezone_names` doesn't list ([Laundry](#laundry)) |
 | `onboarding_completed_at`  | `timestamptz`         | nullable; CHECK requires `clothing_type` to be set when non-null |
 | `laundry_auto`             | `boolean`             | `not null default true`; whether a wear moves a garment to the laundry ([Laundry](#laundry)) |
@@ -48,6 +49,11 @@ every client write is an update — see [Writing a profile](#writing-a-profile-u
 - `style`: `casual`, `elegant`, `minimalist`, `sporty`, `urban`, `bohemian`, `classic`.
 - `occasion`: `office`, `university`, `going_out`, `home`, `event`, `sport`.
 - `app_language`: `en`, `es`.
+- `color_season`: `light_spring`, `warm_spring`, `bright_spring`, `light_summer`, `cool_summer`,
+  `soft_summer`, `soft_autumn`, `warm_autumn`, `deep_autumn`, `deep_winter`, `cool_winter`,
+  `bright_winter` (`20261219120000_profile_color_season.sql`). The profile's own RLS and grants cover the
+  column; the data export carries it with the rest of the row; account deletion removes it with the row;
+  the closet import never writes the profile.
 
 Weight is never collected — there is no column for it, by design: nothing in the app needs it.
 

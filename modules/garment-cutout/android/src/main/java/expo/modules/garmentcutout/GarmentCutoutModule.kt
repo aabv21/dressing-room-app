@@ -50,6 +50,10 @@ private const val ALPHA_CROP_THRESHOLD = 16
 private const val SAMPLE_SIDE = 128
 private const val JPEG_QUALITY = 92
 
+// A selfie's regions are averaged, so a few hundred pixels across are plenty: memory stays about 1 MB
+// whatever the photo's size.
+private const val AVERAGE_DECODE_SIDE = 512
+
 /** A crop in fractions of the upright photo (EXIF orientation applied), each 0–1. */
 class CropRectRecord : Record {
   @Field val x: Double = 0.0
@@ -94,6 +98,39 @@ class GarmentCutoutModule : Module() {
 
     AsyncFunction("crop") Coroutine { uri: String, rect: CropRectRecord, maxSide: Int ->
       withContext(Dispatchers.IO) { crop(uri, rect, maxSide) }
+    }
+
+    AsyncFunction("averageColors") Coroutine { uri: String, rects: List<CropRectRecord> ->
+      withContext(Dispatchers.IO) { averageColors(uri, rects) }
+    }
+  }
+
+  /**
+   * The mean color of each rect (fractions of the upright photo), from a decode of at most
+   * AVERAGE_DECODE_SIDE px, leaving out blown, near-black and transparent pixels (ColorSample).
+   */
+  private fun averageColors(uri: String, rects: List<CropRectRecord>): List<Map<String, Any>> {
+    try {
+      val bitmap = decodeCapped(Uri.parse(uri), AVERAGE_DECODE_SIDE)
+      try {
+        return rects.map { rect ->
+          val region = CropMath.pixelRegion(
+            CropMath.Fractions(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height), bitmap.width, bitmap.height
+          )
+          val width = region[2] - region[0]
+          val height = region[3] - region[1]
+          val pixels = IntArray(width * height)
+          bitmap.getPixels(pixels, 0, width, region[0], region[1], width, height)
+          val mean = ColorSample.mean(pixels)
+          mapOf("red" to mean.red, "green" to mean.green, "blue" to mean.blue, "pixels" to mean.pixels)
+        }
+      } finally {
+        bitmap.recycle()
+      }
+    } catch (e: CodedException) {
+      throw e
+    } catch (e: Exception) {
+      throw AverageColorsFailedException(e)
     }
   }
 
@@ -368,3 +405,6 @@ private class AdjustFailedException(cause: Throwable) :
 
 private class CropFailedException(cause: Throwable) :
   CodedException("Photo crop failed: ${cause.message}", cause)
+
+private class AverageColorsFailedException(cause: Throwable) :
+  CodedException("Color sampling failed: ${cause.message}", cause)
