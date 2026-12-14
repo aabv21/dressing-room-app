@@ -88,7 +88,7 @@ mounted screen at once, without a restart: React Native's `Appearance.setColorSc
 without telling `useColorScheme`'s listeners, so it can't do that alone. It's still called, at module load before the
 first render and by the provider, for what React doesn't draw: native dialogs and pickers, and on iOS the keyboard
 (Android's keyboard follows the system). The provider applies the choice again and reads `useColorScheme` again at 0,
-300, 1000 and 2500 ms after mounting and after each change, and on each return to the foreground: on Android
+300, 1000, 2500 and 5000 ms after mounting and after each change, and on each return to the foreground: on Android
 `setColorScheme('unspecified')` caches the scheme the native side reports before its night-mode change lands (so the
 old override would stick after going back to System), and Android resets the night mode when it recreates the
 activity. The root's status bar takes `light` or `dark` icons from the app's own scheme for the same reason.

@@ -172,7 +172,7 @@ test("the splash's light and dark backgrounds are each palette's first screen st
 // Android has no blur behind the tab bar, so light text scrolled under it would show through a dark glass.
 test('the tab bar fill keeps its light glass and turns nearly opaque in dark', () => {
   expect(palettes.light.tabBarFill).toBe(palettes.light.glass[85]);
-  expect(channels(palettes.dark.tabBarFill).alpha).toBeGreaterThanOrEqual(0.94);
+  expect(channels(palettes.dark.tabBarFill).alpha).toBeGreaterThanOrEqual(0.97);
 });
 
 // The checkerboard is there so a cut-out shows whatever its color: the photo editor uses the dark one in both schemes.

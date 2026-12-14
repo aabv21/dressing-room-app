@@ -143,7 +143,7 @@ const dark: Palette = {
   },
   rim: 'rgba(255,255,255,0.09)',
   // Nearly opaque: light text scrolled under a dark glass would read through it.
-  tabBarFill: 'rgba(38,34,54,0.95)',
+  tabBarFill: 'rgba(38,34,54,0.98)',
   divider: '#2a2537',
   thumbFill: '#dcd9e2',
   onThumbFill: '#6c687a',

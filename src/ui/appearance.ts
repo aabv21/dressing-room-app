@@ -40,7 +40,7 @@ const AppearanceContext = createContext<AppearanceChoice | null>(null);
 // After a change, and on mount, the choice is applied again and the phone's scheme read again at these delays: on
 // Android `setColorScheme` sets the night mode asynchronously and caches what the native side reported before it
 // landed, so after `unspecified` the cache can hold the old override until something reads it again.
-const RESYNC_DELAYS_MS = [0, 300, 1000, 2500] as const;
+const RESYNC_DELAYS_MS = [0, 300, 1000, 2500, 5000] as const;
 
 /**
  * Holds the choice and pins every screen below to the scheme it resolves to (React Native's `Appearance` tells no
