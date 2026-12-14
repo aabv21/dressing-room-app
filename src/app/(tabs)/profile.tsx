@@ -5,6 +5,7 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'rea
 
 import { usePrivacyActions } from '../../account/usePrivacyActions';
 import { useAuth } from '../../auth/AuthProvider';
+import { CalendarSection } from '../../calendar/CalendarSection';
 import { clearLanguageSavePending, markLanguageSavePending } from '../../auth/deviceState';
 import { useSignOut } from '../../auth/useSignOut';
 import type { MessageKey } from '../../i18n';
@@ -468,6 +469,8 @@ function ProfileEditor({ userId, initial }: { userId: string; initial: ProfilePa
         <LaundrySection userId={userId} />
         <SectionHeading>{t('profile.section.reminder')}</SectionHeading>
         <ReminderSection userId={userId} />
+        <SectionHeading>{t('profile.section.calendar')}</SectionHeading>
+        <CalendarSection userId={userId} />
         <SectionHeading>{t('profile.section.push')}</SectionHeading>
         <PushSection userId={userId} />
         <LanguageSection onSave={saveLanguage} />

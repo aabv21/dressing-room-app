@@ -81,6 +81,7 @@ const USER_VOICE: ReadonlySet<string> = new Set([
   'outfit.wear',
   'auth.haveAccount',
   'onboarding.style.useLocation',
+  'calendar.switch',
   'profile.privacy.export',
   // These quote the "Export my data" button.
   'import.which',

@@ -1,5 +1,5 @@
-// Today: the weather (opens the city modal), the day's plan when there is one, an optional occasion,
-// and the day's outfit with "Another", "I'll wear it" and "How does it look?" (the rating).
+// Today: the weather (opens the city modal), the day's plan when there is one, an optional occasion (the
+// calendar's when Profile turns it on), and the day's outfit with "Another", "I'll wear it" and "How does it look?" (the rating).
 import { router, useIsFocused } from 'expo-router';
 import { Check, Layers, Shirt, Shuffle } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -54,8 +54,8 @@ const NOTICE_ROOM = 56;
 export default function TodayScreen(): React.JSX.Element {
   const shared = useTodayStyles();
   const { t, locale } = useI18n();
-  const [occasion, setOccasion] = useTodayOccasion();
-  const lucky = useLuckyList(occasion);
+  const [occasion, setOccasion, occasionSource] = useTodayOccasion();
+  const lucky = useLuckyList(occasion, occasionSource.settled);
   const { garments, thumbUrls, replaceLocal } = useCloset();
   const byId = useMemo(() => new Map(garments.map((garment) => [garment.id, garment])), [garments]);
 
@@ -418,7 +418,7 @@ export default function TodayScreen(): React.JSX.Element {
         />
       </ScrollView>
       {occasionMissed || occasionDictation.problem !== null ? (
-        <View style={styles.dictationNote} accessibilityLiveRegion="polite">
+        <View style={styles.chipsNote} accessibilityLiveRegion="polite">
           <Text style={shared.muted}>
             {occasionDictation.problem === 'denied'
               ? t('dictate.denied')
@@ -427,6 +427,11 @@ export default function TodayScreen(): React.JSX.Element {
                 : t('dictate.occasionNoMatch')}
           </Text>
           {occasionDictation.problem === 'denied' ? <OpenSettingsLink /> : null}
+        </View>
+      ) : null}
+      {occasionSource.fromCalendar ? (
+        <View style={styles.chipsNote}>
+          <Text style={shared.muted}>{t('today.occasion.fromCalendar')}</Text>
         </View>
       ) : null}
       {lucky.state === 'error' && lucky.error === 'over_quota' ? null : <QuotaLine kind="lucky" />}
@@ -453,7 +458,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: (layout.minHitTarget - 36) / 2,
   },
-  dictationNote: {
+  chipsNote: {
     paddingHorizontal: 2,
   },
   fresh: {
