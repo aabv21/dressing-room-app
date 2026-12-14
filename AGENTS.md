@@ -63,7 +63,7 @@ Docs for agents: `https://docs.expo.dev/llms.txt`
 - A function that fetches a URL a user chose goes through `_shared/guardedFetch.ts`, and the guard gets no allowance for http, other ports or private hosts, not even for tests ([`docs/red-team.md`](docs/red-team.md#link-import-ssrf)).
 - A schema change is a new migration (never edit a merged one), `pnpm db:types` and pgTAP ([`docs/database.md`](docs/database.md#new-table-checklist)).
 - A cache lifetime change (`DEGRADED_TTL_MS`, `FOR_YOU_TTL_MS`, `TRIP_TTL_MS`) needs a new migration for `prune_expired_caches()`.
-- Per-user kv keys follow `<name>.<id>[.<more>]`, so account deletion clears and refuses them ([`docs/app.md`](docs/app.md#account-privacy-srcaccount)). The device-wide `push.deviceSecret`, `push.pendingUnregister`, `push.pendingClaim` and `errorReports.pending` deliberately don't.
+- Per-user kv keys follow `<name>.<id>[.<more>]`, so account deletion clears and refuses them ([`docs/app.md`](docs/app.md#account-privacy-srcaccount)). The device-wide `push.deviceSecret`, `push.pendingUnregister`, `push.pendingClaim`, `errorReports.pending`, `locale-preference` and `appearance-preference` deliberately don't.
 - Push tokens are written only through `register_push_token` with the phone's device secret, never by a direct table write, and a function that touches a token without a session checks that secret ([`docs/database.md`](docs/database.md#push-notifications)).
 - `app.json`'s `android.googleServicesFile` is added only together with `google-services.json`, and `expo-notifications`' `enableRemoteNotifications` stays `false` until the Apple account exists ([`docs/native-config.md`](docs/native-config.md#notifications)); the FCM service-account key is never committed.
 - In `app.json`, `expo-image-picker` stays before `expo-camera`, `cameraPermission: false` is never set, and neither plugin sets `microphonePermission: false`: dictation needs the microphone ([`docs/native-config.md`](docs/native-config.md#permissions)).
@@ -83,11 +83,11 @@ Docs for agents: `https://docs.expo.dev/llms.txt`
 - Lint: typescript-eslint `strictTypeChecked`, `eslint-plugin-security` and `eslint-plugin-react-hooks` (not `eslint-config-expo`; see [`CONTRIBUTING.md`](CONTRIBUTING.md#supply-chain-hardening)).
 - Navigation is Expo Router: routes in `src/app/`, `Link`, `router` and `useLocalSearchParams` from `expo-router` (`https://docs.expo.dev/router/introduction.md`).
 - App identity: display name "Dressing Room", slug `dressing-room-app`, scheme `dressingroom`, bundle id and package `com.aabv21.dressingroom`.
-- Light-only appearance (`userInterfaceStyle: "light"`). The icon and splash are provisional: `assets/images/icon.svg` is the source of the five PNGs in `assets/images/`.
+- Appearance follows the system (`userInterfaceStyle: "automatic"`), and Profile offers System, Light or Dark, applied with `Appearance.setColorScheme` ([`docs/native-config.md`](docs/native-config.md#appearance)). The splash has a dark variant. The icon and splash are provisional: `assets/images/icon.svg` is the source of the five PNGs in `assets/images/`.
 - Colors (`src/ui/__tests__/themeUsage.test.ts` enforces each rule):
   - A stylesheet that reads a color goes through `makeStyles((c) => StyleSheet.create(…))` (`src/ui/useTheme.ts`).
   - Every file reads colors only through `useTheme()` or `makeStyles`; only `src/ui/useTheme.ts` imports `palettes`. A token that changes with the scheme (a color, a gradient, a shadow) lives in both palettes.
-  - The camera, the photo editor, "Several from one photo" and the selfie are dark in either scheme: they read only the night tokens, the same in both palettes.
+  - The camera, the photo editor, "Several from one photo" and the selfie are dark in either scheme: they read only the night tokens, the same in both palettes. `ShareCard` and the recap image are pictures: they render inside `LightOnly` (their tests render them under a dark scheme).
   - No color literal in `src/` outside `src/ui/theme.ts`. The garment palette's hex in `supabase/functions/_shared/catalog.ts` and the color palette's swatch hex in `supabase/functions/_shared/colorSeasons.ts` are data, not theme.
   - Shadows are a `boxShadow` from the palette's `shadows` (a hairline in dark), never `elevation` or `shadow*`: those paint under a see-through card too, where its background shows them.
 - Typography (`themeUsage.test.ts` and `theme.test.ts` enforce it):

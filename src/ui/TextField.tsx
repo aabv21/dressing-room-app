@@ -5,7 +5,7 @@ import { Eye, EyeOff } from 'lucide-react-native';
 
 import { useI18n } from '../i18n';
 import { fontSizes, layout, radii, spacing } from './theme';
-import { makeStyles, useTheme } from './useTheme';
+import { makeStyles, useScheme, useTheme } from './useTheme';
 
 const MIN_HIT_TARGET = layout.minHitTarget;
 
@@ -43,6 +43,7 @@ export type TextFieldProps = {
 /** `ref` forwards to the `TextInput` so a screen can chain focus between fields. */
 export const TextField = forwardRef<TextInputInstance, TextFieldProps>(function TextField(props, ref) {
   const c = useTheme();
+  const scheme = useScheme();
   const styles = useStyles();
   const {
     label,
@@ -108,6 +109,7 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(function 
           multiline={multiline}
           placeholder={placeholder}
           placeholderTextColor={c.muted}
+          keyboardAppearance={scheme}
           style={[
             styles.input,
             isPassword ? styles.inputWithToggle : null,

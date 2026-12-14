@@ -7,11 +7,12 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { BottomSheet } from '../ui/BottomSheet';
 import { fontSizes, layout, radii, spacing } from '../ui/theme';
-import { makeStyles, useTheme } from '../ui/useTheme';
+import { makeStyles, useScheme, useTheme } from '../ui/useTheme';
 import { CLOSET_SORTS, type ClosetSort } from './closetSort';
 
 export function ClosetSearchField({ value, onChange }: { value: string; onChange: (next: string) => void }): React.JSX.Element {
   const c = useTheme();
+  const scheme = useScheme();
   const styles = useStyles();
   const { t } = useI18n();
   return (
@@ -22,6 +23,7 @@ export function ClosetSearchField({ value, onChange }: { value: string; onChange
         onChangeText={onChange}
         placeholder={t('closet.search')}
         placeholderTextColor={c.muted}
+        keyboardAppearance={scheme}
         accessibilityLabel={t('closet.search')}
         autoCorrect={false}
         autoCapitalize="none"

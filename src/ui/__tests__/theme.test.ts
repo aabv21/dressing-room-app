@@ -172,3 +172,21 @@ test('app.json embeds no face a role leaves unused', () => {
   expect(new Set(embedded)).toEqual(used);
   expect(ios?.fonts).toHaveLength(embedded.length);
 });
+
+type AppConfig = { expo: { userInterfaceStyle?: string; plugins: unknown[] } };
+const appConfig = (): AppConfig => JSON.parse(readFileSync(join(ROOT, 'app.json'), 'utf8')) as AppConfig;
+
+test('the app follows the system appearance (expo-system-ui applies it on Android)', () => {
+  expect(appConfig().expo.userInterfaceStyle).toBe('automatic');
+});
+
+type SplashOptions = { backgroundColor?: string; image?: string; dark?: { backgroundColor?: string; image?: string } };
+
+// The native splash shows before any JavaScript, so its colors are the screens' first stops.
+test("the splash's light and dark backgrounds are each palette's first screen stop", () => {
+  const entry = appConfig().expo.plugins.find((plugin): plugin is [string, SplashOptions] => Array.isArray(plugin) && plugin[0] === 'expo-splash-screen');
+  const splash = entry?.[1] ?? {};
+  expect(splash.backgroundColor).toBe(palettes.light.gradients.background[0]);
+  expect(splash.dark?.backgroundColor).toBe(palettes.dark.gradients.background[0]);
+  expect(splash.dark?.image).toBe(splash.image);
+});

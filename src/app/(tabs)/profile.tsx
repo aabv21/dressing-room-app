@@ -27,6 +27,7 @@ import { clearDismissed } from '../../outfits/storedDismissed';
 import { countDismissed, restoreDismissed } from '../../outfits/suggestionFeedback';
 import { PaletteSection } from '../../palette/PaletteSection';
 import { AboutSection } from '../../profile/AboutSection';
+import { AppearanceSection } from '../../profile/AppearanceSection';
 import { LaundrySection } from '../../profile/LaundrySection';
 import { SecuritySection } from '../../profile/SecuritySection';
 import { PushSection } from '../../push/PushSection';
@@ -470,6 +471,8 @@ function ProfileEditor({ userId, initial }: { userId: string; initial: ProfilePa
         <SectionHeading>{t('profile.section.push')}</SectionHeading>
         <PushSection userId={userId} />
         <LanguageSection onSave={saveLanguage} />
+        <SectionHeading>{t('profile.section.appearance')}</SectionHeading>
+        <AppearanceSection />
         <SectionHeading>{t('profile.section.household')}</SectionHeading>
         <HouseholdSection />
         <AccountAndPrivacy />

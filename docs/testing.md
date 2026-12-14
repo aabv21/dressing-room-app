@@ -495,6 +495,10 @@ Accounts, onboarding and the profile:
   Today) and on iOS a link never reaches `resumeAppleWebSignIn`.
 - `src/__tests__/root-layout-loading.test.tsx` — a later loading state keeps the auth screens
   mounted instead of unmounting the navigator.
+- `src/__tests__/root-appearance.test.tsx` — the stored Appearance choice applied when the root layout loads, before
+  the first render; in each scheme, the status bar on `auto`, the root view's background and React Navigation's theme
+  (`dark`, the background) from the palette. `src/ui/__tests__/navigationTheme.test.ts` — the theme's colors from
+  each palette and React Navigation's own fonts kept.
 - `src/__tests__/error-boundary.test.tsx` — the root `ErrorBoundary`: "Something went wrong" with Try
   again calling `retry`, the error reported once across re-renders, the chosen language (it sits
   outside the layout's providers), and, as a release build, a check for a fix at once and "Restart to
@@ -558,6 +562,11 @@ Accounts, onboarding and the profile:
 - `src/profile/__tests__/AboutSection.test.tsx` — Profile's About: the version alone, "built-in" on
   the build's own bundle, the channel and a short update id once an update runs, an unknown version, the policy per language, the contact
   `mailto:`, and 44 pt link rows whose text isn't clamped.
+- `src/profile/__tests__/AppearanceSection.test.tsx` — Profile's Appearance: System, Light and Dark as tabs with System
+  chosen by default, the stored choice shown, choosing Dark stored and applied through `Appearance` at once, the chosen
+  tab doing nothing, and the Spanish labels. `src/ui/__tests__/appearance.test.ts` — the device-wide key, `system` when
+  nothing, an unknown value or an unreadable store, each stored value read back, Light and Dark overriding the scheme,
+  System handing it back (`unspecified`), and a save stored and applied.
 - `src/auth/__tests__/AuthProvider.test.tsx` — the session, an offline launch, the language sync, the time
   zone stored only when it changed (a failed save silent, retried at the next launch; `src/lib/__tests__/deviceTimeZone.test.ts`
   reads it),
@@ -819,6 +828,8 @@ Outfits, Stats and Diary:
 - `src/outfits/__tests__/ShareOutfitSheet.test.tsx` — "Share image" disabled until every
   thumbnail has loaded or failed (a piece with no thumbnail waits for nothing, no thumbnails is
   ready at once, 3 s is enough without them), and the card inside the sheet's scroll view.
+  `ShareCard.test.tsx` — under a dark phone the card keeps the light palette.
+- `src/ui/__tests__/TextField.test.tsx` — in each scheme, the placeholder's color and the iOS keyboard's appearance.
 - `src/ui/__tests__/BottomSheet.test.tsx` — the sheet slides up, or fades in with Reduce Motion on, and its title
   is a header in the brand heading face.
 - `src/__tests__/wornToday.test.tsx` and `src/outfits/__tests__/wornToday.test.ts` — "Logged ✓"
@@ -902,7 +913,7 @@ Outfits, Stats and Diary:
   it out: the closet share with pieces added, donated or sold partway and local days near midnight; the
   90-day stretch to the day, logged throughout (never a new account's); one cost per currency; ties. `RecapShareCard.test.tsx` — the image's text, read as one
   image; no money, brand, size or note; only garment thumbnails; none to three pieces; missing and failed photos;
-  long Spanish labels uncut; text that ignores the phone's size. `RecapReadyCard.test.tsx` — Today's card from the 1st to the 7th, 5 days
+  long Spanish labels uncut; text that ignores the phone's size; the light palette under a dark phone. `RecapReadyCard.test.tsx` — Today's card from the 1st to the 7th, 5 days
   needed, no read when it can't show, Stats' stored year left as it was, answered per month and per account, offline, Spanish.
 
 Shared UI, the app shell and helpers:
@@ -920,7 +931,8 @@ Shared UI, the app shell and helpers:
   on `night`; Apple's title), and 3:1 for non-text (`accent` on `surface` and each stop, the rating's marks, a chosen
   fill on `surface`); both palettes have the same tokens, the night tokens are equal in both, the garment tiles stay a
   light neutral, the AI gradient doesn't change; Apple's button black on light and white on dark, its title 43 % of
-  the CTA height; the brand roles' weights, ExtraBold for
+  the CTA height; `app.json`'s `userInterfaceStyle` `automatic` and the splash's light and dark backgrounds equal to
+  the palettes' first stops; the brand roles' weights, ExtraBold for
   `display` and Bold for `heading` and `button`, each a face `app.json`'s `expo-font` embeds, by family and weight on
   Android and by file on iOS, with the file present and no embedded face left unused), `themeUsage.test.ts` (no component
   hard-codes a font size; no `fontFamily` key outside `theme.ts`, written out, quoted or as a shorthand, so a style

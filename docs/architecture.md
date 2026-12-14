@@ -671,7 +671,11 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   remounting the app on a change flashes. The dark palette is designed, not inverted: the frosted cards stay frosted
   at the same alphas, shadows become 1 pt hairlines, the commit button turns light, and the garment tiles stay a light
   neutral, since photos and cut-outs were shot for a light frame. The cost is that a new color needs both values,
-  and that `theme.test.ts`'s contrast table is the only check that a pair reads in both.
+  and that `theme.test.ts`'s contrast table is the only check that a pair reads in both. Profile's System, Light or
+  Dark goes through React Native's `Appearance.setColorScheme`, over a theme context: one override reaches
+  `useColorScheme`, the status bar, native dialogs and the keyboard, where a context would reach only our views. The
+  choice is a device kv key, since it applies before sign-in, and the native splash still follows the phone's setting
+  for its moment on screen.
 
 ## Regenerating the diagrams
 

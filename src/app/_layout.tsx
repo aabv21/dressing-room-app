@@ -1,7 +1,8 @@
-import { Stack, usePathname } from 'expo-router';
+import { Stack, ThemeProvider, usePathname } from 'expo-router';
 import type { ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
+import * as SystemUI from 'expo-system-ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
@@ -22,12 +23,16 @@ import { ShareIntentSync } from '../share/ShareIntentSync';
 import { ErrorScreen } from '../ui/ErrorScreen';
 import { UpdateBanner } from '../ui/UpdateBanner';
 import { UpdateRequired } from '../ui/UpdateRequired';
+import { applyAppearancePreference, readAppearancePreference } from '../ui/appearance';
+import { navigationTheme } from '../ui/navigationTheme';
 import { OnboardingArrivalContext } from '../ui/onboardingArrival';
-import { useTheme } from '../ui/useTheme';
+import { useScheme, useTheme } from '../ui/useTheme';
 
 // The splash stays up until `AuthProvider` first settles (auth event, then the profile when signed
 // in), so no intermediate route flashes before the guards know which group to show.
 void SplashScreen.preventAutoHideAsync();
+// Before the first render, so no screen draws in the phone's scheme and then flips to the stored choice.
+applyAppearancePreference(readAppearancePreference());
 quietDevToastsForE2e();
 presentRemindersInForeground();
 installGlobalErrorHandler();
@@ -173,8 +178,6 @@ function Guards() {
   return (
     <OnboardingArrivalContext.Provider value={arrival}>
       <View style={styles.fill}>
-        {/* Dark icons on the light screens; Android's edge-to-edge default is light icons. */}
-        <StatusBar style="dark" />
         {active.status === 'signedIn' && active.userId !== null ? (
           // Keyed by user: another account never sees the previous one's closet or upload queue.
           <ClosetProvider key={active.userId}>
@@ -215,6 +218,27 @@ const styles = StyleSheet.create({
   },
 });
 
+/**
+ * What lives outside the screens' own views follows the scheme: the status bar's icons, the root view a keyboard or
+ * a transition uncovers (the splash's color, so nothing flashes white), and React Navigation's theme.
+ */
+function SchemeChrome({ children }: { children: React.ReactNode }): React.JSX.Element {
+  const c = useTheme();
+  const scheme = useScheme();
+  const theme = useMemo(() => navigationTheme(c, scheme), [c, scheme]);
+  useEffect(() => {
+    // A failure leaves the root view its native color, which only shows during a transition.
+    SystemUI.setBackgroundColorAsync(c.gradients.background[0]).catch(() => undefined);
+  }, [c]);
+  return (
+    <ThemeProvider value={theme}>
+      {/* The camera and the photo tools set their own light icons over their dark screens. */}
+      <StatusBar style="auto" />
+      {children}
+    </ThemeProvider>
+  );
+}
+
 export default function RootLayout() {
   // Reports a crash left queued: by a fatal error last time, or while offline.
   useEffect(() => {
@@ -223,8 +247,10 @@ export default function RootLayout() {
   return (
     <I18nProvider>
       <AuthProvider>
-        <ReportRouteSync />
-        <Guards />
+        <SchemeChrome>
+          <ReportRouteSync />
+          <Guards />
+        </SchemeChrome>
       </AuthProvider>
     </I18nProvider>
   );

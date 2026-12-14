@@ -77,7 +77,13 @@ that builds a stylesheet once per scheme and shares it with every caller. `Light
 palette: the outfit and recap share images are pictures, the same whatever the phone shows. `themeUsage.test.ts`
 fails on any other file that imports a palette, so every color read follows a scheme change; it also checks that
 the always-dark screens read only night tokens. `theme.test.ts` checks every text/background pair against 4.5:1 and
-every icon, spinner or chosen fill against 3:1, in both palettes.
+every icon, spinner or chosen fill against 3:1, in both palettes. `appearance.ts` holds Profile's Appearance choice:
+the device-wide kv key `appearance-preference` (`system`, `light` or `dark`; anything else, or an unreadable store,
+reads as `system`), like `locale-preference` kept through sign-out and account deletion, since it applies before
+anyone signs in and says nothing about the account. The root layout applies it at module load, before the first
+render, and Profile on each change, with React Native's `Appearance.setColorScheme` (`unspecified` for System): one
+override for `useColorScheme`, the status bar's `auto`, native dialogs and the keyboard, and on Android a night-mode
+change the activity handles in place, so every mounted screen re-renders without a restart.
 `ErrorScreen` (the
 root `ErrorBoundary`'s "Something went wrong" with Try again), `UpdateBanner` ("An update is ready."
 with Restart and Later) and `UpdateRequired` (the blocking "Update Dressing Room") belong to the root
@@ -622,7 +628,9 @@ the button's notice slot until the next edit, holds the color palette's row righ
 only the changed `wash_after_<slot>` columns; each stepper row is one adjustable element for a screen
 reader; the defaults come from the profile row), the daily
 reminder's section
-([below](#the-daily-reminder-srcreminder)), and lists household mode as "Coming soon", a row with no action.
+([below](#the-daily-reminder-srcreminder)), then Language and Appearance (`AppearanceSection.tsx`: System, Light or Dark
+in a segmented control, saved and applied at once through `src/ui/appearance.ts`, [Shared UI](#shared-ui-srcui)), and lists
+household mode as "Coming soon", a row with no action.
 Account is followed by [Sign-in and security](#sign-in-and-security-srcauth), Privacy and the hidden
 suggestions. `AboutSection.tsx` comes next: the version (`installedVersion()`), the channel with "built-in"
 on the build's own bundle or the first 8 characters of the update id once an update is running, the privacy policy in the app's language

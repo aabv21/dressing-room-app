@@ -46,7 +46,9 @@ jest.mock('expo-router', () => {
   }
   Stack.Screen = StackScreen;
   Stack.Protected = StackProtected;
-  return { Stack, usePathname: () => '/welcome' };
+  // The root's theme provider passes through; root-appearance.test.tsx checks what it's given.
+  const ThemeProvider = ({ children }: { children?: React.ReactNode }) => children;
+  return { Stack, usePathname: () => '/welcome', ThemeProvider, DarkTheme: { dark: true, colors: {}, fonts: {} }, DefaultTheme: { dark: false, colors: {}, fonts: {} } };
 });
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';

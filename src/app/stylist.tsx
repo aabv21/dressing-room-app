@@ -20,7 +20,7 @@ import { announceForAccessibility } from '../ui/a11y';
 import { BackChevron } from '../ui/BackChevron';
 import { Screen, ScreenTitle } from '../ui/Screen';
 import { fontSizes, layout, radii, spacing } from '../ui/theme';
-import { makeStyles, useTheme } from '../ui/useTheme';
+import { makeStyles, useScheme, useTheme } from '../ui/useTheme';
 import { useDictation } from '../voice/dictation';
 import { ListenButton } from '../voice/ListenButton';
 import { MicButton } from '../voice/MicButton';
@@ -157,6 +157,7 @@ function Examples({ onPick }: { onPick: (text: string) => void }): React.JSX.Ele
 
 export default function StylistScreen(): React.JSX.Element {
   const c = useTheme();
+  const scheme = useScheme();
   const styles = useStyles();
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
@@ -285,6 +286,7 @@ export default function StylistScreen(): React.JSX.Element {
             accessibilityLabel={t('stylist.input')}
             placeholder={t('stylist.input')}
             placeholderTextColor={c.muted}
+            keyboardAppearance={scheme}
             value={draft}
             onChangeText={setDraft}
             editable={!overQuota}

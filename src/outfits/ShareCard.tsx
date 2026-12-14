@@ -7,7 +7,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import type { Garment } from '../closet/garmentRepository';
 import { useI18n } from '../i18n';
 import { fonts, fontSizes, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { LightOnly, makeStyles } from '../ui/useTheme';
 import { orderPieces } from './outfitDisplay';
 
 const CARD_WIDTH = 300;
@@ -24,7 +24,16 @@ type ShareCardProps = {
   onImageSettled: (garmentId: string) => void;
 };
 
-export function ShareCard({ garments, thumbUrls, score, onImageSettled }: ShareCardProps): React.JSX.Element {
+/** A picture, so it keeps the light palette whatever the phone's scheme. */
+export function ShareCard(props: ShareCardProps): React.JSX.Element {
+  return (
+    <LightOnly>
+      <Card {...props} />
+    </LightOnly>
+  );
+}
+
+function Card({ garments, thumbUrls, score, onImageSettled }: ShareCardProps): React.JSX.Element {
   const styles = useStyles();
   const { t } = useI18n();
   const ordered = useMemo(() => orderPieces(garments), [garments]);
