@@ -131,7 +131,8 @@ export type PluralBase =
   | 'import.invalid'
   | 'import.report.alreadyThere'
   | 'import.report.skipped'
-  | 'findGarments.found';
+  | 'findGarments.found'
+  | 'poll.votes';
 
 /** `{base}.one` for exactly 1, otherwise `{base}.other` — the same en/es rule as `formatWearCount`. */
 export function pluralKey(base: PluralBase, count: number): MessageKey {

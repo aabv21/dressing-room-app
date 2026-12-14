@@ -158,6 +158,10 @@ function Guards() {
         <Stack.Screen name="recap" />
         {/* The challenge, pushed from Stats' challenge tile. */}
         <Stack.Screen name="challenge" />
+        {/* Polls by link, pushed from the Closet tab's Saved segment: the list, a new poll, one poll. */}
+        <Stack.Screen name="polls" />
+        <Stack.Screen name="new-poll" />
+        <Stack.Screen name="poll/[id]" />
         {/* The rating, pushed from Today and Build with the outfit's garment ids. */}
         <Stack.Screen name="rate" />
         {/* The planner and trip packing, pushed from Today. */}

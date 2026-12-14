@@ -1,5 +1,5 @@
-// The Closet tab's Saved segment: saved outfits newest first, filtered by occasion, each with Rename, Rate,
-// "I'll wear it" and Delete. Deleting removes only the saved outfit; the diary never changes (docs/database.md).
+// The Closet tab's Saved segment: polls' entry, then saved outfits newest first, filtered by occasion, each with
+// Rename, Rate, "I'll wear it" and Delete. Deleting removes only the saved outfit; the diary never changes (docs/database.md).
 import { router, useIsFocused } from 'expo-router';
 import { PencilLine, RotateCw } from 'lucide-react-native';
 import { useCallback, useMemo, useRef, useState } from 'react';
@@ -10,6 +10,7 @@ import { buildLink } from '../outfits/buildParams';
 import type { RequestError } from '../lib/requestResult';
 import { localDate } from '../lib/localDate';
 import { OutfitStack } from '../outfits/OutfitStack';
+import { PollEntry } from '../polls/PollEntry';
 import { filterSaved, SAVED_LIMIT, savedOccasions } from '../outfits/savedList';
 import { deleteSavedOutfit, type SavedOutfit } from '../outfits/savedOutfits';
 import { useSavedOutfits } from '../outfits/useSavedOutfits';
@@ -231,6 +232,7 @@ export function SavedSegment(): React.JSX.Element {
   const count = saved?.length ?? 0;
   return (
     <View style={styles.body}>
+      <PollEntry savedCount={count} />
       {count === 0 ? null : <Text style={styles.muted}>{t(pluralKey('saved.count', count), { count })}</Text>}
       {failed ? (
         <View style={styles.failed}>

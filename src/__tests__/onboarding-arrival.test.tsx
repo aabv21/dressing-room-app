@@ -49,6 +49,8 @@ jest.mock('../stats/wearsRepository', () => require('../test/statsClientsMock'))
 jest.mock('../challenges/challengeRepository', () => require('../test/challengeClientsMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/savedClientsMock.ts
 jest.mock('../outfits/savedOutfits', () => require('../test/savedClientsMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/publicAppConfigMock.ts
+jest.mock('../lib/publicAppConfig', () => require('../test/publicAppConfigMock'));
 // The Closet's Stats segment saves pins and donations through it; this suite never gets there.
 jest.mock('../closet/garmentRepository', () => ({ updateGarment: jest.fn() }));
 

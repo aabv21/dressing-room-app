@@ -3,8 +3,7 @@
 
 import { toBase64 } from './base64.ts';
 
-/** 16 random bytes as unpadded base64url. */
-export const POLL_TOKEN = /^[A-Za-z0-9_-]{22}$/;
+export { POLL_TOKEN } from './pollRules.ts';
 
 /** The GitHub Pages site that serves `web/poll/`. */
 export const PAGE_ORIGIN = 'https://aabv21.github.io';

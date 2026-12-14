@@ -11,6 +11,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { signInWithEmail } from '../src/auth/emailAuth';
 import type { Database } from '../src/lib/database.types';
+import { closePoll, deletePoll, getPoll, invokePollCreate, listPolls, signPollImages, uploadPollImages } from '../src/polls/pollRepository';
 import {
   anonClient,
   createUser,
@@ -347,6 +348,41 @@ describe('between two users', () => {
     expect((await owner.client.from('polls').delete().eq('id', pollId).select('id')).data).toEqual([{ id: pollId }]);
     expect(await objectsUnder(`${owner.id}/polls/${pollId}`)).toEqual([]);
     expect((await view(token)).status).toBe(404);
+  });
+});
+
+describe("the app's poll repository", () => {
+  test('uploads, publishes, lists, reads the live counts, signs the images, closes and deletes, as the owner only', async () => {
+    const pollId = randomUUID();
+    expect(await uploadPollImages(owner.id, pollId, [PHOTO, PHOTO], owner.client)).toBe(true);
+    const created = await invokePollCreate({ pollId, question: 'event', options: 2, hours: 3, day: null }, owner.client);
+    expect(created.ok).toBe(true);
+    const token = created.ok ? created.result.token : '';
+
+    expect((await listPolls(owner.client)).find((poll) => poll.id === pollId)).toMatchObject({ question: 'event', optionCount: 2, counts: [0, 0], closedAt: null });
+    expect((await listPolls(other.client)).some((poll) => poll.id === pollId)).toBe(false);
+    expect(await getPoll(pollId, other.client)).toBeNull();
+
+    expect((await vote(token, 2)).status).toBe(200);
+    expect((await getPoll(pollId, owner.client))?.counts).toEqual([0, 1]);
+
+    const urls = await signPollImages(owner.id, { id: pollId, optionCount: 2 }, owner.client);
+    expect([...urls.keys()]).toEqual([1, 2]);
+    expect((await fetch(urls.get(1) ?? '')).status).toBe(200);
+
+    expect(await closePoll(pollId, other.client)).toEqual({ ok: false, error: 'unknown' });
+    expect(await closePoll(pollId, owner.client)).toEqual({ ok: true });
+    expect((await getPoll(pollId, owner.client))?.closedAt).toEqual(expect.any(String));
+    expect(await closePoll(pollId, owner.client)).toEqual({ ok: false, error: 'unknown' });
+
+    expect(await deletePoll(owner.id, { id: pollId, optionCount: 2 }, owner.client)).toEqual({ ok: true });
+    expect(await getPoll(pollId, owner.client)).toBeNull();
+    expect(await objectsUnder(`${owner.id}/polls/${pollId}`)).toEqual([]);
+  });
+
+  test("the missing-image refusal, as the app reads it", async () => {
+    const pollId = randomUUID();
+    expect(await invokePollCreate({ pollId, question: 'work', options: 2, hours: 24, day: null }, owner.client)).toEqual({ ok: false, error: 'images_missing' });
   });
 });
 

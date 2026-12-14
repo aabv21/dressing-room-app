@@ -18,6 +18,7 @@ const ALL_ON = {
   try_on: true,
   connector: true,
   household: true,
+  polls: true,
 };
 
 describe('fetchPublicAppConfig', () => {
@@ -30,12 +31,13 @@ describe('fetchPublicAppConfig', () => {
       tryOn: true,
       connector: true,
       household: true,
+      polls: true,
     });
     expect(rpc).toHaveBeenCalledWith('public_app_config');
   });
 
   test('everything off and no site key on the server reads that way', async () => {
-    const off = { ...ALL_ON, captcha_site_key: null, apple_web_sign_in: false, studio_photo: false, try_on: false, connector: false, household: false };
+    const off = { ...ALL_ON, captcha_site_key: null, apple_web_sign_in: false, studio_photo: false, try_on: false, connector: false, household: false, polls: false };
     expect(await fetchPublicAppConfig(fakeClient(answers(off)).client)).toEqual(PUBLIC_APP_CONFIG_OFF);
     expect(PUBLIC_APP_CONFIG_OFF).toEqual({
       captchaSiteKey: null,
@@ -44,6 +46,7 @@ describe('fetchPublicAppConfig', () => {
       tryOn: false,
       connector: false,
       household: false,
+      polls: false,
     });
   });
 
@@ -58,7 +61,7 @@ describe('fetchPublicAppConfig', () => {
   });
 
   test('a flag that is not exactly true is off, and the others keep their value', async () => {
-    const config = await fetchPublicAppConfig(fakeClient(answers({ ...ALL_ON, try_on: 'true', connector: 1, household: undefined })).client);
+    const config = await fetchPublicAppConfig(fakeClient(answers({ ...ALL_ON, try_on: 'true', connector: 1, household: undefined, polls: 'yes' })).client);
     expect(config).toEqual({
       captchaSiteKey: '1x00000000000000000000AA',
       appleWebSignIn: true,
@@ -66,6 +69,7 @@ describe('fetchPublicAppConfig', () => {
       tryOn: false,
       connector: false,
       household: false,
+      polls: false,
     });
   });
 

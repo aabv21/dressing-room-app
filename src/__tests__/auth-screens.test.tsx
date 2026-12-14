@@ -692,7 +692,7 @@ describe('ForgotPasswordScreen', () => {
 describe('the sign-in check', () => {
   const KEY = '1x00000000000000000000AA';
   const FROM_PAGE = `https://aabv21.github.io/dressing-room-app/captcha.html?sitekey=${KEY}&theme=light`;
-  const OFF: PublicAppConfig = { captchaSiteKey: null, appleWebSignIn: false, studioPhoto: false, tryOn: false, connector: false, household: false };
+  const OFF: PublicAppConfig = { captchaSiteKey: null, appleWebSignIn: false, studioPhoto: false, tryOn: false, connector: false, household: false, polls: false };
   const ON: PublicAppConfig = { ...OFF, captchaSiteKey: KEY };
 
   async function solve(token: string): Promise<void> {
@@ -857,7 +857,7 @@ describe('SignInScreen errors', () => {
 
 
 describe('Sign in with Apple on Android', () => {
-  const FLAG_ON: PublicAppConfig = { captchaSiteKey: null, appleWebSignIn: true, studioPhoto: false, tryOn: false, connector: false, household: false };
+  const FLAG_ON: PublicAppConfig = { captchaSiteKey: null, appleWebSignIn: true, studioPhoto: false, tryOn: false, connector: false, household: false, polls: false };
 
   beforeEach(() => {
     Platform.OS = 'android';

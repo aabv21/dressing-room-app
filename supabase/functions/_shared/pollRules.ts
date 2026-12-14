@@ -9,3 +9,6 @@ export const POLL_MIN_OPTIONS = 2;
 export const POLL_MAX_OPTIONS = 4;
 /** A poll lasts at most three days. */
 export const POLL_MAX_HOURS = 72;
+
+/** A link's token: 16 random bytes as unpadded base64url. */
+export const POLL_TOKEN = /^[A-Za-z0-9_-]{22}$/;
