@@ -112,8 +112,8 @@ where it is kept, who processes it and how you can export or delete it. Question
   aloud is spoken by your phone's own voices.
 - **Your calendar, only if you turn it on.** With Profile → "Use my calendar" on, the app reads today's
   events from your phone's calendars, on your phone, to fill in Today's occasion (such as "office" for a
-  weekday meeting). It looks only at each event's title and time, and only the occasion that comes out is
-  used, exactly like an occasion you tap: it goes with your outfit suggestions, a rating and the outfits you
+  weekday meeting). It looks only at each event's title, time and whether it was canceled, and only the occasion
+  that comes out is used, exactly like an occasion you tap: it goes with your outfit suggestions, a rating and the outfits you
   log. Your events' titles and times and your calendars' names never leave your phone, and the app doesn't
   store them, log them or put them in crash reports. The app asks for calendar access only when you turn
   the switch on, and on Android it asks only to read your calendar, never to change it. An occasion you

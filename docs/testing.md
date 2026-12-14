@@ -439,12 +439,19 @@ The Profile tab's Privacy section (data export and account deletion):
   personal appointments counting for nothing, the order within a title and across the day, local
   midnight edges (an event ending at midnight or starting at the next one isn't today's), and all-day
   events at UTC midnights (Android: tomorrow's isn't today's in Bogotá) and at local ones (iOS), never
-  triggering the work-hours guess.
+  triggering the work-hours guess. The review's misfires: a bare "cita"/"appointment" (odontológica, con
+  el dermatólogo, EPS) counting for nothing while "cita romántica" is going out and "cita con el cliente"
+  the office; "Holiday party" and "Office holiday party" as going out; a 30-minute "Vacation planning" or
+  "OOO" leaving the day a working one while an all-day or 08:00–18:00 one doesn't; "Memorial Day"; school
+  runs and kids' activities ("School pickup", "Recoger a los niños en el colegio", "Kids gymnastics",
+  "Fútbol de mi hijo") counting for nothing; "clase de yoga" as sport; "Event planning meeting" as the
+  office; and "Canceled:"/"Cancelado:" titles.
 - `src/calendar/__tests__/calendarAccess.test.ts` — Android checks and asks `READ_CALENDAR` alone through
   `PermissionsAndroid`, never expo-calendar's READ+WRITE calls; a denial or "never ask again" is no access;
   iOS uses expo-calendar's full access and asks only while it still can; a throwing API is no access.
 - `src/calendar/__tests__/readCalendar.test.ts` — nothing read without access; today's local midnight to
-  the next from the visible event calendars only; canceled events dropped; the native side's ISO strings
+  the next from the visible event calendars only; canceled events dropped, iOS's raw `'cancelled'` and
+  Android's `'canceled'` both; the native side's ISO strings
   read and an unreadable date skipped; an all-day event keeping its flag; any error null, with nothing
   logged.
 - `src/calendar/__tests__/useCalendarOccasion.test.tsx` — off, signed out or not wanted (a choice made), it
@@ -453,7 +460,8 @@ The Profile tab's Privacy section (data export and account deletion):
 - `src/calendar/__tests__/CalendarSection.test.tsx` — Profile's "Use my calendar": off by default with
   its note, no permission call until it's touched, on after access is granted (announced), off with the
   message and "Open settings" after a refusal, on with that message when access was revoked later, the
-  message gone once access is back on return to the app, and off removing the setting.
+  message gone once access is back on return to the app (after a refusal too, the switch left off), and off
+  removing the setting.
 - `src/reminder/__tests__/DailyReminderSync.test.tsx` — a reminder tap that launched the app or
   arrives while it runs opens Today and is cleared, another notification's doesn't, the listener is
   removed on unmount, a language change re-schedules an enabled reminder (never an off one), an
@@ -748,7 +756,10 @@ Outfits, Stats and Diary:
   one fetch, with the occasion today's events name and "From your calendar" under the chips; another chip,
   stored, winning for the day after a restart; the calendar's chip cleared stored as `none` and kept
   cleared; nothing read with the switch off; revoked access quietly fetching without one; a read that
-  never answers letting the list load after 3 s; and no event title in kv, the list request or the wear.
+  never answers letting the list load after 3 s, and one that answers after them filling the chip with one
+  more fetch; wearing or rating the calendar's outfit keeping its occasion for the day, so a later calendar
+  change can't swap the list; the note as a polite live region and the pick announced once a day; and no
+  event title in kv, the list request or the wear.
 - `src/__tests__/build.test.tsx` — Build's slot rows, category chips, one-pieces and the optional
   row, a pick moving on to the next empty slot, the disabled button naming what's missing,
   unavailable garments left out, and a slot row at a large text size. Opened with `?planFor=`: the

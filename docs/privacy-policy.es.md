@@ -118,8 +118,8 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   propio teléfono.
 - **Tu calendario, solo si lo activas.** Con Perfil → "Usar mi calendario" activado, la app lee en tu
   teléfono los eventos de hoy de los calendarios de tu teléfono para completar la ocasión de Hoy (por
-  ejemplo, "oficina" para una reunión entre semana). Solo mira el título y la hora de cada evento, y solo
-  se usa la ocasión que resulta, igual que una ocasión que tocas: va con tus sugerencias de outfits, una
+  ejemplo, "oficina" para una reunión entre semana). Solo mira el título, la hora y si se canceló cada evento,
+  y solo se usa la ocasión que resulta, igual que una ocasión que tocas: va con tus sugerencias de outfits, una
   calificación y los outfits que registras. Los títulos y horas de tus eventos y los nombres de tus
   calendarios nunca salen de tu teléfono, y la app no los guarda, no los registra ni los pone en los
   reportes de errores. La app pide acceso al calendario solo cuando activas el interruptor, y en Android

@@ -843,7 +843,8 @@ and the review screen's extraction note says the time from `resets_at`.
   last good list per occasion for the day in kv `today.lucky.<userId>`, and `useTodayOccasion`.
   Today's occasion is the user's own choice, kept for the day in kv `today.occasion.<userId>.<date>` (a
   tap or dictation; `none` for chips cleared while the calendar is on, so its occasion doesn't come back
-  that day; cleared with the calendar off, the key goes), else [the calendar's](#the-calendar-srccalendar).
+  that day; cleared with the calendar off, the key goes; the calendar's own occasion once the user wears,
+  rates or edits its outfit), else [the calendar's](#the-calendar-srccalendar).
   Until the calendar's first read answers (3 s at most), the list neither shows its stored copy nor
   fetches, so it's fetched once, with that occasion, rather than without one first (a second `lucky`
   quota use and an outfit that flips).
@@ -1234,13 +1235,23 @@ native side (the plugin, the strings, the blocked write permission): [`native-co
   them so) and in local time otherwise (iOS), so in Bogotá tomorrow's all-day wedding, which starts at
   19:00 today, isn't today's. Each title is matched against both languages' keywords (a calendar's titles
   don't follow the app's language) with `wordMatch.ts`:
-  - a personal appointment ("doctor", "dentist", "cita médica", "terapia") counts for nothing;
-  - a day off ("vacation", "holiday", "day off", "OOO", "out of office", "vacaciones", "festivo",
-    "día libre") names no occasion and turns the work-hours guess off, so "Out of office" is never the
-    office;
-  - otherwise the first match in the order sport, event, office, university, going out, home, as dictation
-    reads them ("salir a correr" is sport, "fiesta en casa" going out, "work from home" the office);
-  - a timed event that matches nothing, on a weekday between 08:00 and 18:00, means the office.
+  - a title that says the event was canceled ("Canceled: …", "Cancelado: …") counts for nothing;
+  - so do a personal appointment ("doctor", "dentist", "cita médica", "dermatólogo", "EPS", "terapia",
+    "examen de sangre") and someone else's plans ("kids", "school pickup", "niños", "hijo", "recoger"):
+    "Kids soccer" is the child's sport, not the user's;
+  - day-off words ("vacation", "holiday", "day off", "OOO", "out of office", "vacaciones", "festivo",
+    "día libre") are taken out of the title before the rules, so "Holiday party" is a party and "Out of
+    office" never the office;
+  - then specific phrases ("office party", "fiesta de la oficina": going out), then the first match in the
+    order sport, event, office, university, going out, home, as dictation reads them ("salir a correr" is
+    sport, "clase de yoga" sport, "fiesta en casa" going out, "work from home" the office). There's no bare
+    "event" or "cita" (an "event planning meeting" is work, and a "cita" is any appointment in Latin
+    America: "cita romántica" is going out), no "school" or "colegio" (a school run isn't university), and
+    no "memorial" (Memorial Day);
+  - a title left with only day-off words marks the day off when it's all-day or covers at least half of
+    08:00–18:00, which turns the work-hours guess off; a 30-minute "Vacation planning" doesn't;
+  - a timed event that matches nothing (and isn't a bare "cita" or "appointment"), on a weekday between
+    08:00 and 18:00, means the office.
 
   The day's occasion is the first found in the order event, office, university, going out, sport, home:
   the most demanding thing to dress for wins, and home is the weakest signal. No events or no match is null.
@@ -1250,7 +1261,8 @@ native side (the plugin, the strings, the blocked write permission): [`native-co
   `WRITE_CALENDAR` and so never report granted; iOS uses expo-calendar's full access. Any error is no access.
 - `readCalendar.ts`: `calendarOccasion(day)`: without access it reads nothing; otherwise the event
   calendars (`getCalendars(EntityTypes.EVENT)`, Android's hidden ones left out) and their events from
-  local midnight to the next (`listEvents`), canceled ones dropped, through `occasionFromEvents`. Any
+  local midnight to the next (`listEvents`), canceled ones dropped (iOS reports `cancelled`, Android
+  `canceled`), through `occasionFromEvents`. Any
   error is null and goes nowhere: no log and no crash report, since an error's text could carry a title.
 - `calendarSetting.ts`: the switch, per account on this device in kv `calendarOccasion.<userId>` (`on`,
   or no key), read through `useCalendarSetting`, which every reader follows. Its `<name>.<id>` shape lets
@@ -1262,11 +1274,15 @@ native side (the plugin, the strings, the blocked write permission): [`native-co
 - `CalendarSection.tsx`: Profile's card after the daily reminder: the switch, with a note that the
   events are read on the phone and never leave it, and that the user's own pick always wins. Turning it
   on asks for access then; a refusal keeps it off and says "Calendar access is off for Dressing Room.
-  Turn it on in Settings to fill in the occasion." with "Open settings". On but with access revoked later
+  Turn it on in Settings to fill in the occasion." with "Open settings"; back from Settings with access
+  allowed, the message goes and the switch waits, off, for the user. On but with access revoked later
   (checked on mount and back in the foreground), it stays on with the same message, and Today quietly
   goes manual.
 - On Today, a chip the calendar filled has "From your calendar. Tap another to change it." under the
-  chip row; a tap, dictation or clearing it is the user's choice for the rest of the day
+  chip row, a polite live region; on iOS the pick is announced ("Office, from your calendar") once per
+  account and day. A tap, dictation or clearing the chip is the user's choice for the rest of the day, and
+  so is the calendar's occasion once the user wears, rates or edits the outfit shown under it, so a later
+  calendar read can't swap the list (and the outfit just worn) from under them
   ([Outfits](#outfits-srcoutfits)).
 
 ## Notifications from the app (`src/push/`)

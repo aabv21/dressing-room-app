@@ -608,7 +608,8 @@ init`, the OAuth clients and the store records.
   2. The privacy policies gained a bullet ("Your calendar, only if you turn it on") and the switch among what the phone
      keeps. Publish both with the rest of the third pass ([section 8](#8-privacy-policy-and-store-forms)), before APK
      1.4.0 reaches the family.
-  3. Play Console's Data safety form: see [section 8](#8-privacy-policy-and-store-forms).
+  3. The owner's decision on Play Console's Data safety form for the calendar, with the recommendation and its
+     reason: [section 8](#8-privacy-policy-and-store-forms).
 
   Incompatible combinations: none. APK 1.3.0 never had the switch, and the server sees the same occasion values.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
@@ -1191,12 +1192,20 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
   republish comes before APK 1.4.0 reaches the family.
 - **Pending.** Store privacy forms: App Store Connect's privacy policy URL and App Privacy answers,
   and Play Console's Data safety form and policy URL (declare crash logs: collected, not shared,
-  not for tracking). From APK 1.4.0 the app reads the calendar (wave 13d): leave **Calendar → Calendar events**
-  undeclared. The events are read and processed only on the phone, and Play's own definition says data "only
-  processed locally on the user's device" doesn't need to be disclosed ("Collect" means transmitting data off the
-  device; https://support.google.com/googleplay/android-developer/answer/10787469). The occasion the app derives is
-  sent the same way a tapped occasion always was, so whatever the form says about app activity already covers it.
-  App Store Connect's App Privacy answers: the same reasoning (data processed only on the device isn't collected).
+  not for tracking). The outfits you log are collected too, each with its day, occasion and score (user content
+  the app stores and the rating services receive), and the form's entry for them covers every occasion, however
+  it was picked.
+  - **The owner's decision for APK 1.4.0 (wave 13d): update the form for the calendar, or not.** The app now
+    reads the calendar. The recommendation is to leave **Calendar → Calendar events** undeclared:
+    - the events are read and processed only on the phone, and Play's definition exempts that: data "only
+      processed locally on the user's device" doesn't need to be disclosed, since "Collect" means transmitting
+      data off the device (https://support.google.com/googleplay/android-developer/answer/10787469);
+    - the occasion the calendar suggests travels with each wear and rating exactly like a tapped occasion, so the
+      form's entry for logged outfits above already covers it.
+
+    Declaring "Calendar events" anyway would tell people the app collects events it never sends. Either way,
+    record the choice here. App Store Connect's App Privacy answers follow the
+    same reasoning (data processed only on the device isn't collected).
 
 ## 9. End-to-end flows
 
