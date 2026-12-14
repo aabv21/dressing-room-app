@@ -547,6 +547,29 @@ init`, the OAuth clients and the store records.
   - The function deployed before the migration: every scan answers 500 and the app lets the user draw the boxes.
     Hence step 1 first.
   - APK 1.3.0 never shows the screen, whatever is deployed.
+- **Pending (after merge).** Wave 12c (the color palette: a five-question quiz, optionally prefilled by a selfie
+  read on the phone, saved as `profiles.color_season` and sent to Claude as text): one migration and three
+  functions; no new secret (the existing `ANTHROPIC_API_KEY`) and no flag.
+  1. From a checkout of 12c's merge commit, `pnpm exec supabase db push --remote --dry-run`, which must list
+     `20261219120000_profile_color_season.sql` alone (push earlier waves first, each from its own merge commit),
+     then `pnpm exec supabase db push --remote`: the `color_season` enum and the nullable column.
+  2. Then, not before, `pnpm exec supabase functions deploy rate-outfit for-you stylist --remote`. Each keeps
+     `verify_jwt = true` from `config.toml`. They read `color_season` with the profile and pass it to Claude.
+     `lucky-list` and `buy-check` use the same profile read (`_shared/closetData.ts`'s `PROFILE_COLUMNS`) but not
+     the season: they need no deploy now, and whenever they're next deployed, it must be after this migration.
+  3. No EAS Update: `averageColors` and the camera string's new clause are native, so the palette (quiz and selfie)
+     arrives with APK 1.4.0 ([section 4](#4-eas-project-and-builds)). Check it on the phone then
+     ([section 5](#5-live-checks-on-the-phone)).
+  4. The privacy policies changed in four places: the profile's season, a new bullet (the selfie read on the phone
+     and deleted; the season stored and sent to Anthropic as text), the stylist's summary, and Anthropic's row.
+     Publish both with the rest of the third pass ([section 8](#8-privacy-policy-and-store-forms)), before APK 1.4.0
+     reaches the family.
+
+  Incompatible combinations:
+  - A function that reads the profile deployed before the migration: PostgREST refuses the unknown
+    `color_season` column, the profile read fails and that function answers 500 for everyone. Hence step 1 first.
+  - APK 1.3.0 has no Profile row for the palette, whatever is deployed; the functions treat its users as having no
+    season, so their requests and For you cache keys stay as they were.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -776,6 +799,15 @@ project:
   included) and sharp. Measure how often the cut-out of a worn piece takes the person, to confirm the default.
   Airplane mode, then a 10th scan of the day, should each show their own "add a box" copy. With TalkBack and
   VoiceOver each box reads "Add 2. Jeans" with where it is, and each switch says whose background it removes.
+- **Pending (after APK 1.4.0 and wave 12c's deploy).** The color palette, on an iPhone and an Android phone:
+  Profile → "Color palette" → "Start from a selfie", facing a window in daylight with the head in the oval. Check
+  that the suggested hair, undertone, eyes and contrast are plausible for a few people and lights (indoor warm light
+  should lean warm: that's expected, and why the answers decide), that `run-as com.aabv21.dressingroom ls
+  cache/Camera` (Android) is empty right after, also after Close mid-capture, and that the oval's regions land on
+  the hair, eyes and cheeks (the preview must show the photo's own framing: on a phone whose preview crops
+  differently, the regions shift). Then answer the quiz, see the 12 named swatches, Retake and Clear. Ask the
+  stylist which colors suit you: the answer should lean to the season. With TalkBack and VoiceOver each answer
+  reads as a radio in its named group and each swatch reads its name.
 - **Pending.** Offline for over an hour: the closet still shows photos from expo-image's disk cache
   after the signed URLs expire.
 - **Pending.** The outfit screens by touch: Today's "Another", "I'll wear it" and occasion chips;

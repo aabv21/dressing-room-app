@@ -21,8 +21,8 @@ where it is kept, who processes it and how you can export or delete it. Question
   that session next refreshes, and sends the refresh token to the server, which keeps it as above.
 - **Your profile.** The clothing you wear (feminine, masculine or a bit of everything), and,
   only if you give them: your body type, height, chest, waist and hip measurements, clothing and
-  shoe sizes, age group, the styles and occasions you like, your city and your language. Your
-  weight is never asked for.
+  shoe sizes, age group, the styles and occasions you like, your city, your language and your color
+  palette's season (below). Your weight is never asked for.
 - **Your city.** You can type it, or let the app read your location once to find it. The app asks
   for location access only while you use it, and keeps the city's name and its coordinates rounded
   to two decimals (about 1 km), never your exact position. Your phone's own system turns the
@@ -50,6 +50,13 @@ where it is kept, who processes it and how you can export or delete it. Question
   or its server: the copies the phone makes while you work are deleted when you're done; only the garments
   you keep are stored, each cropped from the photo like any garment photo. Anthropic handles the photo under
   its own retention rules (see "How long it is kept").
+- **Your color palette, only if you take its quiz.** Five questions about your coloring give one of 12
+  seasonal palettes, such as "warm autumn". Only that season is stored, in your profile; your answers are
+  not. If you start from a selfie, the photo is taken with the front camera, read on your phone to suggest
+  answers you then check, and deleted right away: it never leaves your phone, isn't stored by the app or its
+  server, and isn't sent to any service. When you have a season, it goes to Anthropic as text (such as "warm
+  autumn, which favors warm, muted, earthy colors") with your stylist messages, with "For you" requests, and
+  when the backup rating runs. You can clear it in Profile → Color palette.
 - **Your wishlist, only what you save.** For each checked piece you save: its photo (cut out, like a
   garment's), the attributes the check recognized, the check's result (the verdict, which of your garments
   are similar and how many new outfits it opens, and when it was checked) and, only if you enter them, its
@@ -72,8 +79,8 @@ where it is kept, who processes it and how you can export or delete it. Question
   first, then treated like a photo you picked.
 - **"Ask your stylist" messages.** What you type or dictate in the chat, and the replies, are sent
   to Anthropic to answer them, together with a summary of your closet (each piece's category,
-  colors, formality, seasons, wear count and status, and your clothing type and liked styles; no
-  photos, measurements or other profile details), and, when it's useful to the answer, today's
+  colors, formality, seasons, wear count and status, and your clothing type, liked styles and color
+  palette's season; no photos, measurements or other profile details), and, when it's useful to the answer, today's
   weather where you are (temperature, condition, season), never your city or location. The app keeps the conversation only while the
   screen is open, and neither the app nor its server stores the messages or the summary; Anthropic
   handles them under its own retention rules (see "How long it is kept").
@@ -145,7 +152,7 @@ on your phone too.
 | Processor | What it receives | Why |
 |---|---|---|
 | Supabase | Everything listed above | Hosting: the database, sign-in, photo storage and the server functions that call the services below |
-| Anthropic (Claude) | For each new garment, its prepared photo (cut out and at most 784 pixels) and the clothing type you chose. When the rating service is unavailable, the same anonymous summary that TypeSafe receives. For "For you", only generic descriptions of the suggested pieces, how many of your garments and outfits each one combines with, and the app's language (English or Spanish) to write the lines in, with nothing else about you. For "Should I buy it?", the photo you take or pick (prepared the same way) and your clothing type; the app and its server store them only if you save the piece, and Anthropic handles the photo under its own retention rules. For "Several from one photo", a copy of the photo (at most 1024 pixels), which may show you; the app and its server don't store it, only the garments you keep from it, and Anthropic handles it under its own retention rules. For a resale listing, the piece's category, colors, pattern, material, fit, seasons and formality and the app's language, never its photo, brand, size, notes or price. For "Ask your stylist", your chat messages, the language you use the app in, the closet summary described above and, when useful, today's weather where you are (temperature, condition, season); neither the app nor its server stores them, and Anthropic handles them under its own retention rules. | Recognizing each garment's attributes; a backup outfit rating; the short lines on the "For you" cards; recognizing a piece you're thinking of buying; finding the garments in one photo; writing a resale listing; answering your stylist chat |
+| Anthropic (Claude) | For each new garment, its prepared photo (cut out and at most 784 pixels) and the clothing type you chose. When the rating service is unavailable, the same anonymous summary that TypeSafe receives, plus your color palette's season as text if you have one. For "For you", only generic descriptions of the suggested pieces, how many of your garments and outfits each one combines with, the app's language (English or Spanish) to write the lines in and your color palette's season as text if you have one, with nothing else about you. For "Should I buy it?", the photo you take or pick (prepared the same way) and your clothing type; the app and its server store them only if you save the piece, and Anthropic handles the photo under its own retention rules. For "Several from one photo", a copy of the photo (at most 1024 pixels), which may show you; the app and its server don't store it, only the garments you keep from it, and Anthropic handles it under its own retention rules. For a resale listing, the piece's category, colors, pattern, material, fit, seasons and formality and the app's language, never its photo, brand, size, notes or price. For "Ask your stylist", your chat messages, the language you use the app in, the closet summary described above (with your color palette's season, if you have one) and, when useful, today's weather where you are (temperature, condition, season); neither the app nor its server stores them, and Anthropic handles them under its own retention rules. | Recognizing each garment's attributes; a backup outfit rating; the short lines on the "For you" cards; recognizing a piece you're thinking of buying; finding the garments in one photo; writing a resale listing; answering your stylist chat |
 | TypeSafe (Jev) | An anonymous summary only: your clothing type, body type, a height range (short, medium or tall), age group and styles; the occasion, the weather and the season; and each piece's category, colors, pattern, formality and fit. Never a photo, an exact measurement, a size, your name or your email. | Rating outfits and ranking suggestions |
 | Open-Meteo | Your city's coordinates, or the city's name when there are none; for "Pack for a trip", the destination city's name and the app's language, then that place's coordinates | The day's weather; a trip's daily forecast |
 | Apple | Your Sign in with Apple identity, and, when you delete your account, a request to revoke the app's access | Sign-in, and ending that link when you leave |
@@ -188,8 +195,8 @@ Each processor above applies its own retention rules to what it receives from th
 
 ## Your choices: export and deletion
 
-- **Export.** Profile → Privacy → "Export my data" gives you a ZIP file with your profile (your time zone and
-  body measurements included), garments (with any prices, brands, sizes and notes you entered), outfits, wears, planned
+- **Export.** Profile → Privacy → "Export my data" gives you a ZIP file with your profile (your time zone,
+  body measurements and color palette's season included), garments (with any prices, brands, sizes and notes you entered), outfits, wears, planned
   outfits, saved trips, wishlist, the combinations you marked "Not for me" and your notification choices (not the push
   token itself), plus your garment, outfit and wishlist photos as image files. The phone builds the file and hands it to
   the share sheet; the app keeps only the newest one, in its cache, and deletes it with your account. If a photo can't

@@ -27,7 +27,8 @@ code (components, hooks, utils) stays outside `src/app/`.
   from that check), `sell/[id]` ("Sell it", pushed from Stats' unused pieces and the garment detail) and `stylist` ("Ask your stylist",
   pushed from the same two), `laundry` (Laundry day, pushed from the closet's banner and from
   Today's laundry cause), `recap` ([the recap](#the-recap), pushed from Stats and Today's card), `change-password` and `change-email` (pushed from Profile's
-  [Sign-in and security](#sign-in-and-security-srcauth)), `import` ("Import a closet", pushed from Profile's Privacy section;
+  [Sign-in and security](#sign-in-and-security-srcauth)), `palette` (["Your color palette"](#the-color-palette-srcpalette), pushed from
+  Profile) and `selfie` (its optional selfie, a full-screen modal opened only through `openSelfie`), `import` ("Import a closet", pushed from Profile's Privacy section;
   [below](#account-privacy-srcaccount)), and `add-link` ("Add from a store link",
   pushed from the closet's "Add from…" and by the share sheet, which hands it the shared text in memory;
   [below](#add-from-a-store-link-srclinkimport)), and `add-shared` (a photo shared from another app,
@@ -356,14 +357,16 @@ the user confirms them, and each crop goes through [the upload queue](#the-uploa
 ### Photo copies in the cache
 
 `src/closet/photoCache.ts` owns what the photo screens leave in the cache directory: expo-image-picker's copies
-(`ImagePicker/`, a camera shot or a gallery pick) and `garment-cutout`'s outputs (`garment-cutout/`, the editor's
-working copies, "Several from one photo"'s 1024 px copy and crops, the queue's cut-outs). `isCacheCopy(uri)` says
+(`ImagePicker/`, a camera shot or a gallery pick), expo-camera's shots (`Camera/`: the burst camera's, until
+they're queued into `uploads/`, and the color palette's selfie, deleted as soon as it's sampled) and
+`garment-cutout`'s outputs (`garment-cutout/`, the editor's working copies, "Several from one photo"'s 1024 px
+copy and crops, the queue's cut-outs). `isCacheCopy(uri)` says
 whether a picked file is such a copy, the app's to delete ("Several from one photo" and "Should I buy it?" delete
 it when they're done; a picker that hands back a gallery original is never deleted). A screen killed mid-way
-leaves its copies behind, so `UploadQueueProvider` sweeps both folders on mount, before the queue's first step:
+leaves its copies behind, so `UploadQueueProvider` sweeps the three folders on mount, before the queue's first step:
 it deletes files older than 10 minutes (`SWEEP_AFTER_MS`). Every queued photo is already copied into `uploads/`,
 and no screen or queue step holds a copy that long, so a fresh one being used is never touched; a file whose age
-can't be read stays. Account deletion removes both folders whole (`forgetDeviceFiles`).
+can't be read stays. Account deletion removes the three folders whole (`forgetDeviceFiles`).
 
 ### The upload queue (`src/closet/upload/`)
 
@@ -599,7 +602,8 @@ failed launch read can't overwrite a finished profile with defaults), and the sh
 state, its mapping to columns and the changed-fields diff) plus `ProfileForm.tsx` (`ClothingSection`,
 `BodySection`, `StyleSection`), used by onboarding and the Profile tab. The tab shows "Save changes"
 only while there's a change (or a save, its error, or "Saved" for 2 seconds), with a failed save in
-the button's notice slot until the next edit, holds Laundry (`LaundrySection.tsx`: the switch
+the button's notice slot until the next edit, holds the color palette's row right after "Your style"
+([below](#the-color-palette-srcpalette)), Laundry (`LaundrySection.tsx`: the switch
 "Move worn clothes to the laundry automatically", saved at once and put back if the save fails, and
 "Wears before washing", a sheet with a − and + stepper per slot from "Never" to 30 whose Done saves
 only the changed `wash_after_<slot>` columns; each stepper row is one adjustable element for a screen
@@ -612,6 +616,62 @@ on the build's own bundle or the first 8 characters of the update id once an upd
 (`https://aabv21.github.io/dressing-room-privacy/` or `…/es`) and `mailto:hello.aabv21@gmail.com`;
 each row is a 44 pt link whose text wraps at large sizes. Welcome links the same policy under the
 sign-in options. "Daily AI uses" ([Quota](#quota-srcquota)) closes the tab.
+
+## The color palette (`src/palette/`)
+
+A seasonal palette ("warm autumn" and its 12 colors) from five questions, optionally prefilled by a selfie
+read on the phone. Only the season is saved (`profiles.color_season`); the answers, the samples and the
+photo never are. The stylist, For you's lines and the rating's Claude fallback read it
+([`ai.md`](ai.md#the-color-season)). The copy says seasonal color analysis is a style convention, not
+science.
+
+- **Entry:** Profile's "Color palette" row (`PaletteSection.tsx`), right after "Your style": the season and
+  four of its colors, or "Find your palette". One 44 pt button, labeled "Color palette, Warm autumn" (or "not
+  set"), that pushes `/palette`.
+- **`src/app/palette.tsx`:** without a season, the quiz; with one, the result (its name, a line about it, the
+  12 swatches in `SwatchGrid.tsx`, each a color chip with its name under it, so none is told by color alone,
+  then the convention line) and "Retake the quiz" / "Clear" (asked first). The quiz is five single-choice
+  chip groups, each named by its question: the veins on the wrist (green or olive, blue or purple, a mix),
+  the metal that flatters (gold, silver, both), the natural hair color (seven, including "No hair, or skip
+  it"), the eyes (five) and the contrast between hair, skin and eyes (little, somewhat, a lot). "See your
+  palette" waits for all five, then saves `{ color_season }` through `saveProfile` and shows the result,
+  announced; a failed save keeps the answers and shows `profile.error.*` in the button's notice. Retake keeps
+  the saved season until a new one is saved. No animation of its own.
+- **The season rule (`quiz.ts`, `seasonFor`):** three integer scores on one scale (each −6…6):
+  hue = 2·veins + 2·jewelry + hair + eyes (green and gold +1, blue and silver −1; platinum or ash hair −1,
+  golden blond and red hair +1; blue or gray eyes −1, green and hazel +1); depth = 2·(2·hair + eyes)
+  (platinum, ash and golden blond −1, dark brown and black +1; blue or gray eyes −1, dark brown +1);
+  clarity = 6·contrast (little −1, a lot +1). The largest magnitude picks the family (ties: hue, then depth,
+  then clarity), and the other two pick between its two seasons: warm → spring when clarity − depth > 0,
+  else autumn; cool → winter when clarity + depth > 0, else summer; deep → autumn when 2·hue − clarity ≥ 0,
+  else winter; light → spring when 2·hue + clarity > 0, else summer; bright → spring when hue − depth > 0,
+  else winter; soft → autumn when 2·hue + depth ≥ 0, else summer. All three at 0 is soft autumn. Every one of
+  the 945 answer sets gives a season, and all 12 are reachable.
+- **The selfie (`src/app/selfie.tsx`):** only when the build has the native `averageColors`
+  (`colorSampling.ts`'s `canSampleColors()`; older builds get the quiz alone). "Start from a selfie" calls
+  `openSelfie()` (`selfieSession.ts`, an in-memory hand-off like the photo editor's: a deep link to `/selfie`
+  closes at once). The screen asks for the camera (denied: "Open settings" or "Answer the quiz yourself"),
+  shows the front camera in a 3:4 viewfinder (`ratio="4:3"` on Android; iOS fills by cropping) with the oval
+  guide (`OvalGuide.tsx`, decorative and hidden from screen readers), the hint (daylight, no glasses, head in
+  the oval) and the privacy line. The shutter (no shutter animation) runs `captureSuggestions`
+  (`selfieSampling.ts`): take the photo at JPEG 0.7, sample five regions, turn them into suggested answers,
+  and delete the file in a `finally`, so a failed sampling, a Close or a back while it runs, and an unmount
+  all still delete it. A double tap takes one photo. The suggestions fill the quiz, each marked "Suggested
+  from your selfie" until the person changes it; a selfie that suggested nothing says so.
+- **Where it samples (`selfieFrame.ts`):** the oval is `{ x 0.2, y 0.17, width 0.6, height 0.62 }` of the
+  viewfinder; inside it, the hair (`{0.36, 0.04, 0.28, 0.08}` of the oval), both eyes (`{0.26 and 0.60, 0.44,
+  0.14, 0.06}`) and both cheeks (`{0.22 and 0.62, 0.60, 0.16, 0.10}`), mirror-symmetric so the front camera's
+  mirroring changes nothing. `toPhotoRect` maps them onto the photo assuming the preview covers the viewfinder
+  by cropping the photo's longer side equally. The two eyes and the two cheeks are averaged (a side with no
+  usable pixel is left out).
+- **The suggestion rules (`selfieRules.ts`):** each sample goes to CIE Lab (sRGB, D65). Undertone from the
+  cheeks' hue angle: 60° or more → green veins and gold, 45° or less → blue and silver, between (or a nearly
+  gray sample, chroma under 6) → a mix and both. Hair by lightness: under 14 black, under 30 dark brown, then
+  red when chroma ≥ 25, hue ≤ 60° and L < 65, else under 52 brown, else golden blond when b ≥ 18 or platinum
+  or ash. Eyes only when clear: b ≤ 4 with L ≥ 30 → blue or gray; else L at least 35 below the cheeks → dark
+  brown; else no suggestion (the region mixes the iris, the white, lashes and skin). Contrast from hair and
+  cheek lightness: 45 or more apart → a lot, 20 or less → little, else somewhat. A missing sample suggests
+  nothing that needs it. Light skews every sample, which is why the answers, not the selfie, decide.
 
 ## Quota (`src/quota/`)
 

@@ -116,9 +116,25 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   on a light screen, and on the dark tone a dark pill with light ink), and `garmentPhotoFile.test.ts` (a garment's
   stored photo signed and downloaded into the cache, a cut-off copy replaced, null with nothing to sign).
 - `src/closet/__tests__/photoCache.test.ts` — which URIs are the app's cache copies (never a gallery original,
-  the documents folder or a `content://` URI); the launch sweep deleting `ImagePicker/` and `garment-cutout/`
-  files older than 10 minutes and nothing else (fresh, unknown-age and other folders' files stay); a missing
-  folder skipped; account deletion removing both folders whole.
+  the documents folder or a `content://` URI); the launch sweep deleting `ImagePicker/`, `Camera/` (expo-camera's
+  shots, the color palette's selfie among them) and `garment-cutout/` files older than 10 minutes and nothing
+  else (fresh, unknown-age and other folders' files stay); a missing folder skipped; account deletion removing
+  the three folders whole.
+- `src/palette/__tests__/` — the color palette's parts. `quiz.test.ts` (the five questions and their answers;
+  twelve worked answer sets, one per season; the all-neutral set is soft autumn; all 945 answer sets give a
+  season and every season is reachable; a draft is complete only with five answers). `selfieRules.test.ts`
+  (`srgbToLab` against reference values; the undertone at the 60° and 45° hue edges and a nearly gray sample;
+  each hair branch on both sides of its threshold; the eyes only when clear; the contrast at 45 and 20; a
+  missing sample suggesting nothing; two whole selfies). `selfieFrame.test.ts` (the oval; the cover mapping for
+  a photo of the viewfinder's shape, a taller and a wider one; the five regions inside the oval, mirrored in
+  pairs and inside the photo whatever its shape). `selfieSampling.test.ts` (the selfie sampled in the oval's five
+  regions, suggestions made and the photo deleted; a sampling failure still deleting it; a failed capture
+  deleting nothing; the eyes and cheeks averaged, a side with no usable pixel left out). `selfieSession.test.ts`
+  (as `editSession.test.ts`). `colorSampling.test.ts` (a build without `averageColors`, or without the module,
+  offering no sampling and rejecting `NativeUnavailableError`; rects kept inside the photo; a region with no
+  usable pixel, or a channel that isn't a number, as null). `seasons.test.ts` (the seasons match the generated
+  `color_season` enum; every season and swatch named in en and es). `PaletteSection.test.tsx` (Profile's row
+  without and with a season, its label, hint and 44 pt).
 - `src/closet/photoEdit/__tests__/` — the photo editor's parts. `cropRect.test.ts` (a corner or an edge
   resizing only its sides, the image's bounds and the 10 % minimum, a box that starts smaller (a detected
   watch) moving only the dragged edge and never squeezed below its own size, moving inside the photo, a screen
@@ -176,6 +192,19 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   the last shot through the photo editor: its edit queued in its place and the original deleted, a
   cancelled or unchanged edit keeping it, a double tap opening one editor, and the camera inactive while its
   screen isn't in front.
+- `src/__tests__/palette.test.tsx` — the color palette screen (`useAuth`, the profile write, the selfie hand-off
+  and the native check mocked): the quiz with its convention line and selfie entry; "See your palette" waiting
+  for five answers; an old build offering the quiz alone; the save sending only `{ color_season }`, then the
+  result with 12 named swatches, announced; a failed save keeping the answers; a saved season opening on the
+  result, Retake (an empty quiz, the season kept) and Clear (asked first, then null); a selfie's suggestions
+  prefilling and marking answers, a change dropping its mark; a selfie that suggested nothing, and a closed
+  camera changing nothing.
+- `src/__tests__/selfie.test.tsx` — the selfie screen through the real sampling pipeline (only expo-camera, the
+  native read and the file delete mocked): a deep link with no held request closing at once; the front camera,
+  4:3 on Android, no shutter animation, the oval hidden from screen readers; the shutter handing back the
+  suggestions, deleting the photo and closing; a sampling failure deleting the photo and keeping the shutter;
+  leaving while the capture is in flight still deleting the photo and handing back only null; a double tap
+  taking one photo; Close; a denied camera's Settings and quiz exits.
 - `src/__tests__/find-garments.test.tsx` — "Several from one photo" (Gesture Handler, Reanimated and
   worklets mocked for the crop canvas; the picker, the preview, the native crop, the detection photo, the
   client and the queue mocked): the intro (camera, library, the privacy line, the scans left); detected
@@ -610,7 +639,8 @@ Accounts, onboarding and the profile:
 - `src/__tests__/profile.test.tsx` — the Profile tab: prefilled sections, Save shown only for a
   change and sending only the changed fields, "Saved" fading after 2 seconds, its error by the
   button until the next edit, inline validation, the
-  language switch and its saves, the Laundry switch saved outside Save, household mode as a coming-soon row, "Restore hidden suggestions"
+  language switch and its saves, the Laundry switch saved outside Save, the color palette's row right after
+  "Your style" (opening `/palette`), household mode as a coming-soon row, "Restore hidden suggestions"
   (the count, the confirm, the restore clearing the device's copy, and a failure keeping the count),
   another account signing in, and sign-out.
 - `src/__tests__/laundry.test.tsx` — Laundry day: the laundry listed with a "Washed" switch each, a
@@ -976,8 +1006,9 @@ installs lazy globals (`fetch`, `structuredClone`, …) that conflict with a `sc
   `JAVA_HOME=<Java 17> ./gradlew :share-intent:testDebugUnitTest` in a prebuilt `android/`. CI's
   end-to-end job builds the debug app but doesn't run these ([What CI runs](#what-ci-runs)).
 - `scripts/__tests__/usage-strings.test.ts` — the camera and photo-library usage strings name both
-  uses (the closet and comparing a piece with it) in English and Spanish, and `app.json`'s plugin
-  strings match `locales/en.json`.
+  uses (the closet and comparing a piece with it) in English and Spanish, the camera string also names
+  the color palette's selfie and that it never leaves the phone, and `app.json`'s plugin strings match
+  `locales/en.json`.
 - `scripts/__tests__/perf-fixtures.test.ts` — the 500 fixture specs and file names, a transparent
   SVG, and `perf:serve` refusing paths outside the fixtures folder.
 - `scripts/__tests__/detectCalibration.test.ts` — the box calibration: matching greedy by overlap and one
@@ -1082,8 +1113,12 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   parsing (a missing or out-of-range answer is null, a rounding error is clamped), unknown weather
   neutralized, and the composite score with the hard-failure cap at 40.
 - `supabase/functions/_shared/__tests__/fallbackRater.test.ts` — the Claude fallback rater's
-  request (a JSON schema of level indices, two booleans and the weakest slot; no measurement) and
+  request (a JSON schema of level indices, two booleans and the weakest slot; no measurement; the color
+  season's text in the state's `user` only when set, the rubric fixed, Jev's state never carrying it) and
   its parser.
+- `supabase/functions/_shared/__tests__/colorSeasons.test.ts` — the 12 seasons in the enum's order, each
+  season's prompt text (one short plain line), 12 distinct swatches per season, every swatch used with a
+  hex of its own, and `paletteOf`.
 - `supabase/functions/_shared/__tests__/outfitRules.test.ts` — seasons by hemisphere, complete
   outfits, missing slots, the occasions' formality ranges, the weather rules, the pre-score (with
   the rotation bonus ranking the less-worn of two otherwise-equal candidates first), this week's wears, pinned garments and candidate generation.
@@ -1091,7 +1126,8 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   enums, no repeats), owning one, the combinatorial gain (formality, season, color and pattern
   rules, one-pieces, outerwear, the cap on a large closet), the ranking (an unsuggested garment
   still owns its archetype but adds no gain), the Jev fit, the Claude
-  lines and their template fallbacks, and the store-search query.
+  lines (the color season's sentence only when set, the system prompt fixed) and their template
+  fallbacks, and the store-search query.
 - `supabase/functions/_shared/__tests__/resale.test.ts` and `resale-draft/__tests__/handler.test.ts` — resale
   drafts: enum attributes only in the request, the parser (links, emails, ids, invisible characters, prices and
   phone numbers, the cuts, two lines), and the function's order, statuses and logs.
@@ -1103,7 +1139,8 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
 - `supabase/functions/_shared/__tests__/stylist.test.ts` — "Ask your stylist"'s pure parts: the turns
   (12 at most, 500 characters each in code points, 4,000 in all, the user's first and last), the
   enum-only closet summary (no ids, donated pieces out, the 300 cap), the request (the fixed prompt
-  and its rules, the language and profile block with `cache_control`, low effort with no sampling,
+  and its rules, the language and profile block with `cache_control` and the color season's line only when
+  set, low effort with no sampling,
   `tool_choice: none` on the final call, `max_tokens` 4,096, three enum-only tools), `suggest_outfit` (the best pre-score,
   a later variant rotating, a band override, the missing slots), `find_garments` (filters, the
   20 cap), tool results without ids, `today_weather`, the error results for an unknown tool or an
@@ -1115,7 +1152,8 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   hour without calling the geocoder, and one without readable coordinates, or whose read fails, is geocoded.
 - `supabase/functions/_shared/__tests__/closetData.test.ts` — the profile and garments read with the user's token (enums checked, non-uuid
   ids refused before any request), `loadDismissed` reading every page (also under a smaller server
-  cap; a failed page throws), and the columns the AI's reads never ask for (brand, size, notes, the time zone).
+  cap; a failed page throws), the columns the AI's reads never ask for (brand, size, notes, the time zone),
+  and the color season (read, anything outside the enum as null, ignored by `profileIdentity`).
 - `supabase/functions/_shared/__tests__/rest.test.ts` — a PostgREST call that never answers rejects after `POSTGREST_TIMEOUT_MS`.
 - `supabase/functions/_shared/__tests__/guards.test.ts` — `isIsoDate` (a real calendar date, no year 0000).
 - `supabase/functions/_shared/__tests__/quota.test.ts` — `consumeQuota`: the RPC with the service role, only a literal `true` allowed, a throw when the RPC fails.
@@ -1172,7 +1210,8 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
 - `supabase/functions/rate-outfit/__tests__/handler.test.ts` — the Jev score and its cache (keyed by
   the garments, occasion and profile, not by a logged wear), the quota (fails closed), Jev and
   Claude both failing (503), unknown weather, a foreign garment id (404 before any quota), the swap
-  search (never a garment out of suggestions), and no measurement reaching Jev or Claude.
+  search (never a garment out of suggestions), no measurement reaching Jev or Claude, and the color season
+  reaching the Claude fallback but never Jev, a changed season keeping the cached rating.
 - `supabase/functions/_shared/__tests__/tripPlan.test.ts` — `tripDates` across a year end;
   `planTrip` packs the fewest new pieces (three tops, two bottoms, one pair of shoes over three days
   pack five pieces with three different outfits), repeats an outfit only when nothing else passes,
@@ -1344,7 +1383,8 @@ Supabase stack:
 - `account.int.test.ts` — the account functions end to end through the gateway: `apple-token`
   exchanges a code with the mock Apple and stores the refresh token (and stores nothing for a code
   whose Apple user isn't the caller's); `export-data` returns the
-  caller's rows (dismissed outfits, plans, saved trips, garment prices, brand, size and notes included) and signed garment and outfit photo URLs; `delete-account` removes the caller's photos (an outfit photo included), revokes the
+  caller's rows (dismissed outfits, plans, saved trips, garment prices, brand, size and notes, and the profile's
+  color season included) and signed garment and outfit photo URLs; `delete-account` removes the caller's photos (an outfit photo included), revokes the
   Apple token with the mock and deletes the auth user, whose rows cascade, and a retry with the
   same token answers `deleted` without calling Apple again. A second user is untouched throughout.
   The stored row is `native`.
@@ -1363,7 +1403,8 @@ Supabase stack:
 - `profile.int.test.ts` — `profileRepository`'s server-clock `onboarding_completed_at` stamping,
   `saveProfile` updating only the given columns (one coordinate of a stored pair saves on its own),
   the 80-character city limit, an error for a session that can't reach the row, and the
-  `profile.language` round-trip.
+  `profile.language` round-trip, and `color_season` saved, read back and cleared (nothing else about the
+  palette stored) and refused to another user.
 - `garments.int.test.ts` — `public.garments` and the photo folder through supabase-js: user B can't
   select, update or delete A's garment, download A's `full.webp` or upload into A's folder; the same
   id inserted twice with `upsert(…, { ignoreDuplicates: true })` (the app's retried upload) leaves one
@@ -1472,7 +1513,8 @@ Supabase stack:
   `suggest_outfit` round then a reply: the outfit made of the user's own garments, one `stylist` quota
   for the two calls, no ids in the closet summary or the tool result and none of another user's
   garments in any request;
-  no new rows; an assistant turn last refused for free; and 429 on the 21st message of the day with
+  no new rows; an assistant turn last refused for free; the color season's line in the profile block
+  only once it's set; and 429 on the 21st message of the day with
   no Claude call.
 - `outfits.int.test.ts` — the outfit functions end to end through the real gateway, with the mock
   Jev, Open-Meteo and Claude below. User A has six reviewed garments (two tops, two bottoms, two
@@ -1524,7 +1566,7 @@ way, since `garmentRepository.ts` imports its native-only `File`.
 
 ## The native module's JVM tests (`modules/garment-cutout/android/src/test/`)
 
-Two suites run `garment-cutout`'s Android math on the JVM with JUnit 4 (a `testImplementation`, never in the
+Three suites run `garment-cutout`'s Android math on the JVM with JUnit 4 (a `testImplementation`, never in the
 APK), no device needed:
 
 - `ColorFixTest.kt` runs `ColorFix.kt`, the math behind `adjust`, on plain ARGB ints: a neutral gray needs
@@ -1538,6 +1580,9 @@ APK), no device needed:
   upright top-left quadrant is its stored bottom-left), which orientations trade width and height, the
   region in whole pixels inside the image, the power-of-two sample that never drops below the target, and
   the exact scale to it.
+- `ColorSampleTest.kt` runs `ColorSample.kt`, the mean behind `averageColors`: a solid color is its own mean;
+  blown, near-black and transparent pixels left out (at their exact edges); nothing usable is zero pixels; the
+  mean weighs each pixel.
 
 They need the generated `android/` project, Java 17 and the Android SDK:
 
@@ -1546,11 +1591,13 @@ EXPO_NO_DOTENV=1 pnpm exec expo prebuild --platform android --no-install   # onc
 cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME=$HOME/Library/Android/sdk ./gradlew :garment-cutout:testDebugUnitTest
 ```
 
-CI doesn't run them; run them after any change to `ColorFix.kt` or `CropMath.kt`. `adjust` and `crop`
-themselves (the region decode, the `ColorMatrix` draw, PNG or JPEG) need a device:
+CI doesn't run them; run them after any change to `ColorFix.kt`, `CropMath.kt` or `ColorSample.kt`. `adjust`,
+`crop` and `averageColors` themselves (the region decode, the `ColorMatrix` draw, PNG or JPEG, the bounded
+decode and the regions' pixels) need a device:
 [`owner-runbook.md`](owner-runbook.md#5-live-checks-on-the-phone). iOS has no test target:
-`GarmentAdjuster.swift`, `GarmentCropper.swift` and `PhotoOutput.swift` keep clear of ExpoModulesCore so they
-build with `swiftc` on a Mac, where ImageIO and Core Image run the same decode and filters.
+`GarmentAdjuster.swift`, `GarmentCropper.swift`, `ColorSampler.swift` and `PhotoOutput.swift` keep clear of
+ExpoModulesCore so they build with `swiftc` on a Mac, where ImageIO and Core Image run the same decode and
+filters (a synthetic 400 × 400 PNG through `ColorSampler.average` gave the exact means).
 
 ## pgTAP (`supabase/tests/*.test.sql`)
 
@@ -1639,6 +1686,8 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   quota kind; both cascade on user delete.
 - `buy_check_quota.test.sql` — the `buy_check` quota kind: five checks on a local day, the sixth
   refused, counted apart from `extraction` and from another user.
+- `profile_color_season.test.sql` — the `color_season` enum's 12 values in order, the nullable column, the
+  owner setting and clearing it, another user unable to change it, and a value outside the enum refused.
 - `detection_quota.test.sql` — the `detection` kind's limit of 10, the 11th refused, its `quota_status` row
   on the caller's local day and the caller's own count.
 - `link_import.test.sql` — the `link_import` kind's limit of 20, the 21st refused, its `quota_status`

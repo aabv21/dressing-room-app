@@ -473,8 +473,8 @@ rect.c-bg-rect { fill: var(--bg); }
         <text x="660" y="270" class="t-muted" font-size="9" text-anchor="middle">every user_id cascades</text>
         </g>
 
-        <g id="node-profiles" data-node-id="profiles" data-node-label="profiles" tabindex="0" role="button" aria-label="Focus profiles, 1 per user · body · city, Client access · RLS own rows" aria-pressed="false" data-node-kind="database" data-node-sublabel="1 per user · body · city" data-node-context="Client access · RLS own rows">
-          <title>profiles · 1 per user · body · city · Client access · RLS own rows</title>
+        <g id="node-profiles" data-node-id="profiles" data-node-label="profiles" tabindex="0" role="button" aria-label="Focus profiles, 1 per user · body · city · palette, Client access · RLS own rows" aria-pressed="false" data-node-kind="database" data-node-sublabel="1 per user · body · city · palette" data-node-context="Client access · RLS own rows">
+          <title>profiles · 1 per user · body · city · palette · Client access · RLS own rows</title>
           <rect x="310" y="70" width="160" height="64" rx="6" class="c-mask"/>
           <rect x="310" y="70" width="160" height="64" rx="6" class="c-database" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(316 76) scale(0.6875)">
@@ -482,7 +482,7 @@ rect.c-bg-rect { fill: var(--bg); }
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
           <text data-node-label="" x="390" y="100" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">profiles</text>
-        <text x="390" y="116" class="t-muted" font-size="9" text-anchor="middle">1 per user · body · city</text>
+        <text x="390" y="116" class="t-muted" font-size="7.4" text-anchor="middle">1 per user · body · city · palette</text>
         </g>
 
         <g id="node-garments" data-node-id="garments" data-node-label="garments" tabindex="0" role="button" aria-label="Focus garments, column grants · counts by trigger, Client access · RLS own rows" aria-pressed="false" data-node-kind="database" data-node-sublabel="column grants · counts by trigger" data-node-context="Client access · RLS own rows">
@@ -613,8 +613,8 @@ rect.c-bg-rect { fill: var(--bg); }
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" x="390" y="716" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">plans · trips · wishlist</text>
-        <text x="390" y="732" class="t-muted" font-size="8.7" text-anchor="middle">own rows · push_tokens</text>
+          <text data-node-label="" x="390" y="716" class="t-primary" font-size="10.5" font-weight="600" text-anchor="middle">plans · trips · wishlist</text>
+        <text x="390" y="732" class="t-muted" font-size="9" text-anchor="middle">own rows · push_tokens</text>
         </g>
 
         <g id="node-crash" data-node-id="crash" data-node-label="crash reports · config" tabindex="0" role="button" aria-label="Focus crash reports · config, client_errors · drops · app_config, Server-only · no policies" aria-pressed="false" data-node-kind="database" data-node-sublabel="client_errors · drops · app_config" data-node-context="Server-only · no policies">

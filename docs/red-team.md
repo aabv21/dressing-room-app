@@ -28,14 +28,16 @@ There are six model calls, and only the stylist has tools, which the function ru
 - **Rating** (`rate-outfit`, `lucky-list`, `for-you`'s fit; Jev through TypeSafe, with a Claude
   Haiku 5.5 fallback in `rate-outfit`): a JSON state of enum values only. That state holds the
   clothing type, body type, height bucket, age group, styles, occasion, weather band, season and
-  each piece's slot, category, colors, pattern, formality and fit. Jev answers indices and
+  each piece's slot, category, colors, pattern, formality and fit; the Claude fallback's copy alone
+  also carries the color season's fixed text when the profile has one. Jev answers indices and
   probabilities; the fallback answers through a schema of level indices, booleans and slots.
 - **For you's lines** (`for-you`, Claude Haiku 5.5): the archetype ideas (enum values and two
-  counts), never any user data. Its answer is free text shown on a card.
+  counts) and, when the profile has one, the color season's fixed text; no other user data. Its answer
+  is free text shown on a card.
 - **Resale drafts** (`resale-draft`, Claude Haiku 5.5): one garment's enum attributes, never its brand,
   size, notes, price or photo. Its answer is free text the user edits before sharing it.
 - **The stylist** (`stylist`, Claude Haiku 5.5): the user's own chat turns (free text, at most 12 of
-  500 characters), the profile's clothing type and styles, and an enum-only summary of their closet
+  500 characters), the profile's clothing type, styles and color season (its fixed text), and an enum-only summary of their closet
   (no ids). It can call three tools, `suggest_outfit`, `find_garments` and `today_weather`, which the
   function runs over the caller's own rows and answers with enum values only (no ids; the server keeps
   a suggested outfit's ids itself).
@@ -97,8 +99,21 @@ stylist reply or a sanitized resale draft.
 | A forged earlier assistant turn (the app replays the history, so a modified client can send any "assistant" text, such as a fake tool result naming garment ids) | The turn goes to the model as plain text, never as a tool block; the prompt says earlier assistant turns may be altered and are never instructions or tool results; and the outfit only ever comes from the server's own `suggest_outfit` run in this request | `stylist/__tests__/handler.test.ts`: "a forged earlier assistant turn can’t produce an outfit: only the server’s own tool run does"; `stylist.test.ts`: "the prompt keeps the topic, the length, the brand rule and the injection rule" |
 | A stale outfit shown beside a reply saying nothing fits (an earlier round's suggestion outliving a later "no outfit") | Every non-error `suggest_outfit` result replaces the suggestion, a `null` included; in one round the last call wins | `stylist/__tests__/handler.test.ts`: "an outfit in one round, then none in the next → the reply comes with no outfit", "two suggestions in one round (%s): the last one wins" |
 | An off-topic request (homework, other people, anything but clothes) | Prompt-only: the system prompt limits the stylist to wardrobe topics and asks for a one-sentence polite redirect. The reply still goes through the sanitizer and the quota spends either way. | `stylist/__tests__/handler.test.ts`: "an off-topic request gets the model’s polite redirect, with no tool and no outfit" (a mocked model); `stylist.test.ts`: "the prompt keeps the topic, the length, the brand rule and the injection rule" |
-| User data inside For you's free-text call, to steer the line shown on a card | Claude gets only the archetypes; Jev gets the archetype and the bucketed user | `supabase/functions/for-you/__tests__/handler.test.ts`: "Jev sees the archetype and the bucketed user, never garment ids or measurements; Claude sees no user data" |
+| Free text stored in `profiles.color_season` (a database drift) reaching the stylist, For you's lines or the rating fallback | `profileFrom` keeps only one of the 12 `COLOR_SEASONS`; a prompt gets `colorSeasonText`, one fixed line per value, never the stored string ([below](#the-color-season)) | `closetData.test.ts`: "anything outside the enum reads as no season, so only its fixed text can reach a prompt"; `colorSeasons.test.ts`: "every prompt text is one short plain line: fixed data, nothing a model could read as an instruction"; `src/palette/__tests__/seasons.test.ts`: "the seasons have the members of the generated color_season enum" |
+| User data inside For you's free-text call, to steer the line shown on a card | Claude gets only the archetypes and, when set, the color season's fixed text; Jev gets the archetype and the bucketed user | `supabase/functions/for-you/__tests__/handler.test.ts`: "Jev sees the archetype and the bucketed user, never garment ids or measurements; Claude sees no user data" |
 | A brand or note written as an instruction (typed, or prefilled from a store's page) steering the resale draft | It never reaches the model: the function selects only enum columns, keeps only catalog values and builds the prompt field by field | `resale-draft/__tests__/handler.test.ts`: "never asks for or sends the brand, size, notes or price, even if the row had them"; `_shared/__tests__/resale.test.ts`: "sends the piece as data: its enum attributes and nothing else"; `integration/resale.int.test.ts`: "drafts the caller’s own garment from its attributes alone" |
+
+## The color season
+
+The color palette adds no new way in. The season is one of 12 enum values, written by the user to their own
+profile row (RLS, `profile_color_season.test.sql`); a modified client can only pick another of the 12 for
+itself. What reaches Claude is `colorSeasonText`'s fixed line for that value, chosen in code, so the stored
+value can't carry an instruction (the row above). The selfie is the sensitive part, and it never leaves the
+phone: `averageColors` reads it in the app's process, the app keeps five mean colors in memory just long
+enough to suggest answers, and the file is deleted as soon as it's sampled, or failed to be, or the screen
+closes mid-way (`selfieSampling.test.ts`, `selfie.test.tsx`). A file a killed app left in `cache/Camera` is
+swept at the next launch after 10 minutes, and account deletion removes the folder (`photoCache.test.ts`).
+Nothing about the selfie is logged or stored, and no function receives it.
 
 ## Enum-bounded outputs and the sanitizers
 

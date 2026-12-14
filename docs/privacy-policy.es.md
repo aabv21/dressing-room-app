@@ -22,8 +22,8 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   envía el token de actualización al servidor, que lo guarda como se indica arriba.
 - **Tu perfil.** El tipo de ropa que usas (femenina, masculina o de todo un poco) y, solo si los
   indicas: tu tipo de cuerpo, tu estatura, tus medidas de pecho, cintura y cadera, tus tallas de ropa
-  y de calzado, tu rango de edad, los estilos y ocasiones que te gustan, tu ciudad y tu idioma. Tu
-  peso nunca se pide.
+  y de calzado, tu rango de edad, los estilos y ocasiones que te gustan, tu ciudad, tu idioma y la
+  temporada de tu paleta de colores (más abajo). Tu peso nunca se pide.
 - **Tu ciudad.** Puedes escribirla, o dejar que la app lea tu ubicación una vez para encontrarla. La
   app pide acceso a la ubicación solo mientras la usas, y guarda el nombre de la ciudad y sus
   coordenadas redondeadas a dos decimales (alrededor de 1 km), nunca tu posición exacta. El propio
@@ -51,6 +51,14 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   solo se guardan las prendas que conservas, cada una recortada de la foto y guardada como cualquier foto
   de prenda. Anthropic trata la foto según sus propias reglas de
   conservación (ver "Cuánto tiempo se guardan").
+- **Tu paleta de colores, solo si respondes su cuestionario.** Cinco preguntas sobre tus colores dan una de
+  12 paletas de temporada, como "otoño cálido". Solo esa temporada se guarda, en tu perfil; tus respuestas
+  no. Si empiezas con una selfie, la foto se toma con la cámara frontal, se lee en tu teléfono para sugerir
+  respuestas que luego revisas, y se borra de inmediato: nunca sale de tu teléfono, ni la app ni su servidor
+  la guardan, y no se envía a ningún servicio. Cuando tienes una temporada, se envía a Anthropic como texto
+  (en inglés, como "warm autumn, which favors warm, muted, earthy colors") con tus mensajes a tu estilista,
+  con las solicitudes de "Para ti" y cuando funciona la calificación de respaldo. Puedes borrarla en Perfil →
+  Paleta de colores.
 - **Tu lista de deseos, solo lo que guardas.** De cada prenda revisada que guardas: su foto (sin fondo,
   como la de una prenda), los atributos que reconoció la revisión, su resultado (el veredicto, cuáles de tus
   prendas se parecen, cuántos outfits nuevos abre y cuándo se revisó) y, solo si los escribes, su precio, su
@@ -75,8 +83,8 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
 - **Mensajes de "Pregúntale a tu estilista".** Lo que escribes o dictas en el chat, y las
   respuestas, se envían a Anthropic para responderte, junto con un resumen de tu clóset (la
   categoría, los colores, la formalidad, las temporadas, las veces que usaste cada prenda y su
-  estado, más tu tipo de ropa y los estilos que te gustan; sin fotos, medidas ni otros datos de tu
-  perfil) y, cuando sirve para responder, el clima de hoy donde estás (temperatura, condición,
+  estado, más tu tipo de ropa, los estilos que te gustan y la temporada de tu paleta de colores; sin
+  fotos, medidas ni otros datos de tu perfil) y, cuando sirve para responder, el clima de hoy donde estás (temperatura, condición,
   temporada), nunca tu ciudad ni tu ubicación. La app guarda la conversación solo mientras la pantalla está abierta, y ni la app ni su
   servidor guardan los mensajes ni el resumen; Anthropic los trata según sus propias reglas de
   conservación (ver "Cuánto tiempo se guardan").
@@ -156,7 +164,7 @@ pantalla con las voces de texto a voz de tu propio teléfono.
 | Proveedor | Qué recibe | Para qué |
 |---|---|---|
 | Supabase | Todo lo anterior | Alojamiento: la base de datos, el inicio de sesión, el almacenamiento de fotos y las funciones del servidor que llaman a los servicios de abajo |
-| Anthropic (Claude) | Por cada prenda nueva, su foto preparada (sin fondo y de 784 píxeles como máximo) y el tipo de ropa que elegiste. Cuando el servicio de calificación no está disponible, el mismo resumen anónimo que recibe TypeSafe. Para "Para ti", solo descripciones genéricas de las prendas sugeridas, con cuántas de tus prendas y outfits combina cada una, y el idioma de la app (inglés o español) en que escribir las frases, sin nada más sobre ti. Para "¿Lo compro?", la foto que tomas o eliges (preparada igual) y tu tipo de ropa; la app y su servidor los guardan solo si guardas la prenda, y Anthropic trata la foto según sus propias reglas de conservación. Para "Varias de una sola foto", una copia de la foto (máximo 1024 píxeles), que puede mostrarte; la app y su servidor no la guardan, solo las prendas que conservas de ella, y Anthropic la trata según sus propias reglas de conservación. Para un anuncio de reventa, la categoría, los colores, el estampado, el material, el corte, las temporadas y la formalidad de la prenda y el idioma de la app, nunca su foto, marca, talla, notas ni precio. Para "Pregúntale a tu estilista", tus mensajes del chat, el idioma en que usas la app, el resumen de tu clóset descrito arriba y, cuando sirve, el clima de hoy donde estás (temperatura, condición, temporada); ni la app ni su servidor los guardan, y Anthropic los trata según sus propias reglas de conservación. | Reconocer los atributos de cada prenda; una calificación de respaldo; las frases cortas de las tarjetas de "Para ti"; reconocer una prenda que piensas comprar; encontrar las prendas de una foto; escribir un anuncio de reventa; responder el chat con tu estilista |
+| Anthropic (Claude) | Por cada prenda nueva, su foto preparada (sin fondo y de 784 píxeles como máximo) y el tipo de ropa que elegiste. Cuando el servicio de calificación no está disponible, el mismo resumen anónimo que recibe TypeSafe, más la temporada de tu paleta de colores como texto si tienes una. Para "Para ti", solo descripciones genéricas de las prendas sugeridas, con cuántas de tus prendas y outfits combina cada una, el idioma de la app (inglés o español) en que escribir las frases y la temporada de tu paleta de colores como texto si tienes una, sin nada más sobre ti. Para "¿Lo compro?", la foto que tomas o eliges (preparada igual) y tu tipo de ropa; la app y su servidor los guardan solo si guardas la prenda, y Anthropic trata la foto según sus propias reglas de conservación. Para "Varias de una sola foto", una copia de la foto (máximo 1024 píxeles), que puede mostrarte; la app y su servidor no la guardan, solo las prendas que conservas de ella, y Anthropic la trata según sus propias reglas de conservación. Para un anuncio de reventa, la categoría, los colores, el estampado, el material, el corte, las temporadas y la formalidad de la prenda y el idioma de la app, nunca su foto, marca, talla, notas ni precio. Para "Pregúntale a tu estilista", tus mensajes del chat, el idioma en que usas la app, el resumen de tu clóset descrito arriba (con la temporada de tu paleta de colores, si tienes una) y, cuando sirve, el clima de hoy donde estás (temperatura, condición, temporada); ni la app ni su servidor los guardan, y Anthropic los trata según sus propias reglas de conservación. | Reconocer los atributos de cada prenda; una calificación de respaldo; las frases cortas de las tarjetas de "Para ti"; reconocer una prenda que piensas comprar; encontrar las prendas de una foto; escribir un anuncio de reventa; responder el chat con tu estilista |
 | TypeSafe (Jev) | Solo un resumen anónimo: tu tipo de ropa, tipo de cuerpo, un rango de estatura (baja, media o alta), rango de edad y estilos; la ocasión, el clima y la temporada; y la categoría, los colores, el estampado, la formalidad y el corte de cada prenda. Nunca una foto, una medida exacta, una talla, tu nombre ni tu correo. | Calificar outfits y ordenar sugerencias |
 | Open-Meteo | Las coordenadas de tu ciudad, o el nombre de la ciudad cuando no las hay; para "Armar la maleta", el nombre de la ciudad de destino y el idioma de la app, y luego las coordenadas de ese lugar | El clima del día; el pronóstico diario de un viaje |
 | Apple | Tu identidad de Iniciar sesión con Apple y, cuando eliminas tu cuenta, una solicitud para revocar el acceso de la app | El inicio de sesión, y cortar ese vínculo cuando te vas |
@@ -203,7 +211,7 @@ Cada proveedor de arriba aplica sus propias reglas de conservación a lo que rec
 ## Tus opciones: exportar y eliminar
 
 - **Exportar.** Perfil → Privacidad → "Exportar mis datos" te da un archivo ZIP con tu perfil (incluidas tu zona
-  horaria y tus medidas), tus prendas (con los precios, marcas, tallas y notas que hayas escrito), tus outfits, tus usos,
+  horaria, tus medidas y la temporada de tu paleta de colores), tus prendas (con los precios, marcas, tallas y notas que hayas escrito), tus outfits, tus usos,
   tus outfits planeados, tus viajes guardados, tu lista de deseos, las combinaciones que marcaste con "No es para mí" y tus
   preferencias de avisos (sin el token push), más las fotos de tus prendas, outfits y lista de deseos como archivos de
   imagen. El teléfono arma el archivo y lo pasa al menú de compartir; la app guarda solo el más reciente, en su caché, y

@@ -49,7 +49,7 @@ Open-Meteo, Apple and Expo push call goes to a mock on the host (`integration/mo
 |---|---|---|
 | Expo app | Phone | Five tabs (Today, Closet, Build, For you, Profile) plus the camera, review, garment detail, rating and city screens. Keeps the closet, today's lucky list, the last For you ideas and the last fetched wear history in a key-value store for offline reading. A root error boundary and a global handler report JavaScript errors to `report_client_error`; `expo-updates` fetches JavaScript-only updates; a launch check against `min_app_version` asks a build the server no longer supports to update. |
 | Upload queue | Phone | `src/closet/upload/`: a SQLite queue that takes each photo through prepare, upload and commit, saving the stage reached before the next starts. Two items at a time, backoff from 5 s doubling to 10 min, 8 attempts. |
-| `garment-cutout` | Phone | A local native module: iOS 17+ Vision foreground masks and Android ML Kit subject segmentation remove the photo's background. Without it, the original photo is kept. From APK 1.4.0 its `crop` and `adjust` serve the photo editor: a crop that decodes only the region (Android's `BitmapRegionDecoder`; a bounded ImageIO decode on iOS) and a color fix (warmth, tint, exposure and auto white balance: a `ColorMatrix` on Android, Core Image on iOS). |
+| `garment-cutout` | Phone | A local native module: iOS 17+ Vision foreground masks and Android ML Kit subject segmentation remove the photo's background. Without it, the original photo is kept. From APK 1.4.0 its `crop` and `adjust` serve the photo editor: a crop that decodes only the region (Android's `BitmapRegionDecoder`; a bounded ImageIO decode on iOS) and a color fix (warmth, tint, exposure and auto white balance: a `ColorMatrix` on Android, Core Image on iOS), and its `averageColors` reads the mean color of a few regions of the color palette's selfie (a 512 px decode; Core Image on iOS), since JavaScript can't read pixels. |
 | Sign-in check | Phone, GitHub Pages, Cloudflare | `src/auth/captcha/`: while `app_config.captcha_site_key` is set, a bottom sheet with a locked-down WebView loads `web/captcha.html` from GitHub Pages (`pages.yml`), which renders Turnstile; its token goes with the password sign-in, the sign-up, a new sign-up code and the reset code, and Auth checks it with Cloudflare. Off by default. |
 | `share-intent` | Phone (Android) | A local native module that reads what another app shares to Dressing Room (a link or an image) from the `SEND` intents `app.json` registers; the app opens the add flow with it. |
 | Auth | Supabase | Email and password (8 characters or more; with "Confirm email" on, a new account's 6-digit code before its first session; with CAPTCHA on, the password sign-in, the sign-up, a new sign-up code and the reset code need a Turnstile token), Sign in with Apple and Sign in with Google through native ID tokens (and, on Android while `apple_web_sign_in` is on, Sign in with Apple through Auth's own Apple page and a PKCE code), a 6-digit password-reset code by email, and, signed in, a password change (with a 6-digit reauthentication code when the project asks) and an email change confirmed by a 6-digit code to each address, sent through Brevo's SMTP relay (Mailpit catches them locally). |
@@ -238,6 +238,14 @@ the app pads each box 6 % and draws them for the user to confirm. Each kept box 
 source with the same native crop (never a whole decode in JavaScript) and goes through the upload
 queue, so each piece costs one extraction like any photo. No photo, box or answer is stored.
 
+**The color palette.** Profile's "Color palette" row opens five questions (veins, jewelry, hair, eyes,
+contrast) that fixed rules map to one of 12 seasons; only the season is saved, with the profile's own
+update (`profiles.color_season`). An optional selfie prefills the answers: the front camera shoots against
+an oval guide, `garment-cutout`'s `averageColors` reads the hair, eyes and cheeks on the phone, fixed Lab
+rules suggest answers for the person to check, and the file is deleted at once, whatever happens. Nothing
+of the selfie leaves the phone. The stylist, For you's lines and the rating's Claude fallback then get the
+season as one fixed line of text ([`ai.md`](ai.md#the-color-season)).
+
 **Ask your stylist.** For you's header opens a chat. The app keeps the conversation in memory and
 sends the last turns that fit (12, 4,000 characters) with the local day and language to `stylist`.
 The function reads the closet and profile with the caller's token, spends one of 20 daily messages,
@@ -319,7 +327,7 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 
 | Store | What it holds | How long |
 |---|---|---|
-| `public.profiles` | One row per user: clothing type, body type, height, optional chest, waist, hips and sizes, age group, styles, occasions, city and its coordinates, language, time zone | Until the account is deleted |
+| `public.profiles` | One row per user: clothing type, body type, height, optional chest, waist, hips and sizes, age group, styles, occasions, city and its coordinates, language, time zone, the color palette's season | Until the account is deleted |
 | `public.garments` | One row per garment: enum attributes, doubted fields, extraction status, status (available, laundry, lent, donated) and whether a donated one was sold, photo version, wear count, last worn, a "Suggest tomorrow" pin, and the user's own price, brand, size and notes | Until the user deletes it or the account |
 | `public.outfits`, `outfit_items`, `public.wears` | Saved and worn outfits, their pieces, a saved outfit's name and occasion, and each wear's day, occasion, score and photo time | Until deleted (a wear from the diary) or the account |
 | `garments` bucket | `full.webp` (784 px) and `thumb.webp` (256 px) per garment; `full.webp` (1280 px) and `thumb.webp` per diary entry with an outfit photo; both sizes per wishlist item | Until the garment, the photo, its diary entry, the wishlist item or the account is deleted |
@@ -390,7 +398,8 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
   `extract-attributes` webhook, which has no user token, uses it for the one garment it was sent.
 - **What reaches the models.** Claude sees a garment photo (cut out where possible, 784 px) and the
   clothing type for extraction (and a "Should I buy it?" photo the same way, stored only if the user saves it to the wishlist), a 1024 px copy of a "Several from one photo" photo (which may show the person; never stored, only the crops the user keeps are), one garment's enum attributes for a resale draft, and the same bucketed state as Jev for a fallback rating.
-  For the stylist it sees the user's own chat turns, the clothing type and styles, an enum-only
+  For the stylist it sees the user's own chat turns, the clothing type and styles, the color season's
+  fixed text (also in For you's lines and a fallback rating, never Jev's state), an enum-only
   closet summary without ids, and tool results with enum values only (the server keeps a suggested
   outfit's ids); never
   photos, measurements or anyone else's rows. Jev sees
@@ -503,6 +512,12 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   the call can't help; the boxes are padded so a sleeve or a heel stays inside, and the calibration harness
   ([`ai.md`](ai.md#calibrating-the-boxes)) measures them. The crops keep their background by default: on a
   worn piece, the cut-out finds the person.
+- **The color palette from a quiz the selfie only prefills, over sending the face to Claude.** Claude would
+  read a selfie's light better, but a face would leave the phone, minors' included. Instead `averageColors`
+  samples it on the phone and fixed rules suggest answers; since light skews every sample, the person's
+  answers decide. The quiz alone is the floor on a build without the native sampling. Only the season is
+  stored, and it reaches Claude as fixed text, never Jev: no new Jev question, so the rating's calibration
+  stands, and in the usual rating path the season plays no part.
 - **A server-triggered extraction, over the app calling Claude.** The insert trigger starts it, so
   extraction finishes even when the app closes right after the upload.
 - **The export's ZIP built on the phone, stored and append-only, over one built by a function.** A
