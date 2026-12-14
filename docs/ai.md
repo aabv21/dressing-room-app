@@ -143,7 +143,8 @@ Two kinds aren't AI: `link_import` (20 a day) bounds `import-link`'s page and im
 ([`api.md`](api.md#import-link)), which read the page without a model. A garment it adds costs one
 extraction like any photo; the extraction prompt is unchanged for a cropped store screenshot, since it
 already ignores text in the image. `poll` (5 a day) bounds the polls `poll-create` publishes by link
-([`api.md`](api.md#poll-create)); a poll calls no model, so Profile's "Daily AI uses" leaves it out.
+([`api.md`](api.md#poll-create)); a poll calls no model, but Profile's "Daily uses" lists it with the other
+kinds, and the create screen always shows what's left.
 
 ### Cost
 

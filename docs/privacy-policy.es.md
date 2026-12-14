@@ -109,8 +109,10 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   servicios de IA, y la app no manda recordatorios sobre él.
 - **Encuestas que compartes por enlace, solo si creas una.** "¿Cuál me pongo?" en Guardados convierte de 2 a 4
   de tus outfits guardados en una encuesta: la pregunta que elegiste de una lista fija, cuánto tiempo queda
-  abierta (3 días como máximo) y cada outfit como una imagen hecha solo con las fotos de sus prendas (sin fondo,
-  de 600 píxeles como máximo; nunca tú, una selfie ni una foto del diario). El servidor guarda la encuesta, las
+  abierta (3 días como máximo) y cada outfit como una imagen hecha con las fotos de sus prendas tal como las
+  guardaste (de 600 píxeles como máximo): sin fondo, o con el fondo que conservó una foto, que puede mostrarte (una
+  prenda que agregaste con "Varias de una sola foto" conserva su fondo, salvo que hayas activado "Quitar el
+  fondo"); nunca una selfie ni una foto del diario. Ves cada tarjeta antes de compartir la encuesta. El servidor guarda la encuesta, las
   imágenes, cuándo la cerraste antes de tiempo y la cantidad de votos de cada outfit. El código secreto del
   enlace se guarda en tu teléfono, y en el servidor solo de una forma que no permite reconstruir el enlace (un
   hash), así que el enlace solo se puede volver a compartir desde el teléfono que creó la encuesta.
@@ -121,11 +123,13 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   se envía a los servicios de IA.
 - **Votos en una encuesta.** Quienes votan no necesitan una cuenta ni dan su nombre. La página de la encuesta
   guarda en el navegador de cada persona un código aleatorio para esa encuesta, para que cada navegador vote
-  una sola vez. Para evitar que una misma red vote una y otra vez, el servidor de la app convierte la dirección
-  IP de quien vota en un código que no permite recuperar la dirección (un hash con una clave aleatoria que se
-  crea cada día) y guarda ese código con el voto y la opción elegida; la dirección IP nunca se guarda, y la clave
-  de cada día se borra al día siguiente, después de lo cual ningún código guardado puede vincularse con una
-  dirección. Quien creó la encuesta solo ve los conteos, nunca quién votó.
+  una sola vez. Para evitar que una misma red vote una y otra vez, el servidor de la app convierte la red de
+  quien vota (su dirección IP, o el bloque de direcciones que la rodea) en códigos que no permiten recuperar la
+  dirección (hashes con dos claves aleatorias: una que se crea cada día y otra que se crea para cada encuesta)
+  y guarda esos códigos con el voto y la opción elegida; la dirección IP nunca se guarda. La clave de cada día
+  se borra al día siguiente, y la de una encuesta cuando esta termina (en la siguiente limpieza diaria), después
+  de lo cual ningún código guardado con esa clave puede vincularse con una dirección. Quien creó la encuesta
+  solo ve los conteos, nunca quién votó.
 - **Tu voz, solo cuando tocas un micrófono.** Dictar una ciudad, la ocasión de Hoy o un mensaje a tu estilista usa el
   micrófono solo durante esa sesión (tocas para empezar y vuelves a tocar o haces una pausa para
   terminar); la app nunca graba ni guarda el audio. El reconocedor de voz de tu propio teléfono lo
@@ -231,8 +235,8 @@ privacidad.
 
 Tus datos se guardan hasta que los eliminas o eliminas tu cuenta, salvo los planes, que se borran
 30 días después de su día, las encuestas (cada una dura como máximo 3 días; unos 7 días después de que
-termina, una limpieza diaria borra sus votos, sus imágenes y la encuesta misma, y la clave de cada día para
-los códigos de quienes votan se borra al día siguiente), los reportes de errores y los conteos por hora de reportes rechazados, que
+termina, una limpieza diaria borra sus votos, sus imágenes y la encuesta misma; la clave de cada día para
+los códigos de quienes votan se borra al día siguiente, y la de cada encuesta cuando esta termina), los reportes de errores y los conteos por hora de reportes rechazados, que
 se borran solos después de 30 días (y un reporte se borra junto con tu cuenta), y el token push de tu
 teléfono, que se borra cuando desactivas ambos
 avisos, cuando cierras sesión en ese teléfono, cuando Apple o Google informan que el teléfono ya no lo

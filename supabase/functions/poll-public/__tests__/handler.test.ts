@@ -187,7 +187,7 @@ describe('what it accepts', () => {
     expect(calls).toHaveLength(0);
   });
 
-  test('a streamed body is cut off past 2 KB whatever its Content-Length said, and one without a length is refused unread', async () => {
+  test('a streamed body is cut off past 2 KB whatever its Content-Length said, and one without a length meets the same cap', async () => {
     const { calls, fetch } = world();
     const encoder = new TextEncoder();
     const pulls = { count: 0 };

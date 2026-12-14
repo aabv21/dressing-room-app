@@ -104,8 +104,10 @@ where it is kept, who processes it and how you can export or delete it. Question
   about a challenge is sent to the AI services, and the app sends no reminders about it.
 - **Polls you share by link, only if you make one.** "Which one should I wear?" in Saved turns 2 to 4 of
   your saved outfits into a poll: the question you picked from a fixed list, how long it stays open (3 days at
-  most), and each outfit as an image made only of its clothes' photos (cut out, at most 600 pixels; never
-  you, a selfie or a diary photo). The server stores the poll, the images, when you closed it early and each
+  most), and each outfit as an image made of its clothes' photos as you saved them (at most 600 pixels): cut
+  out, or with the background a photo kept, which can show you (a piece added with "Several from one photo"
+  keeps its background unless you turned on "Remove background"); never a selfie or a diary photo. You see
+  every card before you share the poll. The server stores the poll, the images, when you closed it early and each
   outfit's vote count. The link's secret code is kept on your phone, and on the server only in a form that
   can't be turned back into the link (a hash), so the link can be shared again only from the phone that made
   it. **Anyone who has the link**, the friends you send it to and anyone they forward it to, can open the
@@ -114,10 +116,12 @@ where it is kept, who processes it and how you can export or delete it. Question
   page asks search engines not to list it. Nothing about a poll is sent to the AI services.
 - **Votes in a poll.** People who vote need no account and give no name. The poll's page keeps a random
   code for that poll in the voter's browser, so each browser votes once. To stop one network from voting
-  over and over, the app's server turns the voter's IP address into a code that can't be turned back into
-  the address (a hash with a random key made each day) and stores that code with the vote and the option
-  chosen; the IP address itself is never stored, and each day's key is deleted the next day, after which no
-  stored code can be tied back to an address. The poll's owner sees only the counts, never who voted.
+  over and over, the app's server turns the voter's network (their IP address, or the block of addresses
+  around it) into codes that can't be turned back into the address (hashes with two random keys: one made
+  each day, and one made for each poll) and stores those codes with the vote and the option chosen; the IP
+  address itself is never stored. Each day's key is deleted the next day, and a poll's key once the poll
+  ends (at the next daily cleanup), after which no stored code made with that key can be tied back to an
+  address. The poll's owner sees only the counts, never who voted.
 - **Your voice, only when you tap a mic.** Dictating a city, Today's occasion or a stylist message uses the
   microphone only while you hold that session (tap to start, tap again or pause to stop); the app
   never records or keeps the audio. Your phone's own speech recognizer turns it into text: on an
@@ -216,7 +220,8 @@ browser opens that site's page with nothing about you or the piece; its own priv
 
 Your data stays until you delete it or delete your account, except plans, which go 30 days after
 their day, polls (each lasts at most 3 days; about 7 days after it ends, a daily cleanup deletes its votes,
-its images and the poll itself, and each day's key for the voters' codes is deleted the next day), crash reports and the hourly counts of turned-away reports, which are deleted
+its images and the poll itself; each day's key for the voters' codes is deleted the next day, and each poll's
+key once the poll ends), crash reports and the hourly counts of turned-away reports, which are deleted
 automatically after 30 days (and a report goes with your account), and your phone's push token, which is deleted when you turn both notices off, when you
 sign out on that phone, when Apple or Google report the phone no longer accepts it, or with your
 account. You can delete any garment (its photos

@@ -328,12 +328,16 @@ app and the functions share (the questions, 2 to 4 options, 72 hours, the token'
 
 - `polls`: `(id uuid primary key, user_id uuid not null references auth.users on delete cascade, token_hash
   bytea not null, question poll_question not null, option_count smallint not null, expires_at timestamptz not
-  null, closed_at timestamptz, created_at timestamptz not null default now())`. The app chooses the id,
+  null, closed_at timestamptz, created_at timestamptz not null default now(), vote_salt bytea default
+  extensions.gen_random_bytes(32))`. The app chooses the id,
   because it uploads the images under `<uid>/polls/<id>/` before `poll-create` stores the row
   ([`api.md`](api.md#poll-create)). `token_hash` is the SHA-256 of the link's token, unique
   (`polls_token_hash_key`) and exactly 32 bytes; the token itself exists only in the link's fragment and on
-  the phone that made the poll. Checks: `option_count` 2–4; `expires_at` after `created_at` and at most
-  72 hours later; `closed_at` null or not before `created_at`. Open means `closed_at` is null and
+  the phone that made the poll. `vote_salt` is the poll's own random salt, 32 bytes or null: it keys the
+  per-poll network cap's hashes (`poll_votes.net_hash`) for the poll's whole life, so that cap doesn't reset
+  each UTC day, and `poll_cleanup()` sets it to null once the poll is closed or expired, after which its votes'
+  `net_hash` can't be tied back to an address. No client can read it. Checks: `option_count` 2–4; `expires_at`
+  after `created_at` and at most 72 hours later; `closed_at` null or not before `created_at`. Open means `closed_at` is null and
   `expires_at` is still ahead. Indexes: `polls_user_id_created_at_idx` on `(user_id, created_at desc)` for
   the app's list, and `polls_expires_at_idx` on `(expires_at)` for the sweep.
 - `poll_question`: `which_one`, `today`, `tonight`, `work`, `event`. Fixed questions, so no free text
@@ -343,18 +347,20 @@ app and the functions share (the questions, 2 to 4 options, 72 hours, the token'
   null default 0, primary key (poll_id, position))`, `position` 1–4 and `votes` 0–200. One row per option,
   its image at `<uid>/polls/<poll>/<position>.webp`. The count is kept here rather than counted from
   `poll_votes`, so the owner reads the counts without any voter's row; only `cast_poll_vote()` writes it.
-- `poll_votes`: `(poll_id uuid, voter_id uuid, position smallint, ip_hash bytea not null, created_at
-  timestamptz not null default now(), primary key (poll_id, voter_id))`, with `(poll_id, position)`
-  referencing `poll_options` `on delete cascade`. `voter_id` is a random id the voter's browser keeps for
-  that poll. `ip_hash` (32 bytes) is the HMAC-SHA-256 of the voter's network under that UTC day's salt,
-  computed in `poll-public`, so the address itself is never stored
-  ([`red-team.md`](red-team.md#polls-by-link)). The rows exist only for the dedupe and the limits.
+- `poll_votes`: `(poll_id uuid, voter_id uuid, position smallint, ip_hash bytea not null, net_hash bytea not
+  null, created_at timestamptz not null default now(), primary key (poll_id, voter_id))`, with `(poll_id,
+  position)` referencing `poll_options` `on delete cascade`. `voter_id` is a random id the voter's browser keeps
+  for that poll. Two hashes of the voter's network, each exactly 32 bytes and computed in `poll-public`, so the
+  address itself is never stored ([`red-team.md`](red-team.md#polls-by-link)): `ip_hash` is the HMAC-SHA-256 of
+  the network (an IPv4 address, or an IPv6 /64) under that UTC day's salt, for the hourly limit; `net_hash` is
+  the HMAC-SHA-256 of the wider network (an IPv4 address, or an IPv6 /56) under the poll's own `vote_salt`, for
+  the per-poll cap. The rows exist only for the dedupe and the limits.
   `poll_votes_ip_hash_created_at_idx` on `(ip_hash, created_at)` backs the hourly limit across polls, and
-  `poll_votes_poll_id_ip_hash_idx` on `(poll_id, ip_hash)` the per-poll network cap.
+  `poll_votes_poll_id_net_hash_idx` on `(poll_id, net_hash)` the per-poll network cap.
 - `poll_salts`: `(day date primary key, salt bytea not null default extensions.gen_random_bytes(32))`,
   the salt exactly 32 bytes. One random salt per UTC day, made by the day's first vote and deleted the next
-  day by `poll_cleanup()`; once it's gone, a stored hash can't be tied back to an address. No secret of the
-  owner's is involved.
+  day by `poll_cleanup()`; once it's gone, a stored `ip_hash` can't be tied back to an address (a poll's
+  `vote_salt` does the same for `net_hash` once the poll ends). No secret of the owner's is involved.
 
 The trigger, the service role's RPCs and the daily cleanup are in [Polls by link](#polls-by-link), and the
 grants in [RLS and storage rules](#rls-and-storage-rules).
@@ -489,8 +495,8 @@ trigger has no client day), so extraction counts on the UTC day.
 `public.quota_status(p_local_day date) returns table (kind quota_kind, used integer, daily_limit
 integer, resets_at timestamptz)` is the app's read: `security definer` (the counters and the limits
 have no client grant), `search_path = ''`, executable by `authenticated` only, and only ever the
-caller's (`auth.uid()`) counters. One row per kind with a stored limit (`poll`'s too, which Profile's "Daily AI
-uses" leaves out: [`app.md`](app.md#quota-srcquota)); `used` is 0 without a counter
+caller's (`auth.uid()`) counters. One row per kind with a stored limit (`poll`'s too, which Profile's "Daily
+uses" lists with the rest: [`app.md`](app.md#quota-srcquota)); `used` is 0 without a counter
 and is the raw count (the app clamps what's left at 0 when the owner lowers a limit under it). It reads
 the same counter `consume_quota` spends: `quota_day(p_local_day)`, or the UTC day for extraction.
 `resets_at` is null when that counter is the caller's local day (it resets at their midnight), and the
@@ -767,11 +773,11 @@ rows. The account's deletion removes them through the cascade.
 
 RLS is enabled on all four, and `revoke all` from `anon` and `authenticated` first. Then, for `authenticated`:
 
-- `polls`: `grant select` on every column but `token_hash`, `grant update (closed_at)` and `grant delete`,
-  under `polls_select_own`, `polls_update_own` (`using` and `with check`) and `polls_delete_own`, all
-  comparing `user_id = (select auth.uid())`. So the owner reads their polls, closes one early and deletes
-  one (its options and votes cascade); selecting `token_hash`, even on their own row, raises `42501`, and
-  so does any insert: polls are created only by `poll-create`, with the service role.
+- `polls`: `grant select` on every column but `token_hash` and `vote_salt`, `grant update (closed_at)` and
+  `grant delete`, under `polls_select_own`, `polls_update_own` (`using` and `with check`) and `polls_delete_own`,
+  all comparing `user_id = (select auth.uid())`. So the owner reads their polls, closes one early and deletes
+  one (its options and votes cascade); selecting `token_hash` or `vote_salt`, even on their own row, raises
+  `42501`, and so does any insert: polls are created only by `poll-create`, with the service role.
 - `poll_options`: `grant select`, under `poll_options_select_own`, which matches an option whose poll is the
   caller's. The counts are written only by `cast_poll_vote()`.
 - `poll_votes` and `poll_salts`: no grant and no policy, like the caches: only the service role's RPCs
@@ -1306,26 +1312,29 @@ functions ([`api.md`](api.md#poll-create)). Hashes travel as hex text, since Pos
   inserts the poll, expiring `p_hours` from `now()`, and its option rows at 0 votes, in one transaction,
   and answers `{ id, expires_at }`. `22023` for hours outside 1–72; `23505` for a reused id or token hash;
   `23514` for fewer than 2 or more than 4 options, or a hash that isn't 32 bytes.
-- **`poll_vote_salt()`** (`poll-public`) answers today's (UTC) salt as hex, inserting the day's row on its
-  first use.
+- **`poll_vote_salts(p_token_hash)`** (`poll-public`) answers `{ day_salt, poll_salt }` as hex: today's (UTC)
+  salt, inserting the day's row on its first use, and the poll's own `vote_salt`, null for a hash no poll has or
+  a poll whose salt the cleanup dropped.
 - **`poll_view(p_token_hash, p_voter_id)`** (`poll-public`, `stable`) answers the poll a hash names, as
   `{ id, user_id, question, option_count, expires_at, closed_at, open, my_vote, counts }`, or null when no
   poll has it. `my_vote` is that voter id's option, and `counts` (in option order) are there only when
   they voted: the page shows the counts after the vote.
-- **`cast_poll_vote(p_token_hash, p_voter_id, p_ip_hash, p_position)`** (`poll-public`) answers one word.
-  It first takes a transaction advisory lock on the IP hash, then locks the poll's row (`for update`), so
-  no cap below can be raced by one network or within one poll. In order: `not_found` (no such poll),
-  `closed` (closed or expired), `invalid` (no such option), `already_voted` (this voter id voted in this
-  poll), `full` (200 votes), `network_limit` (3 votes from this IP hash in this poll, not 1, so a
-  household's Wi-Fi or a carrier's shared address still gets a few in) and `rate_limited` (30 from this IP
-  hash in the last hour, across polls). Otherwise it inserts the vote, adds 1 to the option's count and
+- **`cast_poll_vote(p_token_hash, p_voter_id, p_ip_hash, p_net_hash, p_position)`** (`poll-public`) answers
+  one word. It first takes a transaction advisory lock on the IP hash, then locks the poll's row (`for
+  update`), so no cap below can be raced by one network or within one poll. In order: `not_found` (no such
+  poll), `closed` (closed or expired), `invalid` (no such option), `already_voted` (this voter id voted in this
+  poll), `full` (200 votes), `network_limit` (3 votes with this `net_hash` in this poll, not 1, so a
+  household's Wi-Fi or a carrier's shared address still gets a few in; under the poll's own salt, so the cap
+  holds for the poll's whole life, not per UTC day) and `rate_limited` (30 with this `ip_hash` in the last
+  hour, across polls). Otherwise it inserts the vote with both hashes, adds 1 to the option's count and
   answers `voted`.
 - **`polls_to_sweep(p_limit)`** (`poll-sweep`, `stable`) answers `(id, user_id, option_count)` of the polls
   over 7 days past their expiry, oldest first, at most `p_limit` (1–1000, 100 when null).
 
 **The daily cleanup.** `public.poll_cleanup()` (`security definer`, owned by `postgres`, no client
 grants) deletes the votes of polls over 7 days past their expiry, deletes every salt before today (UTC),
-prunes its own job's run history over 30 days old, then `net.http_post`s `{}` to `poll-sweep` with
+sets `vote_salt` to null on every poll that is closed or expired (it takes no more votes, so its salt has
+nothing left to key), prunes its own job's run history over 30 days old, then `net.http_post`s `{}` to `poll-sweep` with
 `x-webhook-secret` and a 30 s timeout, the URL and secret read from the Vault (`poll_sweep_url`,
 `poll_sweep_secret`) like `request_weekly_summary()` ([Push notifications](#push-notifications)); without
 either it sends nothing, and any error is a warning carrying only the SQLSTATE. The votes and salts go in

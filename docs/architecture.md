@@ -76,7 +76,7 @@ Open-Meteo, Apple and Expo push call goes to a mock on the host (`integration/mo
 | `apple-token` | Edge Function | Exchanges an iOS Sign in with Apple authorization code for the refresh token deletion needs, or checks the one Android's web sign-in hands back, and stores it, tagged with its client id, only when the token's Apple user is the caller. |
 | `delete-account` | Edge Function | Removes the caller's photos, revokes each stored Apple token (an iPhone's and an Android one) with the client id that issued it and deletes the auth user, whose rows cascade. Safe to retry. |
 | `poll-create` | Edge Function | Publishes a poll whose images the app uploaded: checks the `polls` flag and the images, spends one of 5 daily `poll` uses, and stores only the hash of the link's new 128-bit token, which it answers once. |
-| `poll-public` | Edge Function | The poll page's one backend, with no account: a view or a vote by the link's token, answered only for the page's origin. Counts a vote under a hash of the voter's network with a daily salt, and checks Turnstile while the owner has it on. |
+| `poll-public` | Edge Function | The poll page's one backend, with no account: a view or a vote by the link's token, answered only for the page's origin. Counts a vote under two hashes of the voter's network (the day's salt for the hourly cap, the poll's own salt for the per-poll cap), and checks Turnstile while the owner has it on. |
 | `poll-sweep` | Edge Function | Called by the daily `poll-cleanup` job with its own secret: removes the images, then the rows, of polls a week past their end. |
 | `export-data` | Edge Function | Returns the caller's profile, garments, outfits, wears, plans, saved trips, notification choices (never the push token) and 7-day signed photo URLs as one JSON document. |
 | Backup job | Owner's Mac | `pnpm backup` under launchd at 03:30: a database dump, every photo and a sha256 manifest, keeping the newest 14. |
@@ -342,10 +342,13 @@ feed, no comments, no free text. It ships off behind `app_config.polls`, which t
 GitHub Pages serves the page ([`owner-runbook.md`](owner-runbook.md#polls-by-link)).
 
 **Create.** While `public_app_config()` says `polls`, the Closet tab's Saved segment offers "Ask friends".
-The user picks the outfits, one of five fixed questions and 3, 24 or 72 hours.
+The user picks the outfits, one of five fixed questions and 3, 24 or 72 hours, then Preview.
 
-1. The app renders each outfit as a `ShareCard` of its pieces' cut-out photos, captures it as a PNG and
-   turns it into a WebP of at most 600 px a side (`src/polls/pollImage.ts`).
+1. The preview shows each outfit as the `ShareCard` friends will get, made of its pieces' photos as they were
+   saved: cut out, or with the background a piece kept (one added from "Several from one photo" keeps it by
+   default, so a card can show the user). Create link lives on that step, so every card is seen before it's
+   shared. The app captures each card as a PNG and turns it into a WebP of at most 600 px a side
+   (`src/polls/pollImage.ts`).
 2. It uploads the images to `{user id}/polls/{poll id}/{n}.webp`, in the user's own folder under the usual
    Storage policies, with a poll id it chose.
 3. `poll-create` checks the flag, lists that folder and requires exactly those images, spends one of 5
@@ -354,7 +357,9 @@ The user picks the outfits, one of five fixed questions and 3, 24 or 72 hours.
    `https://aabv21.github.io/dressing-room-app/poll/#<token>`, and shows the poll. "Share link" works later
    only on this phone, since the server never sees the token again.
 
-A refusal removes the uploaded images; a lost answer keeps them, since the poll may exist.
+A refusal removes the uploaded images. An unclear answer (none, or a 5xx) keeps them and the poll id, since
+the poll may exist: the next try looks the poll up first and opens it if it's there (without sharing: its link
+was in the lost answer), or clears the old uploads and reuses the id.
 
 **Vote.** The link opens `web/poll/index.html` from GitHub Pages. The token sits in the URL fragment, which
 a browser never sends to a server, and the page sends it only in a POST body to `poll-public`.
@@ -364,9 +369,10 @@ a browser never sends to a server, and the page sends it only in a POST body to 
 2. A view answers the question, the time left and each option's image as a 15-minute signed link. The
    counts come only after this voter id has voted.
 3. A vote passes Turnstile while the owner has the check on. Then `poll-public` hashes the voter's network
-   (Cloudflare's `cf-connecting-ip`) with the UTC day's random salt, and `cast_poll_vote` holds one vote per
-   voter id, 3 per network in a poll, 30 per network an hour and 200 per poll, under locks
-   ([`database.md`](database.md#polls-by-link)).
+   (Cloudflare's `cf-connecting-ip`) twice: with the UTC day's random salt (an IPv6 address as its /64) and
+   with the poll's own random salt (an IPv6 address as its /56). `cast_poll_vote` holds one vote per voter id,
+   3 per network in a poll for its whole life (the poll's hash), 30 per network an hour (the day's hash) and
+   200 per poll, under locks ([`database.md`](database.md#polls-by-link)).
 4. The page shows the counts and the voter's pick. The app's poll screen reads the counts under RLS, every
    15 s while the poll is open and on screen.
 
@@ -374,8 +380,8 @@ a browser never sends to a server, and the page sends it only in a POST body to 
 poll stays closed) or delete it: the images first, then the row with its options and votes. After a poll
 ends, a voter still sees the final result, and someone who never voted sees nothing of it. Each day at
 04:10 UTC the `poll-cleanup` job deletes the votes of polls over 7 days past their end and every salt
-before today, then calls `poll-sweep`, which removes those polls' images through Storage and then their
-rows. So a poll lives at most 72 hours, and its images and votes about a week longer; deleting the
+before today, drops the own salt of every poll that ended, then calls `poll-sweep`, which removes those
+polls' images (and any other file in their folders) through Storage and then their rows. So a poll lives at most 72 hours, and its images and votes about a week longer; deleting the
 account removes them at once.
 
 ## What gets stored where
@@ -393,8 +399,8 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | `public.planned_outfits`, `public.saved_trips` | One planned outfit per day (garment ids and occasion); trips the user saved with their plan's snapshot | Until the user removes them or the account |
 | `public.wishlist_items` | Checked pieces the user saved: attributes, price, brand, note and the check's last result | Until removed, bought or the account is deleted |
 | `public.challenges` | Each challenge the user started: its kind, goal, window, and when it was paused, completed or ended; never its progress | Until the account is deleted |
-| `public.polls`, `poll_options` | Each poll the user shared: its question, number of options, expiry and early close, each option's vote count, and the SHA-256 of the link's token, which no client can read | Until the user deletes it, the daily cleanup about a week after it ends, or the account's deletion |
-| `public.poll_votes`, `poll_salts` | Per vote: the voter's random id, their option and an HMAC of their network under that UTC day's salt; one random salt per UTC day. No client grant | Votes until the poll's cleanup or deletion; each salt until the next day's cleanup |
+| `public.polls`, `poll_options` | Each poll the user shared: its question, number of options, expiry and early close, each option's vote count, and the SHA-256 of the link's token and the poll's own random salt for its votes, neither of which a client can read | Until the user deletes it, the daily cleanup about a week after it ends, or the account's deletion; the poll's salt until the first daily cleanup after it ends |
+| `public.poll_votes`, `poll_salts` | Per vote: the voter's random id, their option and two HMACs of their network, one under that UTC day's salt and one under the poll's own salt; one random salt per UTC day. No client grant | Votes until the poll's cleanup or deletion; each day's salt until the next day's cleanup |
 | `public.usage_counters` | Per user, day and kind: extraction (UTC day); rating, lucky, for_you, trip, buy_check, stylist, link_import, resale_draft, detection, poll (the user's local day) | Until the account is deleted |
 | `public.quota_limits` | Each quota kind's daily limit, with no user id | Until the owner changes it |
 | `public.rating_cache`, `lucky_cache`, `for_you_cache` | AI results by cache key; a degraded entry is served for an hour (a lucky list ranked without weather after a failed weather call, until a request has the weather and it's 15 minutes old), a For you entry for 7 days | A daily `pg_cron` job deletes degraded entries after 2 hours, rating and lucky entries after 30 days and For you entries after 8 days, except each user's newest For you entry; the account's deletion removes the rest |
@@ -403,7 +409,7 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | `public.apple_tokens` | The Sign in with Apple refresh token, for revocation | Until the account is deleted |
 | `public.push_tokens` | Per opted-in phone: its Expo push token, platform, the two choices, the SHA-256 of its device secret and the last "ready to review" push time | Until both notices are turned off, the user signs out on that phone, Expo reports the token gone, or the account is deleted |
 | `public.push_claims` | A token reclaim in flight: the SHA-256 of the pushed code | 10 minutes (the daily job deletes expired ones) |
-| Phone | The session, the upload queue and its photo copies, the newest data export and the picked copy of a file being imported (both in the cache), an import's id map, offline copies of the closet, lucky list, For you ideas, wear history, plans and the current challenge, a trip's packing check-offs, the link tokens of the polls made on it (the newest 50), cached images, the daily reminder's time and its scheduled notification, the "Use my calendar" switch, the notices' choices and push token, the device secret | Copies go after upload; the rest until sign-out or deletion clears it (sign-out turns the reminder off and keeps its time and the calendar switch, and deletes the push token); the device secret stays with the app's data |
+| Phone | The session, the upload queue and its photo copies, the newest data export and the picked copy of a file being imported (both in the cache), an import's id map, offline copies of the closet, lucky list, For you ideas, wear history, plans and the current challenge, a trip's packing check-offs, the link tokens of the polls made on it (the newest 50), cached images, the daily reminder's time and its scheduled notification, the "Use my calendar" switch, the notices' choices and push token, the device secret | Copies go after upload; the rest until sign-out or deletion clears it (sign-out turns the reminder off and keeps its time and the calendar switch, keeps the poll links (a poll's goes when it's deleted, and all of them with the account), and deletes the push token); the device secret stays with the app's data |
 | A voter's browser | A random voter id per poll, in the poll page's `localStorage` (only in memory when storage is blocked) | Until the voter clears the site's data |
 | `~/dressing-room-backups/` | Nightly dumps and photos on the owner's Mac | The newest 14 complete backups |
 
@@ -440,11 +446,12 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | The app reads no site key while CAPTCHA is on (a failed read, or the key set after the screen opened) | Auth answers `captcha_failed`; the app reads the config once more, shows the check and retries once. | Automatic; a second refusal shows "The check didn't go through. Try again." |
 | The sign-up code is right, but the password can't be saved (offline at that moment) | Nothing signs in yet: "Your email is confirmed, but your password couldn't be saved." with Try again (saves it again) and Continue (signs in without it). | Try again; after Continue, Profile → Change password. |
 | The Apple provider's client secret lapses (it lasts at most 6 months) | Android's Apple sign-in fails at Auth's callback: the tab comes back with an error and the app says "Apple didn't finish signing you in", with nothing else to warn. iOS and the functions are unaffected (they sign a fresh secret per call). | The owner renews it ([`owner-runbook.md`](owner-runbook.md#sign-in-with-apple-on-android)); `pnpm apple:secret-expiry` reads its date, and the runbook keeps it. |
-| Creating a poll fails (an image capture, an upload, polls turned off, the 5 a day used, an image missing, or no answer) | The create screen says which, and nothing is shared. A refusal removes the uploaded images; a lost answer keeps them, since the poll may exist (an orphan stays until the account's deletion). | The user taps Create link again, or tries tomorrow. |
+| Creating a poll fails (an image capture, an upload, Storage refusing the images, polls turned off, the 5 a day used, an image missing, a server error, or no answer) | The create screen says which, and nothing is shared. A refusal removes the uploaded images; an unclear answer (none, or a 5xx from `poll-create`) keeps them and the poll id, since the poll may exist (an orphan stays until the account's deletion if the user never tries again). | The user taps Create link again: after an unclear answer it looks the poll up first, opening it if the first try made it, or clearing the old uploads and reusing the id; or tries tomorrow. |
 | The poll page can't reach `poll-public` (offline, Supabase down) or can't load (GitHub Pages down, not yet published) | The page says it couldn't reach the poll, with Try again; a broken or deleted link, or polls turned off, reads as "This link doesn't work". Before Pages serves the page, the owner keeps `polls` off, so the app makes no link. | Try again once it loads. |
 | A vote is refused (the poll ended or is full, the network's limits, the check failed) | The page says why, and an ended poll shows its final state; nothing is counted. | The voter tries later, or the check again. |
 | `poll-sweep` fails, or its Vault secrets are missing | The cleanup still deletes the votes and old salts in SQL; the due polls' images and rows stay, images removed before rows, so no image is left without its row. The app hides a poll past its removal date. | The next day's run takes them. |
 | Hosted requests carry no usable `cf-connecting-ip` | Every vote counts in the one shared `unknown` bucket: 3 votes a poll and 30 an hour for everyone together. The log says `ip: "none"`. | The owner keeps `polls` off ([`red-team.md`](red-team.md#polls-by-link)). |
+| `captcha_site_key` is set but `TURNSTILE_SECRET_KEY` isn't | The poll page shows Turnstile's widget, but `poll-public` checks nothing, so scripted votes meet only the network caps. Each vote's log line says `captcha: "off"`. | The owner sets the secret ([`owner-runbook.md`](owner-runbook.md#polls-by-link)); the next votes log `captcha: "checked"`. |
 | A sign-up code doesn't arrive (spam, a typo in the address, the hourly email cap, Brevo down) | The code screen waits with no session; it says to check the spam folder and offers "Send a new code" after a minute (past the cap, "Too many emails sent. Try again in a while."). Back returns to the filled form to fix the address. | A new code, or sign-up again; an unconfirmed account stays harmless until a code confirms it. |
 
 ## Security and privacy
@@ -501,10 +508,13 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 - **Polls by link** are the app's one public surface besides the sign-in check's page. The link's token is
   128 random bits, stored only as its hash, carried in the URL fragment and sent only in a POST body.
   `poll-public` answers only the poll page's origin, reads a poll only by that hash, and logs outcome words
-  and the IP's source, never the address. A vote is anonymous: a random id in the voter's browser and an
-  HMAC of their network under a salt that is deleted the next day. The images are the outfits' cut-out
-  pieces, never a diary photo or a selfie, signed for 15 minutes and deleted about a week after the poll
-  ends ([`red-team.md`](red-team.md#polls-by-link)).
+  and the IP's source, never the address. A vote is anonymous: a random id in the voter's browser and two
+  HMACs of their network, one under a salt that is deleted the next day and one under the poll's own salt,
+  dropped once the poll ends. Turnstile, once the owner turns it on, is the real defense against scripted
+  votes; the network caps only bound casual repeats. The images are the outfits' pieces as saved (cut out, or
+  with the background a piece kept, which can show the user), never a diary photo or a selfie; the user sees
+  every card before Create link. They're signed for 15 minutes and deleted about a week after the poll ends
+  ([`red-team.md`](red-team.md#polls-by-link)).
 - **Crash reports** are scrubbed of emails and credential-shaped text on the phone, written only
   through `report_client_error` (two rate-limit pools, so anon spam can't silence signed-in users),
   never readable by a client, and deleted after 30 days ([`red-team.md`](red-team.md#crash-report-abuse)).
@@ -533,7 +543,8 @@ limits it would meet first:
 - **Polls.** Each poll stores at most four small WebP images until about a week after it ends, and at most
   200 votes. Every view and vote on the public page is a `poll-public` call, counted against the plan's
   function invocations, and each image it shows is Storage egress. The 5-a-day quota and the 72-hour life
-  bound them; views aren't rate-limited ([`red-team.md`](red-team.md#parked)).
+  bound them; views aren't rate-limited, and a call with a junk token or no `Origin` counts as an invocation
+  too, `polls` off or not ([`red-team.md`](red-team.md#parked)).
 
 Costs, from [`ai.md`](ai.md)'s "Quota and cost":
 
@@ -721,11 +732,15 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   hostname. Sending the images to a group chat and using its own poll needs no code, but the result never
   reaches the app. The token rides in the URL fragment, which a browser never sends, and the page posts it
   in a body, so it reaches no access log or `Referer`. The server keeps only its hash, so a database leak
-  opens no poll, and "Share link" works only on the phone that made it. The voter's network is counted as an
-  HMAC under a random salt made each UTC day and deleted the next: the limits tell networks apart for a day,
-  no stored value can later be tied to an address, and no owner secret is needed. A network gets 3 votes a
-  poll, not 1, because a household's Wi-Fi or a carrier's shared address is many people; the voter id keeps
-  one vote per browser. Ships off behind `polls`, which is also the kill switch
+  opens no poll, and "Share link" works only on the phone that made it. The voter's network is counted as two
+  HMACs under random salts: one made each UTC day and deleted the next, for the hourly cap across polls, and
+  one made with each poll and dropped once it ends, for the per-poll cap, so that cap holds for the poll's whole
+  life instead of resetting at midnight. Once a salt is gone no stored value can be tied to an address, and no
+  owner secret is needed. A network gets 3 votes a poll, not 1, because a household's Wi-Fi or a carrier's
+  shared address is many people; an IPv6 network counts as its /56 there (a subscriber's usual allocation, so it
+  can't rotate through its /64s) and as its /64 for the hourly cap. The voter id keeps one vote per browser.
+  These caps only bound casual repeats; Turnstile is what stops scripted votes. Ships off behind `polls`, which
+  is also the kill switch
   ([`owner-runbook.md`](owner-runbook.md#polls-by-link)).
 - **Sign in with Apple on Android through Supabase's web flow, with PKCE.** Android has no native Apple sign-in,
   and Auth's OAuth flow is the supported path: a Custom Tab, not an in-app WebView, so the user signs in on

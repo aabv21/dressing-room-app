@@ -548,7 +548,7 @@ describe('Restore hidden suggestions', () => {
   });
 });
 
-test('lists the daily AI uses under About', async () => {
+test('lists the daily uses under About', async () => {
   jest.mocked(fetchQuotaStatus).mockResolvedValue(quotaStatus({ lucky: { used: 3, limit: 10, resetsAt: null } }));
   await openProfile();
 

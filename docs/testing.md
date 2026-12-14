@@ -653,7 +653,7 @@ Accounts, onboarding and the profile:
   answer after `forgetQuota` ignored); `quotaRules.test.ts` (never under 0, when the line shows, the
   reset time in Bogotá in both languages); `QuotaLine.test.tsx` (hidden, "3 of 20 left today" with
   the kind in its label, the singular, none left, a lowered limit, never for a 1-a-day kind);
-  `QuotaSection.test.tsx` (seven rows in order, the reset lines (midnight, or the server's time for a
+  `QuotaSection.test.tsx` (a row per kind in order, store links and polls included, the reset lines (midnight, or the server's time for a
   counter on the UTC day), Spanish's singular, loading, failure and Try again, and in a tab that stays
   mounted a refocus after midnight reading the new day, a refocus within a minute reusing the answer
   and one after it reading again, and coming back to the foreground after the minute reading again). A
@@ -954,25 +954,36 @@ Outfits, Stats and Diary:
   filtering, none without any; the 200 note; "Edit in Build" naming the saved outfit and its occasion; Rate (with the occasion), "I'll wear it" with Undo (only the pieces still
   there and available; disabled with a reason when they no longer make an outfit; "Logged ✓" kept
   when the wear sends a piece to the laundry), Delete after a confirm
-  (and a failed delete keeping the outfit); the stored list offline; the empty state; and
-  `?segment=saved` opening it.
+  (and a failed delete keeping the outfit); the stored list offline; the empty state;
+  `?segment=saved` opening it; and, with the `polls` flag on, the polls entry counting only saved outfits a poll
+  can show (one whose pieces all left the closet doesn't make two, so "Ask friends" stays disabled) and two usable
+  ones letting the user ask.
 - `src/polls/__tests__/` — polls by link ([`app.md`](app.md#polls-srcpolls)): `pollModel.test.ts` (open until it
   expires, ended after, closed once its owner closes it; the time left with the last partial minute counted up,
-  none once ended or closed; the total and the leading options, none before a vote and every tied one; the removal
+  none once ended or closed; the total and the leading options, none before a vote and every tied one;
+  `pollChoices` keeping only saved outfits with a piece still in the closet; the removal
   7 days after the expiry; a row read with its counts in option order and a missing option at 0, and refused for a
   question this version doesn't know, five options, options that aren't rows or a negative count),
-  `pollCopy.test.ts` (the state line in en and es: hours and minutes left, ended, closed early; votes spelled out;
+  `pollCopy.test.ts` (the state line in en and es: hours and minutes left, ended ("Terminada"), closed early
+  ("Cerrada antes de tiempo"); votes spelled out;
   whole percents, 0 before any vote), `pollLink.test.ts` (the Pages URL with the token after `#`; the token's
   shape), `pollStore.test.ts` (each poll's token under kv `pollLinks.v1.<userId>`, the `<name>.<id>` shape deletion
   clears, read only for that account and forgotten on delete; the newest 50 kept; a stored value of another shape
   read as nothing), `createPoll.test.ts` (the upload, then `poll-create` with the options, question, hours and day,
-  then the token kept; a failed upload cleaned up with nothing asked; a refusal (`over_quota`, `disabled`,
-  `images_missing`, `unknown`) removing the images; a lost answer keeping them, since the poll may exist and the
-  sweep removes them by its row), `pollImage.test.ts` (the card captured as PNG, its long side scaled to 600 px,
+  then the token kept; an upload that never got an answer cleaned up with nothing asked, `unclear` so a retry
+  keeps the id; one Storage refused cleaned up as `upload_refused`, not unclear; a refusal (`over_quota`,
+  `disabled`, `images_missing`, `unknown`) removing the images; an unclear answer (`network` or `server`) keeping
+  them, since the poll may exist; a retry after an unclear answer opening the poll the first try made with no
+  token, no second poll and no second quota use, reusing the id when the first try made nothing after clearing
+  all four old upload paths, and staying unclear when it can't tell), `pollImage.test.ts` (the card captured as
+  PNG, its long side scaled to 600 px,
   saved as WebP at 0.8 and read back as bytes, with the capture, the WebP file and the decoded images let go; a card
-  within 600 px kept at its size), `pollRepository.test.ts` (the image path under the user's own folder;
-  `poll-create`'s answer; 429, 403, 409 and 500 as `over_quota`, `disabled`, `images_missing` and `unknown`; no
-  answer as `network`, and an answer of another shape, a malformed token included, as `unknown`; the table and
+  within 600 px kept at its size; a capture the manipulator can't open still letting the PNG go),
+  `pollRepository.test.ts` (the image path under the user's own folder;
+  `poll-create`'s answer; 429, 403 and 409 as `over_quota`, `disabled` and `images_missing`, 400 as `unknown`, and
+  500 and 503 as `server`; no answer as `network`, and an answer of another shape, a malformed token included, as
+  `unknown`; `uploadPollImages` answering `ok` once every image is up at its own path, `refused` for a 4xx (a
+  `statusCode` string too), `network` for a 5xx, no status or a thrown request; the table and
   Storage calls run against the stack in `polls.int.test.ts`) and `PollEntry.test.tsx` (nothing while polls are off;
   with them on, "Ask friends" opening the create screen and "Your polls" the list; asking disabled, with the
   reason, under 2 saved outfits).
@@ -993,16 +1004,25 @@ Outfits, Stats and Diary:
   says so, a 404 reads as a broken link, and a failed load offers a retry. Spanish from the browser's first supported
   language, English otherwise. With the owner's site key, Turnstile loaded once with the action `poll_vote` and the
   vote waiting for its token; without a key, or with a malformed one, nothing loaded.
-- `src/__tests__/new-poll.test.tsx` — "Ask your friends": Create link disabled until 2 outfits are picked, each pick
-  previewed as its option; 4 at most, said so; each picked outfit captured, the poll created with the question,
-  the length and the local day, the question and link shared, and the poll opened; an `over_quota`, `network` or
-  `disabled` refusal said, with nothing shared; a failed capture publishing nothing; fewer than 2 saved outfits
-  explaining how to get there.
+- `src/__tests__/new-poll.test.tsx` — "Ask your friends": Preview disabled until 2 outfits are picked, with how
+  many polls are left today; 4 at most, said so; the lengths spoken in full ("3 hours"); the preview showing every
+  card friends will get, saying to check them, and going back to the picks, and hardware back on it returning to
+  the picks instead of leaving; each picked outfit captured in pick order, the poll created with the question,
+  the length and the local day, the question and link shared, and the poll opened; a double tap on Create link
+  creating one poll; a definite refusal (`over_quota`, `disabled`, `upload_refused`) said, staying, with nothing
+  shared, and a retry starting a new poll id; after an unclear answer (`network`, `server`) a retry keeping the
+  same id; a retry that finds the poll the first try made opening it without sharing; a failed capture publishing
+  nothing; while the link is made, leaving held back with a word and the screen staying; a screen gone when the
+  poll comes back neither sharing nor navigating; fewer than 2 usable saved outfits explaining how to get there.
 - `src/__tests__/poll-screen.test.tsx` — one poll: the question, the time left and the total, each option's count and
   share with the leader marked, a missing image as "Image unavailable"; Share link from the phone that made the poll
   and, on another phone, why there is none; Close poll after a confirmation, then read again as closed early with no
   Close or Share; Delete poll after a confirmation, its kv link forgotten and the screen left; a failed delete
-  staying and saying so; an ended poll with Delete but no Close; a deleted poll said.
+  staying and saying so; an ended poll with Delete but no Close; the neutral title "Poll" while loading, for a
+  deleted poll (said so) and after a failed first load (which offers Try again, and Try again loads it). The
+  15-second refresh: an open poll read again every 15 s with the total announced once when it changes, a failed
+  refresh keeping the poll on screen, and no more reads once the poll is ended or closed or the screen is out of
+  focus.
 - `src/__tests__/polls-list.test.tsx` — "Your polls": each poll's question, state and votes, one past its removal
   date left out, a row opening its poll; the empty state, with New poll opening the create screen; a failed read's
   retry.
@@ -1350,9 +1370,10 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   deadline passes, the body read inside it, the response passed through intact, a body-less answer),
   `callerOf`, `readJson`, `reply` (it logs only the outcome word, and adds the headers given, CORS and
   `no-store`, next to the JSON content type), the JWT's `sub` (`userIdFromJwt`), `mapLimit`, and
-  `readBoundedText` (a body within the cap; 411 without a numeric Content-Length and 413 for a declared length
-  over the cap, both reading nothing; 413 once the bytes read pass the cap whatever the header said, the read
-  stopped; a body cut into chunks read whole, multi-byte characters included).
+  `readBoundedText` (a body within the cap; without a numeric Content-Length the stream still read and still
+  capped at 413, its read cancelled; 413 for a declared length over the cap, reading nothing; 413 once the bytes
+  read pass the cap whatever the header said, the read stopped; a body cut into chunks read whole, multi-byte
+  characters included).
 - `supabase/functions/_shared/__tests__/apple.test.ts` — `appleEnvFrom` (from `env.ts`; the optional
   Services ID trimmed, a blank or unresolved one null without touching the rest), the ES256
   client secret (a PEM with literal `\n`s too), the id_token's Apple user, the token exchange
@@ -1547,8 +1568,9 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   time; a short, long, other-alphabet or empty one refused; stored as the hex SHA-256 of its text); the voter's
   network (Cloudflare's `cf-connecting-ip`; `x-forwarded-for` and `x-real-ip` never read; no header, a word, a
   multi-hop list, a port, an octet over 255, an overlong value or a malformed IPv6 address all the one shared
-  `unknown` bucket; an IPv6 address as its /64, an IPv4-mapped one as its IPv4 address); the HMAC-SHA-256 under the
-  day's salt, different under another salt; the origins (the GitHub Pages site only by default, a loopback local
+  `unknown` bucket for both caps; an IPv4 address itself for both; an IPv6 address as its /64 for the hourly cap and
+  its /56 for the per-poll cap, an IPv4-mapped one as its IPv4 address); the HMAC-SHA-256 under a salt, different
+  under another salt; the origins (the GitHub Pages site only by default, a loopback local
   origin added, and anything else, a loopback origin without a port or with a trailing slash included, ignored; the
   answer headers naming the one origin, varying on it, and allowing only POST with a JSON body).
 - `supabase/functions/_shared/__tests__/turnstile.test.ts` — `verifyTurnstile`: the secret and the token posted to
@@ -1570,23 +1592,28 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   answered only when local config names its loopback origin; 405 for another method, still with CORS. What it
   accepts: each 400 before any call (not JSON, an unknown op, a short or other-alphabet token, a voter id that isn't
   a uuid, option 0, 5, a fraction or text, a captcha token that isn't text); 413 over 2 KB before any call; a
-  streamed body cut off past 2 KB whatever its Content-Length said, and one without a length refused unread (411
-  `length_required`); 404 while polls are off. Viewing: an open poll before a vote with its images signed for 15
+  streamed body cut off past 2 KB whatever its Content-Length said, and a chunked one without a length cut off the
+  same way (413 `too_large`, no call); 404 while polls are off. Viewing: an open poll before a vote with its images signed for 15
   minutes, no counts, `no-store` and the page's origin, and the token only as its hash in every call; the owner's
   site key passed on and a malformed one dropped; after a vote, the counts and the voter's own pick; an ended poll
   showing a voter the result and someone who never voted nothing, with no signing; a poll closed early; an image
   Storage no longer has coming back without a URL; 404 for a token no poll has; 500 on a view row with an owner
-  that isn't a uuid, an unknown question or counts of the wrong length. Voting: the network hashed with the day's
-  salt, the vote, then the counts, the address in no call or log line (the log's `ip` word `cf`); `x-forwarded-for`,
-  forged or not, never a network (without Cloudflare's header the vote counts as `unknown` and logs `ip: 'none'`);
+  that isn't a uuid, an unknown question or counts of the wrong length. Voting: `poll_vote_salts` asked with the
+  token's hash, the network hashed with the day's salt (`p_ip_hash`) and the poll's salt (`p_net_hash`), the vote,
+  then the counts, the address in no call or log line (the log's words `ip: 'cf'` and `captcha: 'off'`);
+  `x-forwarded-for`, forged or not, never a network (without Cloudflare's header both hashes are of `unknown` and
+  the log says `ip: 'none'`); an IPv6 voter as its /64 for the hour and its /56 in the poll; a poll whose own salt
+  is gone still answered, its `p_net_hash` under the day's salt;
   a second vote by the same voter answering the result they gave; each outcome's status (`not_found` 404, `closed`
   410, `full` and `network_limit` 409, `rate_limited` 429, `invalid` 400); 500 on an outcome this version doesn't
-  know or a failed salt or vote call. The Turnstile check: with a secret and a site key, a vote needs a token
-  Cloudflare accepts for `poll_vote`, asked before the salt (a refused or missing token: 403 `captcha`, with no
-  salt or vote); no check without the secret or the key; a view never asks Cloudflare.
+  know, a failed salts or vote call, or a day salt of another shape. The Turnstile check: with a secret and a site
+  key, a vote needs a token Cloudflare accepts for `poll_vote`, asked before the salts (a refused or missing token:
+  403 `captcha`, with no salts or vote), every such vote logging `captcha: 'checked'`; no check without the secret
+  or the key, each logging `captcha: 'off'` (a site key with no secret included); a view never asks Cloudflare.
 - `supabase/functions/poll-sweep/__tests__/handler.test.ts` — 401 without the cron job's secret (missing or wrong)
   and 405 for anything but POST, before any call; each due poll's images removed through Storage, then the rows by
-  id, and the count answered and logged; nothing due, nothing removed; at most 5 batches a run, the rest left for
+  id, and the count answered and logged; any other file listed in a due poll's folder removed too, so nothing
+  outlives its row; nothing due, nothing removed; at most 5 batches a run, the rest left for
   the next day's; a Storage failure keeping the rows (500), so no image is orphaned; 500 on a due row of another
   shape.
 
@@ -1744,13 +1771,15 @@ Supabase stack:
   a vote, the images loading from their signed path on the API origin, the counts after; one vote per voter id;
   three per network in a poll, then `network_limit`; without Cloudflare's header, a rotating `x-forwarded-for`
   landing every vote in the one `unknown` bucket under the same caps; thirty per network an hour across polls, then
-  429 (seeded with that day's salted hash); 200 a poll, then `full`; 404 for a token no poll has, 400 for malformed
-  input. Closing, expiry and cleanup: a poll closed early takes no vote (410) and reads as closed; an expired one
+  429 (seeded with that day's salted hash, read through `poll_vote_salts`); ten votes at once from one network into
+  one poll, exactly three counted and seven `network_limit`; votes at once from one network into five polls after
+  28 seeded, two counted and three `rate_limited`; 200 a poll, then `full`; 404 for a token no poll has, 400 for
+  malformed input. Closing, expiry and cleanup: a poll closed early takes no vote (410) and reads as closed; an expired one
   takes none, a voter still seeing the result and anyone else nothing; `poll_cleanup()`, run through the CLI
   (`runSql`), deleting the votes of a poll 8 days past its expiry and keeping a 6-day one's, then its pg_net call
   to `poll-sweep` removing that poll's images and row only; `poll-sweep` refusing a call without the secret. Between
   two users: B reads, closes and deletes none of A's polls, no client (anon included) reads a vote or a salt, anon
-  reads no poll or count, B can't call `poll_vote_salt` or upload into A's poll folder, and the owner's delete takes
+  reads no poll or count, B can't call `poll_vote_salts` or upload into A's poll folder, and the owner's delete takes
   the images and the row, after which the link answers 404. The app's own repository (`src/polls/pollRepository.ts`):
   upload, publish, list, the live counts, the signed images, a close only by the owner and only once, and the
   delete; the missing-image refusal as the app reads it. CORS, read straight from the Edge Runtime with
@@ -1999,9 +2028,10 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   completed or ended challenge, the pause and completion stamped with the server's time whatever is sent, the end
   moving only on a resume, never earlier and by the days it rested at most; another user reading or ending none,
   anon nothing, and the cascade on user delete.
-- `polls.test.sql` — polls by link ([`database.md`](database.md#publicpolls)), 67 assertions: the four tables with
-  RLS on, the five questions in order and the four indexes; five polls a day and the `polls` flag off to start. The
-  grants: no client reads `token_hash`, a client only closes a poll (never creates one, or moves its expiry or
+- `polls.test.sql` — polls by link ([`database.md`](database.md#publicpolls)), 71 assertions: the four tables with
+  RLS on, the five questions in order and the four indexes (the per-poll one on `(poll_id, net_hash)`); five polls a
+  day and the `polls` flag off to start. The
+  grants: no client reads `token_hash` or a poll's `vote_salt`, a client only closes a poll (never creates one, or moves its expiry or
   owner), options and counts read-only, votes and salts server-only, anon nothing; the five RPCs for the service
   role only, `poll_cleanup()` for no client, `cast_poll_vote` `security definer` with an empty `search_path`.
   `create_poll`: one option row per option at 0 votes, the expiry the hours asked after creation, over 72 or zero
@@ -2010,11 +2040,14 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   own); a client never inserts a poll, closes or deletes another's, moves an expiry or writes a count. The vote: no
   counts before it, a first vote counted and the counts then shown to that voter, one vote per voter id from any
   network, an option past the last refused, an unknown hash `not_found`, three per poll from one network, each vote
-  adding one to its option, the 31st in an hour from one network refused and allowed again once those are over an
+  adding one to its option, three per poll from one network even under four different days' hashes (the cap counts
+  `net_hash`), the 31st in an hour from one network refused and allowed again once those are over an
   hour old, 200 a poll; an expired poll taking no vote and viewed as no longer open, the voter still seeing the
   counts. `polls_guard`: a client's close stamped with the server's clock, a closed poll staying closed and taking no
-  vote. The salt: 32 random bytes as hex, one per UTC day. The cleanup: only a poll over 7 days past its expiry due for the sweep, its votes deleted and a younger poll's
-  kept, every salt but today's deleted, the job scheduled daily at 04:10 UTC; deleting the account deleting its
+  vote. The salts (`poll_vote_salts`): the day's and the poll's 32 random bytes each, as hex; one day salt per UTC
+  day, whatever the poll; no poll salt for a token no poll has. The cleanup: only a poll over 7 days past its expiry due for the sweep, its votes deleted and a younger poll's
+  kept, every salt but today's deleted, the vote salt of every poll that ended or was closed dropped (an open
+  poll's kept), the job scheduled daily at 04:10 UTC; deleting the account deleting its
   polls, options and votes.
 - `garment_left_at.test.sql` — `garments.left_at`: a nullable timestamptz; null while in the closet, stamped with the
   server's time on a donation, kept by a sale, an edit and a wear-count update (deleting an old wear that included

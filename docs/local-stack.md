@@ -127,7 +127,8 @@ it by hand, `select public.request_weekly_summary();` in Studio's SQL editor
 The `poll-cleanup` job reads `poll_sweep_url` and `poll_sweep_secret` the same way (seeded too; the secret
 matches `POLL_SWEEP_SECRET`). It runs daily at 04:10 UTC; to run it by hand, `select public.poll_cleanup();` in
 Studio's SQL editor deletes the votes of polls over 7 days past their expiry and every salt before today (UTC),
-then asks `poll-sweep` to remove those polls' images and rows ([`database.md`](database.md#publicpolls)).
+drops the vote salt of every poll that ended, then asks `poll-sweep` to remove those polls' images and rows
+([`database.md`](database.md#publicpolls)).
 
 ## The poll page
 
@@ -153,7 +154,8 @@ at `http://localhost:54497` gets a 403.
   page keeps only the signed Storage path and loads it from its own API origin.
 - **Votes** carry no `cf-connecting-ip` locally (no Cloudflare in front of Kong), so every local vote counts in the
   one shared `unknown` bucket: a fourth vote on a poll answers `network_limit`, and the 31st in an hour across polls
-  `rate_limited`, whoever casts them; `poll-public`'s log shows `ip: "none"`. The integration suite sends
+  `rate_limited`, whoever casts them; `poll-public`'s log shows `ip: "none"` (and `captcha: "off"`, below). The
+  integration suite sends
   the header itself to stand in for Cloudflare ([`testing.md`](testing.md#integration)).
 - **No Turnstile check**: `TURNSTILE_SECRET_KEY` stays unset and there is no mock, since `siteverify`'s URL is fixed
   in `_shared/turnstile.ts`; the unit tests pin the check with a fake `fetch`.
