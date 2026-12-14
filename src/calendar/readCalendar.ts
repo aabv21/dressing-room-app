@@ -1,13 +1,16 @@
 // Today's occasion from the phone's calendars: the events are read and dropped here, and only the
 // occasion comes out (docs/app.md#the-calendar-srccalendar).
-import { EntityTypes, EventStatus, getCalendars, listEvents, type ExpoCalendarEvent } from 'expo-calendar';
+import { EntityTypes, getCalendars, listEvents, type ExpoCalendarEvent } from 'expo-calendar';
 
 import type { Occasion } from '../closet/catalog';
 import { hasCalendarAccess } from './calendarAccess';
 import { localDayBounds, occasionFromEvents, type DayEvent } from './occasionFromEvents';
 
+// iOS reports 'cancelled' and Android 'canceled' (the enum's spelling): both mean the event is off.
+const CANCELED_STATUSES: ReadonlySet<string> = new Set(['canceled', 'cancelled']);
+
 function dayEvent(event: ExpoCalendarEvent): DayEvent[] {
-  if (event.status === EventStatus.CANCELED) return [];
+  if (CANCELED_STATUSES.has(event.status)) return [];
   const start = new Date(event.startDate);
   const end = new Date(event.endDate);
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return [];

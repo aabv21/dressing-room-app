@@ -21,8 +21,10 @@ export function CalendarSection({ userId }: { userId: string }): React.JSX.Eleme
   // Turning it on was refused, or the access went away while it's on (Today then quietly goes manual).
   const [denied, setDenied] = useState(false);
 
+  // While on, or while the refusal shows: back from Settings, the message goes or comes with the access.
+  const watching = on || denied;
   useEffect(() => {
-    if (!on) return undefined;
+    if (!watching) return undefined;
     let current = true;
     const check = (): void => {
       void hasCalendarAccess().then((granted) => {
@@ -30,7 +32,6 @@ export function CalendarSection({ userId }: { userId: string }): React.JSX.Eleme
       });
     };
     check();
-    // Back from Settings, the message goes or comes with the access.
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') check();
     });
@@ -38,7 +39,7 @@ export function CalendarSection({ userId }: { userId: string }): React.JSX.Eleme
       current = false;
       subscription.remove();
     };
-  }, [on]);
+  }, [watching]);
 
   async function toggle(next: boolean): Promise<void> {
     if (!next) {

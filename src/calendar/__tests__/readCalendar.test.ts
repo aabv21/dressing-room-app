@@ -53,6 +53,15 @@ test('it derives the occasion from the events, dropping canceled ones', async ()
   expect(await calendarOccasion(MONDAY)).toBe('office');
 });
 
+test("iOS's 'cancelled' and Android's 'canceled' are both dropped", async () => {
+  jest.mocked(listEvents).mockResolvedValue([
+    event('Wedding', new Date(2026, 11, 14, 18), new Date(2026, 11, 14, 23), { status: 'cancelled' }),
+    event('Gala', new Date(2026, 11, 14, 18), new Date(2026, 11, 14, 23), { status: 'canceled' }),
+    event('Team standup', new Date(2026, 11, 14, 9), new Date(2026, 11, 14, 9, 15)),
+  ]);
+  expect(await calendarOccasion(MONDAY)).toBe('office');
+});
+
 test("the native side's ISO strings are read as dates, and an unreadable one is skipped", async () => {
   jest.mocked(listEvents).mockResolvedValue([
     event('Wedding', 'not a date', '2026-12-14T23:00:00.000Z'),

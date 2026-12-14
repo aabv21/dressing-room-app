@@ -2,7 +2,7 @@
 // calendar's when Profile turns it on), and the day's outfit with "Another", "I'll wear it" and "How does it look?" (the rating).
 import { router, useIsFocused } from 'expo-router';
 import { Check, Layers, Shirt, Shuffle } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '../../auth/AuthProvider';
@@ -75,6 +75,22 @@ export default function TodayScreen(): React.JSX.Element {
   useEffect(() => {
     if (focused && userId !== null) void refreshPlans(userId, lucky.day);
   }, [focused, userId, lucky.day]);
+
+  // Wearing, rating or editing an outfit makes the calendar's occasion the day's choice, so a later calendar
+  // read can't swap the list (and the outfit just worn) from under it.
+  const keepOccasion = useCallback(() => {
+    if (occasionSource.fromCalendar) setOccasion(occasion);
+  }, [occasionSource.fromCalendar, occasion, setOccasion]);
+
+  // The calendar's pick is announced once per account and day; on Android the note's live region reads it.
+  const announcedPick = useRef<string | null>(null);
+  useEffect(() => {
+    if (!occasionSource.fromCalendar || occasion === null) return;
+    const key = `${userId ?? ''}|${lucky.day}`;
+    if (announcedPick.current === key) return;
+    announcedPick.current = key;
+    announceForAccessibility(t('today.occasion.fromCalendar.announce', { occasion: t(`occasion.${occasion}`) }));
+  }, [occasionSource.fromCalendar, occasion, userId, lucky.day, t]);
 
   // "Say the occasion": the words that name no occasion leave the chips as they were.
   const [occasionMissed, setOccasionMissed] = useState(false);
@@ -291,6 +307,7 @@ export default function TodayScreen(): React.JSX.Element {
         <CardHeader
           listenText={listenText}
           onRate={() => {
+            keepOccasion();
             router.push({
               pathname: '/rate',
               params: { ids: outfit.garmentIds.join(','), ...(occasion === null ? {} : { occasion }) },
@@ -318,6 +335,7 @@ export default function TodayScreen(): React.JSX.Element {
                 accessibilityRole="button"
                 hitSlop={NOT_FOR_ME_SLOP}
                 onPress={() => {
+                  keepOccasion();
                   router.navigate(buildLink({ garmentIds, occasion }));
                 }}
                 style={shared.notForMe}
@@ -376,6 +394,7 @@ export default function TodayScreen(): React.JSX.Element {
       ...(logged ? {} : { icon: Check }),
       disabled: logged || wearLog.busy,
       onPress: () => {
+        keepOccasion();
         void wearLog.log(outfit.garmentIds, occasion, outfit.score);
       },
     };
@@ -430,7 +449,7 @@ export default function TodayScreen(): React.JSX.Element {
         </View>
       ) : null}
       {occasionSource.fromCalendar ? (
-        <View style={styles.chipsNote}>
+        <View style={styles.chipsNote} accessibilityLiveRegion="polite">
           <Text style={shared.muted}>{t('today.occasion.fromCalendar')}</Text>
         </View>
       ) : null}

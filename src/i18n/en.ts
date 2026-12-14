@@ -1149,6 +1149,7 @@ export const en = {
   'today.weather.hint': 'Change your city',
   'today.occasion': 'Occasion',
   'today.occasion.fromCalendar': 'From your calendar. Tap another to change it.',
+  'today.occasion.fromCalendar.announce': '{occasion}, from your calendar',
   'today.lucky': 'Feeling lucky',
   'today.rate': 'How does it look?',
   'today.fresh': 'Nothing you wore this week',

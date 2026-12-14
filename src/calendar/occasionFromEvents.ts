@@ -11,7 +11,8 @@ type Rules = readonly (readonly [Occasion, readonly string[]])[];
 
 // Both languages for every title: a calendar's titles don't follow the app's language. Checked in this
 // order, so within a title the more specific word wins ("salir a correr" is sport, "cena formal" an event,
-// "fiesta en casa" going out, "work from home" the office, as dictation reads them).
+// "fiesta en casa" going out, "work from home" the office, as dictation reads them). No bare "event" or
+// "cita": an "event planning meeting" is work, and a "cita" is any appointment in Latin America.
 const TITLE_RULES: Rules = [
   [
     'sport',
@@ -24,8 +25,8 @@ const TITLE_RULES: Rules = [
   [
     'event',
     ['wedding', 'boda', 'matrimonio', 'gala', 'ceremony', 'ceremonia', 'graduation', 'graduacion', 'grado', 'christening',
-      'baptism', 'bautizo', 'primera comunion', 'funeral', 'velorio', 'memorial', 'quinceanera', 'quince anos', 'prom',
-      'black tie', 'cocktail', 'coctel', 'reception', 'recepcion', 'formal', 'event', 'evento'],
+      'baptism', 'bautizo', 'primera comunion', 'funeral', 'velorio', 'quinceanera', 'quince anos', 'prom', 'black tie',
+      'cocktail', 'coctel', 'reception', 'recepcion', 'formal'],
   ],
   [
     'office',
@@ -38,29 +39,46 @@ const TITLE_RULES: Rules = [
   [
     'university',
     ['university', 'universidad', 'college', 'la u', 'facultad', 'class', 'classes', 'clase', 'clases', 'lecture', 'catedra',
-      'seminar', 'seminario', 'campus', 'exam', 'examen', 'midterm', 'parcial', 'parciales', 'finals', 'lab', 'laboratorio',
-      'study group', 'grupo de estudio', 'thesis', 'tesis', 'school', 'colegio', 'escuela', 'tutoring', 'tutoria',
-      'monitoria'],
+      'seminar', 'seminario', 'campus', 'exam', 'examen', 'midterm', 'parcial', 'parciales', 'finals', 'study group',
+      'grupo de estudio', 'thesis', 'tesis', 'tutoring', 'tutoria', 'monitoria'],
   ],
   [
     'going_out',
     ['party', 'fiesta', 'rumba', 'dinner', 'cena', 'drinks', 'tragos', 'brunch', 'lunch', 'almuerzo', 'date night',
-      'first date', 'cita', 'night out', 'salida', 'bar', 'club', 'discoteca', 'concert', 'concierto', 'movie', 'movies',
-      'cinema', 'cine', 'theater', 'theatre', 'teatro', 'happy hour', 'barbecue', 'bbq', 'asado', 'picnic', 'festival'],
+      'first date', 'cita romantica', 'night out', 'salida', 'bar', 'club', 'discoteca', 'concert', 'concierto', 'movie',
+      'movies', 'cinema', 'cine', 'theater', 'theatre', 'teatro', 'happy hour', 'barbecue', 'bbq', 'asado', 'picnic',
+      'festival'],
   ],
   ['home', ['home', 'casa', 'en casa', 'stay home', 'stay in', 'rest day', 'descanso', 'descansar', 'relax', 'quedarme en casa']],
+];
+
+// Checked before the rules above: a work party is going out, though "office" comes first there.
+const PHRASE_RULES: Rules = [
+  ['going_out', ['office party', 'work party', 'fiesta de la oficina', 'fiesta de oficina', 'fiesta de la empresa', 'fiesta de trabajo']],
 ];
 
 // What to dress for when the day's events name several occasions: the most demanding first, and home last.
 const DAY_ORDER: readonly Occasion[] = ['event', 'office', 'university', 'going_out', 'sport', 'home'];
 
-// A day off: no work-hours guess, so "Out of office" never reads as the office.
-const DAY_OFF = ['vacation', 'vacations', 'vacaciones', 'holiday', 'holidays', 'festivo', 'feriado', 'day off', 'dia libre',
-  'pto', 'ooo', 'out of office', 'fuera de la oficina'];
+// Taken out of the title before the rules ("holiday party" is a party, "out of office" no office). A title
+// with nothing else marks the day off when it covers the day, which turns the work-hours guess off.
+const DAY_OFF = ['out of office', 'fuera de la oficina', 'vacations', 'vacation', 'vacaciones', 'holidays', 'holiday',
+  'festivo', 'feriado', 'day off', 'dia libre', 'pto', 'ooo'];
 
-// Personal appointments say nothing about what to wear, not even through the work-hours guess.
-const PERSONAL = ['doctor', 'dentist', 'medical', 'medico', 'medica', 'odontologo', 'odontologia', 'dentista', 'cita medica',
-  'therapy', 'terapia'];
+// Personal appointments, and someone else's plans (a school run, the kids' practice), say nothing about what
+// to wear, not even through the work-hours guess.
+const PERSONAL = ['doctor', 'dentist', 'medical', 'medico', 'medica', 'odontologo', 'odontologa', 'odontologia',
+  'odontologica', 'dentista', 'dermatologo', 'dermatologa', 'dermatologia', 'eps', 'cita medica', 'therapy', 'terapia',
+  'blood test', 'examen de sangre', 'laboratorio'];
+const NOT_MINE = ['kids', 'kid', 'children', 'son', 'daughter', 'pickup', 'pick up', 'drop off', 'dropoff', 'ninos', 'nino',
+  'ninas', 'nina', 'hijos', 'hijo', 'hijas', 'hija', 'recoger'];
+
+// A bare appointment names no occasion and isn't work either; one with an occasion word ("cita con el
+// cliente", "cita romántica") was matched before this list is read.
+const APPOINTMENT = ['cita', 'appointment', 'appt'];
+
+// A title that says the event is off ("Canceled: …"), as some calendars rename it.
+const CANCELED = [' canceled ', ' cancelled ', ' cancelado ', ' cancelada '];
 
 const WORK_START_HOUR = 8;
 const WORK_END_HOUR = 18;
@@ -77,6 +95,10 @@ function overlaps(event: DayEvent, start: Date, end: Date): boolean {
   return event.start.getTime() < end.getTime() && eventEnd > start.getTime();
 }
 
+function workOverlapMs(event: DayEvent, workStart: Date, workEnd: Date): number {
+  return Math.max(0, Math.min(event.end.getTime(), workEnd.getTime()) - Math.max(event.start.getTime(), workStart.getTime()));
+}
+
 function isUtcMidnight(date: Date): boolean {
   return date.getUTCHours() === 0 && date.getUTCMinutes() === 0 && date.getUTCSeconds() === 0 && date.getUTCMilliseconds() === 0;
 }
@@ -90,21 +112,24 @@ function allDayCovers(event: DayEvent, day: string): boolean {
 }
 
 function titleOccasion(words: string): Occasion | null {
-  for (const [occasion, keywords] of TITLE_RULES) {
+  for (const [occasion, keywords] of [...PHRASE_RULES, ...TITLE_RULES]) {
     if (keywords.some((keyword) => hasPhrase(words, keyword))) return occasion;
   }
   return null;
 }
 
+const hasAny = (words: string, phrases: readonly string[]): boolean => phrases.some((phrase) => hasPhrase(words, phrase));
+
 /**
  * The occasion `day`'s events name, or null. An unmatched timed event on a weekday between 08:00 and
- * 18:00 means the office, unless an event says the day is off.
+ * 18:00 means the office, unless a day off covers the day.
  */
 export function occasionFromEvents(events: readonly DayEvent[], day: string): Occasion | null {
   const { start, end } = localDayBounds(day);
   const workStart = new Date(start.getFullYear(), start.getMonth(), start.getDate(), WORK_START_HOUR);
   const workEnd = new Date(start.getFullYear(), start.getMonth(), start.getDate(), WORK_END_HOUR);
   const weekday = start.getDay() >= 1 && start.getDay() <= 5;
+  const halfWorkDay = (workEnd.getTime() - workStart.getTime()) / 2;
 
   const found = new Set<Occasion>();
   let dayOff = false;
@@ -113,14 +138,19 @@ export function occasionFromEvents(events: readonly DayEvent[], day: string): Oc
     if (Number.isNaN(event.start.getTime()) || Number.isNaN(event.end.getTime())) continue;
     if (!(event.allDay ? allDayCovers(event, day) : overlaps(event, start, end))) continue;
     const words = normalizeWords(event.title);
-    if (PERSONAL.some((phrase) => hasPhrase(words, phrase))) continue;
-    if (DAY_OFF.some((phrase) => hasPhrase(words, phrase))) {
-      dayOff = true;
-      continue;
+    if (CANCELED.some((prefix) => words.startsWith(prefix))) continue;
+    if (hasAny(words, PERSONAL) || hasAny(words, NOT_MINE)) continue;
+    let rest = words;
+    for (const phrase of DAY_OFF) rest = rest.replaceAll(` ${phrase} `, ' ');
+    const occasion = titleOccasion(rest);
+    if (occasion !== null) {
+      found.add(occasion);
+    } else if (rest !== words) {
+      // A short "Vacation planning" or "OOO 12:00" leaves the day a working one.
+      if (event.allDay || workOverlapMs(event, workStart, workEnd) >= halfWorkDay) dayOff = true;
+    } else if (!hasAny(words, APPOINTMENT) && !event.allDay && weekday && overlaps(event, workStart, workEnd)) {
+      workHours = true;
     }
-    const occasion = titleOccasion(words);
-    if (occasion !== null) found.add(occasion);
-    else if (!event.allDay && weekday && overlaps(event, workStart, workEnd)) workHours = true;
   }
   if (workHours && !dayOff) found.add('office');
   return DAY_ORDER.find((occasion) => found.has(occasion)) ?? null;

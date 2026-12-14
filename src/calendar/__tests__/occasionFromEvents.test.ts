@@ -102,3 +102,83 @@ test('a word inside another word is no match', () => {
   expect(occasionFromEvents([at('Officer training', 19, 20)], MONDAY)).toBeNull();
   expect(occasionFromEvents([at('Classical music', 19, 20)], MONDAY)).toBeNull();
 });
+
+describe('review: keyword misfires', () => {
+  const allDayUtc = (title: string, day: number): DayEvent => ({
+    title,
+    start: new Date(Date.UTC(2026, 11, day)),
+    end: new Date(Date.UTC(2026, 11, day + 1)),
+    allDay: true,
+  });
+
+  test('a bare appointment ("cita", "appointment") is personal; a romantic date is going out', () => {
+    for (const title of ['Cita odontológica', 'Cita con el dermatólogo', 'Cita EPS', 'Cita', 'Appointment', 'Dentist appointment']) {
+      expect(occasionFromEvents([at(title, 10, 11)], MONDAY)).toBeNull();
+    }
+    for (const title of ['Cita romántica', 'Cita romantica', 'Date night', 'First date']) {
+      expect(occasionFromEvents([at(title, 20, 22)], MONDAY)).toBe('going_out');
+    }
+    expect(occasionFromEvents([at('Cita con el cliente', 10, 11)], MONDAY)).toBe('office');
+    expect(occasionFromEvents([at('Client appointment', 10, 11)], MONDAY)).toBe('office');
+  });
+
+  test('a day-off word never swallows the rest of the title', () => {
+    expect(occasionFromEvents([at('Holiday party', 19, 23)], MONDAY)).toBe('going_out');
+    expect(occasionFromEvents([at('Office holiday party', 19, 23)], MONDAY)).toBe('going_out');
+    expect(occasionFromEvents([at('Fiesta de la oficina', 19, 23)], MONDAY)).toBe('going_out');
+    expect(occasionFromEvents([at('Fiesta de fin de año', 19, 23)], MONDAY)).toBe('going_out');
+  });
+
+  test('only a day off that covers the day turns the work-hours guess off', () => {
+    const planning = timed('Vacation planning', '2026-12-14T09:00', '2026-12-14T09:30');
+    expect(occasionFromEvents([planning, at('Ana 1:1', 10, 11)], MONDAY)).toBe('office');
+    expect(occasionFromEvents([timed('OOO', '2026-12-14T12:00', '2026-12-14T12:30'), at('Ana', 10, 11)], MONDAY)).toBe('office');
+    expect(occasionFromEvents([at('OOO', 8, 18), at('Ana', 10, 11)], MONDAY)).toBeNull();
+    expect(occasionFromEvents([allDayUtc('Vacaciones', 14), at('Ana', 10, 11)], MONDAY)).toBeNull();
+    expect(occasionFromEvents([allDayUtc('Día libre', 14), at('Ana', 10, 11)], MONDAY)).toBeNull();
+  });
+
+  test('"Memorial Day" from a holidays calendar is no event', () => {
+    expect(occasionFromEvents([allDayUtc('Memorial Day', 14)], MONDAY)).toBeNull();
+  });
+
+  test("school runs and kids' activities are someone else's: no occasion and no work-hours guess", () => {
+    for (const title of [
+      'School pickup',
+      'Pick up kids',
+      'Recoger a los niños en el colegio',
+      'Kids gymnastics',
+      'Kids soccer',
+      'Clase de natación de los niños',
+      'Fútbol de mi hijo',
+    ]) {
+      expect(occasionFromEvents([at(title, 15, 17)], MONDAY)).toBeNull();
+    }
+  });
+
+  test('university words only, and a yoga class is sport', () => {
+    expect(occasionFromEvents([at('Clase de yoga', 19, 20)], MONDAY)).toBe('sport');
+    expect(occasionFromEvents([at('Yoga class', 19, 20)], MONDAY)).toBe('sport');
+    expect(occasionFromEvents([at('Lecture', 19, 20)], MONDAY)).toBe('university');
+    expect(occasionFromEvents([at('Examen parcial', 19, 20)], MONDAY)).toBe('university');
+    expect(occasionFromEvents([at('Clase de cálculo', 19, 20)], MONDAY)).toBe('university');
+    expect(occasionFromEvents([at('School play', 19, 20)], MONDAY)).toBeNull();
+    expect(occasionFromEvents([at('Reunión del colegio', 19, 20)], MONDAY)).toBe('office');
+    expect(occasionFromEvents([at('Examen de sangre', 7, 8)], MONDAY)).toBeNull();
+    expect(occasionFromEvents([at('Blood test at the lab', 10, 11)], MONDAY)).toBeNull();
+  });
+
+  test('a bare "event" names nothing, so an event-planning meeting is the office', () => {
+    expect(occasionFromEvents([at('Event planning meeting', 10, 11)], MONDAY)).toBe('office');
+    expect(occasionFromEvents([at('Planeación del evento', 10, 11)], MONDAY)).toBe('office');
+    expect(occasionFromEvents([at('Company event', 19, 22)], MONDAY)).toBeNull();
+    expect(occasionFromEvents([at('Evento de la empresa', 19, 22)], MONDAY)).toBeNull();
+  });
+
+  test('an event its title marks canceled counts for nothing', () => {
+    for (const title of ['Canceled: Team standup', 'Cancelled: Wedding', 'Cancelado: Reunión', 'Cancelada: Boda', 'CANCELED - Gym']) {
+      expect(occasionFromEvents([at(title, 19, 20)], MONDAY)).toBeNull();
+    }
+    expect(occasionFromEvents([at('Canceled: Team standup', 10, 11)], MONDAY)).toBeNull();
+  });
+});

@@ -77,6 +77,7 @@ test('turning it on asks for access and, granted, stays on', async () => {
 
 test('denied: the switch stays off and Open settings shows', async () => {
   jest.mocked(askCalendarAccess).mockResolvedValue(false);
+  jest.mocked(hasCalendarAccess).mockResolvedValue(false);
   await renderSection();
   await fireEvent(calendarSwitch(), 'valueChange', true);
 
@@ -111,6 +112,25 @@ test('access granted again in Settings clears the message on return to the app',
   await waitFor(() => {
     expect(screen.queryByText(DENIED)).toBeNull();
   });
+});
+
+test('refused, then allowed in Settings: back in the app the message goes and the switch waits, off', async () => {
+  jest.mocked(askCalendarAccess).mockResolvedValue(false);
+  jest.mocked(hasCalendarAccess).mockResolvedValue(false);
+  await renderSection();
+  await fireEvent(calendarSwitch(), 'valueChange', true);
+  await screen.findByText(DENIED);
+
+  jest.mocked(hasCalendarAccess).mockResolvedValue(true);
+  await act(async () => {
+    for (const listener of appStateListeners) listener('active');
+    await Promise.resolve();
+  });
+  await waitFor(() => {
+    expect(screen.queryByText(DENIED)).toBeNull();
+  });
+  expect(calendarSwitch()).not.toBeChecked();
+  expect(kvGet(calendarSettingKey(USER_ID))).toBeNull();
 });
 
 test('turning it off removes the setting and its message', async () => {

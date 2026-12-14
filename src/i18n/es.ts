@@ -1152,6 +1152,7 @@ export const es: Record<MessageKey, string> = {
   'today.weather.hint': 'Cambiar tu ciudad',
   'today.occasion': 'Ocasión',
   'today.occasion.fromCalendar': 'Según tu calendario. Toca otra para cambiarla.',
+  'today.occasion.fromCalendar.announce': '{occasion}, según tu calendario',
   'today.lucky': 'Tu outfit de hoy',
   'today.rate': '¿Cómo se ve?',
   'today.fresh': 'No repite lo de esta semana',
