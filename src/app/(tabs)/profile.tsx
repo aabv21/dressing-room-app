@@ -25,6 +25,7 @@ import { LanguageToggle } from '../../ui/LanguageToggle';
 import type { RequestError } from '../../lib/requestResult';
 import { clearDismissed } from '../../outfits/storedDismissed';
 import { countDismissed, restoreDismissed } from '../../outfits/suggestionFeedback';
+import { PaletteSection } from '../../palette/PaletteSection';
 import { AboutSection } from '../../profile/AboutSection';
 import { LaundrySection } from '../../profile/LaundrySection';
 import { SecuritySection } from '../../profile/SecuritySection';
@@ -455,6 +456,8 @@ function ProfileEditor({ userId, initial }: { userId: string; initial: ProfilePa
         />
         <SectionHeading>{t('profile.section.style')}</SectionHeading>
         <StyleSection value={draft} onChange={edit} />
+        <SectionHeading>{t('profile.section.palette')}</SectionHeading>
+        <PaletteSection />
         <SectionHeading>{t('profile.section.laundry')}</SectionHeading>
         <LaundrySection userId={userId} />
         <SectionHeading>{t('profile.section.reminder')}</SectionHeading>

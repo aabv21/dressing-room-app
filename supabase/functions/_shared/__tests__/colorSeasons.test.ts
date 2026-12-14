@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // The color palette's seasons: the 12 values in SQL order, the fixed text a prompt gets, and the swatches.
-import { COLOR_SEASONS, colorSeasonText, SEASON_PALETTES, SWATCH_HEX } from '../colorSeasons.ts';
+import { COLOR_SEASONS, colorSeasonText, paletteOf, SEASON_PALETTES, SWATCH_HEX } from '../colorSeasons.ts';
 
 test('the 12 seasons, spring to winter, in the enum order', () => {
   expect(COLOR_SEASONS).toEqual([
@@ -48,4 +48,11 @@ test('every swatch is used, its hex is a 6-digit lowercase color, and no two swa
   const hexes = Object.values(SWATCH_HEX);
   for (const hex of hexes) expect(hex).toMatch(/^#[0-9a-f]{6}$/);
   expect(new Set(hexes).size).toBe(hexes.length);
+});
+
+test("paletteOf lists a season's swatches in order, each with its hex", () => {
+  const palette = paletteOf('warm_autumn');
+  expect(palette).toHaveLength(12);
+  expect(palette[0]).toEqual({ id: 'cream', hex: '#f3e5c9' });
+  expect(palette.map((swatch) => swatch.id)).toEqual(SEASON_PALETTES.warm_autumn);
 });

@@ -28,20 +28,22 @@ test('a copy in the app cache is its own; a gallery original, the documents fold
   expect(isCacheCopy('file:///cachedir/ImagePicker/1.jpg')).toBe(false);
 });
 
-test('the launch sweep deletes the picker copies and cut-out outputs older than 10 minutes, and nothing else', () => {
+test('the launch sweep deletes the picker copies, camera shots and cut-out outputs older than 10 minutes, and nothing else', () => {
   expect(SWEEP_AFTER_MS).toBe(10 * 60_000);
   file('file:///cache/ImagePicker/old.jpg', SWEEP_AFTER_MS + 1);
   file('file:///cache/ImagePicker/fresh.jpg', 60_000);
   file('file:///cache/garment-cutout/old.png', 3 * 60 * 60_000);
   file('file:///cache/garment-cutout/working.jpg', 5_000);
   file('file:///cache/garment-cutout/unknown-age.jpg', null);
-  file('file:///cache/Camera/old-shot.jpg', 3 * 60 * 60_000);
+  // expo-camera's shots, the color palette's selfie among them, when a killed app left one.
+  file('file:///cache/Camera/old-selfie.jpg', 3 * 60 * 60_000);
+  file('file:///cache/Camera/fresh-shot.jpg', 30_000);
   file('file:///cache/other.webp', 3 * 60 * 60_000);
 
   sweepPhotoCaches(NOW);
 
   expect([...mockFs.files.keys()].sort()).toEqual([
-    'file:///cache/Camera/old-shot.jpg',
+    'file:///cache/Camera/fresh-shot.jpg',
     'file:///cache/ImagePicker/fresh.jpg',
     'file:///cache/garment-cutout/unknown-age.jpg',
     'file:///cache/garment-cutout/working.jpg',
@@ -59,14 +61,16 @@ test('a missing folder is skipped, and the other one is still swept', () => {
   expect(mockFs.files.has('file:///cache/garment-cutout/old.png')).toBe(false);
 });
 
-test('account deletion removes both folders whole, whatever their age', () => {
+test('account deletion removes the three folders whole, whatever their age', () => {
   file('file:///cache/ImagePicker/fresh.jpg', 1_000);
   file('file:///cache/garment-cutout/working.jpg', 1_000);
   file('file:///cache/Camera/shot.jpg', 1_000);
+  file('file:///cache/other.webp', 1_000);
 
   removePhotoCaches();
 
-  expect([...mockFs.files.keys()]).toEqual(['file:///cache/Camera/shot.jpg']);
+  expect([...mockFs.files.keys()]).toEqual(['file:///cache/other.webp']);
   expect(mockFs.dirs.has('file:///cache/ImagePicker')).toBe(false);
   expect(mockFs.dirs.has('file:///cache/garment-cutout')).toBe(false);
+  expect(mockFs.dirs.has('file:///cache/Camera')).toBe(false);
 });

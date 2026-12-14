@@ -206,3 +206,13 @@ export const SEASON_PALETTES: Record<ColorSeason, readonly SwatchId[]> = {
     'shocking_pink', 'electric_violet', 'royal_blue', 'bright_turquoise', 'bright_emerald', 'midnight_navy',
   ],
 };
+
+export type PaletteSwatch = { id: SwatchId; hex: string };
+
+const HEX = new Map<string, string>(Object.entries(SWATCH_HEX));
+const PALETTES = new Map<string, readonly SwatchId[]>(Object.entries(SEASON_PALETTES));
+
+/** A season's 12 swatches, in order, each with its hex. */
+export function paletteOf(season: ColorSeason): PaletteSwatch[] {
+  return (PALETTES.get(season) ?? []).map((id) => ({ id, hex: HEX.get(id) ?? '' }));
+}

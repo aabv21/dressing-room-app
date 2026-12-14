@@ -136,6 +136,7 @@ function Guards() {
         <Stack.Screen name="camera" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="photo-edit" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="find-garments" options={{ presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="selfie" options={{ presentation: 'fullScreenModal' }} />
         <Stack.Screen name="review" />
         <Stack.Screen name="garment/[id]" />
         <Stack.Screen name="sell/[id]" />
@@ -160,6 +161,8 @@ function Guards() {
         <Stack.Screen name="import" />
         <Stack.Screen name="change-password" />
         <Stack.Screen name="change-email" />
+        {/* The color palette, pushed from Profile. */}
+        <Stack.Screen name="palette" />
         {/* Today's city: a sheet over the tabs, so closing it lands back on Today. */}
         <Stack.Screen name="city" options={{ presentation: 'modal' }} />
       </Stack.Protected>
