@@ -220,6 +220,7 @@ describe('exportData', () => {
     wearPhotos: [],
     wishlistItems: [],
     wishlistPhotos: [],
+    challenges: [],
   };
 
   test("returns the function's document", async () => {
@@ -242,6 +243,8 @@ describe('exportData', () => {
     ['a document without its outfit photos (an older function)', { data: { ...EXPORT, wearPhotos: undefined }, error: null }, 'unknown'],
     ['a document without its wishlist', { data: { ...EXPORT, wishlistItems: undefined }, error: null }, 'unknown'],
     ['a document without its wishlist photos', { data: { ...EXPORT, wishlistPhotos: undefined }, error: null }, 'unknown'],
+    ['a document without its challenges (an older function)', { data: { ...EXPORT, challenges: undefined }, error: null }, 'unknown'],
+    ['challenges that are not rows', { data: { ...EXPORT, challenges: ['x'] }, error: null }, 'unknown'],
     ['a wear photo of another shape', { data: { ...EXPORT, wearPhotos: [{ wearId: 1, full: null, thumb: null }] }, error: null }, 'unknown'],
     ['a wishlist photo of another shape', { data: { ...EXPORT, wishlistPhotos: [{ itemId: 'a', full: 3, thumb: null }] }, error: null }, 'unknown'],
   ] as const)('%s is a failure', async (_label, answer, expected) => {

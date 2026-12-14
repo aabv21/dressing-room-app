@@ -137,6 +137,8 @@ async function userWithCloset(label: string): Promise<SignedInUser> {
     .from('saved_trips')
     .insert({ city: 'Lisbon', start_on: '2026-12-01', end_on: '2026-12-03', result: { kind: 'ok', days: [], packing: [] } });
   expect(trip.error).toBeNull();
+  const challenge = await client.from('challenges').insert({ kind: 'log_days', target: 4, starts_on: '2026-12-14', ends_on: '2026-12-20' });
+  expect(challenge.error).toBeNull();
   return { ...user, garmentIds, wearId };
 }
 
@@ -167,6 +169,7 @@ type UserTable =
   | 'dismissed_outfits'
   | 'planned_outfits'
   | 'saved_trips'
+  | 'challenges'
   | 'apple_tokens'
   | 'usage_counters';
 
@@ -252,7 +255,7 @@ test('apple-token stores nothing for a code whose Apple user isn’t the caller�
   expect(revokes.map((form) => form.get('token'))).toEqual([mockAppleRefreshToken(code)]);
 }, FUNCTION_TIMEOUT_MS);
 
-test('export-data holds the caller’s profile, garments (with their prices and own words), outfits with items, wears, dismissed outfits, plans, saved trips and photo URLs, and nothing of B', async () => {
+test('export-data holds the caller’s profile, garments (with their prices and own words), outfits with items, wears, dismissed outfits, plans, saved trips, challenges and photo URLs, and nothing of B', async () => {
   const { status, body } = await invoke(userA.client, 'export-data', {});
 
   expect(status).toBe(200);
@@ -265,6 +268,7 @@ test('export-data holds the caller’s profile, garments (with their prices and 
     dismissedOutfits: { user_id: string; outfit_key: string }[];
     plannedOutfits: { user_id: string; garment_ids: string[] }[];
     savedTrips: { user_id: string; city: string }[];
+    challenges: { user_id: string; kind: string; target: number; starts_on: string; ends_on: string; completed_at: string | null }[];
     photos: { garmentId: string; full: string | null; thumb: string | null }[];
     wearPhotos: { wearId: string; full: string | null; thumb: string | null }[];
   };
@@ -293,6 +297,9 @@ test('export-data holds the caller’s profile, garments (with their prices and 
   ]);
   expect(data.plannedOutfits).toEqual([expect.objectContaining({ user_id: userA.id, garment_ids: userA.garmentIds })]);
   expect(data.savedTrips).toEqual([expect.objectContaining({ user_id: userA.id, city: 'Lisbon' })]);
+  expect(data.challenges).toEqual([
+    expect.objectContaining({ user_id: userA.id, kind: 'log_days', target: 4, starts_on: '2026-12-14', ends_on: '2026-12-20', completed_at: null }),
+  ]);
 
   expect(data.photos.map((photo) => photo.garmentId).sort()).toEqual([...userA.garmentIds].sort());
   for (const photo of data.photos) {
@@ -343,6 +350,7 @@ test('delete-account removes A’s garment and outfit photos, revokes the Apple 
     'dismissed_outfits',
     'planned_outfits',
     'saved_trips',
+    'challenges',
     'apple_tokens',
     'usage_counters',
   ] as const) {
@@ -374,6 +382,7 @@ test('B is unaffected: the account, rows and photos are all still there', async 
   expect(await rowCount('dismissed_outfits', userB.id)).toBe(1);
   expect(await rowCount('planned_outfits', userB.id)).toBe(1);
   expect(await rowCount('saved_trips', userB.id)).toBe(1);
+  expect(await rowCount('challenges', userB.id)).toBe(1);
   expect(await objectsOf(userB.id)).toEqual(photoPathsOf(userB));
 
   const own = await userB.client.from('garments').select('id');
