@@ -27,7 +27,7 @@ function scriptedClient(answers: Answer[]) {
     const builder: Record<string, unknown> = Object.assign(
       { then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => settled().then(resolve, reject) },
       Object.fromEntries(
-        ['select', 'insert', 'update', 'eq', 'is', 'not', 'order', 'limit', 'single'].map((method) => [
+        ['select', 'insert', 'update', 'eq', 'is', 'not', 'gte', 'order', 'limit', 'single'].map((method) => [
           method,
           (...args: unknown[]) => {
             chain.calls.push([method, args]);
@@ -120,21 +120,25 @@ describe('the open challenge’s writes', () => {
   test('pause stamps the server’s time on a running challenge', async () => {
     const { client, chains } = scriptedClient([{ data: [{ ...ROW, paused_at: '2026-12-16T12:00:00+00:00' }], error: null }]);
 
-    expect(await pauseChallenge('c-1', client)).toEqual({ ok: true, challenge: { ...CHALLENGE, pausedAt: '2026-12-16T12:00:00+00:00' } });
+    expect(await pauseChallenge('c-1', '2026-12-16', client)).toEqual({ ok: true, challenge: { ...CHALLENGE, pausedAt: '2026-12-16T12:00:00+00:00' } });
     expect(callsOf(chains[0], 'update')).toEqual([[{ paused_at: 'now' }]]);
     expect(callsOf(chains[0], 'is')).toEqual([
       ['completed_at', null],
       ['ended_at', null],
       ['paused_at', null],
     ]);
+    // Past its end (a phone left open over midnight), a challenge has ended: nothing to pause.
+    expect(callsOf(chains[0], 'gte')).toEqual([['ends_on', '2026-12-16']]);
   });
 
   test('resume clears the pause and moves the end, only on a paused challenge', async () => {
     const { client, chains } = scriptedClient([{ data: [{ ...ROW, ends_on: '2026-12-23' }], error: null }]);
 
-    expect(await resumeChallenge('c-1', '2026-12-23', client)).toEqual({ ok: true, challenge: { ...CHALLENGE, endsOn: '2026-12-23' } });
+    expect(await resumeChallenge('c-1', '2026-12-23', '2026-12-19', client)).toEqual({ ok: true, challenge: { ...CHALLENGE, endsOn: '2026-12-23' } });
     expect(callsOf(chains[0], 'update')).toEqual([[{ paused_at: null, ends_on: '2026-12-23' }]]);
     expect(callsOf(chains[0], 'not')).toEqual([['paused_at', 'is', null]]);
+    // A paused challenge may be past its old end, but not past the 182 days its resume can reach.
+    expect(callsOf(chains[0], 'gte')).toEqual([['starts_on', '2026-06-20']]);
   });
 
   test('end and complete stamp their columns; complete only while running', async () => {
@@ -152,10 +156,10 @@ describe('the open challenge’s writes', () => {
     const done = { ...ROW, completed_at: '2026-12-18T12:00:00+00:00' };
     const { client } = scriptedClient([{ data: [], error: null }, { data: [done], error: null }]);
 
-    expect(await pauseChallenge('c-1', client)).toEqual({ ok: true, challenge: { ...CHALLENGE, completedAt: '2026-12-18T12:00:00+00:00' } });
+    expect(await pauseChallenge('c-1', '2026-12-16', client)).toEqual({ ok: true, challenge: { ...CHALLENGE, completedAt: '2026-12-18T12:00:00+00:00' } });
   });
 
   test('offline is a network failure', async () => {
-    expect(await pauseChallenge('c-1', scriptedClient([{ data: null, error: { code: '' }, status: 0 }]).client)).toEqual({ ok: false, error: 'network' });
+    expect(await pauseChallenge('c-1', '2026-12-16', scriptedClient([{ data: null, error: { code: '' }, status: 0 }]).client)).toEqual({ ok: false, error: 'network' });
   });
 });

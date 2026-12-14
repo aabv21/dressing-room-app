@@ -2,7 +2,6 @@
 // with an undo for a few seconds after.
 import { randomUUID } from 'expo-crypto';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo } from 'react-native';
 
 import { useAuth } from '../auth/AuthProvider';
 import type { Occasion } from '../closet/catalog';
@@ -14,33 +13,11 @@ import { deleteWear } from '../stats/wearsRepository';
 import { announceForAccessibility } from '../ui/a11y';
 import { logWear } from './outfitRepository';
 import { dequeueWear, logWearOrQueue, queuedWears } from './wearQueue';
+import { useUndoWindowMs } from './undoWindow';
 import { outfitIdentity, unmarkWornToday, useWornToday } from './wornToday';
 
 /** How long "Undo" stays offered after a wear; longer with a screen reader, which takes time to reach it. */
-export const UNDO_WINDOW_MS = 5000;
-export const SCREEN_READER_UNDO_WINDOW_MS = 15000;
-
-/** Whether a screen reader is on, kept current while mounted; false until the first answer. */
-function useScreenReader(): boolean {
-  const [enabled, setEnabled] = useState(false);
-  useEffect(() => {
-    let current = true;
-    void AccessibilityInfo.isScreenReaderEnabled().then((value) => {
-      if (current) setEnabled(value);
-    });
-    const subscription = AccessibilityInfo.addEventListener('screenReaderChanged', setEnabled);
-    return () => {
-      current = false;
-      subscription.remove();
-    };
-  }, []);
-  return enabled;
-}
-
-/** The app's undo window right now (a wear here, a donation in Stats), so every undo lasts the same. */
-export function useUndoWindowMs(): number {
-  return useScreenReader() ? SCREEN_READER_UNDO_WINDOW_MS : UNDO_WINDOW_MS;
-}
+export { SCREEN_READER_UNDO_WINDOW_MS, UNDO_WINDOW_MS, useUndoWindowMs } from './undoWindow';
 
 /** `ignored`: a wear was already sending, so this tap did nothing. */
 export type WearLogStatus = 'logged' | 'queued' | 'failed' | 'ignored';

@@ -8,28 +8,38 @@ import { makeStyles } from '../useTheme';
  * Two to a row; above `LARGE_TEXT_FONT_SCALE` a tile takes the whole row so words don't break mid-word.
  * With `onPress` it's one link (Stats' challenge tile).
  */
-export function KpiTile(props: { value: string; label: string; accessibilityLabel?: string; onPress?: () => void }): React.JSX.Element {
+export function KpiTile(props: {
+  value: string;
+  label: string;
+  accessibilityLabel?: string;
+  onPress?: () => void;
+  /** The label is a polite live region: TalkBack reads it when it changes (iOS hears an announcement instead). */
+  liveLabel?: boolean;
+  testID?: string;
+}): React.JSX.Element {
   const styles = useStyles();
-  const { value, label, onPress } = props;
+  const { value, label, onPress, liveLabel = false, testID } = props;
   const largeText = useLargeText();
   // One element for a screen reader: "62% of your closet worn this month".
   const a11yLabel = props.accessibilityLabel ?? `${value} ${label}`;
   const content = (
     <>
       <Text style={styles.value}>{value}</Text>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={styles.label} accessibilityLiveRegion={liveLabel ? 'polite' : 'none'}>
+        {label}
+      </Text>
     </>
   );
   const tileStyle = [styles.tile, largeText ? styles.fullRow : null];
   if (onPress === undefined) {
     return (
-      <View style={tileStyle} accessible accessibilityLabel={a11yLabel}>
+      <View style={tileStyle} accessible accessibilityLabel={a11yLabel} testID={testID}>
         {content}
       </View>
     );
   }
   return (
-    <Pressable style={[tileStyle, styles.link]} accessibilityRole="link" accessibilityLabel={a11yLabel} onPress={onPress}>
+    <Pressable style={[tileStyle, styles.link]} accessibilityRole="link" accessibilityLabel={a11yLabel} onPress={onPress} testID={testID}>
       {content}
     </Pressable>
   );

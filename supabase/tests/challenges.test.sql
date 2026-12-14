@@ -1,11 +1,10 @@
 -- public.challenges (one personal challenge at a time): the kinds, own rows only between two users, the
--- column grants (no kind, target or start change, no delete), the shape checks, at most one open
--- challenge per user, no anon access, and the cascade on user delete.
+-- column grants, the guard trigger, the shape checks, one open challenge per user, no anon, the cascade.
 begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(27);
+select plan(38);
 
 insert into auth.users (id, instance_id, aud, role, email, encrypted_password, raw_app_meta_data, raw_user_meta_data)
 values
@@ -55,8 +54,8 @@ select throws_ok(
 );
 
 select lives_ok(
-  $$ update public.challenges set paused_at = now(), ends_on = '2026-12-22' $$,
-  'A can pause a challenge and move its end'
+  $$ update public.challenges set paused_at = now() $$,
+  'A can pause a challenge'
 );
 
 select throws_ok(
@@ -86,6 +85,20 @@ select throws_ok(
 select lives_ok(
   $$ update public.challenges set ended_at = now() where completed_at is null $$,
   'A can end a challenge'
+);
+
+select throws_ok(
+  $$ update public.challenges set completed_at = null where completed_at is not null $$,
+  '23514',
+  null,
+  'a completed challenge can''t be reopened'
+);
+
+select throws_ok(
+  $$ update public.challenges set ended_at = null where ended_at is not null $$,
+  '23514',
+  null,
+  'an ended challenge can''t be reopened'
 );
 
 select throws_ok(
@@ -155,8 +168,64 @@ with updated as (
 select is((select count(*)::int from updated), 0, 'B''s update reaches none of A''s challenges');
 
 select lives_ok(
-  $$ insert into public.challenges (kind, target, starts_on, ends_on) values ('log_days', 4, '2026-12-14', '2026-12-20') $$,
+  $$ insert into public.challenges (id, kind, target, starts_on, ends_on)
+     values ('bbbbbbbb-0000-4000-8000-000000000001', 'log_days', 4, '2026-12-14', '2026-12-20') $$,
   'B has an open challenge of her own while A''s are closed or open'
+);
+
+select throws_ok(
+  $$ update public.challenges set user_id = '11111111-1111-1111-1111-111111111111' $$,
+  '42501',
+  null,
+  'a challenge never changes owner'
+);
+
+select throws_ok($$ update public.challenges set starts_on = '2026-12-01' $$, '42501', null, 'a challenge''s start never changes');
+
+select throws_ok(
+  $$ update public.challenges set ends_on = '2026-12-27' $$,
+  '23514',
+  null,
+  'the end moves only when a paused challenge resumes'
+);
+
+update public.challenges set paused_at = '2000-01-01T00:00:00Z';
+select is((select paused_at from public.challenges), now(), 'a pause is stamped with the server''s time, whatever the client sends');
+
+select throws_ok(
+  $$ update public.challenges set paused_at = null, ends_on = '2026-12-27' $$,
+  '23514',
+  null,
+  'a resume moves the end by the days it rested at most (and a day of slack), not a week'
+);
+
+select throws_ok(
+  $$ update public.challenges set paused_at = null, ends_on = '2026-12-19' $$,
+  '23514',
+  null,
+  'a resume never moves the end earlier'
+);
+
+-- Rested three days: the server's own write, outside any client's claims.
+reset role;
+select set_config('request.jwt.claims', '', true);
+update public.challenges set paused_at = now() - interval '3 days' where id = 'bbbbbbbb-0000-4000-8000-000000000001';
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text, true);
+
+select lives_ok(
+  $$ update public.challenges set paused_at = null, ends_on = '2026-12-23' $$,
+  'a resume moves the end later by the days it rested'
+);
+
+update public.challenges set completed_at = '2000-01-01T00:00:00Z';
+select is((select completed_at from public.challenges), now(), 'a completion is stamped with the server''s time');
+
+select throws_ok(
+  $$ update public.challenges set completed_at = null $$,
+  '23514',
+  null,
+  'and stays completed'
 );
 
 reset role;

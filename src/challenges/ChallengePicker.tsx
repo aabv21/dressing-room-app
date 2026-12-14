@@ -43,7 +43,7 @@ export function resolvePick(
   garments: readonly Garment[],
   wears: readonly WearWithItems[],
 ): { window: ChallengeWindow; bounds: TargetBounds | Unavailable | null; target: number | null } {
-  const window = pick.choice === 'custom' ? { startsOn: pick.customStart, endsOn: pick.customEnd } : windowFor(pick.choice, today);
+  const window = pick.choice === 'custom' ? customWindow(pick, today) : windowFor(pick.choice, today);
   if (pick.kind === null) return { window, bounds: null, target: null };
   const bounds = targetBounds(pick.kind, window, garments, wears);
   if (isUnavailable(bounds)) return { window, bounds, target: null };
@@ -51,6 +51,13 @@ export function resolvePick(
 }
 
 const days = (from: string, count: number): string[] => Array.from({ length: count }, (_, n) => addDays(from, n));
+
+/** A custom window never starts before today (a screen left open past midnight) or runs past 92 days. */
+function customWindow({ customStart, customEnd }: ChallengePick, today: string): ChallengeWindow {
+  const startsOn = customStart < today ? today : customStart;
+  const last = addDays(startsOn, MAX_PICK_DAYS - 1);
+  return { startsOn, endsOn: customEnd < startsOn ? startsOn : customEnd > last ? last : customEnd };
+}
 
 function KindOption({
   kind,
@@ -75,6 +82,7 @@ function KindOption({
       accessibilityState={{ selected, checked: selected, disabled }}
       accessibilityLabel={`${name}. ${detail}`}
       disabled={disabled}
+      testID={`challenge-kind-${kind}`}
       onPress={() => {
         tapHaptic('selection');
         onPress();
@@ -204,7 +212,7 @@ export function ChallengePicker({
           <Text style={styles.label}>{t('challenge.window.start')}</Text>
           <PlanDayStrip
             days={days(today, MAX_START_AHEAD_DAYS + 1)}
-            selected={pick.customStart}
+            selected={window.startsOn}
             planned={new Set()}
             label={t('challenge.window.start')}
             onSelect={(start) => {
@@ -215,8 +223,8 @@ export function ChallengePicker({
           />
           <Text style={styles.label}>{t('challenge.window.end')}</Text>
           <PlanDayStrip
-            days={days(pick.customStart, MAX_PICK_DAYS)}
-            selected={pick.customEnd}
+            days={days(window.startsOn, MAX_PICK_DAYS)}
+            selected={window.endsOn}
             planned={new Set()}
             label={t('challenge.window.end')}
             onSelect={(end) => {

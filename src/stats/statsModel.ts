@@ -182,15 +182,15 @@ export function slotBalance(garments: readonly Garment[]): SlotBalance {
   return { top: top + onePiece, bottom, shoes, outerwear, possible, insight };
 }
 
+/** Whether the piece was owned more than 6 months before `day` and not worn in them: the Unused list's rule, and let-go's. */
+export function wasUnusedOn(g: Garment, day: string): boolean {
+  const cutoff = addDays(day, -SIX_MONTHS_DAYS);
+  return g.created_at.slice(0, 10) < cutoff && (g.last_worn_at === null || g.last_worn_at.slice(0, 10) < cutoff);
+}
+
 /** Active garments created more than 6 months ago and not worn in the last 6 months (or never worn). */
 export function unusedSixMonths(garments: readonly Garment[], today: string): Garment[] {
-  const cutoff = addDays(today, -SIX_MONTHS_DAYS);
-  return activeGarments(garments).filter((g) => {
-    const createdOn = g.created_at.slice(0, 10);
-    const createdOldEnough = createdOn < cutoff;
-    const neverOrLongAgo = g.last_worn_at === null || g.last_worn_at.slice(0, 10) < cutoff;
-    return createdOldEnough && neverOrLongAgo;
-  });
+  return activeGarments(garments).filter((g) => wasUnusedOn(g, today));
 }
 
 export type CurrencyValue = {

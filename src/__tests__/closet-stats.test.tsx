@@ -260,6 +260,13 @@ describe('stats', () => {
     expect(mockedComplete).toHaveBeenCalledWith('c-1');
   });
 
+  test("the tile's label is a polite live region, so TalkBack hears the completion", async () => {
+    mockedFetchChallenge.mockResolvedValue(CHALLENGE);
+    await openStats();
+
+    expect(await screen.findByText('challenge · 2 days left')).toHaveProp('accessibilityLiveRegion', 'polite');
+  });
+
   test('a paused challenge says so', async () => {
     mockedFetchChallenge.mockResolvedValue({ ...CHALLENGE, pausedAt: '2026-11-06T12:00:00.000Z' });
     await openStats();
@@ -625,6 +632,32 @@ describe('undoing a donation, and the Donated list', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  test('a let-go goal reached by a donation waits out the undo window, and an Undo inside it records nothing', async () => {
+    // The donation's local stamp is "now": Nov 8, inside the challenge.
+    jest.useFakeTimers({ now: Date.parse('2026-11-08T12:00:00.000Z') });
+    // Started Nov 8; the coat hasn't been worn since it was added in January.
+    mockedFetchChallenge.mockResolvedValue({ ...CHALLENGE, kind: 'let_go', target: 1, startsOn: '2026-11-08', endsOn: '2026-11-15' });
+    // The tee left in February, long before the challenge.
+    mockSetGarments(CLOSET.map((g) => (g.id === DONATED_TEE ? { ...g, left_at: '2026-02-01T12:00:00.000Z' } : g)));
+    // A timestamp reads as its own day; only "now" is Nov 8.
+    const actual = jest.requireActual<typeof import('../lib/localDate')>('../lib/localDate');
+    mockedLocalDate.mockImplementation((now?: Date) => (now === undefined ? '2026-11-08' : actual.localDate(now)));
+    await openStats();
+    await screen.findByText('0/1');
+    await donateCoat();
+    expect(screen.getByText('1/1')).toBeOnTheScreen();
+    expect(mockedComplete).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('0/1')).toBeOnTheScreen();
+    // Longer than the undo window: nothing was recorded.
+    await act(async () => {
+      jest.advanceTimersByTime(5200);
+      await Promise.resolve();
+    });
+    expect(mockedComplete).not.toHaveBeenCalled();
   });
 
   test('Undo right after Donate puts the coat back where it was', async () => {

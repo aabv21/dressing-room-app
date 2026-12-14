@@ -74,3 +74,49 @@ revoke insert, update, delete, truncate, trigger, references on public.challenge
 grant insert (id, kind, target, starts_on, ends_on) on public.challenges to authenticated;
 
 grant update (ends_on, paused_at, completed_at, ended_at) on public.challenges to authenticated;
+
+-- The writes the grants allow, held to what the app does: a closed challenge stays closed, the stamps are the
+-- server's clock, and the end moves only when a paused challenge resumes, by the days it rested (a day of slack
+-- for the user's time zone). Only a client's write is held to it; the server's own writes aren't.
+create function public.challenges_guard()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if (old.completed_at is not null and new.completed_at is null) or (old.ended_at is not null and new.ended_at is null) then
+    raise exception using errcode = '23514', message = 'challenges: a closed challenge stays closed';
+  end if;
+  if (select auth.uid()) is null then
+    return new;
+  end if;
+  if new.completed_at is distinct from old.completed_at and new.completed_at is not null then
+    new.completed_at := now();
+  end if;
+  if new.ended_at is distinct from old.ended_at and new.ended_at is not null then
+    new.ended_at := now();
+  end if;
+  if new.paused_at is distinct from old.paused_at and new.paused_at is not null then
+    new.paused_at := now();
+  end if;
+  if new.ends_on <> old.ends_on and not (
+    old.paused_at is not null
+    and new.paused_at is null
+    and new.ends_on > old.ends_on
+    and new.ends_on - old.ends_on <= (now() at time zone 'utc')::date - (old.paused_at at time zone 'utc')::date + 1
+  ) then
+    raise exception using errcode = '23514', message = 'challenges: the end moves only on a resume, by the days it rested';
+  end if;
+  return new;
+end;
+$$;
+
+comment on function public.challenges_guard() is
+  'Before each challenges update: no reopening (23514); for a client, server-clock stamps and an end that moves '
+  'only on a resume, by at most the days it rested plus one (23514).';
+
+revoke execute on function public.challenges_guard() from public, anon, authenticated;
+
+create trigger challenges_guard
+  before update on public.challenges
+  for each row execute function public.challenges_guard();

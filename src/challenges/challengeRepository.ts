@@ -5,7 +5,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '../lib/database.types';
 import { runRequest, type RequestError, type RequestResult } from '../lib/requestResult';
 import { supabase } from '../lib/supabase';
-import { isChallengeKind, type Challenge, type ChallengeKind } from './challengeKinds';
+import { addDays } from '../stats/periods';
+import { isChallengeKind, MAX_SPAN_DAYS, type Challenge, type ChallengeKind } from './challengeKinds';
 
 type Client = SupabaseClient<Database>;
 
@@ -77,13 +78,17 @@ export async function startChallenge(input: NewChallenge, closeId: string | null
 
 type Patch = Database['public']['Tables']['challenges']['Update'];
 
+/** A day the row's `column` must reach: past it, the challenge has ended on the phone that writes. */
+type Bound = { column: 'ends_on' | 'starts_on'; from: string } | null;
+
 /** Updates the challenge while it's open (and paused or running, as asked); no row reached answers the newest one. */
-async function updateOpen(id: string, patch: Patch, pause: 'running' | 'paused' | 'either', client: Client): Promise<WriteResult> {
+async function updateOpen(id: string, patch: Patch, pause: 'running' | 'paused' | 'either', bound: Bound, client: Client): Promise<WriteResult> {
   const answer: { rows: Row[] } = { rows: [] };
   const result: RequestResult = await runRequest(async () => {
     let query = client.from('challenges').update(patch).eq('id', id).is('completed_at', null).is('ended_at', null);
     if (pause === 'running') query = query.is('paused_at', null);
     if (pause === 'paused') query = query.not('paused_at', 'is', null);
+    if (bound !== null) query = query.gte(bound.column, bound.from);
     const response = await query.select(COLUMNS);
     answer.rows = response.data ?? [];
     return response;
@@ -100,20 +105,24 @@ async function updateOpen(id: string, patch: Patch, pause: 'running' | 'paused' 
   }
 }
 
-export function pauseChallenge(id: string, client: Client = supabase): Promise<WriteResult> {
-  return updateOpen(id, { paused_at: 'now' }, 'running', client);
+/** `today` is the phone's day: a challenge past its end has ended, and isn't paused. */
+export function pauseChallenge(id: string, today: string, client: Client = supabase): Promise<WriteResult> {
+  return updateOpen(id, { paused_at: 'now' }, 'running', { column: 'ends_on', from: today }, client);
 }
 
-/** `endsOn` is `resumedEnd`'s: the end moved later by the days it rested. */
-export function resumeChallenge(id: string, endsOn: string, client: Client = supabase): Promise<WriteResult> {
-  return updateOpen(id, { paused_at: null, ends_on: endsOn }, 'paused', client);
+/**
+ * `endsOn` is `resumedEnd`'s: the end moved later by the days it rested. A paused challenge may be past its old
+ * end; past the 182 days a resume can reach, it has ended.
+ */
+export function resumeChallenge(id: string, endsOn: string, today: string, client: Client = supabase): Promise<WriteResult> {
+  return updateOpen(id, { paused_at: null, ends_on: endsOn }, 'paused', { column: 'starts_on', from: addDays(today, -MAX_SPAN_DAYS) }, client);
 }
 
 export function endChallenge(id: string, client: Client = supabase): Promise<WriteResult> {
-  return updateOpen(id, { ended_at: 'now', paused_at: null }, 'either', client);
+  return updateOpen(id, { ended_at: 'now', paused_at: null }, 'either', null, client);
 }
 
 /** Only while not paused: a challenge paused on another phone meanwhile completes when it resumes. */
 export function completeChallenge(id: string, client: Client = supabase): Promise<WriteResult> {
-  return updateOpen(id, { completed_at: 'now' }, 'running', client);
+  return updateOpen(id, { completed_at: 'now' }, 'running', null, client);
 }

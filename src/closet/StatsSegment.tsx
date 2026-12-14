@@ -485,8 +485,8 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
       const result = await updateGarment(g.id, { status });
       setSaving(false);
       if (result.ok) {
-        // Leaving Donated clears `sold` in the database too (`garments_clear_sold`).
-        replaceLocal({ ...latest(g), status, sold: false });
+        // Leaving Donated clears `sold` and `left_at` in the database too (`garments_clear_sold`, `garments_track_left_at`).
+        replaceLocal({ ...latest(g), status, sold: false, left_at: null });
         announceForAccessibility(announcement);
         return true;
       }

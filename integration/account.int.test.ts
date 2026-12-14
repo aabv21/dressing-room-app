@@ -262,7 +262,7 @@ test('export-data holds the caller’s profile, garments (with their prices and 
   const data = body as {
     exportedAt: string;
     profile: { user_id: string; timezone: string | null; color_season: string | null } | null;
-    garments: { id: string; user_id: string; price: number | null; currency: string | null; brand: string | null; size: string | null; notes: string | null }[];
+    garments: { id: string; user_id: string; left_at: string | null; price: number | null; currency: string | null; brand: string | null; size: string | null; notes: string | null }[];
     outfits: { id: string; user_id: string; items: { garment_id: string }[] }[];
     wears: { id: string; outfit_id: string; user_id: string; occasion: string | null; score: number | null; photo_updated_at: string | null }[];
     dismissedOutfits: { user_id: string; outfit_key: string }[];
@@ -275,6 +275,8 @@ test('export-data holds the caller’s profile, garments (with their prices and 
   expect(Number.isNaN(Date.parse(data.exportedAt))).toBe(false);
   expect(data.profile).toMatchObject({ user_id: userA.id, timezone: 'America/Bogota', color_season: 'soft_summer' });
   expect(data.garments.map((garment) => garment.id).sort()).toEqual([...userA.garmentIds].sort());
+  // Every column, the server's leaving stamp included (null while a piece is in the closet).
+  expect(data.garments.map((garment) => garment.left_at)).toEqual([null, null]);
   expect(data.garments.map(({ price, currency }) => ({ price, currency }))).toEqual(
     expect.arrayContaining([
       { price: 19.99, currency: 'USD' },

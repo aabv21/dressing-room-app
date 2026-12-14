@@ -16,11 +16,12 @@ const RUNNING: Challenge = {
   endedAt: null,
 };
 
-test('running: the title, how it counts, the progress and the days left', async () => {
+test('running: the kind, the goal, the progress and the days left', async () => {
   await render(<ChallengeCard challenge={RUNNING} state="running" done={2} today="2026-12-30" />);
 
   expect(screen.getByText("Wear 5 pieces you haven't worn in 3 months")).toBeOnTheScreen();
-  expect(screen.getByText("Wear pieces you haven't worn in 3 months.")).toBeOnTheScreen();
+  expect(screen.getByText('Forgotten pieces')).toBeOnTheScreen();
+  expect(screen.queryByText("Wear pieces you haven't worn in 3 months.")).toBeNull();
   expect(screen.getByText('2 of 5 pieces')).toBeOnTheScreen();
   expect(screen.getByText('2 days left · until Thu, Dec 31')).toBeOnTheScreen();
   expect(screen.getByRole('progressbar')).toHaveAccessibilityValue({ min: 0, max: 5, now: 2, text: '2 of 5 pieces' });
@@ -57,6 +58,17 @@ test('closet share reads in percent', async () => {
   await render(<ChallengeCard challenge={{ ...RUNNING, kind: 'closet_share', target: 40 }} state="running" done={25} today="2026-12-20" />);
   expect(screen.getByText('Wear 40% of your closet')).toBeOnTheScreen();
   expect(screen.getByText('25% of 40%')).toBeOnTheScreen();
+});
+
+test("a wrapped-up challenge whose outfits haven't loaded says so without a count", async () => {
+  await render(<ChallengeCard challenge={RUNNING} state="ended" done={null} today="2027-01-02" />);
+  expect(screen.getByText('This challenge has wrapped up.')).toBeOnTheScreen();
+  expect(screen.queryByText(/0 of 5/)).toBeNull();
+});
+
+test('the state line is a polite live region, so TalkBack hears a pause or a completion', async () => {
+  await render(<ChallengeCard challenge={RUNNING} state="running" done={2} today="2026-12-20" />);
+  expect(screen.getByText('12 days left · until Thu, Dec 31')).toHaveProp('accessibilityLiveRegion', 'polite');
 });
 
 test("before the outfits load, the bar is empty and says why", async () => {

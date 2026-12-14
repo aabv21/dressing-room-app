@@ -27,9 +27,11 @@ const t = (key: MessageKey, params?: Readonly<Record<string, string | number>>):
 
 describe('leftClosetOn', () => {
   // Midday UTC is the same calendar day in every zone from UTC-11 to UTC+11.
-  test("a donated or sold piece left on its row's last local day; an active one hasn't left", () => {
-    expect(leftClosetOn(garment({ status: 'donated', updated_at: '2026-12-15T12:00:00.000Z' }))).toBe('2026-12-15');
-    expect(leftClosetOn(garment({ status: 'donated', sold: true, updated_at: '2026-12-16T12:00:00.000Z' }))).toBe('2026-12-16');
+  test("a donated or sold piece left on its left_at's local day, whatever touched the row since; an active one hasn't left", () => {
+    expect(leftClosetOn(garment({ status: 'donated', left_at: '2026-09-15T12:00:00.000Z', updated_at: '2026-12-15T12:00:00.000Z' }))).toBe('2026-09-15');
+    expect(leftClosetOn(garment({ status: 'donated', sold: true, left_at: '2026-12-16T12:00:00.000Z' }))).toBe('2026-12-16');
+    // A row cached by an older build has no left_at: its last change is the best there is.
+    expect(leftClosetOn(garment({ status: 'donated', left_at: null, updated_at: '2026-12-17T12:00:00.000Z' }))).toBe('2026-12-17');
     expect(leftClosetOn(garment({ status: 'available', updated_at: '2026-12-15T12:00:00.000Z' }))).toBeNull();
     expect(leftClosetOn(garment({ status: 'lent', updated_at: '2026-12-15T12:00:00.000Z' }))).toBeNull();
   });

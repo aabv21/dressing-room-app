@@ -26,8 +26,9 @@ export function ChallengeKpi({
   today: string;
 }): React.JSX.Element {
   const { t, locale } = useI18n();
-  const { challenge, loaded, failed } = useChallenge({ enabled });
-  const { shown, state, done } = useChallengeStatus(challenge, garments, wears, today);
+  const { challenge, loaded, failed, reloads } = useChallenge({ enabled });
+  // A blur and a focus, or a reload, retry a completion that failed.
+  const { shown, state, done } = useChallengeStatus(challenge, garments, wears, today, enabled ? reloads : -1);
 
   if (shown === null || state === null || done === null) {
     const waiting = !loaded && !failed;
@@ -37,6 +38,7 @@ export function ChallengeKpi({
         label={t(waiting ? 'stats.kpi.challenge.loading' : 'stats.kpi.challenge.none')}
         accessibilityLabel={t(waiting ? 'stats.kpi.challenge.loading' : 'stats.kpi.challenge.noneA11y')}
         onPress={open}
+        testID="challenge-tile"
       />
     );
   }
@@ -66,5 +68,5 @@ export function ChallengeKpi({
       break;
   }
   const of = t(percent ? 'stats.kpi.challenge.ofPercent' : 'stats.kpi.challenge.of', { done: reached, target: shown.target });
-  return <KpiTile value={value} label={label} accessibilityLabel={`${of}, ${label}`} onPress={open} />;
+  return <KpiTile value={value} label={label} accessibilityLabel={`${of}, ${label}`} onPress={open} liveLabel testID="challenge-tile" />;
 }

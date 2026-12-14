@@ -69,7 +69,7 @@ export function monthGrid(year: number, month: number): { day: string; inMonth: 
 }
 
 /**
- * How far back Stats and the challenge screen read (and store) the wear history: an open challenge started
- * at most 182 days ago and looks 90 days before its start.
+ * How far back Stats and the challenge screen read (and store) the wear history: a shown challenge started at
+ * most 196 days ago (182 open, plus 14 for a closed one's summary) and looks at most 169 days before its start.
  */
 export const STATS_HISTORY_DAYS = 365;

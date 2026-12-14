@@ -281,4 +281,10 @@ describe('KpiTile', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
     expect(screen.getByText('4/5')).toBeOnTheScreen();
   });
+
+  test('a live label is a polite live region, for TalkBack', async () => {
+    await render(<KpiTile value="5/5" label="challenge done" liveLabel onPress={jest.fn()} testID="tile" />);
+    expect(screen.getByText('challenge done')).toHaveProp('accessibilityLiveRegion', 'polite');
+    expect(screen.getByTestId('tile')).toBeOnTheScreen();
+  });
 });

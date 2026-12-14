@@ -8,6 +8,7 @@ import {
   mostWorn,
   slotBalance,
   unusedSixMonths,
+  wasUnusedOn,
   wornShare,
 } from '../statsModel';
 import type { WearWithItems } from '../wearsRepository';
@@ -44,6 +45,7 @@ function garment(overrides: Partial<Garment> = {}): Garment {
     counted_since: '2026-01-01',
     suggest: true,
     sold: false,
+    left_at: null,
     source_id: null,
     price: null,
     brand: null,
@@ -119,6 +121,16 @@ describe('kpis', () => {
     const result = kpis([], wears, 'week', '2026-11-09');
     expect(result.outfits).toBe(1);
     expect(result.avgScore).toBe(100);
+  });
+});
+
+describe('wasUnusedOn', () => {
+  test('owned more than 6 months before the day and unworn in them, the Unused list\'s rule', () => {
+    const old = '2026-01-10T12:00:00.000Z';
+    expect(wasUnusedOn(garment({ created_at: old, last_worn_at: null }), '2026-11-09')).toBe(true);
+    expect(wasUnusedOn(garment({ created_at: old, last_worn_at: '2026-05-01T00:00:00.000Z' }), '2026-11-09')).toBe(true);
+    expect(wasUnusedOn(garment({ created_at: old, last_worn_at: '2026-06-01T00:00:00.000Z' }), '2026-11-09')).toBe(false);
+    expect(wasUnusedOn(garment({ created_at: '2026-06-01T12:00:00.000Z', last_worn_at: null }), '2026-11-09')).toBe(false);
   });
 });
 

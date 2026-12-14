@@ -1,12 +1,12 @@
-// The challenge as it stands: its name, how it counts, a progress bar a screen reader can read, and one calm
-// line for its state (docs/app.md#challenges-srcchallenges).
+// The challenge as it stands: its kind and goal, a progress bar a screen reader can read, and one calm line
+// for its state (docs/app.md#challenges-srcchallenges).
 import { StyleSheet, Text, View } from 'react-native';
 
 import { pluralKey, useI18n } from '../i18n';
 import { formatPlanDay } from '../planner/planCache';
 import { fonts, fontSizes, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
-import { challengeTitle, kindHow, progressText } from './challengeCopy';
+import { challengeTitle, kindName, progressText } from './challengeCopy';
 import type { Challenge } from './challengeKinds';
 import { daysLeft, type ChallengeState } from './challengeRules';
 
@@ -49,16 +49,17 @@ export function ChallengeCard({
       line = t('challenge.completed');
       break;
     case 'ended':
-      line = t('challenge.ended', { progress });
+      line = done === null ? t('challenge.endedPlain') : t('challenge.ended', { progress });
       break;
   }
 
   return (
-    <View style={styles.card}>
+    <View style={styles.card} testID="challenge-card">
+      {/* The kind's short name over the goal: the goal already says what counts. */}
+      <Text style={styles.kind}>{kindName(kind, t)}</Text>
       <Text style={styles.title} accessibilityRole="header">
         {title}
       </Text>
-      <Text style={styles.how}>{kindHow(kind, t)}</Text>
       <View
         style={styles.track}
         accessible
@@ -70,8 +71,8 @@ export function ChallengeCard({
       </View>
       <View style={styles.row}>
         {done === null && state !== 'completed' ? null : <Text style={styles.progress}>{progress}</Text>}
-        {/* Android hears the completion through this live region; iOS through the announcement. */}
-        <Text style={styles.line} accessibilityLiveRegion={state === 'completed' ? 'polite' : 'none'}>
+        {/* Android hears a pause, a resume or the completion through this live region; iOS hears the completion's announcement. */}
+        <Text style={styles.line} accessibilityLiveRegion="polite">
           {line}
         </Text>
       </View>
@@ -95,10 +96,10 @@ const useStyles = makeStyles((c) =>
       fontSize: fontSizes.title,
       ...fonts.heading,
     },
-    how: {
-      color: c.muted,
+    kind: {
+      color: c.accentText,
       fontSize: fontSizes.bodySmall,
-      lineHeight: 18,
+      fontWeight: '700',
     },
     track: {
       height: 10,

@@ -5,8 +5,12 @@ import { wornShare } from '../../stats/statsModel';
 import type { WearWithItems } from '../../stats/wearsRepository';
 import { garment } from '../../test/garmentFixture';
 import { CHALLENGE_KINDS, type Challenge, type ChallengeKind } from '../challengeKinds';
+import { STATS_HISTORY_DAYS } from '../../stats/periods';
 import {
   MAX_SPAN_DAYS,
+  RECENT_DAYS,
+  TOP_RATED_LOOKBACK_DAYS,
+  completesAfterEnd,
   TOP_RATED_SCORE,
   challengeProgress,
   challengeState,
@@ -124,6 +128,11 @@ describe('challengeProgress', () => {
     expect(progress('rewear_forgotten', garments, wears)).toBe(2);
   });
 
+  test('distinct_outfits still counts what was worn after a piece of it is deleted', () => {
+    const wears = [wear('2026-12-14', ['a', 'gone']), wear('2026-12-15', ['gone', 'a']), wear('2026-12-16', ['a'])];
+    expect(progress('distinct_outfits', [piece('a')], wears)).toBe(2);
+  });
+
   test('distinct_outfits counts each combination once, in any order, and skips a wear with no pieces', () => {
     const wears = [wear('2026-12-14', ['a', 'b']), wear('2026-12-15', ['b', 'a']), wear('2026-12-16', ['a', 'c']), wear('2026-12-17', [])];
     expect(progress('distinct_outfits', [], wears)).toBe(2);
@@ -133,6 +142,14 @@ describe('challengeProgress', () => {
     const garments = [piece('s', { category: 'sneakers' }), piece('b', { category: 'boots' }), piece('j', { category: 'jeans' })];
     const wears = [wear('2026-12-14', ['s', 'j']), wear('2026-12-15', ['b']), wear('2026-12-16', ['b', 'j'])];
     expect(progress('every_shoe', garments, wears)).toBe(2);
+  });
+
+  test('top_rated_again looks back 169 days before the start at most, so the loaded year always holds it', () => {
+    const wears = [wear('2026-06-27', ['a', 'b'], 95), wear('2026-06-28', ['a', 'c'], 95), wear('2026-12-15', ['b', 'a']), wear('2026-12-15', ['c', 'a'])];
+    // 2026-06-28 is 169 days before 2026-12-14; 2026-06-27 is one more.
+    expect(progress('top_rated_again', [], wears, '2026-12-15')).toBe(1);
+    expect(targetBounds('top_rated_again', WEEK, [], wears)).toEqual({ min: 1, max: 1, step: 1, suggested: 1 });
+    expect(TOP_RATED_LOOKBACK_DAYS + MAX_SPAN_DAYS + RECENT_DAYS).toBe(STATS_HISTORY_DAYS);
   });
 
   test('top_rated_again counts combinations that scored 85 or more on an earlier day', () => {
@@ -149,15 +166,29 @@ describe('challengeProgress', () => {
     expect(progress('top_rated_again', [], wears, '2026-12-17')).toBe(2);
   });
 
-  test("let_go counts the pieces donated or sold in the window, by the day they left", () => {
+  test('let_go counts the pieces donated or sold in the window, by the day they left (left_at)', () => {
     const garments = [
-      piece('a', { status: 'donated', updated_at: at('2026-12-15') }),
-      piece('b', { status: 'donated', updated_at: at('2026-12-10') }),
-      piece('c', { status: 'donated', sold: true, updated_at: at('2026-12-16') }),
+      piece('a', { status: 'donated', left_at: at('2026-12-15') }),
+      piece('b', { status: 'donated', left_at: at('2026-12-10') }),
+      piece('c', { status: 'donated', sold: true, left_at: at('2026-12-16') }),
       piece('d', { status: 'available', updated_at: at('2026-12-15') }),
     ];
     expect(progress('let_go', garments, [])).toBe(2);
     expect(progress('let_go', garments, [], '2026-12-15')).toBe(1);
+  });
+
+  test("let_go never counts a piece that left long ago, though a wear's update touched its row today", () => {
+    const garments = [piece('a', { status: 'donated', left_at: at('2026-09-15'), updated_at: at('2026-12-15') })];
+    expect(progress('let_go', garments, [])).toBe(0);
+  });
+
+  test("let_go counts only pieces unworn for 6 months before they left, Stats' unused rule", () => {
+    const garments = [
+      piece('unworn', { status: 'donated', left_at: at('2026-12-15'), last_worn_at: at('2026-05-01') }),
+      piece('worn', { status: 'donated', left_at: at('2026-12-15'), last_worn_at: at('2026-10-01') }),
+      piece('new', { status: 'donated', left_at: at('2026-12-15'), created_at: at('2026-09-01') }),
+    ];
+    expect(progress('let_go', garments, [])).toBe(1);
   });
 
   test("color_variety counts each worn piece's first three colors once", () => {
@@ -193,6 +224,31 @@ describe('challengeProgress', () => {
       expect(progress(kind, [piece('t')], wears)).toBe(0);
     }
     expect(progress('log_days', [piece('t')], wears)).toBe(1);
+  });
+});
+
+test('after its end, only a rule counted from wears alone can complete: the rest read today\'s closet', () => {
+  expect(CHALLENGE_KINDS.filter(completesAfterEnd)).toEqual(['log_days', 'rewear_forgotten', 'distinct_outfits', 'top_rated_again']);
+});
+
+describe('local days in a zone west of UTC', () => {
+  const zone = process.env.TZ;
+  beforeAll(() => {
+    process.env.TZ = 'America/Bogota';
+  });
+  afterAll(() => {
+    process.env.TZ = zone;
+  });
+
+  test('a piece that left at 22:00 on Dec 13 in Bogota (03:00 UTC on Dec 14) left before the window', () => {
+    const before = piece('a', { status: 'donated', left_at: '2026-12-14T03:00:00.000Z' });
+    const inside = piece('b', { status: 'donated', left_at: '2026-12-14T06:00:00.000Z' });
+    expect(progress('let_go', [before, inside], [])).toBe(1);
+  });
+
+  test("a piece added at 21:00 on Sep 15 in Bogota was owned 90 days before Dec 14, though it's Sep 16 in UTC", () => {
+    const added = piece('a', { created_at: '2026-09-16T02:00:00.000Z' });
+    expect(progress('rewear_forgotten', [added], [wear('2026-12-15', ['a'])])).toBe(1);
   });
 });
 
@@ -243,11 +299,17 @@ describe('targetBounds', () => {
     expect(targetBounds('color_variety', WEEK, [piece('a', { colors: ['white'] })], [])).toEqual({ unavailable: 'fewColors' });
   });
 
-  test('let_go goes up to the active pieces, 3 suggested', () => {
+  test('let_go goes up to the active pieces unworn for 6 months at the start, 3 suggested', () => {
     const garments = Array.from({ length: 10 }, (_, n) => piece(`p${String(n)}`));
     expect(targetBounds('let_go', WEEK, garments, [])).toEqual({ min: 1, max: 10, step: 1, suggested: 3 });
-    expect(targetBounds('let_go', WEEK, [piece('a')], [])).toEqual({ min: 1, max: 1, step: 1, suggested: 1 });
-    expect(targetBounds('let_go', WEEK, [piece('a', { status: 'donated' })], [])).toEqual({ unavailable: 'emptyCloset' });
+    expect(targetBounds('let_go', WEEK, [piece('a'), piece('worn', { last_worn_at: at('2026-11-01') })], [])).toEqual({
+      min: 1,
+      max: 1,
+      step: 1,
+      suggested: 1,
+    });
+    expect(targetBounds('let_go', WEEK, [piece('worn', { last_worn_at: at('2026-11-01') })], [])).toEqual({ unavailable: 'noUnused' });
+    expect(targetBounds('let_go', WEEK, [piece('a', { status: 'donated' })], [])).toEqual({ unavailable: 'noUnused' });
   });
 });
 
@@ -278,6 +340,11 @@ describe('resumedEnd', () => {
     expect(resumedEnd(challenge({ pausedAt: at('2026-12-16') }), '2026-12-19')).toBe('2026-12-23');
     expect(resumedEnd(challenge({ pausedAt: at('2026-12-16') }), '2026-12-16')).toBe('2026-12-20');
     expect(resumedEnd(challenge(), '2026-12-19')).toBe('2026-12-20');
+  });
+
+  test('a pause that crossed the end gives back the days left when it began', () => {
+    // Paused on Dec 18 with 3 days left, resumed on Dec 25: the end moves 7 days, to Dec 27.
+    expect(resumedEnd(challenge({ pausedAt: at('2026-12-18') }), '2026-12-25')).toBe('2026-12-27');
   });
 
   test('never past 182 days after the start', () => {

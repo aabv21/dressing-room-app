@@ -16,6 +16,9 @@ export const CHALLENGE_KINDS = [
   'closet_share',
 ] as const satisfies readonly ChallengeKind[];
 
+/** How far past its start a resume may move a challenge's end: the table's check. */
+export const MAX_SPAN_DAYS = 182;
+
 export const isChallengeKind = (value: unknown): value is ChallengeKind => CHALLENGE_KINDS.some((kind) => kind === value);
 
 export type Challenge = {

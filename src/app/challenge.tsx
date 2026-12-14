@@ -1,10 +1,10 @@
 // "Your challenge": the one challenge at a time, with pause, resume and end, or the picker when there's none
 // (docs/app.md#challenges-srcchallenges). Pushed from Stats' challenge tile.
+import { randomUUID } from 'expo-crypto';
 import { useIsFocused } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Play, Plus, RotateCw, Sparkles } from 'lucide-react-native';
-import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ChallengeCard } from '../challenges/ChallengeCard';
 import type { WriteResult } from '../challenges/challengeRepository';
@@ -17,15 +17,30 @@ import { localDate } from '../lib/localDate';
 import { addDays, STATS_HISTORY_DAYS } from '../stats/periods';
 import { useWears } from '../stats/useWears';
 import { announceForAccessibility } from '../ui/a11y';
-import { AnchoredCta, type CtaAction } from '../ui/AnchoredCta';
+import type { CtaAction } from '../ui/AnchoredCta';
 import { BackChevron } from '../ui/BackChevron';
-import { CtaBackdrop } from '../ui/CtaBackdrop';
-import { ScreenTitle, useScreenContentInsets } from '../ui/Screen';
+import { Screen } from '../ui/Screen';
 import { fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles, useTheme } from '../ui/useTheme';
 
+/** Retries a failed read, with its message. */
+function RetryLine({ text, onPress }: { text: string; onPress: () => void }): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
+  const { t } = useI18n();
+  return (
+    <View style={styles.failed}>
+      <Text style={styles.error}>{text}</Text>
+      <Pressable accessibilityRole="button" onPress={onPress} style={styles.retry}>
+        <RotateCw size={14} color={c.accentText} />
+        <Text style={styles.retryLabel}>{t('challenge.retry')}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 /** A pill button under the card: Pause and End are second choices, never the anchored CTA. */
-function InlineButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled: boolean }): React.JSX.Element {
+function InlineButton({ label, onPress, disabled, testID }: { label: string; onPress: () => void; disabled: boolean; testID: string }): React.JSX.Element {
   const styles = useStyles();
   return (
     <Pressable
@@ -33,6 +48,7 @@ function InlineButton({ label, onPress, disabled }: { label: string; onPress: ()
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
+      testID={testID}
       style={[styles.inline, disabled ? styles.dimmed : null]}
     >
       <Text style={styles.inlineLabel}>{label}</Text>
@@ -44,9 +60,18 @@ export default function ChallengeScreen(): React.JSX.Element {
   const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
-  const insets = useScreenContentInsets('none');
   const focused = useIsFocused();
   const { garments } = useCloset();
+  // Back in the foreground, the screen reads the day again: it may have been left open past midnight.
+  const [, setForegrounds] = useState(0);
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setForegrounds((count) => count + 1);
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, []);
   // The same year Stats reads, so the card and Stats' tile count from the same wears.
   const rangeEnd = localDate();
   const { today, wears, failed: wearsFailed, reload: reloadWears } = useWears(addDays(rangeEnd, -STATS_HISTORY_DAYS), rangeEnd, {
@@ -54,9 +79,15 @@ export default function ChallengeScreen(): React.JSX.Element {
     record: 'replace',
   });
   const api = useChallenge({ enabled: focused });
-  const { shown, state, done } = useChallengeStatus(api.challenge, garments, wears, today);
+  const { shown, state, done } = useChallengeStatus(api.challenge, garments, wears, today, focused ? api.reloads : -1);
   const [picking, setPicking] = useState(false);
-  const [pick, setPick] = useState<ChallengePick>(() => initialPick(today));
+  const [pick, setPickState] = useState<ChallengePick>(() => initialPick(today));
+  // One id per pick, kept across retries, so a retried start finds its own row instead of reading as another device's.
+  const [startId, setStartId] = useState<string | null>(null);
+  const setPick = (next: ChallengePick): void => {
+    setStartId(null);
+    setPickState(next);
+  };
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -71,14 +102,19 @@ export default function ChallengeScreen(): React.JSX.Element {
   const resolved = resolvePick(pick, today, garments, pickerWears);
 
   async function start(): Promise<void> {
-    if (pick.kind === null || resolved.target === null) return;
+    // The day of the tap, not of the last read: a window never starts yesterday.
+    const now = localDate();
+    const chosen = resolvePick(pick, now, garments, pickerWears);
+    if (pick.kind === null || chosen.target === null) return;
+    const id = startId ?? randomUUID();
+    setStartId(id);
     setBusy(true);
     say(null);
-    const result = await api.start({ kind: pick.kind, target: resolved.target, ...resolved.window }, today);
+    const result = await api.start({ id, kind: pick.kind, target: chosen.target, ...chosen.window }, now);
     setBusy(false);
     if (result.ok) {
       setPicking(false);
-      setPick(initialPick(today));
+      setPick(initialPick(now));
     } else if (result.error === 'taken') {
       setPicking(false);
       say(t('challenge.taken'));
@@ -146,20 +182,13 @@ export default function ChallengeScreen(): React.JSX.Element {
     body = <ActivityIndicator color={c.accent} style={styles.loading} />;
   } else if (!api.loaded) {
     body = (
-      <View style={styles.failed}>
-        <Text style={styles.error}>{t('challenge.loadError')}</Text>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            api.reload();
-            if (wearsFailed) reloadWears();
-          }}
-          style={styles.retry}
-        >
-          <RotateCw size={14} color={c.accentText} />
-          <Text style={styles.retryLabel}>{t('challenge.retry')}</Text>
-        </Pressable>
-      </View>
+      <RetryLine
+        text={t('challenge.loadError')}
+        onPress={() => {
+          api.reload();
+          if (wearsFailed) reloadWears();
+        }}
+      />
     );
   } else if (showPicker) {
     body = (
@@ -176,18 +205,20 @@ export default function ChallengeScreen(): React.JSX.Element {
     body = (
       <>
         <ChallengeCard challenge={shown} state={state} done={done} today={today} />
+        {wears === null && wearsFailed ? <RetryLine text={t('challenge.wearsError')} onPress={reloadWears} /> : null}
         {state === 'running' || state === 'scheduled' || state === 'paused' ? (
           <View style={styles.actions}>
             {state === 'running' ? (
               <InlineButton
                 label={t('challenge.pause')}
                 disabled={busy}
+                testID="challenge-pause"
                 onPress={() => {
-                  void run(api.pause);
+                  void run(() => api.pause(today));
                 }}
               />
             ) : null}
-            <InlineButton label={t('challenge.end')} disabled={busy} onPress={confirmEnd} />
+            <InlineButton label={t('challenge.end')} disabled={busy} onPress={confirmEnd} testID="challenge-end" />
           </View>
         ) : null}
       </>
@@ -195,44 +226,26 @@ export default function ChallengeScreen(): React.JSX.Element {
   }
 
   return (
-    <LinearGradient colors={c.gradients.background} style={styles.fill}>
-      <ScrollView style={styles.fill} contentContainerStyle={[styles.content, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-        <View style={styles.header}>
-          <BackChevron label={t('challenge.back')} onPress={leaveToCloset} />
-          <ScreenTitle title={t('challenge.title')} />
-        </View>
-        {api.offline ? <Text style={styles.muted}>{t('challenge.offline')}</Text> : null}
-        {body}
-        {notice === null ? null : (
-          <Text style={styles.notice} accessibilityLiveRegion="polite">
-            {notice}
-          </Text>
-        )}
-      </ScrollView>
-      {cta === null ? null : (
-        <>
-          <CtaBackdrop />
-          <AnchoredCta chrome="none" primary={cta} />
-        </>
+    // Screen's own scroll and status-bar scrim, so content scrolled up never shows behind the clock.
+    <Screen
+      title={t('challenge.title')}
+      chrome="none"
+      headerAccessory={<BackChevron label={t('challenge.back')} onPress={leaveToCloset} />}
+      {...(cta === null ? {} : { cta: { primary: cta } })}
+    >
+      {api.offline ? <Text style={styles.muted}>{t('challenge.offline')}</Text> : null}
+      {body}
+      {notice === null ? null : (
+        <Text style={styles.notice} accessibilityLiveRegion="polite">
+          {notice}
+        </Text>
       )}
-    </LinearGradient>
+    </Screen>
   );
 }
 
 const useStyles = makeStyles((c) =>
   StyleSheet.create({
-    fill: {
-      flex: 1,
-    },
-    content: {
-      paddingHorizontal: spacing.md,
-      gap: spacing.sm + 2,
-    },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.xs,
-    },
     intro: {
       color: c.muted,
       fontSize: fontSizes.body,

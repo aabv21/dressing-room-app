@@ -7,9 +7,11 @@ import { localDate } from '../lib/localDate';
 import { outfitIdentity } from '../outfits/outfitIdentity';
 import { addDays, daysBetween, endOfMonth, endOfWeek } from '../stats/periods';
 import { loggedDays, QUIET_DAYS } from '../stats/recap';
-import { activeGarments, wornShare } from '../stats/statsModel';
+import { activeGarments, wasUnusedOn, wornShare } from '../stats/statsModel';
 import type { WearWithItems } from '../stats/wearsRepository';
-import type { Challenge, ChallengeKind } from './challengeKinds';
+import { MAX_SPAN_DAYS, type Challenge, type ChallengeKind } from './challengeKinds';
+
+export { MAX_SPAN_DAYS };
 
 export type ChallengeWindow = { startsOn: string; endsOn: string };
 
@@ -19,12 +21,17 @@ export type ChallengeState = 'scheduled' | 'running' | 'paused' | 'completed' | 
 export const TOP_RATED_SCORE = 85;
 /** The longest window the picker offers, both ends included. */
 export const MAX_PICK_DAYS = 92;
-/** How far past its start a resume may move a challenge's end: the table's check. */
-export const MAX_SPAN_DAYS = 182;
 /** How far ahead a custom window may start. */
 export const MAX_START_AHEAD_DAYS = 30;
 /** How long a closed challenge's summary stays before the picker comes back. */
 export const RECENT_DAYS = 14;
+/** How far before its start top-rated looks for a score: with the span and the summary, Stats' loaded year. */
+export const TOP_RATED_LOOKBACK_DAYS = 169;
+
+/** The kinds counted from wears alone; the rest read today's closet, so after the end they can't complete. */
+const WEAR_ONLY_KINDS: ReadonlySet<ChallengeKind> = new Set(['log_days', 'rewear_forgotten', 'distinct_outfits', 'top_rated_again']);
+
+export const completesAfterEnd = (kind: ChallengeKind): boolean => WEAR_ONLY_KINDS.has(kind);
 
 const localDay = (timestamp: string): string => localDate(new Date(timestamp));
 
@@ -58,11 +65,12 @@ function forgottenAt(startsOn: string, garments: readonly Garment[], wears: read
   return new Set(garments.filter((g) => localDay(g.created_at) <= quietFrom && !wornLately.has(g.id)).map((g) => g.id));
 }
 
-/** Each combination's first day with a top-rated score. */
-function firstTopRatedDays(wears: readonly WearWithItems[]): Map<string, string> {
+/** Each combination's first day with a top-rated score, from `TOP_RATED_LOOKBACK_DAYS` before `startsOn`. */
+function firstTopRatedDays(wears: readonly WearWithItems[], startsOn: string): Map<string, string> {
+  const from = addDays(startsOn, -TOP_RATED_LOOKBACK_DAYS);
   const first = new Map<string, string>();
   for (const { garmentIds, wornOn, score } of wears) {
-    if (score === null || score < TOP_RATED_SCORE || garmentIds.length === 0) continue;
+    if (score === null || score < TOP_RATED_SCORE || garmentIds.length === 0 || wornOn < from) continue;
     const identity = outfitIdentity(garmentIds);
     const known = first.get(identity);
     if (known === undefined || wornOn < known) first.set(identity, wornOn);
@@ -100,7 +108,7 @@ export function challengeProgress(
     case 'every_shoe':
       return worn().filter(isShoe).length;
     case 'top_rated_again': {
-      const firstTop = firstTopRatedDays(wears);
+      const firstTop = firstTopRatedDays(wears, ch.startsOn);
       const again = new Set<string>();
       for (const { garmentIds, wornOn } of inWindow) {
         if (garmentIds.length === 0) continue;
@@ -113,7 +121,7 @@ export function challengeProgress(
     case 'let_go':
       return garments.filter((g) => {
         const left = leftClosetOn(g);
-        return left !== null && left >= ch.startsOn && left <= to;
+        return left !== null && left >= ch.startsOn && left <= to && wasUnusedOn(g, left);
       }).length;
     case 'color_variety':
       return colorsOf(worn()).size;
@@ -124,7 +132,7 @@ export function challengeProgress(
 
 export type TargetBounds = { min: number; max: number; step: number; suggested: number };
 
-export type Unavailable = { unavailable: 'noForgotten' | 'fewShoes' | 'noTopRated' | 'emptyCloset' | 'fewColors' };
+export type Unavailable = { unavailable: 'noForgotten' | 'fewShoes' | 'noTopRated' | 'noUnused' | 'emptyCloset' | 'fewColors' };
 
 export function clampTarget(target: number, { min, max, step }: TargetBounds): number {
   const snapped = min + Math.round((target - min) / step) * step;
@@ -160,11 +168,13 @@ export function targetBounds(
       return shoes < 2 ? { unavailable: 'fewShoes' } : bounds(2, Math.min(30, shoes), shoes);
     }
     case 'top_rated_again': {
-      const before = [...firstTopRatedDays(wears).values()].filter((day) => day < window.startsOn).length;
+      const before = [...firstTopRatedDays(wears, window.startsOn).values()].filter((day) => day < window.startsOn).length;
       return before === 0 ? { unavailable: 'noTopRated' } : bounds(1, Math.min(10, before), 2);
     }
-    case 'let_go':
-      return active.length === 0 ? { unavailable: 'emptyCloset' } : bounds(1, Math.min(20, active.length), 3);
+    case 'let_go': {
+      const unused = active.filter((g) => wasUnusedOn(g, window.startsOn)).length;
+      return unused === 0 ? { unavailable: 'noUnused' } : bounds(1, Math.min(20, unused), 3);
+    }
     case 'color_variety': {
       const colors = colorsOf(active).size;
       return colors < 2 ? { unavailable: 'fewColors' } : bounds(2, Math.min(20, colors), 5);
