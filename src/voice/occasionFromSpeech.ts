@@ -2,6 +2,7 @@
 // the app language (docs/app.md#voice-srcvoice).
 import type { Occasion } from '../closet/catalog';
 import type { Locale } from '../i18n';
+import { hasPhrase, normalizeWords } from '../lib/wordMatch';
 
 // Checked in this order, so a more specific word wins: "salir a correr" is sport, "cena formal"
 // an event, "fiesta en casa" going out, and "home office" (in either language) or "oficina en
@@ -31,25 +32,14 @@ const IGNORED: Record<Locale, readonly string[]> = {
   en: ['doctor appointment', 'doctors appointment', 'medical appointment'],
 };
 
-/** Lower case, no accents, letters and spaces only, padded so a keyword matches only whole words. */
-function normalize(text: string): string {
-  const plain = text
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
-  return ` ${plain} `;
-}
-
 /** The occasion the words name, or null when none of the language's keywords is there. */
 export function occasionFromSpeech(text: string, language: Locale): Occasion | null {
-  let words = normalize(text);
+  let words = normalizeWords(text);
   for (const phrase of language === 'es' ? IGNORED.es : IGNORED.en) words = words.replaceAll(` ${phrase} `, ' ');
   if (words.trim() === '') return null;
   const rules = language === 'es' ? KEYWORDS.es : KEYWORDS.en;
   for (const [occasion, keywords] of rules) {
-    if (keywords.some((keyword) => words.includes(` ${keyword} `))) return occasion;
+    if (keywords.some((keyword) => hasPhrase(words, keyword))) return occasion;
   }
   return null;
 }

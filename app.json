@@ -37,6 +37,7 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
+      "blockedPermissions": ["android.permission.WRITE_CALENDAR"],
       "intentFilters": [
         { "action": "SEND", "category": ["DEFAULT"], "data": [{ "mimeType": "text/plain" }] },
         { "action": "SEND", "category": ["DEFAULT"], "data": [{ "mimeType": "image/*" }] }
@@ -86,6 +87,13 @@
           "locationAlwaysPermission": false,
           "locationFullAccuracyPermission": false,
           "motionUsagePermission": false
+        }
+      ],
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "Dressing Room reads today's events on your phone to fill in the occasion for your outfit. Your events never leave your phone.",
+          "remindersPermission": false
         }
       ],
       [
