@@ -330,7 +330,7 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | Store | What it holds | How long |
 |---|---|---|
 | `public.profiles` | One row per user: clothing type, body type, height, optional chest, waist, hips and sizes, age group, styles, occasions, city and its coordinates, language, time zone, the color palette's season | Until the account is deleted |
-| `public.garments` | One row per garment: enum attributes, doubted fields, extraction status, status (available, laundry, lent, donated) and whether a donated one was sold, photo version, wear count, last worn, a "Suggest tomorrow" pin, and the user's own price, brand, size and notes | Until the user deletes it or the account |
+| `public.garments` | One row per garment: enum attributes, doubted fields, extraction status, status (available, laundry, lent, donated), whether a donated one was sold and when it left, photo version, wear count, last worn, a "Suggest tomorrow" pin, and the user's own price, brand, size and notes | Until the user deletes it or the account |
 | `public.outfits`, `outfit_items`, `public.wears` | Saved and worn outfits, their pieces, a saved outfit's name and occasion, and each wear's day, occasion, score and photo time | Until deleted (a wear from the diary) or the account |
 | `garments` bucket | `full.webp` (784 px) and `thumb.webp` (256 px) per garment; `full.webp` (1280 px) and `thumb.webp` per diary entry with an outfit photo; both sizes per wishlist item | Until the garment, the photo, its diary entry, the wishlist item or the account is deleted |
 | `public.planned_outfits`, `public.saved_trips` | One planned outfit per day (garment ids and occasion); trips the user saved with their plan's snapshot | Until the user removes them or the account |
@@ -532,6 +532,10 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   one statement later, plus `source_id` and `created_at`.
 - **Stats and Diary on the device.** They're arithmetic over rows the app already has, so they cost
   no AI call and work offline.
+- **A server-stamped leaving day (`garments.left_at`), over reading `updated_at`.** The wear-count trigger
+  updates every piece of a wear's outfit, donated ones included, so `updated_at` moves whenever an old wear is
+  deleted; the recap and the let-go challenge need the day a piece actually left. A trigger on the status change
+  stamps it, so no client path has to remember to.
 - **Personal challenges instead of a streak, computed on the phone.** A streak counts days in a row, so one
   missed day resets it; a challenge is a goal over a window the user picks, and a day off costs nothing. The
   eight kinds are arithmetic over the same wears and garments Stats reads, in one module both Stats' tile

@@ -91,7 +91,7 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   conservación (ver "Cuánto tiempo se guardan").
 - **Tu clóset.** Los atributos de cada prenda (categoría, colores, estampado, material, formalidad,
   temporadas, abrigo, corte, ocasiones), su estado (disponible, en la lavandería, en préstamo,
-  donada o vendida), cuántas veces la usas, si la sacaste de las sugerencias y, solo si los escribes, cuánto
+  donada o vendida) y cuándo la donaste o vendiste, cuántas veces la usas, si la sacaste de las sugerencias y, solo si los escribes, cuánto
   pagaste por ella y en qué moneda (para mostrar su costo por uso), su marca, su talla y tus propias
   notas (se usan solo en la app, para mostrarlas y buscarlas; nunca se envían a los servicios de IA).
 - **Lo que usas.** Los outfits que guardas o registras como usados, con el día, la ocasión y el

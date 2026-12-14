@@ -86,7 +86,8 @@ where it is kept, who processes it and how you can export or delete it. Question
   screen is open, and neither the app nor its server stores the messages or the summary; Anthropic
   handles them under its own retention rules (see "How long it is kept").
 - **Your closet.** Each garment's attributes (category, colors, pattern, material, formality,
-  seasons, warmth, fit, occasions), its status (available, in the laundry, lent, donated or sold), how
+  seasons, warmth, fit, occasions), its status (available, in the laundry, lent, donated or sold) and when you donated
+  or sold it, how
   often you wear it, whether you took it out of suggestions, and, only if you enter them, what you
   paid for it and in which currency (to show its cost per wear), its brand, its size and your own
   notes (used only in the app, to show and search them; never sent to the AI services).

@@ -65,7 +65,8 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
 - `src/closet/__tests__/` — `catalog.test.ts` (the enums match `database.types.ts`, slots and the
   per-clothing-type categories, every label translated), `closetSelectors.test.ts` (stale and live
   pending, a reviewed garment never live pending, the review queue, the fields review asks about,
-  slot counts, grid cells, the donated garments in closet order), `ClosetGrid.test.tsx` (a long
+  slot counts, grid cells, the donated garments in closet order, the leaving day from `left_at` whatever touched the
+  row since, and `updated_at` for a row cached without it), `ClosetGrid.test.tsx` (a long
   press reported, the header kept mounted when a filter empties the grid, the wear count at 4.5:1 over the tile and
   over a white photo in each scheme), `closetSearch.test.ts`
   (case and accents folded, every word needed, slot, status, season and occasion labels, the shown
@@ -876,9 +877,10 @@ Outfits, Stats and Diary:
 - `src/__tests__/closet-stats.test.tsx` — the segments, a failed history read and its retry, the KPIs per period ("1 outfit logged",
   "2 outfits logged"), the challenge tile (none: "try a challenge", a link to the screen; running: "4/5" from the same year
   of wears with the days left and its screen-reader label; reaching the target recorded once and read as done; paused; a
-  failed read leaving the other tiles and offering a challenge), most worn, a color opening the filtered closet, the balance, the unused list
+  failed read leaving the other tiles and offering a challenge; the label a polite live region), most worn, a color opening the filtered closet, the balance, the unused list
   (Suggest tomorrow, Donate and Sell it, its row's layout at the default and the largest text sizes), Donate's Undo (the previous
-  status back, gone after 5 s, a failure leaving it donated, announced and offering Undo again,
+  status back, gone after 5 s, a failure leaving it donated, announced and offering Undo again, a let-go goal reached
+  by a donation waiting out the window and recording nothing after an Undo inside it,
   whose retry puts a lent garment back lent), the Donated card (Restore back to available and in
   suggestions, Delete for good after a confirm, each failure kept with its message and announced),
   the cost per wear card (best value and forgotten piece, one block per currency, hidden with nothing
@@ -911,7 +913,7 @@ Outfits, Stats and Diary:
 - `src/stats/__tests__/` — `periods.test.ts` (the period ranges, the Monday-first month grid, `endOfWeek` across a year
   end and `endOfMonth` in leap Februaries),
   `statsModel.test.ts` (the KPIs, a past day logged later counting on its own day, `wornShare`'s rounding and its
-  empty and donated cases, most worn, color shares, slot balance and cost per wear per currency) and
+  empty and donated cases, `wasUnusedOn` (the Unused list's 6-month rule, shared with let-go), most worn, color shares, slot balance and cost per wear per currency) and
   `wearsRepository.test.ts` (the wears query with each photo's time, its paging in ranges of 1000 until a short page,
   at most 20 pages, a failed later page throwing, Diary's delete (the photo pair first, stopping when
   it fails), and attaching (both sizes, then the server's time; after a failure, the files kept only
@@ -980,28 +982,37 @@ Shared UI, the app shell and helpers:
   columns growing with the text and the stacked rows above the large-text threshold),
   `ProportionBar` (widths, each color read once, 44 pt targets, the hairline on a light fill and, in dark, on a dark one) and `KpiTile` (a full row at a large
   text size, the value in the brand display face and the label in the system one; with `onPress`, one link at least
-  44 pt tall read by its own label). `reducedMotion.test.tsx` — with Reduce Motion on, the bars and the score ring (arc and
+  44 pt tall read by its own label; a live label a polite live region). `reducedMotion.test.tsx` — with Reduce Motion on, the bars and the score ring (arc and
   number) render their final state without animating.
 - `src/challenges/__tests__/` — `challengeRules.test.ts` (the kinds against the table's enum and top-rated against the
   rating's great band; each state, a pause past the end and its 182-day cap; a closed challenge shown 14 days; each
   kind's rule, the window's edges in local days, a donated piece still counting for what it was worn for, a deleted one
   counting nowhere it needs the garment; each kind's bounds and suggestion and when it's unavailable; the goal clamped
-  to its step; this week and this month from today; the resumed end and its cap; the days left),
+  to its step; this week and this month from today; the resumed end, a pause that crossed the end and the cap; the
+  days left; let-go by `left_at` (never a piece that left long ago whose row a wear touched today) and only for
+  pieces unworn for 6 months before they left; top-rated's 169-day lookback, which fits the loaded year; no repeats
+  after a piece is deleted; which kinds can complete after the end; local days near midnight in America/Bogota),
   `challengeRepository.test.ts` (the newest row mapped, an unknown kind as null; the start with its own id, a lapsed
   one closed first, a `23505` that is the user's own retried start or another phone's (`taken`), offline; pause,
   resume, end and complete with their filters; a write that reaches no row answering the newest),
   `challengeStore.test.ts` (the key's shape, "none yet" apart from nothing stored, garbage and unknown kinds,
-  readers re-rendering), `useChallenge.test.tsx` (a read stored and shared, offline and failed reads, a start with a
-  fresh id closing a lapsed one, `taken` reloading, pause and resume; the completion recorded once with Stats and the
-  screen both mounted and announced, never while paused, short or loading; an old closed one hidden) and
+  readers re-rendering), `useChallenge.test.tsx` (a read stored and shared, offline and failed reads, a start with the
+  screen's id closing a lapsed one, `taken` reloading, pause and resume with the day, a read that began before a write
+  never overwriting it; the completion recorded once with Stats and the screen both mounted and announced, never
+  while paused, short or loading, retried after a failure, a let-go one held for the undo window and dropped by an
+  Undo inside it, a lapsed closet share never recorded; an old closed one hidden) and
   `ChallengeCard.test.tsx` (each state's line, the last day, progress capped at the goal and full once completed,
-  closet share in percent, the bar before the outfits load, the fill in both palettes).
+  closet share in percent, the bar before the outfits load, a wrapped-up one with no count before they load, the state
+  line a polite live region, the fill in both palettes).
 - `src/__tests__/challenge.test.tsx` — the challenge screen: the picker's eight kinds under its intro, an unavailable
   kind disabled with its reason, the goal's suggestion and its steps (buttons and the adjustable actions) within its
   bounds, this week and this month with the suggestion following, a custom window (the end strip from the start,
   92 days), Start's request and the card after it, another device's challenge shown with a note, an offline start;
   the running card's progressbar and days left, Pause then Resume moving the end, End after a confirm, the completed
-  note and a new pick, a lapsed challenge wrapping up and closed by the next start, a failed read's retry, Spanish.
+  note and a new pick, a lapsed challenge wrapping up and closed by the next start, a failed read's retry, Spanish;
+  a retried start keeping its id while a new pick gets a new one, Start past midnight beginning on the new day, the
+  foreground reading the new day, a lapsed challenge past its summary still closed by the next start, and a failed
+  outfits read showing a retry and no count.
 - `src/i18n/__tests__/` — `i18n.test.ts` (es has exactly the en keys, every reason and label the
   functions send has a message, neutral Spanish statuses, the app never speaking as "I" or "we", challenge copy
   with no streak, miss or falling behind in either language, the kind body-type warning) and `I18nProvider.test.tsx` (the device
@@ -1450,7 +1461,7 @@ Supabase stack:
 - `account.int.test.ts` — the account functions end to end through the gateway: `apple-token`
   exchanges a code with the mock Apple and stores the refresh token (and stores nothing for a code
   whose Apple user isn't the caller's); `export-data` returns the
-  caller's rows (dismissed outfits, plans, saved trips, a challenge, garment prices, brand, size and notes, and the profile's
+  caller's rows (dismissed outfits, plans, saved trips, a challenge, garments' `left_at`, garment prices, brand, size and notes, and the profile's
   color season included) and signed garment and outfit photo URLs; `delete-account` removes the caller's photos (an outfit photo included), revokes the
   Apple token with the mock and deletes the auth user, whose rows cascade, and a retry with the
   same token answers `deleted` without calling Apple again. A second user is untouched throughout.
@@ -1559,8 +1570,9 @@ Supabase stack:
   compared with the user's closet (a duplicate, the new outfits, `skip`) for one `buy_check` quota;
   no object in the bucket and no new garment; `not_garment` still spending one; a mistyped image
   refused for free; and 429 on the sixth check of the day with no Claude call.
-- `challenges.int.test.ts` — challenges under RLS and the column grants: a second open challenge refused (`23505`);
-  pause, a later end and completion written, then a new one allowed; kind, target and start never changed and no
+- `challenges.int.test.ts` — challenges under RLS and the column grants, with days relative to today: a second open
+  challenge refused (`23505`); pause, a resume's end refused when it moves further than the days it rested (the guard,
+  `23514`) and allowed by a day, completion written, then a new one allowed; kind, target and start never changed and no
   delete (`42501`); another user reading, ending or adding none. Through the app's repository: two phones starting at
   once (the second `taken`), a retried start of the same id succeeding, a stale second pause keeping the first stamp,
   resume, complete, and a lapsed challenge closed by the next start.
@@ -1792,8 +1804,14 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   on the caller's own garments only, and not writable by anon.
 - `challenges.test.sql` — `challenges`: the eight kinds in order, both indexes, the default owner, one open challenge
   per user (`23505`), never both completed and ended, no pause on a closed one, the target 1–100 and the 0–182-day
-  window checks, kind, target and delete outside the grants (`42501`), another user reading or ending none, anon
-  nothing, and the cascade on user delete.
+  window checks, kind, target, owner, start and delete outside the grants (`42501`); the guard: no reopening a
+  completed or ended challenge, the pause and completion stamped with the server's time whatever is sent, the end
+  moving only on a resume, never earlier and by the days it rested at most; another user reading or ending none,
+  anon nothing, and the cascade on user delete.
+- `garment_left_at.test.sql` — `garments.left_at`: a nullable timestamptz; null while in the closet, stamped with the
+  server's time on a donation, kept by a sale, an edit and a wear-count update (deleting an old wear that included
+  the donated piece), never client-written (`42501`), cleared by a restore, stamped when a garment arrives donated;
+  the trigger function not callable by clients.
 - `insights_account.test.sql` — the `donated` status and the client-writable `pinned_on`, the
   `for_you` quota kind, the server-only `for_you_cache` and `apple_tokens`, and that every public
   table with a `user_id` cascades from `auth.users` (deleting a user empties them all).
@@ -1832,7 +1850,10 @@ and the mocks, as a fresh user. CI runs the Android flows ([What CI runs](#what-
 1. `onboarding-closet-lucky.yaml` — sign up, the emailed code (`subflows/confirm-sign-up.yaml`),
    onboarding, four garments from the gallery, review, the photo editor on a stored photo
    (`subflows/edit-photo.yaml`: auto white balance through the native `adjust`, saved as a replacement),
-   "I'll wear it" on Today's "feeling lucky" outfit, and the wear in Stats ("1 outfit logged").
+   "I'll wear it" on Today's "feeling lucky" outfit, the wear in Stats ("1 outfit logged"), and a challenge from
+   Stats' tile: "No repeats" started (its goal of at least 2 outfits keeps it running), "1 of N outfits", then
+   ended after its confirm and read as wrapped up. It taps by testID (`challenge-tile`, `challenge-kind-*`,
+   `challenge-card`, `challenge-end`) with 30 s waits.
 2. `build-rate-swap.yaml` — Build an outfit around the T-shirt, rate it, "Try the swap".
 3. `delete-account.yaml` — delete the account (both confirms), land on Welcome, and fail to sign
    in with it.

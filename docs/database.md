@@ -95,6 +95,7 @@ desc)` backs the closet grid's per-user, newest-first query.
 | `currency`                    | `text`                     | nullable; CHECK `~ '^[A-Z]{3}$'` (an ISO 4217 code); client-writable; set exactly when `price` is (CHECK `(price is null) = (currency is null)`) |
 | `brand`, `size`, `notes`      | `text`                     | nullable; CHECK 1–60, 1–20 and 1–500 characters; client-writable; the user's own words, null when empty, never sent to an AI provider; a store link prefills `brand` and puts the product's name in `notes` (garments have no name column), and never stores the link |
 | `sold`                        | `boolean`                  | `not null default false`; client-writable; CHECK `not sold or status = 'donated'`; the user marked it sold ([below](#a-sold-garment)) |
+| `left_at`                     | `timestamptz`              | nullable; server-only; when the garment left the closet: stamped with `now()` by `garments_track_left_at` when the status moves to `donated` (or a garment is inserted donated, an import's), cleared when it leaves `donated`; a sale or any other update keeps it ([below](#when-a-piece-left-the-closet)) |
 | `source_id`                   | `uuid`                     | nullable; the garment's id in the export it was imported from, unique per user, no foreign key ([Importing a closet](#importing-a-closet)) |
 | `created_at`, `updated_at`   | `timestamptz`              | `not null default now()`; kept/set by the same triggers as `profiles` |
 
@@ -122,6 +123,18 @@ Enums added here (exact values):
 - `extraction_status`: `pending`, `done`, `failed`, `over_quota`.
 - `garment_field`: `category`, `colors`, `pattern`, `material`, `formality`, `seasons`, `warmth`,
   `fit`, `occasions` — the subset of fields extraction can mark `uncertain_fields` for review.
+
+#### When a piece left the closet
+
+`left_at` (`20261220120100_garment_left_at.sql`) is the one home of a piece's leaving day, which the recap and the
+let-go challenge read (`leftClosetOn` in `src/closet/closetSelectors.ts`). `updated_at` can't stand in for it:
+`maintain_wear_counts()` updates every garment of a wear's outfit, donated ones included, so deleting an old diary
+entry would make a piece donated months ago look as if it left today. Two triggers set it, `garments_track_left_at`
+(before an update of `status` that changes it) and `garments_track_left_at_insert` (before an insert of a donated
+garment); a wear-count update never changes the status, so it never touches the column. The migration backfilled
+the rows already donated with their `updated_at`, the best date there was, with `garments_set_updated_at` disabled
+for that one statement. Clients have no grant on it; an imported donated garment is stamped on the import's day.
+The export carries it with every other column.
 
 #### A sold garment
 
@@ -275,8 +288,8 @@ One personal challenge at a time (`20261220120000_challenges.sql`): a kind, a ta
 picked, in place of a streak. `(id uuid primary key default gen_random_uuid(), user_id uuid not null default
 auth.uid() references auth.users on delete cascade, kind challenge_kind not null, target smallint not null,
 starts_on date not null, ends_on date not null, paused_at timestamptz, completed_at timestamptz, ended_at
-timestamptz, created_at timestamptz not null default now())`. The app generates the id, so a retried start
-finds its own row. Progress is never stored: the app computes it from the wears and garments it already
+timestamptz, created_at timestamptz not null default now())`. The app generates the id and keeps it for one
+pick across retries, so a retried start whose answer was lost finds its own row. Progress is never stored: the app computes it from the wears and garments it already
 has, with one rule per kind ([`app.md`](app.md#challenges-srcchallenges)).
 
 - `challenge_kind`: `log_days`, `rewear_forgotten`, `distinct_outfits`, `every_shoe`, `top_rated_again`,
@@ -291,7 +304,13 @@ has, with one rule per kind ([`app.md`](app.md#challenges-srcchallenges)).
   challenge per user, so a second open insert raises `23505`; the app then reloads and shows the open one
   (another phone's start, or its own retried one). A challenge past its `ends_on` stays open in the table
   until the user ends it or starts the next one, which closes it first with `ended_at`.
-- Timestamps are written as `'now'`, the server's clock, like `wears.photo_updated_at`.
+- Timestamps are written as `'now'`, the server's clock, like `wears.photo_updated_at`, and the guard below
+  stamps them with `now()` whatever a client sends.
+- `challenges_guard` (before each update, `security invoker`, execute revoked from clients): a completed or ended
+  challenge stays closed for anyone (`23514`); for a client's write (`auth.uid()` set), `completed_at`, `ended_at`
+  and `paused_at` take `now()` when they're set, and `ends_on` changes only on a resume (`paused_at` from set to
+  null), later, by at most the UTC days it rested plus one (the user's own day may be a day off UTC), else
+  `23514`. The server's own writes (no claims) skip those checks.
 - `challenges_user_id_created_at_idx` on `(user_id, created_at desc)` backs the read of the newest one.
 - Writes go through PostgREST, not an RPC: each one touches a single row, RLS and the column grants bound
   it, and the index already enforces the one-open rule, so an RPC would add code without adding a check.
@@ -1318,6 +1337,8 @@ rebuilds a closet from that file in the signed-in account ([`app.md`](app.md#acc
   laundry count starts from the garment's `counted_since`, the import's day, so past wears don't send
   pieces to the laundry. The 50-trip and 200-item limits refuse the rest (`23514`), and the planner's
   policy refuses a plan outside yesterday to 14 days ahead; the app skips and counts those rows.
+- **A garment imported donated is stamped `left_at` on the import's day** (`garments_track_left_at_insert`):
+  the export carries `left_at`, but the import doesn't write it, so its leaving day is the import's.
 - **Challenges aren't imported.** The export carries them, but a challenge is a goal over dates that have
   passed, counted from the source account's own wears; and an open one would collide with the account's
   own open challenge (`challenges_one_open_key`). The import reads no `challenges` section, so the file's

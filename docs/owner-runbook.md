@@ -571,12 +571,17 @@ init`, the OAuth clients and the store records.
   - APK 1.3.0 has no Profile row for the palette, whatever is deployed; the functions treat its users as having no
     season, so their requests and For you cache keys stay as they were.
 - **Pending (after merge).** Wave 13c (personal challenges in place of Stats' streak: one at a time, a kind, a goal and
-  a window, computed on the phone, stored in `public.challenges`): one migration and one function; no new secret and no
-  flag.
+  a window, computed on the phone, stored in `public.challenges`; and `garments.left_at`, when a piece left the closet):
+  two migrations and one function; no new secret and no flag.
   1. From a checkout of 13c's merge commit, `pnpm exec supabase db push --remote --dry-run`, which must list
-     `20261220120000_challenges.sql` alone (push earlier waves first, each from its own merge commit), then
-     `pnpm exec supabase db push --remote`: the `challenge_kind` enum, the table, its one-open index, policies and
-     column grants.
+     `20261220120000_challenges.sql` and `20261220120100_garment_left_at.sql` alone (push earlier waves first, each from
+     its own merge commit), then `pnpm exec supabase db push --remote`: the `challenge_kind` enum, the table, its
+     one-open index, policies, column grants and guard trigger; then `garments.left_at`, backfilled from each donated
+     row's `updated_at`, and its two triggers. Afterwards, in the SQL editor, this must answer 0:
+
+     ```sql
+     select count(*) from garments where status = 'donated' and left_at is null;
+     ```
   2. Then, not before, `pnpm exec supabase functions deploy export-data --remote` (it keeps `verify_jwt = true` from
      `config.toml`): the export gains `challenges`. `delete-account` needs no deploy: the cascade from `auth.users`
      removes the rows.
@@ -591,8 +596,10 @@ init`, the OAuth clients and the store records.
     "try a challenge" and the challenge screen shows its load error; the rest of Stats works.
   - The new app with the old `export-data` (between steps 1 and 2): "Export my data" fails, since the app refuses an
     export without `challenges`. Hence step 2 right after step 1, long before the APK.
-  - APK 1.3.0 on the new schema and function works as before: it never reads the table and ignores the export's new
-    section.
+  - APK 1.3.0 on the new schema and function works as before: it never reads the table, ignores the export's new
+    section, and reads a donated piece's leaving day from `updated_at` as it always did.
+  - `export-data` before step 1: its `select *` has no `challenges` table to read, so every export answers 500. Hence
+    the order.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
