@@ -187,9 +187,13 @@ installed on the phone. On an iPhone in silent mode it makes no sound.
 - **Profile's choice at run time.** `AppearanceProvider` (`src/ui/appearance.ts`) pins the screens, and
   `Appearance.setColorScheme` overrides the native side: on Android AppCompat's default night mode (Expo's
   `MainActivity` lists `uiMode` in its `configChanges`, so the activity isn't recreated), on iOS the windows'
-  `overrideUserInterfaceStyle`. Native dialogs, pickers and the keyboard follow it. On the emulator React Native's
-  `useColorScheme` listeners weren't told about that override, which is why the provider, not `Appearance`,
-  re-renders the screens; a system change still reaches them through `useColorScheme`.
+  `overrideUserInterfaceStyle`. Native dialogs and pickers follow it, and on iOS the keyboard; Android's keyboard is
+  another app and follows the system. On the emulator React Native's `useColorScheme` listeners weren't told about
+  that override, which is why the provider, not `Appearance`, re-renders the screens; a system change still reaches
+  them through `useColorScheme`. `setColorScheme` posts the night mode to the UI thread and returns at once, caching
+  what the native side reported before the change, and `expo-system-ui` sets the night mode back to the system's
+  each time Android creates the activity; so the provider applies the choice again and re-reads the scheme a few times
+  after each change and on each return to the foreground.
 - **No white flash.** `expo-splash-screen` has a `dark` variant: the same hanger on the dark screen's first stop
   (`#0f0d15`, `theme.test.ts` keeps both splash colors equal to the palettes' first stops). It follows the phone's
   setting, since it shows before any JavaScript: with Light chosen on a dark phone, the splash is dark for that

@@ -309,7 +309,7 @@ const useStyles = makeStyles((c) =>
       right: 4,
       paddingHorizontal: 4,
       borderRadius: 6,
-      backgroundColor: c.glass[85],
+      backgroundColor: c.glass[95],
       overflow: 'hidden',
       fontSize: fontSizes.micro,
       color: c.muted,

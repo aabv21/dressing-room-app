@@ -31,6 +31,11 @@ export function LightOnly({ children }: { children: ReactNode }): React.JSX.Elem
   return createElement(SchemeOverride, { scheme: 'light', children });
 }
 
+/** Renders `children` with the dark palette whatever the scheme: the camera and the photo tools are dark screens. */
+export function DarkOnly({ children }: { children: ReactNode }): React.JSX.Element {
+  return createElement(SchemeOverride, { scheme: 'dark', children });
+}
+
 const paletteFor = (scheme: ColorScheme): Palette => (scheme === 'dark' ? palettes.dark : palettes.light);
 
 export function useTheme(): Palette {

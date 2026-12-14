@@ -26,7 +26,7 @@ export function RecapPhoto({
   return (
     <View style={[styles.frame, { width: size, height: size }]} testID={`recap-photo-${garment.id}`}>
       {uri === undefined || uri === failedUri ? (
-        <Shirt size={size / 2} color={c.muted} testID={`recap-placeholder-${garment.id}`} />
+        <Shirt size={size / 2} color={c.onThumbFill} testID={`recap-placeholder-${garment.id}`} />
       ) : (
         <Image
           source={{ uri, cacheKey: `${garment.id}:thumb:${String(garment.photo_version)}` }}

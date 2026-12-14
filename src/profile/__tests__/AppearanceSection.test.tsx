@@ -60,12 +60,14 @@ test('choosing Dark selects it, stores it and applies it without a restart', asy
   expect(setColorScheme).toHaveBeenCalledWith('dark');
 });
 
-test('tapping the chosen option does nothing', async () => {
+test('tapping the chosen option stores and changes nothing', async () => {
   await renderSection();
 
   await fireEvent.press(screen.getByRole('tab', { name: 'System' }));
 
-  expect(setColorScheme).not.toHaveBeenCalled();
+  // The provider re-applies System on its own; nothing pins a scheme.
+  expect(setColorScheme).not.toHaveBeenCalledWith('light');
+  expect(setColorScheme).not.toHaveBeenCalledWith('dark');
   expect(kvGet(APPEARANCE_PREFERENCE_KEY)).toBeNull();
 });
 

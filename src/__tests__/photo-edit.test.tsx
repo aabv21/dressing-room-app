@@ -162,6 +162,13 @@ test('the sliders are bipolar (no fill from the left), seek on a tap on iOS, and
   expect(toggle).toHaveProp('tintColor', palettes.light.nightTrack);
 });
 
+// The editor is dark whatever the phone shows, so its shared controls take the dark palette on a light phone too.
+test('on a light phone the editor still draws its tabs in the dark palette', async () => {
+  await openEditor(STORED);
+
+  expect(StyleSheet.flatten(screen.getByRole('tab', { name: 'Crop' }).props.style)).toMatchObject({ backgroundColor: palettes.dark.selected });
+});
+
 test('a photo that may be transparent sits on the checkerboard, in both tabs', async () => {
   await openEditor(STORED);
   expect(screen.getByTestId('crop-checkerboard')).toBeOnTheScreen();

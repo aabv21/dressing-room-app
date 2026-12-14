@@ -1,39 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { channels, contrast, luminance, over } from '../../test/contrast';
 import { NIGHT_TOKENS } from '../../test/nightTokens';
 import { fonts, fontSizes, layout, palettes, type Palette } from '../theme';
-
-/** `#rrggbb` or `rgb(a)(r,g,b[,a])` as 0-255 channels and an alpha. */
-function channels(color: string): { rgb: [number, number, number]; alpha: number } {
-  if (color.startsWith('#')) {
-    const [r = 0, g = 0, b = 0] = [1, 3, 5].map((start) => parseInt(color.slice(start, start + 2), 16));
-    return { rgb: [r, g, b], alpha: 1 };
-  }
-  const [r = 0, g = 0, b = 0, alpha = 1] = (/\(([^)]*)\)/.exec(color)?.[1] ?? '').split(',').map(Number);
-  return { rgb: [r, g, b], alpha };
-}
-
-/** `top` painted over the opaque `bottom`, as `#rrggbb`. */
-function over(top: string, bottom: string): string {
-  const { rgb, alpha } = channels(top);
-  const [r, g, b] = channels(bottom).rgb;
-  const mix = (value: number, base: number): string => Math.round(value * alpha + base * (1 - alpha)).toString(16).padStart(2, '0');
-  return `#${mix(rgb[0], r)}${mix(rgb[1], g)}${mix(rgb[2], b)}`;
-}
-
-function luminance(color: string): number {
-  const [r = 0, g = 0, b = 0] = channels(color).rgb.map((value) => {
-    const c = value / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrast(foreground: string, background: string): number {
-  const [light, dark] = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
-  return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
-}
 
 const TEXT = 4.5;
 // WCAG 1.4.11: icons, spinners, switch tracks and a chosen chip's fill against what's around them.
@@ -63,6 +33,12 @@ function pairs(c: Palette): Pair[] {
     add(['tabInactive', c.tabInactive], [`tab bar over ${name}`, over(c.tabBarFill, color)], TEXT);
     add(['accentText', c.accentText], [`tab bar over ${name}`, over(c.tabBarFill, color)], TEXT);
     add(['accent', c.accent], [name, color], NON_TEXT);
+    // A field's error sits on the bare screen, under the field.
+    add(['error', c.error], [name, color], TEXT);
+  }
+  // The closet cell's wear count, over the light tile or a photo's white backdrop.
+  for (const [name, under] of [['photoTile', c.photoTile], ['a white photo', '#ffffff']] as const) {
+    add(['muted', c.muted], [`wear pill over ${name}`, over(c.glass[95], under)], TEXT);
   }
   const onFill = ['onFill', c.onFill] as const;
   add(onFill, ['selected', c.selected], TEXT);
@@ -76,12 +52,17 @@ function pairs(c: Palette): Pair[] {
   add(['accentText', c.accentText], ['tint', c.tint], TEXT);
   add(['ink', c.ink], ['tint', c.tint], TEXT);
   add(onFill, ['night', c.night], TEXT);
+  // The camera's shot count.
+  add(onFill, ['accentBright', c.accentBright], TEXT);
   add(['mutedOnDark', c.mutedOnDark], ['night', c.night], TEXT);
   add(['onAppleFill', c.onAppleFill], ['appleFill', c.appleFill], TEXT);
   add(['accent', c.accent], surface, NON_TEXT);
   add(['positive', c.positive], surface, NON_TEXT);
   add(['warning', c.warning], surface, NON_TEXT);
   add(['selected', c.selected], surface, NON_TEXT);
+  // An Off switch's track against the card, and a missing photo's placeholder icon on its tile.
+  add(['switchOff', c.switchOff], surface, NON_TEXT);
+  add(['onThumbFill', c.onThumbFill], ['thumbFill', c.thumbFill], NON_TEXT);
   return list;
 }
 
@@ -192,4 +173,13 @@ test("the splash's light and dark backgrounds are each palette's first screen st
 test('the tab bar fill keeps its light glass and turns nearly opaque in dark', () => {
   expect(palettes.light.tabBarFill).toBe(palettes.light.glass[85]);
   expect(channels(palettes.dark.tabBarFill).alpha).toBeGreaterThanOrEqual(0.94);
+});
+
+// The checkerboard is there so a cut-out shows whatever its color: the photo editor uses the dark one in both schemes.
+test.each([
+  ['black', '#000000'],
+  ['white', '#ffffff'],
+] as const)('a %s cut-out keeps 3:1 against both squares of the dark checkerboard', (_name, cutOut) => {
+  expect(contrast(cutOut, palettes.dark.checkerBase)).toBeGreaterThanOrEqual(NON_TEXT);
+  expect(contrast(cutOut, palettes.dark.checker)).toBeGreaterThanOrEqual(NON_TEXT);
 });

@@ -145,10 +145,12 @@ export function Screen(props: ScreenProps): React.JSX.Element {
         </KeyboardAvoidingView>
       )}
       {props.scroll === false ? null : (
-        // Scrolled content fades out under the status bar instead of running into its icons.
+        // Solid under the status bar, where the clock and icons sit, then a fade within the content's top padding,
+        // so scrolled text never runs into them.
         <LinearGradient
-          colors={[c.gradients.background[0], c.glass[0]]}
-          style={[styles.scrim, { height: statusBar }]}
+          colors={[c.gradients.background[0], c.gradients.background[0], c.glass[0]]}
+          locations={[0, statusBar / (statusBar + spacing.md), 1]}
+          style={[styles.scrim, { height: statusBar + spacing.md }]}
           pointerEvents="none"
           testID="status-scrim"
         />

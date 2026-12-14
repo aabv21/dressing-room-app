@@ -4,7 +4,6 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, posix, relative } from 'node:path';
 import ts from 'typescript';
 
-import { NIGHT_TOKENS } from '../../test/nightTokens';
 import { fontSizes } from '../theme';
 
 const SRC = join(__dirname, '..', '..');
@@ -193,35 +192,25 @@ test('no file outside useTheme.ts takes a palette from theme.ts: colors come thr
 });
 
 /** The screens that are dark in either scheme: the camera, the photo editor, "Several from one photo" and the selfie. */
-const ALWAYS_DARK = [
-  'app/camera.tsx',
-  'app/photo-edit.tsx',
-  'app/find-garments.tsx',
-  'app/selfie.tsx',
-  'closet/ShotStrip.tsx',
-  'closet/findGarments/FoundBoxes.tsx',
-  'closet/photoEdit/CropCanvas.tsx',
-  'closet/photoEdit/PhotoEditor.tsx',
-  'closet/photoEdit/SwitchRow.tsx',
-  'palette/OvalGuide.tsx',
-  'perf/PerfHud.tsx',
-];
+const ALWAYS_DARK_ROUTES = ['app/camera.tsx', 'app/photo-edit.tsx', 'app/find-garments.tsx', 'app/selfie.tsx'];
 
-// The error pill reads on dark in both palettes (theme.test.ts's error-on-errorTint pair).
-const READABLE_ON_NIGHT: ReadonlySet<string> = new Set([...NIGHT_TOKENS, 'error', 'errorTint']);
-
-/** Every `c.<token>` (the palette's conventional name) a file reads. */
-function tokensRead(file: string): string[] {
+/** Whether `file` renders a `<DarkOnly>` element, so every shared control inside takes the dark palette. */
+function rendersDarkOnly(file: string): boolean {
   const source = ts.createSourceFile(file, readFileSync(join(SRC, file), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const found: string[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'c') found.push(node.name.text);
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  return found;
+  const visit = (node: ts.Node): boolean =>
+    ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && node.tagName.getText(source) === 'DarkOnly') ||
+    (ts.forEachChild(node, visit) ?? false);
+  return visit(source);
 }
 
-test.each(ALWAYS_DARK)('%s reads only the tokens that are the same in both palettes', (file) => {
-  expect(tokensRead(file).filter((token) => !READABLE_ON_NIGHT.has(token))).toEqual([]);
+test.each(ALWAYS_DARK_ROUTES)('%s renders inside DarkOnly, so it looks the same whatever the phone shows', (file) => {
+  expect(rendersDarkOnly(file)).toBe(true);
+});
+
+/** The two modules allowed to read the phone's scheme: everything else asks `useScheme`, which knows Profile's choice. */
+const SCHEME_READERS: ReadonlySet<string> = new Set(['ui/useTheme.ts', 'ui/appearance.ts']);
+
+test("no file but useTheme.ts and appearance.ts reads useColorScheme: Profile's choice would pass it by", () => {
+  const readers = filesWhere((node) => ts.isIdentifier(node) && node.text === 'useColorScheme');
+  expect(readers.filter((file) => !SCHEME_READERS.has(file))).toEqual([]);
 });

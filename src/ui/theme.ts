@@ -12,7 +12,9 @@ const light = {
   accentText: '#6d28d9',
   track: '#e6e0f5',
   dashed: '#cfc6e8',
-  error: '#c0392b',
+  // An Off switch's track: 3:1 against the card, so the Off state shows.
+  switchOff: '#8d889a',
+  error: '#b8372b',
   // The processing / doubtful-attribute fill, and its border.
   tint: '#f3edff',
   tintBorder: '#d9c9ff',
@@ -49,10 +51,12 @@ const light = {
   divider: '#eee9f8',
   // Behind an outfit's thumbnails: neutral, so a white garment doesn't vanish into a white or violet fill.
   thumbFill: '#f1f0f3',
+  // An icon on `thumbFill` (a missing photo's placeholder).
+  onThumbFill: '#68646f',
   // A closet cell behind its photo; light in both schemes, so a black cut-out or a white backdrop stays readable.
   photoTile: '#ffffff',
   accentBorder: '#e3d8ff',
-  accentBright: '#8b5cf6',
+  accentBright: '#8452f2',
   inkSoft: '#4a4656',
   tabInactive: '#5f5b6b',
   // A swatch's edge, so a white or pale color still shows against a white chip.
@@ -112,6 +116,7 @@ const dark: Palette = {
   accentText: '#c4b5fd',
   track: '#363049',
   dashed: '#4d4663',
+  switchOff: '#726d83',
   error: '#ff8f80',
   tint: '#261e3d',
   tintBorder: '#4b3b78',
@@ -141,16 +146,18 @@ const dark: Palette = {
   tabBarFill: 'rgba(38,34,54,0.95)',
   divider: '#2a2537',
   thumbFill: '#dcd9e2',
+  onThumbFill: '#6c687a',
   photoTile: '#dcd9e2',
   accentBorder: '#45366e',
-  accentBright: '#8b5cf6',
+  accentBright: '#8452f2',
   inkSoft: '#d6d2e0',
   tabInactive: '#9e9aac',
   swatchEdge: 'rgba(255,255,255,0.22)',
   swatchEdgeSoft: 'rgba(255,255,255,0.16)',
   silhouetteOff: '#3f3559',
-  checkerBase: '#4a4658',
-  checker: '#3d394b',
+  // Mid-greys, so a black and a white cut-out both keep 3:1 against either square.
+  checkerBase: '#8a8697',
+  checker: '#76728a',
   fadeClear: 'rgba(30,23,51,0)',
   ripple: 'rgba(255,255,255,0.12)',
   night: '#0e0d12',

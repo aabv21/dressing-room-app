@@ -14,7 +14,7 @@ import { captureSuggestions } from '../palette/selfieSampling';
 import { currentSelfieRequest, finishSelfie, type SelfieRequest } from '../palette/selfieSession';
 import { announceForAccessibility } from '../ui/a11y';
 import { fonts, fontSizes, layout, spacing } from '../ui/theme';
-import { makeStyles, useTheme } from '../ui/useTheme';
+import { DarkOnly, makeStyles, useTheme } from '../ui/useTheme';
 
 /** The viewfinder's shape: the photo's own 3:4, so the oval's regions land where they're drawn. */
 const VIEWFINDER = { width: 3, height: 4 } as const;
@@ -165,7 +165,7 @@ function SelfieCamera({ request }: { request: SelfieRequest }): React.JSX.Elemen
   );
 }
 
-export default function SelfieScreen(): React.JSX.Element {
+function SelfieScreenBody(): React.JSX.Element {
   const styles = useStyles();
   // Read once: the request this visit serves. Without one (a deep link) there's nothing to hand back to.
   const [request] = useState(currentSelfieRequest);
@@ -319,3 +319,12 @@ const useStyles = makeStyles((c) =>
     },
   }),
 );
+
+/** Dark whatever the phone shows, shared controls included, so the photo looks the same in either scheme. */
+export default function SelfieScreen(): React.JSX.Element {
+  return (
+    <DarkOnly>
+      <SelfieScreenBody />
+    </DarkOnly>
+  );
+}

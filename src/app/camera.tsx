@@ -17,7 +17,7 @@ import { pluralKey, useI18n } from '../i18n';
 import { AnchoredCta } from '../ui/AnchoredCta';
 import { tapHaptic } from '../ui/feedback';
 import { fonts, fontSizes, layout } from '../ui/theme';
-import { makeStyles, useTheme } from '../ui/useTheme';
+import { DarkOnly, makeStyles, useTheme } from '../ui/useTheme';
 
 const JPEG_QUALITY = 0.8;
 
@@ -252,7 +252,7 @@ function BurstCamera(): React.JSX.Element {
   );
 }
 
-export default function CameraScreen(): React.JSX.Element {
+function CameraScreenBody(): React.JSX.Element {
   const styles = useStyles();
   return (
     <View style={styles.screen}>
@@ -444,3 +444,12 @@ const useStyles = makeStyles((c) =>
     },
   }),
 );
+
+/** Dark whatever the phone shows, shared controls included, so the photo looks the same in either scheme. */
+export default function CameraScreen(): React.JSX.Element {
+  return (
+    <DarkOnly>
+      <CameraScreenBody />
+    </DarkOnly>
+  );
+}

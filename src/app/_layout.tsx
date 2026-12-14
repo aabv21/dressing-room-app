@@ -39,8 +39,8 @@ installGlobalErrorHandler();
 
 /**
  * Any screen that throws while rendering lands here (expo-router wraps this layout in it), so the
- * providers above are gone: it brings its own `I18nProvider` for the chosen language, and offers
- * "Restart to update" once a fix is downloaded.
+ * providers above are gone: it brings its own `AppearanceProvider` and `I18nProvider` for the chosen
+ * appearance and language, and offers "Restart to update" once a fix is downloaded.
  */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps): React.JSX.Element {
   // The update banner unmounted with the layout, and a caught render error never triggers native error
@@ -50,14 +50,16 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps): React.JSX.E
     void reportError(error);
   }, [error]);
   return (
-    <I18nProvider>
-      <ErrorScreen
-        onRetry={() => {
-          void retry();
-        }}
-        {...(update.ready ? { onRestart: update.restart } : {})}
-      />
-    </I18nProvider>
+    <AppearanceProvider>
+      <I18nProvider>
+        <ErrorScreen
+          onRetry={() => {
+            void retry();
+          }}
+          {...(update.ready ? { onRestart: update.restart } : {})}
+        />
+      </I18nProvider>
+    </AppearanceProvider>
   );
 }
 
