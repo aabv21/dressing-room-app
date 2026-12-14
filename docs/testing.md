@@ -64,7 +64,8 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   per-clothing-type categories, every label translated), `closetSelectors.test.ts` (stale and live
   pending, a reviewed garment never live pending, the review queue, the fields review asks about,
   slot counts, grid cells, the donated garments in closet order), `ClosetGrid.test.tsx` (a long
-  press reported, the header kept mounted when a filter empties the grid), `closetSearch.test.ts`
+  press reported, the header kept mounted when a filter empties the grid, the wear count at 4.5:1 over the tile and
+  over a white photo in each scheme), `closetSearch.test.ts`
   (case and accents folded, every word needed, slot, status, season and occasion labels, the shown
   name of an uncategorized garment, the brand and notes but not the size), `closetSort.test.ts` (each of the six orders with its ties, the
   input left unsorted, the per-user choice in kv), `laundry.test.ts` (the laundry and the automatic
@@ -238,7 +239,7 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   and `isDetectGarmentsResponse` refusing nine boxes, an unknown category or confidence, a box out of range,
   reversed, fractional or of three values).
 - `src/__tests__/photo-edit.test.tsx` — the photo editor route (Gesture Handler, Reanimated and
-  worklets mocked; the pixel work and `adjust` mocked): the 1024 px copy, every control labeled (Cancel,
+  worklets mocked; the pixel work and `adjust` mocked): the dark palette on a light phone (`DarkOnly`), the 1024 px copy, every control labeled (Cancel,
   Reset, the tabs, the eight handles, the three sliders read as "Neutral" or "Warmer, 30", the Auto switch
   and its `testID`), no Color tab on an old build, a color change previewed on the cropped copy, one color
   fix per pause (not one per render), each switch row one 44 pt control its label toggles, the sliders
@@ -495,8 +496,13 @@ Accounts, onboarding and the profile:
   Today) and on iOS a link never reaches `resumeAppleWebSignIn`.
 - `src/__tests__/root-layout-loading.test.tsx` — a later loading state keeps the auth screens
   mounted instead of unmounting the navigator.
+- `src/__tests__/root-appearance.test.tsx` — the stored Appearance choice applied when the root layout loads, before
+  the first render; Dark chosen on a light phone making the status bar's icons, the root view and navigation dark; and
+  following each scheme, the status bar's icons (`light` on dark), the root view's background and React Navigation's
+  theme (`dark`, the background) from the palette. `src/ui/__tests__/navigationTheme.test.ts` — the theme's colors from
+  each palette and React Navigation's own fonts kept.
 - `src/__tests__/error-boundary.test.tsx` — the root `ErrorBoundary`: "Something went wrong" with Try
-  again calling `retry`, the error reported once across re-renders, the chosen language (it sits
+  again calling `retry`, the error reported once across re-renders, the chosen language and Appearance (it sits
   outside the layout's providers), and, as a release build, a check for a fix at once and "Restart to
   update" (calling `reloadAsync`) once one is downloaded.
 - `src/__tests__/min-version.test.tsx` — the launch check through the real root layout: a build
@@ -558,6 +564,15 @@ Accounts, onboarding and the profile:
 - `src/profile/__tests__/AboutSection.test.tsx` — Profile's About: the version alone, "built-in" on
   the build's own bundle, the channel and a short update id once an update runs, an unknown version, the policy per language, the contact
   `mailto:`, and 44 pt link rows whose text isn't clamped.
+- `src/profile/__tests__/AppearanceSection.test.tsx` — Profile's Appearance: System, Light and Dark as tabs with System
+  chosen by default, the stored choice shown, choosing Dark stored and applied through `Appearance` at once, the chosen
+  tab doing nothing, the Spanish labels, and the choice re-rendering the rest of the app at once though `Appearance`
+  sends no event (as on Android). `src/ui/__tests__/appearance.test.ts` — the device-wide key, `system` when
+  nothing, an unknown value or an unreadable store, each stored value read back, Light and Dark overriding the scheme,
+  System handing it back (`unspecified`), and a save stored and applied. `appearanceSync.test.tsx` — with Android's
+  `Appearance` modeled (the night mode set after a delay, the scheme cached before it lands, no event): Light or Dark
+  and then System going back to the phone's scheme, both ways, and the stored choice applied again on mount and on each
+  return to the foreground.
 - `src/auth/__tests__/AuthProvider.test.tsx` — the session, an offline launch, the language sync, the time
   zone stored only when it changed (a failed save silent, retried at the next launch; `src/lib/__tests__/deviceTimeZone.test.ts`
   reads it),
@@ -819,6 +834,9 @@ Outfits, Stats and Diary:
 - `src/outfits/__tests__/ShareOutfitSheet.test.tsx` — "Share image" disabled until every
   thumbnail has loaded or failed (a piece with no thumbnail waits for nothing, no thumbnails is
   ready at once, 3 s is enough without them), and the card inside the sheet's scroll view.
+  `ShareCard.test.tsx` — under a dark phone the card keeps the light palette.
+- `src/ui/__tests__/TextField.test.tsx` — in each scheme, the placeholder's color and the iOS keyboard's appearance.
+  `ThemedSwitch.test.tsx` — in each scheme, the violet track when on, `switchOff` when off and a white thumb.
 - `src/ui/__tests__/BottomSheet.test.tsx` — the sheet slides up, or fades in with Reduce Motion on, and its title
   is a header in the brand heading face.
 - `src/__tests__/wornToday.test.tsx` and `src/outfits/__tests__/wornToday.test.ts` — "Logged ✓"
@@ -902,35 +920,49 @@ Outfits, Stats and Diary:
   it out: the closet share with pieces added, donated or sold partway and local days near midnight; the
   90-day stretch to the day, logged throughout (never a new account's); one cost per currency; ties. `RecapShareCard.test.tsx` — the image's text, read as one
   image; no money, brand, size or note; only garment thumbnails; none to three pieces; missing and failed photos;
-  long Spanish labels uncut; text that ignores the phone's size. `RecapReadyCard.test.tsx` — Today's card from the 1st to the 7th, 5 days
+  long Spanish labels uncut; text that ignores the phone's size; the light palette under a dark phone.
+  `RecapPhoto.test.tsx` — the missing photo's icon at 3:1 on its tile in each scheme. `RecapReadyCard.test.tsx` — Today's card from the 1st to the 7th, 5 days
   needed, no read when it can't show, Stats' stored year left as it was, answered per month and per account, offline, Spanish.
 
 Shared UI, the app shell and helpers:
 
 - `src/ui/__tests__/` — `AnchoredCta.test.tsx` and `ChipGroup.test.tsx` (roles, states and the CTA
-  label's cap; both CTA labels in the brand button face), `ActionNotice.test.tsx` (an error is an alert, both notes are live regions, Undo is a named button), `GlassTabBar.test.tsx` (48 pt tabs) and `SegmentTabs.test.tsx` (tablists, selection, the
+  label's cap; both CTA labels in the brand button face; each anchored button on an opaque underlay of the light or
+  dark surface), `ActionNotice.test.tsx` (an error is an alert, both notes are live regions, Undo is a named button), `GlassTabBar.test.tsx` (48 pt tabs) and `SegmentTabs.test.tsx` (tablists, selection, the
   large content viewer and the violet selected style, shared with the chips), `OptionCard.test.tsx` (the emoji's cap), `layout.test.ts`
   (`useBottomChrome` and `useLargeText`), `SocialButton.test.tsx` (on Android, Apple's black style: the black fill at
   48 pt, the decorative logo hidden from screen readers, the title in the brand button face at `appleTitle`, white,
   "Continuar con Apple" in Spanish, a press, and nothing while disabled; on iOS Apple's native button),
-  `theme.test.ts` (text contrast, including the selected label; Apple's button pure black and white, its title 43 % of
-  the CTA height; the brand roles' weights, ExtraBold for
+  `theme.test.ts` (in both palettes, every named pair against its floor: 4.5:1 for text (`ink`, `inkSoft`, `muted`,
+  `accentText`, `error`, `positiveText` and `warning` on `surface`; `ink`, `muted` and `accentText` on each screen stop
+  and on each frosted card's glass composited over each stop; the tab bar's labels; white on `selected`, `accent` and
+  the AI stops and `accentBright`; `onCommit` on `commit`; `onError` on `error`; `error` on `errorTint` and on each screen
+  stop; text on `tint`; the camera's text on `night`; the wear count on `glass[95]` over the tile and over a white photo;
+  Apple's title), and 3:1 for non-text (`accent` on `surface` and each stop, the rating's marks, `switchOff` on
+  `surface`, `onThumbFill` on `thumbFill`, a black and a white cut-out on both squares of the dark checkerboard, a chosen
+  fill on `surface`); both palettes have the same tokens, the night tokens are equal in both, the garment tiles stay a
+  light neutral, the AI gradient doesn't change; Apple's button black on light and white on dark, its title 43 % of
+  the CTA height; `app.json`'s `userInterfaceStyle` `automatic` and the splash's light and dark backgrounds equal to
+  the palettes' first stops; the brand roles' weights, ExtraBold for
   `display` and Bold for `heading` and `button`, each a face `app.json`'s `expo-font` embeds, by family and weight on
   Android and by file on iOS, with the file present and no embedded face left unused), `themeUsage.test.ts` (no component
   hard-codes a font size; no `fontFamily` key outside `theme.ts`, written out, quoted or as a shorthand, so a style
   gets the brand face only by spreading a `fonts` role; no color literal, a hex or an `rgb(a)`/`hsl(a)` call in any string or JSX text, outside `theme.ts`,
-  parsed with the TypeScript compiler so comments and doc anchors never match; no `colors.` read inside a
-  `StyleSheet.create`, so every themed sheet goes through `makeStyles`; no file outside the frozen
-  `STATIC_COLOR_READERS` list imports the value `colors` (by name or alias, the whole module, a re-export or a
-  `require`; a type-only import doesn't count), and a listed file that stopped reading it fails until it leaves the
-  list, so the list only shrinks; no style sets `elevation` or a `shadow*` prop, since on a see-through card they
-  paint the shadow under it too, so shadows are a `boxShadow` from `theme.ts`'s `shadows`; and the type scale stays
+  parsed with the TypeScript compiler so comments and doc anchors never match; no `colors.` or `palettes.` read inside a
+  `StyleSheet.create`, so every themed sheet goes through `makeStyles`; no file but `useTheme.ts` imports a palette
+  value (`palettes`, or the removed `colors`, `gradients`, `shadows` and `selectionRing`: by name or alias, the whole
+  module, a re-export or a `require`; a type-only import doesn't count); the always-dark routes (the camera, the photo
+  editor, "Several from one photo" and the selfie) render inside `DarkOnly`; only `useTheme.ts` and `appearance.ts` read
+  `useColorScheme`;
+  no style sets `elevation` or a `shadow*` prop, since on a see-through card they
+  paint the shadow under it too, so shadows are a `boxShadow` from the palette's `shadows`; and the type scale stays
   at 11 pt or more),
-  `useTheme.test.tsx` (`useTheme` answers the light palette, also for a dark scheme for now, `null` and an unknown
-  scheme read as light, `makeStyles` hands the factory the palette, builds one sheet per scheme shared by every
-  caller, and a dark scheme gets its own sheet), `useWaitStage.test.tsx`
+  `useTheme.test.tsx` (`useTheme` answers the light palette, and the dark one for a dark scheme; `null` and an unknown
+  scheme read as light; `useScheme` follows the phone; `makeStyles` hands the factory the palette, builds one sheet per
+  scheme shared by every caller, and a dark scheme gets its own sheet from the dark palette; `LightOnly` keeps the light
+  palette, sheet and scheme under a dark phone), `useWaitStage.test.tsx`
   (the wait's stages at 6 and 20 s, starting over for each wait, its timers cleared on unmount), `Screen.test.tsx`
-  (the status-bar scrim above scrolled content, the CTA backdrop with no chrome, the title shown as written
+  (the status-bar scrim above scrolled content, solid under the status bar and fading below it, the CTA backdrop with no chrome, the title shown as written
   in the brand display face and read as a header, the hero's line break and its 2x text-size cap, the title
   shrinking in a row so a long one wraps; on Android without the tab bar the anchored button stays outside the
   keyboard-avoiding view unless the screen sets `ctaAboveKeyboard`, which puts it and its backdrop
@@ -941,7 +973,7 @@ Shared UI, the app shell and helpers:
   a device that rejects haptics neither throws nor leaves the rejection unhandled).
 - `src/ui/charts/__tests__/charts.test.tsx` — `HorizontalBars` (rows as buttons, selection, the
   columns growing with the text and the stacked rows above the large-text threshold),
-  `ProportionBar` (widths, each color read once, 44 pt targets) and `KpiTile` (a full row at a large
+  `ProportionBar` (widths, each color read once, 44 pt targets, the hairline on a light fill and, in dark, on a dark one) and `KpiTile` (a full row at a large
   text size, the value in the brand display face and the label in the system one). `reducedMotion.test.tsx` — with Reduce Motion on, the bars and the score ring (arc and
   number) render their final state without animating.
 - `src/i18n/__tests__/` — `i18n.test.ts` (es has exactly the en keys, every reason and label the

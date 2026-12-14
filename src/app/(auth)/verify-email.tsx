@@ -238,7 +238,7 @@ const useStyles = makeStyles((c) =>
       lineHeight: 18,
     },
     sent: {
-      color: c.accent,
+      color: c.accentText,
       fontSize: fontSizes.bodySmall,
       fontWeight: '600',
     },
@@ -260,7 +260,7 @@ const useStyles = makeStyles((c) =>
       columnGap: spacing.md,
     },
     link: {
-      color: c.accent,
+      color: c.accentText,
       fontWeight: '700',
       fontSize: fontSizes.bodySmall,
     },

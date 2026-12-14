@@ -1,7 +1,8 @@
-import { Stack, usePathname } from 'expo-router';
+import { Stack, ThemeProvider, usePathname } from 'expo-router';
 import type { ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
+import * as SystemUI from 'expo-system-ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
@@ -22,20 +23,24 @@ import { ShareIntentSync } from '../share/ShareIntentSync';
 import { ErrorScreen } from '../ui/ErrorScreen';
 import { UpdateBanner } from '../ui/UpdateBanner';
 import { UpdateRequired } from '../ui/UpdateRequired';
+import { AppearanceProvider, applyAppearancePreference, readAppearancePreference } from '../ui/appearance';
+import { navigationTheme } from '../ui/navigationTheme';
 import { OnboardingArrivalContext } from '../ui/onboardingArrival';
-import { colors } from '../ui/theme';
+import { useScheme, useTheme } from '../ui/useTheme';
 
 // The splash stays up until `AuthProvider` first settles (auth event, then the profile when signed
 // in), so no intermediate route flashes before the guards know which group to show.
 void SplashScreen.preventAutoHideAsync();
+// For native dialogs and the keyboard, before the first render; `AppearanceProvider` pins the screens.
+applyAppearancePreference(readAppearancePreference());
 quietDevToastsForE2e();
 presentRemindersInForeground();
 installGlobalErrorHandler();
 
 /**
  * Any screen that throws while rendering lands here (expo-router wraps this layout in it), so the
- * providers above are gone: it brings its own `I18nProvider` for the chosen language, and offers
- * "Restart to update" once a fix is downloaded.
+ * providers above are gone: it brings its own `AppearanceProvider` and `I18nProvider` for the chosen
+ * appearance and language, and offers "Restart to update" once a fix is downloaded.
  */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps): React.JSX.Element {
   // The update banner unmounted with the layout, and a caught render error never triggers native error
@@ -45,14 +50,16 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps): React.JSX.E
     void reportError(error);
   }, [error]);
   return (
-    <I18nProvider>
-      <ErrorScreen
-        onRetry={() => {
-          void retry();
-        }}
-        {...(update.ready ? { onRestart: update.restart } : {})}
-      />
-    </I18nProvider>
+    <AppearanceProvider>
+      <I18nProvider>
+        <ErrorScreen
+          onRetry={() => {
+            void retry();
+          }}
+          {...(update.ready ? { onRestart: update.restart } : {})}
+        />
+      </I18nProvider>
+    </AppearanceProvider>
   );
 }
 
@@ -73,6 +80,7 @@ type Settled = { status: 'signedOut' | 'signedIn'; onboardingComplete: boolean; 
 // Finishing onboarding lands on the Closet (first goal: favorites); every other way in opens on Today.
 // `lastSettled` is state set during render, not a ref: it's read during render (react-hooks/refs).
 function Guards() {
+  const c = useTheme();
   const { status, userId, onboardingComplete } = useAuth();
   const [lastSettled, setLastSettled] = useState<Settled | null>(null);
   const [arrivalPending, setArrivalPending] = useState(false);
@@ -172,8 +180,6 @@ function Guards() {
   return (
     <OnboardingArrivalContext.Provider value={arrival}>
       <View style={styles.fill}>
-        {/* Dark icons on the light screens; Android's edge-to-edge default is light icons. */}
-        <StatusBar style="dark" />
         {active.status === 'signedIn' && active.userId !== null ? (
           // Keyed by user: another account never sees the previous one's closet or upload queue.
           <ClosetProvider key={active.userId}>
@@ -191,7 +197,7 @@ function Guards() {
         )}
         {status === 'loading' ? (
           <View style={styles.busyOverlay} pointerEvents="none" testID="auth-busy-overlay">
-            <ActivityIndicator color={colors.accent} />
+            <ActivityIndicator color={c.accent} />
           </View>
         ) : null}
         <UpdateBanner />
@@ -214,17 +220,43 @@ const styles = StyleSheet.create({
   },
 });
 
+/**
+ * What lives outside the screens' own views follows the scheme: the status bar's icons, the root view a keyboard or
+ * a transition uncovers (the splash's color, so nothing flashes white), and React Navigation's theme.
+ */
+function SchemeChrome({ children }: { children: React.ReactNode }): React.JSX.Element {
+  const c = useTheme();
+  const scheme = useScheme();
+  const theme = useMemo(() => navigationTheme(c, scheme), [c, scheme]);
+  useEffect(() => {
+    // A failure leaves the root view its native color, which only shows during a transition.
+    SystemUI.setBackgroundColorAsync(c.gradients.background[0]).catch(() => undefined);
+  }, [c]);
+  return (
+    <ThemeProvider value={theme}>
+      {/* `auto`, from the app's own scheme: expo-status-bar's `auto` misses Profile's choice on Android. The camera
+          and the photo tools set their own light icons over their dark screens. */}
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      {children}
+    </ThemeProvider>
+  );
+}
+
 export default function RootLayout() {
   // Reports a crash left queued: by a fatal error last time, or while offline.
   useEffect(() => {
     void flushErrorReports();
   }, []);
   return (
-    <I18nProvider>
-      <AuthProvider>
-        <ReportRouteSync />
-        <Guards />
-      </AuthProvider>
-    </I18nProvider>
+    <AppearanceProvider>
+      <I18nProvider>
+        <AuthProvider>
+          <SchemeChrome>
+            <ReportRouteSync />
+            <Guards />
+          </SchemeChrome>
+        </AuthProvider>
+      </I18nProvider>
+    </AppearanceProvider>
   );
 }

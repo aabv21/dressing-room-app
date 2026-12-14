@@ -151,7 +151,7 @@ beforeEach(() => {
 test('shows every section prefilled and the account email, with no Save until something changes', async () => {
   await openProfile();
 
-  for (const heading of ['Your clothes', 'Your body', 'Your style', 'Language', 'Account']) {
+  for (const heading of ['Your clothes', 'Your body', 'Your style', 'Language', 'Appearance', 'Account']) {
     expect(screen.getByRole('header', { name: heading })).toBeTruthy();
     expect(screen.getByText(heading.toUpperCase())).toBeTruthy();
   }

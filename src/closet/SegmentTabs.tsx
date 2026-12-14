@@ -1,6 +1,6 @@
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { androidRipple, pressedStyle, tapHaptic } from '../ui/feedback';
+import { useAndroidRipple, pressedStyle, tapHaptic } from '../ui/feedback';
 import { fontSizes, layout, radii, textScale } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 
@@ -19,6 +19,7 @@ export function SegmentTabs<T extends string>(props: {
   accessibilityLabel: string;
   tone?: 'light' | 'dark';
 }): React.JSX.Element {
+  const androidRipple = useAndroidRipple();
   const styles = useStyles();
   const { options, value, onChange, accessibilityLabel, tone = 'light' } = props;
   const dark = tone === 'dark';

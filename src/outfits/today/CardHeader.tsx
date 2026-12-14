@@ -3,8 +3,8 @@ import { Dices, Share2, Sparkles } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n } from '../../i18n';
-import { colors, fonts, fontSizes, layout, radii, spacing } from '../../ui/theme';
-import { makeStyles } from '../../ui/useTheme';
+import { fonts, fontSizes, layout, radii, spacing } from '../../ui/theme';
+import { makeStyles, useTheme } from '../../ui/useTheme';
 import { ListenButton } from '../../voice/ListenButton';
 
 const CHIP_AI_HEIGHT = 28;
@@ -19,12 +19,13 @@ export function CardHeader({
   onShare?: () => void;
   listenText?: string;
 }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   return (
     <View style={styles.cardHeader}>
       <View style={styles.cardLabel}>
-        <Dices size={14} color={colors.muted} />
+        <Dices size={14} color={c.muted} />
         <Text style={styles.cardTitle}>{t('today.lucky')}</Text>
       </View>
       <View style={styles.cardActions}>
@@ -38,7 +39,7 @@ export function CardHeader({
             hitSlop={{ top: CHIP_SLOP, bottom: CHIP_SLOP, left: CHIP_SLOP, right: spacing.xs }}
             style={styles.shareChip}
           >
-            <Share2 size={13} color={colors.accentText} />
+            <Share2 size={13} color={c.accentText} />
           </Pressable>
         )}
         {onRate === undefined ? null : (
@@ -49,7 +50,7 @@ export function CardHeader({
             hitSlop={{ top: (layout.minHitTarget - CHIP_AI_HEIGHT) / 2, bottom: (layout.minHitTarget - CHIP_AI_HEIGHT) / 2 }}
             style={styles.chipAi}
           >
-            <Sparkles size={11} color={colors.accentText} fill={colors.accentText} />
+            <Sparkles size={11} color={c.accentText} fill={c.accentText} />
             <Text style={styles.chipAiLabel}>{t('today.rate')}</Text>
           </Pressable>
         )}

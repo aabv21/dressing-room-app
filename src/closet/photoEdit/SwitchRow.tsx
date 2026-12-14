@@ -56,9 +56,9 @@ export function SwitchRow({
         value={value}
         disabled={disabled}
         onValueChange={onChange}
-        thumbColor={c.surface}
-        trackColor={{ true: c.accent, false: c.inkSoft }}
-        ios_backgroundColor={c.inkSoft}
+        thumbColor={c.onFill}
+        trackColor={{ true: c.accentBright, false: c.nightTrack }}
+        ios_backgroundColor={c.nightTrack}
       />
     </Pressable>
   );

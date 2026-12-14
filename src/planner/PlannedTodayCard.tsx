@@ -14,9 +14,9 @@ import type { WearLog } from '../outfits/useWearLog';
 import { wearableToday } from '../outfits/wornToday';
 import { isCompleteOutfit } from '../../supabase/functions/_shared/outfitRules.ts';
 import { ActionNotice, UndoNotice } from '../ui/ActionNotice';
-import { androidRipple, tapHaptic } from '../ui/feedback';
-import { colors, fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { useAndroidRipple, tapHaptic } from '../ui/feedback';
+import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import type { PlannedOutfit } from './plannedOutfits';
 
 /** The planned pieces that can be worn now, and whether they still make a complete outfit. */
@@ -44,6 +44,8 @@ export function PlannedTodayCard({
   thumbUrls: Map<string, string>;
   wearLog: WearLog;
 }): React.JSX.Element {
+  const androidRipple = useAndroidRipple();
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const { wornPieces } = wearLog;
@@ -54,7 +56,7 @@ export function PlannedTodayCard({
   return (
     <View style={styles.card} testID="planned-today">
       <View style={styles.header}>
-        <CalendarCheck size={14} color={colors.accentText} />
+        <CalendarCheck size={14} color={c.accentText} />
         <Text style={styles.title} accessibilityRole="header">
           {t('today.planned')}
         </Text>
@@ -86,7 +88,7 @@ export function PlannedTodayCard({
         android_ripple={androidRipple}
         style={[styles.wear, disabled ? styles.dimmed : null]}
       >
-        {logged ? null : <Check size={16} color={colors.onFill} />}
+        {logged ? null : <Check size={16} color={c.onCommit} />}
         <Text style={styles.wearLabel}>{logged ? t('outfit.logged') : t('outfit.wear')}</Text>
       </Pressable>
       {error === null ? null : <ActionNotice tone="error">{t(`outfit.error.${error}`)}</ActionNotice>}
@@ -154,7 +156,7 @@ const useStyles = makeStyles((c) =>
       paddingHorizontal: spacing.md,
     },
     wearLabel: {
-      color: c.onFill,
+      color: c.onCommit,
       fontSize: fontSizes.body,
       ...fonts.button,
     },

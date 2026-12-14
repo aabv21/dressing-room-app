@@ -87,7 +87,7 @@ const useStyles = makeStyles((c) =>
       backgroundColor: c.commit,
     },
     primaryLabel: {
-      color: c.onFill,
+      color: c.onCommit,
       fontSize: fontSizes.body,
       ...fonts.button,
     },

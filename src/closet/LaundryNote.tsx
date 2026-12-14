@@ -8,14 +8,15 @@ import { pluralKey, useI18n } from '../i18n';
 import { pieceLabel } from '../outfits/outfitDisplay';
 import { announceForAccessibility } from '../ui/a11y';
 import { useLargeText } from '../ui/layout';
-import { colors, fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { bulkOutcomeText } from './bulkOutcome';
 import { useCloset } from './ClosetProvider';
 import { updateGarments } from './garmentRepository';
 import { useLaundryNote } from './laundryNoteFlag';
 
 export function LaundryNote(): React.JSX.Element | null {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const { userId } = useAuth();
@@ -52,7 +53,7 @@ export function LaundryNote(): React.JSX.Element | null {
   return (
     <View style={styles.card} accessibilityLiveRegion="polite">
       <View style={styles.head}>
-        <WashingMachine size={18} color={colors.accentText} />
+        <WashingMachine size={18} color={c.accentText} />
         <Text style={styles.body}>{t(pluralKey('laundry.note', pieces.length), { pieces: names })}</Text>
       </View>
       {error === null ? null : <Text style={styles.error}>{error}</Text>}
@@ -139,7 +140,7 @@ const useStyles = makeStyles((c) =>
       backgroundColor: c.commit,
     },
     primaryText: {
-      color: c.onFill,
+      color: c.onCommit,
       ...fonts.button,
     },
   }),

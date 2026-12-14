@@ -1,7 +1,7 @@
 // The sign-in check: Turnstile's widget from `web/captcha.html` in a locked-down WebView, inside the app's
 // bottom sheet (docs/app.md#the-sign-in-check-srcauthcaptcha, docs/red-team.md#sign-up-and-sign-in-captcha).
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, useColorScheme, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
 import { useI18n } from '../../i18n';
@@ -9,7 +9,7 @@ import { announceForAccessibility } from '../../ui/a11y';
 import { BottomSheet } from '../../ui/BottomSheet';
 import { SheetChoice } from '../../ui/SheetChoice';
 import { fontSizes, spacing } from '../../ui/theme';
-import { makeStyles, schemeOf, useTheme } from '../../ui/useTheme';
+import { makeStyles, useScheme, useTheme } from '../../ui/useTheme';
 import { captchaPageUrl, isAllowedNavigation, parseCaptchaMessage } from './captchaPage';
 
 /** From each (re)load to a token: long enough for an interactive challenge, short enough not to look hung. */
@@ -40,7 +40,7 @@ export function CaptchaSheet({
   const styles = useStyles();
   const c = useTheme();
   const { t } = useI18n();
-  const scheme = schemeOf(useColorScheme());
+  const scheme = useScheme();
   const [failure, setFailure] = useState<Failure | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [loading, setLoading] = useState(true);

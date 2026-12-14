@@ -3,7 +3,7 @@
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n } from '../i18n';
-import { androidRipple, pressedStyle, tapHaptic } from '../ui/feedback';
+import { useAndroidRipple, pressedStyle, tapHaptic } from '../ui/feedback';
 import { fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
 import { formatPlanDay } from './planCache';
@@ -22,6 +22,7 @@ export function PlanDayStrip({
   /** The group's name for screen readers; the planner's by default. */
   label?: string;
 }): React.JSX.Element {
+  const androidRipple = useAndroidRipple();
   const styles = useStyles();
   const { t, locale } = useI18n();
   return (

@@ -10,9 +10,9 @@ import { leaveToCloset } from '../closet/leaveToCloset';
 import { deletePhoto } from '../closet/upload/preparePhoto';
 import { currentEditRequest, finishEdit } from '../closet/photoEdit/editSession';
 import { PhotoEditor } from '../closet/photoEdit/PhotoEditor';
-import { makeStyles } from '../ui/useTheme';
+import { DarkOnly, makeStyles } from '../ui/useTheme';
 
-export default function PhotoEditScreen(): React.JSX.Element {
+function PhotoEditScreenBody(): React.JSX.Element {
   const styles = useStyles();
   const [request] = useState(currentEditRequest);
   // One way out: a late Done after Cancel must not go back a second screen, and nobody takes its file.
@@ -58,3 +58,12 @@ const useStyles = makeStyles((c) =>
     },
   }),
 );
+
+/** Dark whatever the phone shows, shared controls included, so the photo looks the same in either scheme. */
+export default function PhotoEditScreen(): React.JSX.Element {
+  return (
+    <DarkOnly>
+      <PhotoEditScreenBody />
+    </DarkOnly>
+  );
+}

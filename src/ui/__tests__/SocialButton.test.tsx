@@ -18,7 +18,7 @@ jest.mock('expo-apple-authentication', () => ({
 import { I18nProvider } from '../../i18n/I18nProvider';
 import { kvRemove, kvSet } from '../../lib/kv';
 import { SocialButton } from '../SocialButton';
-import { colors, fonts, fontSizes, layout } from '../theme';
+import { palettes, fonts, fontSizes, layout } from '../theme';
 
 const ORIGINAL_OS = Platform.OS;
 
@@ -45,7 +45,7 @@ describe('the Apple button on Android', () => {
 
     const button = screen.getByRole('button', { name: 'Continue with Apple' });
     expect(screen.queryByTestId('native-apple-button')).toBeNull();
-    expect(StyleSheet.flatten(button.props.style)).toMatchObject({ backgroundColor: colors.appleFill, minHeight: layout.ctaHeight });
+    expect(StyleSheet.flatten(button.props.style)).toMatchObject({ backgroundColor: palettes.light.appleFill, minHeight: layout.ctaHeight });
     expect(layout.ctaHeight).toBeGreaterThanOrEqual(layout.minHitTarget);
     // Decorative: hidden from screen readers, which read the label.
     expect(screen.queryByTestId('apple-logo')).toBeNull();
@@ -53,7 +53,7 @@ describe('the Apple button on Android', () => {
     expect(StyleSheet.flatten(screen.getByText('Continue with Apple').props.style)).toMatchObject({
       ...fonts.button,
       fontSize: fontSizes.appleTitle,
-      color: colors.onAppleFill,
+      color: palettes.light.onAppleFill,
     });
   });
 

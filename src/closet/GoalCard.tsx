@@ -2,14 +2,15 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { useI18n, type MessageKey } from '../i18n';
-import { fonts, fontSizes, gradients, radii, shadows, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fonts, fontSizes, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import type { FirstOutfitProgress } from './closetSelectors';
 
 const STEPS = 3;
 
 /** The empty closet's goal: the first outfit (top, bottom and shoes, or a one-piece and shoes), with a three-step bar. */
 export function GoalCard({ progress }: { progress: FirstOutfitProgress }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const bodyDone = progress.onePiece || (progress.top && progress.bottom);
@@ -41,7 +42,7 @@ export function GoalCard({ progress }: { progress: FirstOutfitProgress }): React
         accessibilityValue={{ min: 0, max: STEPS, now: done, text }}
       >
         <LinearGradient
-          colors={gradients.ai}
+          colors={c.gradients.ai}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
           style={[styles.fill, { width: `${String((done / STEPS) * 100)}%` }]}
@@ -82,7 +83,7 @@ const useStyles = makeStyles((c) =>
       borderRadius: 18,
       padding: 14,
       gap: 9,
-      boxShadow: shadows.goal,
+      boxShadow: c.shadows.goal,
     },
     // Wraps the progress under the title when a large text size leaves no room for both.
     row: {

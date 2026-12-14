@@ -11,8 +11,8 @@ import { localDate } from '../lib/localDate';
 import { capitalize } from '../outfits/outfitDisplay';
 import { useSavedOutfits } from '../outfits/useSavedOutfits';
 import { formatPlanDay, usePlans } from '../planner/planCache';
-import { colors, fontSizes, layout, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fontSizes, layout, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { formatDiaryDay, formatMonthDay, formatSavedDate } from './dayLabels';
 import { garmentWearSummary, type GarmentWearSummary } from './garmentWears';
 import { garmentOutfits, lastWornParts } from './garmentOutfits';
@@ -27,6 +27,7 @@ function relativeDay(days: number, t: Translate): string {
 }
 
 function Row({ label, hint, onPress }: { label: string; hint?: string; onPress: () => void }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   return (
     <Pressable
@@ -37,7 +38,7 @@ function Row({ label, hint, onPress }: { label: string; hint?: string; onPress: 
       style={styles.row}
     >
       <Text style={styles.rowText}>{label}</Text>
-      <ChevronRight size={16} color={colors.muted} />
+      <ChevronRight size={16} color={c.muted} />
     </Pressable>
   );
 }
@@ -66,6 +67,7 @@ function useWearSummary(garmentId: string, wearCount: number, monthStart: string
 }
 
 export function GarmentHistory({ garment }: { garment: Garment }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t, locale } = useI18n();
   const { userId } = useAuth();
@@ -98,7 +100,7 @@ export function GarmentHistory({ garment }: { garment: Garment }): React.JSX.Ele
       <View style={styles.section} testID="garment-history">
         <Text style={styles.label}>{t('garment.history')}</Text>
         {failed ? <Text style={styles.muted}>{t('garment.history.error')}</Text> : null}
-        {summary === null && !failed ? <ActivityIndicator color={colors.accent} style={styles.loading} /> : null}
+        {summary === null && !failed ? <ActivityIndicator color={c.accent} style={styles.loading} /> : null}
         {summary !== null && summary.days.length === 0 ? <Text style={styles.muted}>{t('garment.history.empty')}</Text> : null}
         {(summary?.days ?? []).map((day) => (
           <Row

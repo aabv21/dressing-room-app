@@ -177,6 +177,34 @@ installed on the phone. On an iPhone in silent mode it makes no sound.
 - **A new native build.** The plugin changes the native fingerprint: the fonts reach phones with APK 1.4.0, never
   through an EAS Update to 1.3.0.
 
+## Appearance
+
+- **Following the system.** `userInterfaceStyle` is `automatic`. On Android `expo-system-ui` (installed, applied as a
+  default plugin) is what reads it: without it the key is ignored. Prebuild writes it as the string
+  `expo_system_ui_user_interface_style`, which the module applies as the night mode when the activity starts; on iOS
+  it becomes `UIUserInterfaceStyle` `Automatic`. Changing the key needs a new binary, so dark mode reaches phones with
+  APK 1.4.0.
+- **Profile's choice at run time.** `AppearanceProvider` (`src/ui/appearance.ts`) pins the screens, and
+  `Appearance.setColorScheme` overrides the native side: on Android AppCompat's default night mode (Expo's
+  `MainActivity` lists `uiMode` in its `configChanges`, so the activity isn't recreated), on iOS the windows'
+  `overrideUserInterfaceStyle`. Native dialogs and pickers follow it, and on iOS the keyboard; Android's keyboard is
+  another app and follows the system. On the emulator React Native's `useColorScheme` listeners weren't told about
+  that override, which is why the provider, not `Appearance`, re-renders the screens; a system change still reaches
+  them through `useColorScheme`. `setColorScheme` posts the night mode to the UI thread and returns at once, caching
+  what the native side reported before the change, and `expo-system-ui` sets the night mode back to the system's
+  each time Android creates the activity; so the provider applies the choice again and re-reads the scheme a few times
+  after each change and on each return to the foreground.
+- **No white flash.** `expo-splash-screen` has a `dark` variant: the same hanger on the dark screen's first stop
+  (`#0f0d15`, `theme.test.ts` keeps both splash colors equal to the palettes' first stops). It follows the phone's
+  setting, since it shows before any JavaScript: with Light chosen on a dark phone, the splash is dark for that
+  moment. Once JavaScript runs, the root layout sets the root view's background (`expo-system-ui`'s
+  `setBackgroundColorAsync`) to the scheme's first stop, so a keyboard or a transition never uncovers white. `app.json`
+  sets no root `backgroundColor`, which would be one color for both schemes.
+- **Status bar.** The root renders `expo-status-bar` with the icons `auto` would pick, from the app's own scheme
+  (`light` on dark, `dark` on light): expo-status-bar's `auto` reads `useColorScheme`, which misses Profile's choice on
+  Android. The camera, the photo editor, "Several from one photo" and the selfie keep their own `light`, over their
+  dark screens.
+
 ## Native dependencies
 
 Add a package with native code with `pnpm expo install <package>` (it resolves the SDK-compatible

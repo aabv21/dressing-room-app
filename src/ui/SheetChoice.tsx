@@ -55,7 +55,7 @@ const useStyles = makeStyles((c) =>
       fontWeight: '700',
     },
     labelCommit: {
-      color: c.onFill,
+      color: c.onCommit,
       ...fonts.button,
     },
     disabled: {

@@ -20,8 +20,8 @@ import { dequeueWear, queuedWears } from '../outfits/wearQueue';
 import { useWears } from '../stats/useWears';
 import { deleteWear, type WearWithItems } from '../stats/wearsRepository';
 import { useLargeText } from '../ui/layout';
-import { colors, fonts, fontSizes, layout, radii, selectionRing, spacing, textScale } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fonts, fontSizes, layout, radii, spacing, textScale } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { slotOf } from './catalog';
 import { useCloset } from './ClosetProvider';
 import { dateFormat, formatDayTitle, formatMonthDay, formatMonthTitle, utcDate } from './dayLabels';
@@ -284,6 +284,7 @@ export function DiarySegment({
   openDay?: string | null;
   onDayOpened?: () => void;
 }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t, locale } = useI18n();
   const { userId } = useAuth();
@@ -407,7 +408,7 @@ export function DiarySegment({
             }}
             style={styles.navButton}
           >
-            <ChevronLeft size={20} color={colors.ink} />
+            <ChevronLeft size={20} color={c.ink} />
           </Pressable>
           <Text style={styles.monthTitle} accessibilityRole="header">
             {formatMonthTitle(locale, month.year, month.month)}
@@ -423,7 +424,7 @@ export function DiarySegment({
             }}
             style={[styles.navButton, isCurrentMonth ? styles.dimmed : null]}
           >
-            <ChevronRight size={20} color={colors.ink} />
+            <ChevronRight size={20} color={c.ink} />
           </Pressable>
         </View>
         {count === 0 ? null : <Text style={styles.muted}>{t(pluralKey('diary.outfits', count), { count })}</Text>}
@@ -481,7 +482,7 @@ export function DiarySegment({
         }}
         style={styles.addDay}
       >
-        <CalendarPlus size={15} color={colors.accentText} />
+        <CalendarPlus size={15} color={c.accentText} />
         <Text style={styles.addDayText}>{t('diary.addPastDay')}</Text>
       </Pressable>
 
@@ -489,7 +490,7 @@ export function DiarySegment({
       {offlineSince === null ? null : (
         <Text style={styles.offline}>{t('stats.offline', { date: formatMonthDay(locale, offlineSince) })}</Text>
       )}
-      {wears === null && !failed ? <ActivityIndicator color={colors.accent} style={styles.loading} /> : null}
+      {wears === null && !failed ? <ActivityIndicator color={c.accent} style={styles.loading} /> : null}
       {wears !== null && wears.length === 0 ? <Text style={styles.empty}>{t('diary.empty')}</Text> : null}
 
       {selectedDay === null
@@ -621,7 +622,7 @@ const useStyles = makeStyles((c) =>
     cellSelected: {
       borderWidth: 2,
       borderColor: c.accent,
-      boxShadow: selectionRing,
+      boxShadow: c.selectionRing,
     },
     cellOut: {
       opacity: 0.35,

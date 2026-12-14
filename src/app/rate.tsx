@@ -47,8 +47,8 @@ import { tapHaptic } from '../ui/feedback';
 import { ScreenTitle, useScreenContentInsets } from '../ui/Screen';
 import { TextField } from '../ui/TextField';
 import { useWaitStage } from '../ui/useWaitStage';
-import { colors, fontSizes, gradients, layout, radii, shadows, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { ListenButton } from '../voice/ListenButton';
 import { ratingSpeech } from '../voice/speechText';
 
@@ -136,6 +136,7 @@ function leaveToBuild(): void {
 }
 
 function ReasonRow({ reason, text }: { reason: RatingReason; text: string }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const good = reason.tone === 'good';
@@ -143,7 +144,7 @@ function ReasonRow({ reason, text }: { reason: RatingReason; text: string }): Re
   return (
     <View style={styles.reason} accessible accessibilityLabel={`${t(`rate.reason.${reason.tone}`)}: ${text}`}>
       <View testID={`reason-icon-${reason.tone}`} style={styles.reasonIcon}>
-        <Icon size={16} strokeWidth={3} color={good ? colors.positive : colors.warning} />
+        <Icon size={16} strokeWidth={3} color={good ? c.positive : c.warning} />
       </View>
       <Text style={styles.reasonText}>{text}</Text>
     </View>
@@ -161,6 +162,7 @@ function SwapCard({
   disabled: boolean;
   onTry: () => void;
 }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   return (
@@ -178,8 +180,8 @@ function SwapCard({
         hitSlop={{ top: 4, bottom: 4 }}
         style={[styles.swapButton, disabled ? styles.dimmed : null]}
       >
-        <LinearGradient colors={gradients.ai} style={styles.swapButtonFill}>
-          <Sparkles size={13} color={colors.onFill} fill={colors.onFill} />
+        <LinearGradient colors={c.gradients.ai} style={styles.swapButtonFill}>
+          <Sparkles size={13} color={c.onFill} fill={c.onFill} />
           <Text style={styles.swapButtonLabel}>{t('rate.swap.cta')}</Text>
         </LinearGradient>
       </Pressable>
@@ -231,6 +233,7 @@ function ResultBody({
   onSwap: (fromId: string, toId: string) => void;
   onEdit: () => void;
 }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t, locale } = useI18n();
   const note = confidenceNote(result, t);
@@ -282,7 +285,7 @@ function ResultBody({
         </View>
       )}
       <Pressable accessibilityRole="button" onPress={onEdit} style={styles.edit}>
-        <PencilLine size={15} color={colors.accentText} />
+        <PencilLine size={15} color={c.accentText} />
         <Text style={styles.editText}>{t('outfit.editInBuild')}</Text>
       </Pressable>
     </>
@@ -301,6 +304,7 @@ function RateOutfit({
   /** The saved outfit this one was adjusted from: Save then offers "Save changes". */
   savedId: string | null;
 }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t, locale } = useI18n();
   const insets = useScreenContentInsets('none');
@@ -544,7 +548,7 @@ function RateOutfit({
   }
 
   return (
-    <LinearGradient colors={gradients.background} style={styles.fill}>
+    <LinearGradient colors={c.gradients.background} style={styles.fill}>
       <ScrollView
         style={styles.fill}
         contentContainerStyle={[
@@ -568,7 +572,7 @@ function RateOutfit({
               }}
               style={styles.shareButton}
             >
-              <Share2 size={20} color={colors.accentText} />
+              <Share2 size={20} color={c.accentText} />
             </Pressable>
           ) : null}
         </View>
@@ -812,10 +816,10 @@ const useStyles = makeStyles((c) =>
     card: {
       backgroundColor: c.glass[75],
       borderWidth: 1,
-      borderColor: c.glass[95],
+      borderColor: c.rim,
       borderRadius: radii.card,
       padding: 10,
-      boxShadow: shadows.card,
+      boxShadow: c.shadows.card,
     },
     quota: {
       textAlign: 'center',

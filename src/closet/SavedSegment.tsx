@@ -17,8 +17,8 @@ import { useWearLog, type WearLog } from '../outfits/useWearLog';
 import { wearableToday } from '../outfits/wornToday';
 import { isCompleteOutfit } from '../../supabase/functions/_shared/outfitRules.ts';
 import { ChipGroup } from '../ui/ChipGroup';
-import { colors, fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { type Occasion, slotOf } from './catalog';
 import { useCloset } from './ClosetProvider';
 import { formatSavedDate } from './dayLabels';
@@ -76,6 +76,7 @@ function SavedCard({
   onDelete: (outfit: SavedOutfit) => void;
   onRename: (outfit: SavedOutfit) => void;
 }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t, locale } = useI18n();
   const pieces = useMemo(() => outfit.garmentIds.flatMap((id) => byId.get(id) ?? []), [outfit.garmentIds, byId]);
@@ -117,7 +118,7 @@ function SavedCard({
           }}
           style={styles.rename}
         >
-          <PencilLine size={15} color={colors.accentText} />
+          <PencilLine size={15} color={c.accentText} />
         </Pressable>
       </View>
       <OutfitStack garments={pieces} thumbUrls={thumbUrls} compact />
@@ -174,6 +175,7 @@ function SavedCard({
 
 /** The Saved segment's body, rendered under the Closet title and segment tabs. */
 export function SavedSegment(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const { garments, thumbUrls } = useCloset();
@@ -234,13 +236,13 @@ export function SavedSegment(): React.JSX.Element {
         <View style={styles.failed}>
           <Text style={styles.error}>{t('saved.error')}</Text>
           <Pressable accessibilityRole="button" onPress={reload} style={styles.retry}>
-            <RotateCw size={14} color={colors.accentText} />
+            <RotateCw size={14} color={c.accentText} />
             <Text style={styles.retryLabel}>{t('saved.retry')}</Text>
           </Pressable>
         </View>
       ) : null}
       {offline ? <Text style={styles.offline}>{t('saved.offline')}</Text> : null}
-      {saved === null && !failed ? <ActivityIndicator color={colors.accent} style={styles.loading} /> : null}
+      {saved === null && !failed ? <ActivityIndicator color={c.accent} style={styles.loading} /> : null}
       {saved !== null && saved.length === 0 ? <Text style={styles.empty}>{t('saved.empty')}</Text> : null}
       {occasions.length === 0 ? null : (
         <ChipGroup

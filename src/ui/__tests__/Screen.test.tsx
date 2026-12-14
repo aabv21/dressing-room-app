@@ -3,7 +3,7 @@ import { Keyboard, Platform, StyleSheet, Text } from 'react-native';
 import type { KeyboardEvent } from 'react-native';
 
 import { Screen, ScreenTitle } from '../Screen';
-import { fonts, textScale } from '../theme';
+import { fonts, spacing, textScale } from '../theme';
 
 // A notch: 47 pt of status bar.
 jest.mock('react-native-safe-area-context', () => {
@@ -36,7 +36,9 @@ test.each([
   expect(scroll.props.keyboardDismissMode).toBe(dismissMode);
 });
 
-test('a status-bar scrim of insets.top height sits above scrolled content', async () => {
+// The clock sits halfway down the status bar, so a fade across the bar's own height left scrolled text half
+// visible behind it: the scrim is solid under the bar and fades out in the content's top padding.
+test('a status-bar scrim, solid under the status bar and fading below it, sits above scrolled content', async () => {
   await render(
     <Screen title="Profile">
       <Text>Body</Text>
@@ -44,7 +46,11 @@ test('a status-bar scrim of insets.top height sits above scrolled content', asyn
   );
 
   const scrim = screen.getByTestId('status-scrim');
-  expect(StyleSheet.flatten(scrim.props.style)).toMatchObject({ position: 'absolute', top: 0, height: 47 });
+  expect(StyleSheet.flatten(scrim.props.style)).toMatchObject({ position: 'absolute', top: 0, height: 47 + spacing.md });
+  const [solid, solidEnd, clear] = scrim.props.colors as unknown[];
+  expect(solidEnd).toBe(solid);
+  expect(clear).not.toBe(solid);
+  expect(scrim.props.locations).toEqual([0, 47 / (47 + spacing.md), 1]);
   expect(scrim.props.pointerEvents).toBe('none');
 });
 

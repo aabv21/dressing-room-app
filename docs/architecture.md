@@ -664,6 +664,20 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   so body text reads as native. `expo-font`'s config plugin builds the two faces into the binary, over
   `useFonts` at launch: no splash wait or flash of the system font, at the cost of a native build for any
   change of face ([`native-config.md`](native-config.md#fonts)).
+- **Dark mode as a second palette read through one hook, over a styling library or a remount.** Every color,
+  gradient and shadow is a token in `palettes.light` and `palettes.dark`, and every screen reads them through
+  `useTheme`/`makeStyles`, which build one stylesheet per scheme, so a scheme change re-renders in place.
+  `react-native-unistyles` would skip those re-renders, but it's a large native dependency touching every file, and
+  remounting the app on a change flashes. The dark palette is designed, not inverted: the frosted cards stay frosted
+  at the same alphas, shadows become 1 pt hairlines, the commit button turns light, and the garment tiles stay a light
+  neutral, since photos and cut-outs were shot for a light frame. The cost is that a new color needs both values,
+  and that `theme.test.ts`'s contrast table is the only check that a pair reads in both. Profile's System, Light or
+  Dark is a React context at the root plus React Native's `Appearance.setColorScheme`: the context re-renders our
+  screens (on Android `Appearance` doesn't notify `useColorScheme` of its own override), and `Appearance` carries the
+  choice to what React doesn't draw, native dialogs, pickers and the iOS keyboard; the provider re-applies it after
+  each change and on each return to the foreground, since Android's native side settles late and resets the night mode
+  when it recreates the activity. The choice is a device kv key, since it
+  applies before sign-in, and the native splash still follows the phone's setting for its moment on screen.
 
 ## Regenerating the diagrams
 

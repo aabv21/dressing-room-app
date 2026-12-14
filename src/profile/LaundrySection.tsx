@@ -2,15 +2,16 @@
 // values and their defaults live on the profile row (docs/database.md#laundry).
 import { ChevronRight, Minus, Plus } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '../auth/AuthProvider';
 import { SLOTS, type Slot } from '../closet/catalog';
 import { pluralKey, useI18n, type MessageKey } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { BottomSheet } from '../ui/BottomSheet';
-import { colors, fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
+import { ThemedSwitch } from '../ui/ThemedSwitch';
 import { saveProfile, type ProfilePatch } from './profileRepository';
 
 /** The profile's CHECK allows 1–30 wears; null is "never". */
@@ -71,6 +72,7 @@ function WashAfterSheet({
   onDone: (draft: Thresholds) => void;
   onClose: () => void;
 }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const [draft, setDraft] = useState(stored);
@@ -115,7 +117,7 @@ function WashAfterSheet({
               }}
               style={[styles.stepButton, value === null ? styles.dimmed : null]}
             >
-              <Minus size={18} color={colors.ink} />
+              <Minus size={18} color={c.ink} />
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -127,7 +129,7 @@ function WashAfterSheet({
               }}
               style={[styles.stepButton, value === WASH_AFTER_MAX ? styles.dimmed : null]}
             >
-              <Plus size={18} color={colors.ink} />
+              <Plus size={18} color={c.ink} />
             </Pressable>
           </View>
         );
@@ -146,6 +148,7 @@ function WashAfterSheet({
 }
 
 export function LaundrySection({ userId }: { userId: string }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const { profile, replaceProfileLocal } = useAuth();
@@ -186,12 +189,11 @@ export function LaundrySection({ userId }: { userId: string }): React.JSX.Elemen
           <Text style={styles.rowLabel}>{t('laundry.auto')}</Text>
           <Text style={styles.hint}>{t('laundry.auto.hint')}</Text>
         </View>
-        <Switch
+        <ThemedSwitch
           accessibilityLabel={t('laundry.auto')}
           accessibilityHint={t('laundry.auto.hint')}
           value={pending ?? stored.laundry_auto ?? true}
           disabled={pending !== null}
-          trackColor={{ true: colors.accent, false: colors.track }}
           onValueChange={(next) => {
             void toggle(next);
           }}
@@ -207,7 +209,7 @@ export function LaundrySection({ userId }: { userId: string }): React.JSX.Elemen
         style={styles.row}
       >
         <Text style={styles.rowLabel}>{t('laundry.wears')}</Text>
-        <ChevronRight size={16} color={colors.muted} />
+        <ChevronRight size={16} color={c.muted} />
       </Pressable>
       {error === null ? null : (
         <Text style={styles.error} accessibilityLiveRegion="polite">
@@ -305,7 +307,7 @@ const useStyles = makeStyles((c) =>
       marginTop: spacing.sm,
     },
     doneLabel: {
-      color: c.onFill,
+      color: c.onCommit,
       fontSize: fontSizes.body,
       ...fonts.button,
     },

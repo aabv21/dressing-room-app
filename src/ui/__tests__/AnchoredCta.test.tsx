@@ -3,7 +3,7 @@ import { Check, Shuffle } from 'lucide-react-native';
 import { Platform, processColor, StyleSheet, Text } from 'react-native';
 
 import { AnchoredCta } from '../AnchoredCta';
-import { fonts } from '../theme';
+import { fonts, palettes } from '../theme';
 
 test('renders primary and secondary as accessible buttons and fires presses', async () => {
   const wear = jest.fn();
@@ -110,4 +110,23 @@ test('both labels take the brand button face, centered when they wrap', async ()
   );
   expect(StyleSheet.flatten(screen.getByText('Me lo pongo').props.style)).toMatchObject({ ...fonts.button, textAlign: 'center' });
   expect(StyleSheet.flatten(screen.getByText('Otro').props.style)).toMatchObject({ ...fonts.button, textAlign: 'center' });
+});
+
+// Content scrolled under the zone shows through a translucent button (a disabled one, or the ghost's glass)
+// where the fade isn't solid yet, so each button sits on the screen's own last stop.
+test.each([
+  ['light', undefined, palettes.light.gradients.background[2]],
+  ['dark', 'dark', palettes.light.night],
+] as const)('each button sits on an opaque underlay of the %s surface', async (_name, surface, underlay) => {
+  await render(
+    <AnchoredCta
+      {...(surface === undefined ? {} : { surface })}
+      primary={{ label: 'Save', tone: 'commit', onPress: jest.fn(), disabled: true }}
+      secondary={{ label: 'Replace', tone: 'ghost', onPress: jest.fn() }}
+    />,
+  );
+
+  const underlays = screen.getAllByTestId('cta-underlay');
+  expect(underlays).toHaveLength(2);
+  for (const view of underlays) expect(StyleSheet.flatten(view.props.style)).toMatchObject({ backgroundColor: underlay });
 });

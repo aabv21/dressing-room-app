@@ -1,33 +1,45 @@
-// The palette for the phone's color scheme, read at render; `makeStyles` builds each scheme's stylesheet
-// once. Only reads through these two follow a scheme change (docs/app.md#shared-ui-srcui).
+// The palette for the app's color scheme, read at render; `makeStyles` builds each scheme's stylesheet
+// once. Only reads through these follow a scheme change (docs/app.md#shared-ui-srcui).
+import { createContext, createElement, useContext, type ReactNode } from 'react';
 import { useColorScheme } from 'react-native';
 
-import { colors } from './theme';
+import { palettes, type ColorScheme, type Palette } from './theme';
 
-type Widen<T> = { readonly [K in keyof T]: T[K] extends string ? string : Widen<T[K]> };
-
-/** The color tokens one scheme defines: `theme.ts`'s `colors`, with each value typed as any color. */
-export type Palette = Widen<typeof colors>;
-
-export type ColorScheme = 'light' | 'dark';
+export type { ColorScheme, Palette };
 
 /** `useColorScheme()`'s answer as a scheme: anything but `'dark'` (null without the Appearance module) is light. */
 export function schemeOf(name: string | null | undefined): ColorScheme {
   return name === 'dark' ? 'dark' : 'light';
 }
 
-// Not exported: a module-scope call would freeze a palette, the way an import of `colors` does.
-function paletteFor(scheme: ColorScheme): Palette {
-  switch (scheme) {
-    case 'light':
-    // NOTE: dark answers the light palette (ceiling: light only); upgrade: its own palette here; trigger: dark mode.
-    case 'dark':
-      return colors;
-  }
+const FixedScheme = createContext<ColorScheme | null>(null);
+
+/** The subtree's scheme: the phone's, unless an override above pins one (Profile's choice, or `LightOnly`). */
+export function useScheme(): ColorScheme {
+  const fixed = useContext(FixedScheme);
+  const phone = schemeOf(useColorScheme());
+  return fixed ?? phone;
 }
 
+/** Pins `children` to `scheme`, or with `null` lets them follow the phone; the nearest override wins. */
+export function SchemeOverride({ scheme, children }: { scheme: ColorScheme | null; children: ReactNode }): React.JSX.Element {
+  return createElement(FixedScheme.Provider, { value: scheme }, children);
+}
+
+/** Renders `children` with the light palette whatever the scheme: the shared pictures are light images. */
+export function LightOnly({ children }: { children: ReactNode }): React.JSX.Element {
+  return createElement(SchemeOverride, { scheme: 'light', children });
+}
+
+/** Renders `children` with the dark palette whatever the scheme: the camera and the photo tools are dark screens. */
+export function DarkOnly({ children }: { children: ReactNode }): React.JSX.Element {
+  return createElement(SchemeOverride, { scheme: 'dark', children });
+}
+
+const paletteFor = (scheme: ColorScheme): Palette => (scheme === 'dark' ? palettes.dark : palettes.light);
+
 export function useTheme(): Palette {
-  return paletteFor(schemeOf(useColorScheme()));
+  return paletteFor(useScheme());
 }
 
 /** A hook that returns `factory`'s stylesheet for the current scheme, built once per scheme and shared by every caller. */
@@ -35,7 +47,7 @@ export function makeStyles<T>(factory: (c: Palette) => T): () => T {
   const byScheme = new Map<ColorScheme, T>();
   // Anonymous on purpose: react-hooks treats a named hook defined inside a function as a hook factory.
   return () => {
-    const scheme = schemeOf(useColorScheme());
+    const scheme = useScheme();
     let sheet = byScheme.get(scheme);
     if (sheet === undefined) {
       sheet = factory(paletteFor(scheme));

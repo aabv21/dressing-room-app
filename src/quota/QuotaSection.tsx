@@ -3,12 +3,13 @@ import { RotateCw } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { pluralKey, useI18n } from '../i18n';
-import { colors, fontSizes, layout, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fontSizes, layout, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { formatResetTime, QUOTA_KINDS, quotaLeft } from './quotaRules';
 import { useQuotaStatus } from './quotaStore';
 
 export function QuotaSection(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t, locale } = useI18n();
   const { status, failed, retry } = useQuotaStatus();
@@ -22,7 +23,7 @@ export function QuotaSection(): React.JSX.Element {
               {t('quota.error')}
             </Text>
             <Pressable accessibilityRole="button" accessibilityLabel={t('quota.retry')} onPress={retry} style={styles.retry}>
-              <RotateCw size={14} color={colors.accentText} />
+              <RotateCw size={14} color={c.accentText} />
               <Text style={styles.retryLabel}>{t('quota.retry')}</Text>
             </Pressable>
           </View>

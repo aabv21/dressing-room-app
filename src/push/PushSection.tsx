@@ -1,13 +1,14 @@
 // Profile's "Notifications from the app": the two server notices, both off until turned on
 // (docs/app.md#notifications-from-the-app-srcpush).
 import { useState } from 'react';
-import { StyleSheet, Switch, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { useI18n, type MessageKey } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { OpenSettingsLink } from '../ui/OpenSettingsLink';
-import { colors, fontSizes, layout, spacing } from '../ui/theme';
+import { fontSizes, layout, spacing } from '../ui/theme';
 import { makeStyles } from '../ui/useTheme';
+import { ThemedSwitch } from '../ui/ThemedSwitch';
 import { setPushPreferences, type PushPreferences } from './pushRegistration';
 import { usePushSettings } from './pushStore';
 
@@ -46,12 +47,11 @@ function NoticeRow({
         <Text style={styles.rowLabel}>{label}</Text>
         <Text style={styles.hint}>{hint}</Text>
       </View>
-      <Switch
+      <ThemedSwitch
         accessibilityLabel={label}
         accessibilityHint={hint}
         value={value}
         disabled={disabled}
-        trackColor={{ true: colors.accent, false: colors.track }}
         onValueChange={onChange}
       />
     </View>

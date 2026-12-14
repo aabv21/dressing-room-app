@@ -34,7 +34,7 @@ import type { AnchoredCta } from '../../ui/AnchoredCta';
 import { ChipGroup } from '../../ui/ChipGroup';
 import { Screen, ScreenTitle, useScreenContentInsets } from '../../ui/Screen';
 import { useLargeText } from '../../ui/layout';
-import { fontSizes, layout, selectionRing, spacing } from '../../ui/theme';
+import { fontSizes, layout, spacing } from '../../ui/theme';
 import { makeStyles } from '../../ui/useTheme';
 
 type RowKey = 'top' | 'bottom' | 'shoes' | 'extra';
@@ -585,7 +585,7 @@ const useStyles = makeStyles((c) =>
     },
     slotActive: {
       borderColor: c.selected,
-      boxShadow: selectionRing,
+      boxShadow: c.selectionRing,
     },
     slotLabel: {
       color: c.muted,

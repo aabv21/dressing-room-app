@@ -24,10 +24,10 @@ import { announceForAccessibility } from '../ui/a11y';
 import { ActionNotice } from '../ui/ActionNotice';
 import { BackChevron } from '../ui/BackChevron';
 import { ChipGroup } from '../ui/ChipGroup';
-import { androidRipple } from '../ui/feedback';
+import { useAndroidRipple } from '../ui/feedback';
 import { Screen } from '../ui/Screen';
-import { colors, fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 
 type Choice = { garmentIds: string[]; occasion: Occasion | null };
 type Source = 'saved' | 'suggestions';
@@ -45,6 +45,7 @@ function presentOutfit(garmentIds: readonly string[], byId: ReadonlyMap<string, 
 const sameOutfit = (a: readonly string[], b: readonly string[]): boolean => [...a].sort().join(',') === [...b].sort().join(',');
 
 function MiniButton({ label, onPress, selected = false }: { label: string; onPress: () => void; selected?: boolean }): React.JSX.Element {
+  const androidRipple = useAndroidRipple();
   const styles = useStyles();
   return (
     <Pressable
@@ -62,6 +63,8 @@ function MiniButton({ label, onPress, selected = false }: { label: string; onPre
 }
 
 export default function PlanScreen(): React.JSX.Element {
+  const androidRipple = useAndroidRipple();
+  const c = useTheme();
   const styles = useStyles();
   const { t, locale } = useI18n();
   const { userId } = useAuth();
@@ -169,7 +172,7 @@ export default function PlanScreen(): React.JSX.Element {
     >
       {offline ? (
         <View style={styles.offline} accessibilityLiveRegion="polite">
-          <WifiOff size={13} color={colors.muted} />
+          <WifiOff size={13} color={c.muted} />
           <Text style={styles.muted}>{t('plan.offline')}</Text>
         </View>
       ) : null}
@@ -227,7 +230,7 @@ export default function PlanScreen(): React.JSX.Element {
           android_ripple={androidRipple}
           style={styles.build}
         >
-          <Layers size={15} color={colors.accentText} />
+          <Layers size={15} color={c.accentText} />
           <Text style={styles.buildText}>{t('plan.build')}</Text>
         </Pressable>
       </View>
@@ -292,7 +295,7 @@ const useStyles = makeStyles((c) =>
     card: {
       backgroundColor: c.glass[75],
       borderWidth: 1,
-      borderColor: c.glass[95],
+      borderColor: c.rim,
       borderRadius: radii.card,
       padding: 10,
       gap: spacing.sm - 2,

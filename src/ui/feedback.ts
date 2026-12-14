@@ -1,6 +1,7 @@
 import * as Haptics from 'expo-haptics';
+import { useMemo } from 'react';
 
-import { colors } from './theme';
+import { useTheme } from './useTheme';
 
 /**
  * A light impact for commits, a selection tick for choices, a success notification for a result
@@ -21,4 +22,8 @@ export function tapHaptic(kind: 'selection' | 'commit' | 'success'): void {
 /** The pressed look on iOS; Android gets `androidRipple` instead. */
 export const pressedStyle = { opacity: 0.7 } as const;
 
-export const androidRipple = { color: `${colors.ink}14` } as const;
+/** Android's pressed ripple, in the scheme's `ripple`. */
+export function useAndroidRipple(): { color: string } {
+  const { ripple } = useTheme();
+  return useMemo(() => ({ color: ripple }), [ripple]);
+}

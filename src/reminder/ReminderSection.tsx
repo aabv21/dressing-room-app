@@ -2,15 +2,16 @@
 // (docs/app.md#the-daily-reminder-srcreminder).
 import { ChevronRight } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n, type Locale } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { BottomSheet } from '../ui/BottomSheet';
 import { ChipGroup } from '../ui/ChipGroup';
 import { OpenSettingsLink } from '../ui/OpenSettingsLink';
-import { colors, fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
+import { ThemedSwitch } from '../ui/ThemedSwitch';
 import { scheduleReminder, turnOffReminder, turnOnReminder } from './dailyReminder';
 import { markReminderPromptAsked } from './reminderPrompt';
 import { formatReminderTime, useReminderSettings, writeReminder, type ReminderTime } from './reminderStore';
@@ -73,6 +74,7 @@ function ReminderTimeSheet({
 }
 
 export function ReminderSection({ userId }: { userId: string }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t, locale } = useI18n();
   const settings = useReminderSettings(userId);
@@ -127,12 +129,11 @@ export function ReminderSection({ userId }: { userId: string }): React.JSX.Eleme
     <View style={styles.card}>
       <View style={styles.row}>
         <Text style={styles.rowLabel}>{t('reminder.switch')}</Text>
-        <Switch
+        <ThemedSwitch
           accessibilityLabel={t('reminder.switch')}
           accessibilityHint={t('reminder.switch.hint')}
           value={pending ?? settings.enabled}
           disabled={busy}
-          trackColor={{ true: colors.accent, false: colors.track }}
           onValueChange={(next) => {
             void toggle(next);
           }}
@@ -152,7 +153,7 @@ export function ReminderSection({ userId }: { userId: string }): React.JSX.Eleme
       >
         <Text style={styles.rowLabel}>{t('reminder.time')}</Text>
         <Text style={styles.value}>{timeText}</Text>
-        <ChevronRight size={16} color={colors.muted} />
+        <ChevronRight size={16} color={c.muted} />
       </Pressable>
       {problem === null ? null : (
         <View style={styles.problem} accessibilityLiveRegion="polite">
@@ -231,7 +232,7 @@ const useStyles = makeStyles((c) =>
       opacity: 0.85,
     },
     doneLabel: {
-      color: c.onFill,
+      color: c.onCommit,
       fontSize: fontSizes.body,
       ...fonts.button,
     },

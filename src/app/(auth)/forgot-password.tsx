@@ -13,13 +13,14 @@ import { useI18n } from '../../i18n';
 import { announceForAccessibility } from '../../ui/a11y';
 import { LinkText } from '../../ui/LinkText';
 import { Screen } from '../../ui/Screen';
-import { colors, fontSizes } from '../../ui/theme';
-import { makeStyles } from '../../ui/useTheme';
+import { fontSizes } from '../../ui/theme';
+import { makeStyles, useTheme } from '../../ui/useTheme';
 import { TextField } from '../../ui/TextField';
 
 type Step = 'email' | 'code';
 
 export default function ForgotPasswordScreen() {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const [step, setStep] = useState<Step>('email');
@@ -171,7 +172,7 @@ export default function ForgotPasswordScreen() {
         }
       }}
     >
-      <ChevronLeft size={22} color={colors.ink} />
+      <ChevronLeft size={22} color={c.ink} />
     </Pressable>
   );
 
@@ -334,7 +335,7 @@ const useStyles = makeStyles((c) =>
       fontSize: fontSizes.bodySmall,
     },
     link: {
-      color: c.accent,
+      color: c.accentText,
       fontWeight: '700',
       fontSize: fontSizes.bodySmall,
     },
@@ -344,7 +345,7 @@ const useStyles = makeStyles((c) =>
       alignItems: 'center',
     },
     codeSent: {
-      color: c.accent,
+      color: c.accentText,
       fontSize: fontSizes.bodySmall,
       fontWeight: '600',
     },

@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Check } from 'lucide-react-native';
 import { useCallback, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { bulkOutcomeText } from '../closet/bulkOutcome';
 import { useCloset } from '../closet/ClosetProvider';
@@ -19,8 +19,9 @@ import { AnchoredCta } from '../ui/AnchoredCta';
 import { BackChevron } from '../ui/BackChevron';
 import { CtaBackdrop } from '../ui/CtaBackdrop';
 import { ScreenTitle, useScreenContentInsets } from '../ui/Screen';
-import { colors, fontSizes, gradients, layout, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
+import { ThemedSwitch } from '../ui/ThemedSwitch';
 
 const THUMB_SIZE = 40;
 
@@ -53,11 +54,10 @@ function LaundryRow({
         )}
       </View>
       <Text style={styles.rowLabel}>{label}</Text>
-      <Switch
+      <ThemedSwitch
         accessibilityLabel={t('laundry.washed.piece', { piece: label })}
         value={washed}
         disabled={disabled}
-        trackColor={{ true: colors.accent, false: colors.track }}
         onValueChange={onChange}
       />
     </View>
@@ -65,6 +65,7 @@ function LaundryRow({
 }
 
 export default function LaundryScreen(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const insets = useScreenContentInsets('none');
@@ -127,7 +128,7 @@ export default function LaundryScreen(): React.JSX.Element {
   }, [inLaundry, patchLocal, refresh, report, t]);
 
   return (
-    <LinearGradient colors={gradients.background} style={styles.fill}>
+    <LinearGradient colors={c.gradients.background} style={styles.fill}>
       <ScrollView style={styles.fill} contentContainerStyle={[styles.content, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <View style={styles.header}>
           <BackChevron label={t('laundry.back')} onPress={leaveToCloset} />

@@ -7,8 +7,8 @@ import { AnchoredCta } from './AnchoredCta';
 import { CtaBackdrop } from './CtaBackdrop';
 import { useBottomChrome } from './layout';
 import type { ScreenChrome } from './layout';
-import { colors, fonts, fontSizes, gradients, spacing, textScale } from './theme';
-import { makeStyles } from './useTheme';
+import { fonts, fontSizes, spacing, textScale } from './theme';
+import { makeStyles, useTheme } from './useTheme';
 
 type ScreenProps = {
   cta?: ComponentProps<typeof AnchoredCta>;
@@ -87,6 +87,7 @@ function useKeyboardShown(enabled: boolean): boolean {
 }
 
 export function Screen(props: ScreenProps): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { cta, chrome = 'tabs', headerAccessory, titleVariant = 'default', ctaAboveKeyboard = false } = props;
   const contentInsets = useScreenContentInsets(chrome);
@@ -121,7 +122,7 @@ export function Screen(props: ScreenProps): React.JSX.Element {
     );
 
   return (
-    <LinearGradient colors={gradients.background} style={styles.fill}>
+    <LinearGradient colors={c.gradients.background} style={styles.fill}>
       {props.scroll === false ? (
         <View style={styles.fill}>{props.children}</View>
       ) : (
@@ -144,10 +145,12 @@ export function Screen(props: ScreenProps): React.JSX.Element {
         </KeyboardAvoidingView>
       )}
       {props.scroll === false ? null : (
-        // Scrolled content fades out under the status bar instead of running into its icons.
+        // Solid under the status bar, where the clock and icons sit, then a fade within the content's top padding,
+        // so scrolled text never runs into them.
         <LinearGradient
-          colors={[gradients.background[0], colors.glass[0]]}
-          style={[styles.scrim, { height: statusBar }]}
+          colors={[c.gradients.background[0], c.gradients.background[0], c.glass[0]]}
+          locations={[0, statusBar / (statusBar + spacing.md), 1]}
+          style={[styles.scrim, { height: statusBar + spacing.md }]}
           pointerEvents="none"
           testID="status-scrim"
         />

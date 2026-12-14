@@ -20,7 +20,7 @@ import { QuotaLine } from '../quota/QuotaLine';
 import { AnchoredCta } from '../ui/AnchoredCta';
 import { useScreenContentInsets } from '../ui/Screen';
 import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
-import { makeStyles, useTheme } from '../ui/useTheme';
+import { DarkOnly, makeStyles, useTheme } from '../ui/useTheme';
 
 type Cta = ComponentProps<typeof AnchoredCta>;
 
@@ -38,7 +38,7 @@ function fallbackKey(notice: Exclude<FindNotice, 'found'>): MessageKey {
   }
 }
 
-export default function FindGarmentsScreen(): React.JSX.Element {
+function FindGarmentsScreenBody(): React.JSX.Element {
   const styles = useStyles();
   const c = useTheme();
   const { t } = useI18n();
@@ -364,7 +364,7 @@ const useStyles = makeStyles((c) =>
       paddingHorizontal: spacing.sm,
       borderRadius: radii.pill,
       borderWidth: 1,
-      borderColor: c.glass[42],
+      borderColor: c.nightGlass,
     },
     addBoxLabel: {
       color: c.onFill,
@@ -387,3 +387,12 @@ const useStyles = makeStyles((c) =>
     },
   }),
 );
+
+/** Dark whatever the phone shows, shared controls included, so the photo looks the same in either scheme. */
+export default function FindGarmentsScreen(): React.JSX.Element {
+  return (
+    <DarkOnly>
+      <FindGarmentsScreenBody />
+    </DarkOnly>
+  );
+}

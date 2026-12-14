@@ -26,12 +26,12 @@ import { ActionNotice } from '../ui/ActionNotice';
 import type { CtaAction } from '../ui/AnchoredCta';
 import { BackChevron } from '../ui/BackChevron';
 import { ChipGroup } from '../ui/ChipGroup';
-import { androidRipple, tapHaptic } from '../ui/feedback';
+import { useAndroidRipple, tapHaptic } from '../ui/feedback';
 import { QuotaLine } from '../quota/QuotaLine';
 import { Screen } from '../ui/Screen';
 import { TextField } from '../ui/TextField';
-import { colors, fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { useDictation } from '../voice/dictation';
 import { MicButton } from '../voice/MicButton';
 
@@ -45,6 +45,8 @@ type Ok = Extract<TripResponse, { kind: 'ok' }>;
 type Shown = { trip: Trip; result: TripResponse; savedId: string | null };
 
 function PackingList({ trip, result, byId }: { trip: Trip; result: Ok; byId: ReadonlyMap<string, Garment> }): React.JSX.Element {
+  const androidRipple = useAndroidRipple();
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const { userId } = useAuth();
@@ -77,7 +79,7 @@ function PackingList({ trip, result, byId }: { trip: Trip; result: Ok; byId: Rea
                 android_ripple={androidRipple}
                 style={styles.item}
               >
-                <Box size={20} color={isChecked ? colors.accentText : colors.muted} />
+                <Box size={20} color={isChecked ? c.accentText : c.muted} />
                 <Text style={[styles.itemText, isChecked ? styles.itemDone : null]}>{label}</Text>
               </Pressable>,
             ];
@@ -89,6 +91,7 @@ function PackingList({ trip, result, byId }: { trip: Trip; result: Ok; byId: Rea
 }
 
 export default function TripScreen(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t, locale } = useI18n();
   const { garments, thumbUrls } = useCloset();
@@ -214,7 +217,7 @@ export default function TripScreen(): React.JSX.Element {
           maxLength={100}
           returnKeyType="done"
           testID="trip-city"
-          leading={<MapPin size={16} color={colors.accentText} />}
+          leading={<MapPin size={16} color={c.accentText} />}
           trailing={<MicButton dictation={dictation} label={t('dictate.city')} size={32} />}
         />
         {dictation.problem === null ? null : (
@@ -246,7 +249,7 @@ export default function TripScreen(): React.JSX.Element {
         />
         {busy ? (
           <View style={styles.loading} accessible accessibilityLabel={t('trip.loading')} accessibilityLiveRegion="polite">
-            <ActivityIndicator color={colors.accent} />
+            <ActivityIndicator color={c.accent} />
             <Text style={styles.muted}>{t('trip.loading')}</Text>
           </View>
         ) : null}
@@ -311,7 +314,7 @@ export default function TripScreen(): React.JSX.Element {
               <Text style={styles.groupTitle}>{formatPlanDay(locale, day.date)}</Text>
               {day.weather === null ? (
                 <View style={styles.row}>
-                  <CloudOff size={13} color={colors.muted} />
+                  <CloudOff size={13} color={c.muted} />
                   <Text style={styles.muted}>{t('trip.noForecast')}</Text>
                 </View>
               ) : (
@@ -379,7 +382,7 @@ const useStyles = makeStyles((c) =>
     card: {
       backgroundColor: c.glass[75],
       borderWidth: 1,
-      borderColor: c.glass[95],
+      borderColor: c.rim,
       borderRadius: radii.card,
       padding: 10,
       gap: spacing.sm - 2,

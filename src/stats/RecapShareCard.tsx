@@ -5,7 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { formatWearCount, pluralKey, useI18n } from '../i18n';
 import { pieceLabel } from '../outfits/outfitDisplay';
 import { fonts, fontSizes, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { LightOnly, makeStyles } from '../ui/useTheme';
 import type { Recap, RecapPeriod } from './recap';
 import { RecapPhoto } from './RecapPhoto';
 import { recapPeriodLabel, recapSentences } from './recapText';
@@ -34,18 +34,24 @@ function Figure({ value, label }: { value: number; label: string }): React.JSX.E
   );
 }
 
-export function RecapShareCard({
-  period,
-  recap,
-  thumbUrls,
-  onImageSettled,
-}: {
+type RecapShareCardProps = {
   period: RecapPeriod;
   recap: Recap;
   thumbUrls: Map<string, string>;
   /** Called once per thumbnail as it loads or fails, so the capture waits for real pixels. */
   onImageSettled: (garmentId: string) => void;
-}): React.JSX.Element {
+};
+
+/** A picture, so it keeps the light palette whatever the phone's scheme. */
+export function RecapShareCard(props: RecapShareCardProps): React.JSX.Element {
+  return (
+    <LightOnly>
+      <Card {...props} />
+    </LightOnly>
+  );
+}
+
+function Card({ period, recap, thumbUrls, onImageSettled }: RecapShareCardProps): React.JSX.Element {
   const styles = useStyles();
   const { t, locale } = useI18n();
   const { outfits, days } = recap;

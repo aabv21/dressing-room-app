@@ -23,8 +23,8 @@ import { BackChevron } from '../ui/BackChevron';
 import { LinkText } from '../ui/LinkText';
 import { Screen } from '../ui/Screen';
 import { SheetChoice } from '../ui/SheetChoice';
-import { colors, fonts, fontSizes, radii, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fonts, fontSizes, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { SaveWishlistSheet } from '../wishlist/SaveWishlistSheet';
 
 type Cta = ComponentProps<typeof AnchoredCta>;
@@ -89,6 +89,7 @@ function ResultCard({ result, added }: { result: Ok; added: boolean }): React.JS
 }
 
 export default function BuyCheckScreen(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const { state, start, retry, add, saving, save, reset } = useBuyCheck();
@@ -120,7 +121,7 @@ export default function BuyCheckScreen(): React.JSX.Element {
           {firstOpen ? <Text style={styles.firstOpen}>{t('buyCheck.firstOpen')}</Text> : null}
           <Text style={styles.intro}>{t('buyCheck.intro')}</Text>
           <View style={styles.row}>
-            <Lock size={13} color={colors.muted} />
+            <Lock size={13} color={c.muted} />
             <Text style={styles.muted}>{t('buyCheck.privacy')}</Text>
           </View>
           <QuotaLine kind="buy_check" />
@@ -135,7 +136,7 @@ export default function BuyCheckScreen(): React.JSX.Element {
     case 'checking':
       body = (
         <View style={styles.row} accessible accessibilityLabel={t('buyCheck.checking')} accessibilityLiveRegion="polite">
-          <ActivityIndicator color={colors.accent} />
+          <ActivityIndicator color={c.accent} />
           <Text style={styles.muted}>{t('buyCheck.checking')}</Text>
         </View>
       );
@@ -248,7 +249,7 @@ const useStyles = makeStyles((c) =>
     card: {
       backgroundColor: c.glass[75],
       borderWidth: 1,
-      borderColor: c.glass[95],
+      borderColor: c.rim,
       borderRadius: radii.card,
       padding: spacing.sm + 4,
       gap: spacing.sm - 2,

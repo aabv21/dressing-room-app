@@ -52,30 +52,61 @@ was, under the Android keyboard, since a long form's lower fields would end behi
 accessory so a long title wraps), `AnchoredCta`, `ChipGroup`, `GlassTabBar`, `OptionCard`, `TextField`, `layout.ts`
 (`useBottomChrome`, `useLargeText`), `BottomSheet` (React Native's `Modal` sliding up, or fading in with Reduce Motion on, with a title over a `scrim`, at most 90% of the screen tall; a tap outside or the back button closes it; on iOS it rises above the keyboard for a sheet with a field; For you's stores, the share sheet, Rate's save sheet and Saved's Rename use it), `SheetChoice` (a sheet's full-width 48 pt choice), `MiniButton` (a row's small action with a 44 pt target: Stats' pieces and the wishlist), `LinkText` (a 44 pt text link, or with `role="button"` a text action), `ActionNotice` and `UndoNotice` (an action's error, queued note or Undo button above the
 anchored buttons), `a11y.ts` (iOS screen-reader announcements; Android hears the live regions) and
-`theme.ts`: the color tokens (no color literal lives anywhere else in `src/`, so a dark palette can follow;
-`OTHER_SWATCH` is Stats' "other" colors swatch, a data color like the garment palette's hex in
-`supabase/functions/_shared/catalog.ts`), the
-`fontSizes` type scale (11 pt at the smallest, 15 pt body), the `fonts` roles and the shadows. The roles are the
+`theme.ts`: `palettes.light` and `palettes.dark`, the two color palettes with the same tokens (no color literal
+lives anywhere else in `src/`; `OTHER_SWATCH` is Stats' "other" colors swatch, a data color like the garment palette's
+hex in `supabase/functions/_shared/catalog.ts`), the
+`fontSizes` type scale (11 pt at the smallest, 15 pt body) and the `fonts` roles. The roles are the
 brand face, Plus Jakarta Sans, embedded by `expo-font` ([`native-config.md`](native-config.md#fonts)): `display`
 (ExtraBold 800) for screen titles and big numbers (the score ring, the KPI tiles, the recap and the share cards),
 `heading` (Bold 700) for card, sheet and section titles, and `button` (Bold 700) for the anchored CTAs and the filled
 pill buttons. A style spreads its role (`...fonts.heading`) next to its own size and color; everything else, body text,
 captions, wear counts, chips, segments, the tab bar, fields, list rows and links, keeps the system font. No
-`fontFamily` lives outside `theme.ts`. `useTheme.ts` holds `useTheme()`, the
-palette for the phone's color scheme (React Native's `useColorScheme`; `null` reads as light), and
-`makeStyles((c) => StyleSheet.create(…))`, a hook that builds a stylesheet once per scheme and shares it with every
-caller: every stylesheet that reads a color goes through it, so none is frozen at import. Both schemes answer the
-light palette until the dark one exists, and `app.json` stays light-only. Only reads through these two follow a scheme
-change. New code reads colors only through them; the files that still import `colors` (inline reads at render, such
-as icon colors, and a few module-scope values) are listed in `themeUsage.test.ts`, stay on the static light palette
-until the dark one, and the list only shrinks. The shadows, the selection ring and the gradients are static tokens too. `ErrorScreen` (the
+`fontFamily` lives outside `theme.ts`. A palette holds every token that changes with the scheme: the colors, the
+screen and AI gradients (`gradients`), the shadows (`shadows`, `boxShadow` strings) and the selected card's halo
+(`selectionRing`). The dark one ([`architecture.md`](architecture.md#design-decisions-and-their-trade-offs)) keeps the light one's structure:
+the frosted cards are a dark violet at the same alphas over a near-black-to-violet screen, each shadow becomes a 1 pt
+light hairline (a spread-only `boxShadow`, so nothing moves), the commit button turns light with dark text
+(`commit`/`onCommit`), the accent brightens just enough for white text on it and for 3:1 against a card, and the AI
+gradient stays the same. The closet tile and the outfit thumbnails' fill (`photoTile`, `thumbFill`) stay light
+neutrals in both, so a black cut-out or a white backdrop stays readable, and the dark checkerboard is a pair of
+mid-greys (`checkerBase`, `checker`) that keep a black and a white cut-out at 3:1 or more. `useTheme.ts` is the only
+reader of `palettes`: `useScheme()` is the scheme (the nearest `SchemeOverride` above, else React Native's
+`useColorScheme`; `null` reads as light), `useTheme()` its palette, and `makeStyles((c) => StyleSheet.create(…))` a
+hook that builds a stylesheet once per scheme and shares it with every caller. `LightOnly` pins its subtree to the
+light palette (the outfit and recap share images are pictures, the same whatever the phone shows), and `DarkOnly` to
+the dark one: the camera, the photo editor, "Several from one photo" and the selfie render inside it, so they and their
+shared controls (buttons, segments, the checkerboard, the quota line) look the same in either scheme.
+`themeUsage.test.ts` fails on any other file that imports a palette, so every color read follows a scheme change, on
+an always-dark route that doesn't render `DarkOnly`, and on a `useColorScheme` read outside `useTheme.ts` and
+`appearance.ts`, which would miss Profile's choice. `theme.test.ts` checks the named pairs the screens draw against
+4.5:1 for text and 3:1 for icons, spinners, tracks and chosen fills, in both palettes. `appearance.ts` holds Profile's Appearance choice:
+the device-wide kv key `appearance-preference` (`system`, `light` or `dark`; anything else, or an unreadable store,
+reads as `system`), like `locale-preference` kept through sign-out and account deletion, since it applies before
+anyone signs in and says nothing about the account. `AppearanceProvider`, at the root and in the root `ErrorBoundary`,
+holds it and pins every screen below to the scheme it resolves to (the phone's for System), so a change re-renders every
+mounted screen at once, without a restart: React Native's `Appearance.setColorScheme` applies an override on Android
+without telling `useColorScheme`'s listeners, so it can't do that alone. It's still called, at module load before the
+first render and by the provider, for what React doesn't draw: native dialogs and pickers, and on iOS the keyboard
+(Android's keyboard follows the system). The provider applies the choice again and reads `useColorScheme` again at 0,
+300, 1000, 2500 and 5000 ms after mounting and after each change, and on each return to the foreground: on Android
+`setColorScheme('unspecified')` caches the scheme the native side reports before its night-mode change lands (so the
+old override would stick after going back to System), and Android resets the night mode when it recreates the
+activity. The root's status bar takes `light` or `dark` icons from the app's own scheme for the same reason.
+`ThemedSwitch` is React Native's `Switch` in the palette (a violet track when on, a `switchOff` track at 3:1 on the
+card when off, a white thumb), since Android draws its own teal thumb otherwise. `Screen`'s status-bar scrim is solid
+under the status bar and fades out in the content's top padding, so scrolled text never shows behind the clock. The
+closet cell's wear count sits on `glass[95]`, which keeps `muted` at 4.5:1 over the tile or a white photo. `AnchoredCta` puts each button on an opaque underlay of the screen's last stop (`night`
+on a dark surface), so content scrolled under a disabled or glass button doesn't show through where the fade isn't
+solid yet. On Android the tab bar's fill is `tabBarFill`, nearly opaque in dark, where light text under a dark glass
+would read through. `ProportionBar` edges the fills close to the card: a light one on light, a dark one on dark.
+`ErrorScreen` (the
 root `ErrorBoundary`'s "Something went wrong" with Try again), `UpdateBanner` ("An update is ready."
 with Restart and Later) and `UpdateRequired` (the blocking "Update Dressing Room") belong to the root
 layout. `useWaitStage` times an
 AI wait, so Today, the rating and For you say "Still thinking…" at 6 s and "Almost there…" at 20 s. A chosen chip or segment
 is filled with the `selected` violet, which Build's active slot row takes as its border. `feedback.ts` holds `tapHaptic` (a light impact
 for commit actions, a selection tick for choices, silent on a device without haptics) and the
-pressed styles. `charts/` holds the Stats charts: `KpiTile`, `HorizontalBars` (most worn; bars grow
+pressed styles (`pressedStyle` on iOS, `useAndroidRipple()` in the scheme's `ripple` on Android). `charts/` holds the Stats charts: `KpiTile`, `HorizontalBars` (most worn; bars grow
 with reanimated unless reduced motion is on, rows tappable) and `ProportionBar` (the colors, real
 garment hexes, each segment and legend entry tappable).
 
@@ -310,8 +341,9 @@ Crop and color for one photo, at capture and from a garment's detail; the route 
   as "Warmer, 30" or "Neutral"; bipolar, so neither end is filled, and a tap seeks on iOS), the "Auto white
   balance" switch, and, when offered, "Remove the background again". Each switch row (`SwitchRow.tsx`,
   shared with "Several from one photo") is one 44 pt control (role switch, its label and hint; a tap
-  anywhere on it toggles), with the switch themed (white thumb, accent or dark track). The color preview sits on the checkerboard when the photo may be transparent, so a
-  dark cut-out shows on the dark screen. It's recolored 150 ms after the settings rest; a result for older
+  anywhere on it toggles), with the switch themed (white thumb, bright violet or dark track, the same in both schemes). The color preview sits on the checkerboard when the photo may be transparent, so a
+  dark cut-out shows on the dark screen (the editor renders inside `DarkOnly`, so it's the mid-grey dark checkerboard in
+  either scheme). It's recolored 150 ms after the settings rest; a result for older
   settings is dropped, and a failure says so under the photo. Done says "Saving…", and a failed save
   stays with its message. Every working copy is deleted when the editor closes, even one that arrives
   after; leaving while Done renders deletes the render, and the route goes back only once.
@@ -612,7 +644,9 @@ the button's notice slot until the next edit, holds the color palette's row righ
 only the changed `wash_after_<slot>` columns; each stepper row is one adjustable element for a screen
 reader; the defaults come from the profile row), the daily
 reminder's section
-([below](#the-daily-reminder-srcreminder)), and lists household mode as "Coming soon", a row with no action.
+([below](#the-daily-reminder-srcreminder)), then Language and Appearance (`AppearanceSection.tsx`: System, Light or Dark
+in a segmented control, saved and applied at once through `src/ui/appearance.ts`, [Shared UI](#shared-ui-srcui)), and lists
+household mode as "Coming soon", a row with no action.
 Account is followed by [Sign-in and security](#sign-in-and-security-srcauth), Privacy and the hidden
 suggestions. `AboutSection.tsx` comes next: the version (`installedVersion()`), the channel with "built-in"
 on the build's own bundle or the first 8 characters of the update id once an update is running, the privacy policy in the app's language
@@ -1380,9 +1414,10 @@ the card could show, and never change Stats' stored history.
   user's later kv writes.
   New per-user kv keys must keep the `<name>.<id>[.<more>]` shape to be cleared and refused;
   `queue.purge.<id>` is the one key it keeps. The device-wide `push.deviceSecret`,
-  `push.pendingUnregister`, `push.pendingClaim` and `errorReports.pending` have no user id in the
-  key, so they stay (each queued crash report names its account, and a flush drops another
-  account's instead of sending it).
+  `push.pendingUnregister`, `push.pendingClaim`, `errorReports.pending`, `locale-preference` and
+  `appearance-preference` have no user id in the key, so they stay (each queued crash report names its
+  account, and a flush drops another account's instead of sending it; the two preferences describe the
+  phone, not the account).
 - `deviceFiles.ts`: `removeExports` (the JSON and ZIP exports and the export's photo folder),
   `removeImportCopies` (expo-document-picker's `DocumentPicker/` copies) and `forgetDeviceFiles` (both, the
   picker's copies and the cut-out outputs (`removePhotoCaches`, [above](#photo-copies-in-the-cache)), plus

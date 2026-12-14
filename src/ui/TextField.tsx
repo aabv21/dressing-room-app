@@ -4,8 +4,8 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Eye, EyeOff } from 'lucide-react-native';
 
 import { useI18n } from '../i18n';
-import { colors, fontSizes, layout, radii, spacing } from './theme';
-import { makeStyles } from './useTheme';
+import { fontSizes, layout, radii, spacing } from './theme';
+import { makeStyles, useScheme, useTheme } from './useTheme';
 
 const MIN_HIT_TARGET = layout.minHitTarget;
 
@@ -42,6 +42,8 @@ export type TextFieldProps = {
 
 /** `ref` forwards to the `TextInput` so a screen can chain focus between fields. */
 export const TextField = forwardRef<TextInputInstance, TextFieldProps>(function TextField(props, ref) {
+  const c = useTheme();
+  const scheme = useScheme();
   const styles = useStyles();
   const {
     label,
@@ -106,7 +108,8 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(function 
           autoCorrect={multiline}
           multiline={multiline}
           placeholder={placeholder}
-          placeholderTextColor={colors.muted}
+          placeholderTextColor={c.muted}
+          keyboardAppearance={scheme}
           style={[
             styles.input,
             isPassword ? styles.inputWithToggle : null,
@@ -125,7 +128,7 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(function 
             style={styles.toggle}
             hitSlop={12}
           >
-            {revealed ? <EyeOff size={18} color={colors.muted} /> : <Eye size={18} color={colors.muted} />}
+            {revealed ? <EyeOff size={18} color={c.muted} /> : <Eye size={18} color={c.muted} />}
           </Pressable>
         ) : null}
       </View>

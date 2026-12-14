@@ -7,16 +7,17 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { fetchEmailChangeEnabled, loadSecurityState, type SecurityState } from '../auth/accountSecurity';
 import { useI18n } from '../i18n';
-import { colors, fontSizes, layout, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fontSizes, layout, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 
 function Row({ label, icon: Icon, onPress }: { label: string; icon: typeof Mail; onPress: () => void }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.row}>
-      <Icon size={18} color={colors.ink} />
+      <Icon size={18} color={c.ink} />
       <Text style={styles.label}>{label}</Text>
-      <ChevronRight size={18} color={colors.muted} />
+      <ChevronRight size={18} color={c.muted} />
     </Pressable>
   );
 }

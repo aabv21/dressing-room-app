@@ -6,14 +6,15 @@ import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { installedVersion, runningUpdate } from '../lib/appVersion';
 import { CONTACT_EMAIL, privacyPolicyUrl } from '../lib/links';
-import { colors, fontSizes, layout, spacing } from '../ui/theme';
-import { makeStyles } from '../ui/useTheme';
+import { fontSizes, layout, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 
 function open(url: string): void {
   Linking.openURL(url).catch(() => undefined);
 }
 
 export function AboutSection(): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t, locale } = useI18n();
   const version = installedVersion();
@@ -29,7 +30,7 @@ export function AboutSection(): React.JSX.Element {
   return (
     <View style={styles.card}>
       <View style={styles.row} accessible>
-        <Info size={18} color={colors.muted} />
+        <Info size={18} color={c.muted} />
         <View style={styles.text}>
           <Text style={styles.label}>{version === null ? t('about.versionUnknown') : t('about.version', { version })}</Text>
           {updateLine === '' ? null : <Text style={styles.muted}>{updateLine}</Text>}
@@ -44,7 +45,7 @@ export function AboutSection(): React.JSX.Element {
         }}
         style={styles.row}
       >
-        <ExternalLink size={18} color={colors.ink} />
+        <ExternalLink size={18} color={c.ink} />
         <Text style={[styles.label, styles.text]}>{privacyLabel}</Text>
       </Pressable>
       <View style={styles.divider} />
@@ -56,7 +57,7 @@ export function AboutSection(): React.JSX.Element {
         }}
         style={styles.row}
       >
-        <Mail size={18} color={colors.ink} />
+        <Mail size={18} color={c.ink} />
         <View style={styles.text}>
           <Text style={styles.label}>{contactLabel}</Text>
           <Text style={styles.muted}>{CONTACT_EMAIL}</Text>

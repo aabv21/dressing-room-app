@@ -333,7 +333,7 @@ const useStyles = makeStyles((c) =>
     },
     third: {
       position: 'absolute',
-      backgroundColor: c.glass[42],
+      backgroundColor: c.nightGlass,
     },
     thirdV1: { left: '33.33%', top: 0, bottom: 0, width: StyleSheet.hairlineWidth },
     thirdV2: { left: '66.67%', top: 0, bottom: 0, width: StyleSheet.hairlineWidth },

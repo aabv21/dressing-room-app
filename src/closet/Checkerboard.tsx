@@ -11,7 +11,7 @@ export function Checkerboard({ testID }: { testID?: string }): React.JSX.Element
     <Svg style={StyleSheet.absoluteFill} pointerEvents="none" {...(testID === undefined ? {} : { testID })}>
       <Defs>
         <Pattern id="checker" width={16} height={16} patternUnits="userSpaceOnUse">
-          <Rect width={16} height={16} fill={c.surface} />
+          <Rect width={16} height={16} fill={c.checkerBase} />
           <Path d="M0 0h8v8H0zM8 8h8v8H8z" fill={c.checker} />
         </Pattern>
       </Defs>

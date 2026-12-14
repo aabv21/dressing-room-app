@@ -46,8 +46,8 @@ import type { AnchoredCta } from '../../ui/AnchoredCta';
 import { ChipGroup } from '../../ui/ChipGroup';
 import { useLargeText } from '../../ui/layout';
 import { Screen, ScreenTitle, useScreenContentInsets } from '../../ui/Screen';
-import { colors, fontSizes, layout, OTHER_SWATCH, radii, spacing } from '../../ui/theme';
-import { makeStyles } from '../../ui/useTheme';
+import { fontSizes, layout, OTHER_SWATCH, radii, spacing } from '../../ui/theme';
+import { makeStyles, useTheme } from '../../ui/useTheme';
 
 // NOTE: fixture mode is temporary (perf-gate builds only; the env var is a LAN URL to `pnpm perf:serve`,
 // never a secret; empty = unset); upgrade path: remove it once the gate runs on real Supabase garments.
@@ -104,6 +104,7 @@ function PerfFixtureCloset({ baseUrl }: { baseUrl: string }): React.JSX.Element 
 
 /** Where the goal card was, once the closet makes an outfit: a link to Today and its dismiss. */
 function FirstOutfitNote({ onOpen, onDismiss }: { onOpen: () => void; onDismiss: () => void }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const label = t('closet.firstOutfit.ready');
@@ -111,7 +112,7 @@ function FirstOutfitNote({ onOpen, onDismiss }: { onOpen: () => void; onDismiss:
     <View style={styles.note}>
       <Pressable accessibilityRole="link" accessibilityLabel={label} onPress={onOpen} style={styles.noteLink}>
         <Text style={styles.bannerText}>{label}</Text>
-        <ChevronRight size={18} color={colors.accentText} />
+        <ChevronRight size={18} color={c.accentText} />
       </Pressable>
       <Pressable
         accessibilityRole="button"
@@ -119,13 +120,14 @@ function FirstOutfitNote({ onOpen, onDismiss }: { onOpen: () => void; onDismiss:
         onPress={onDismiss}
         style={styles.noteDismiss}
       >
-        <X size={16} color={colors.accentText} />
+        <X size={16} color={c.accentText} />
       </Pressable>
     </View>
   );
 }
 
 function ReviewBanner({ count }: { count: number }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const label = t(pluralKey('closet.reviewBanner', count), { count });
@@ -139,13 +141,14 @@ function ReviewBanner({ count }: { count: number }): React.JSX.Element {
       }}
     >
       <Text style={styles.bannerText}>{label}</Text>
-      <ChevronRight size={18} color={colors.accentText} />
+      <ChevronRight size={18} color={c.accentText} />
     </Pressable>
   );
 }
 
 /** Opens Laundry day while anything is in the laundry. */
 function LaundryBanner({ count }: { count: number }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const label = t(pluralKey('closet.laundryDay', count), { count });
@@ -158,9 +161,9 @@ function LaundryBanner({ count }: { count: number }): React.JSX.Element {
         router.push('/laundry');
       }}
     >
-      <WashingMachine size={18} color={colors.accentText} />
+      <WashingMachine size={18} color={c.accentText} />
       <Text style={[styles.bannerText, styles.bannerFill]}>{label}</Text>
-      <ChevronRight size={18} color={colors.accentText} />
+      <ChevronRight size={18} color={c.accentText} />
     </Pressable>
   );
 }
@@ -177,6 +180,7 @@ function ClosetTabs({ value, onChange }: { value: Segment; onChange: (next: Segm
 
 /** The Items segment's dismissible chip for Stats' color filter. */
 function ColorFilterChip({ filter, onClear }: { filter: ColorFilter; onClear: () => void }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const label = filter.id === 'other' ? t('stats.colors.other') : t(`garment.color.${filter.id}`);
@@ -191,13 +195,14 @@ function ColorFilterChip({ filter, onClear }: { filter: ColorFilter; onClear: ()
     >
       <View style={[styles.colorSwatch, { backgroundColor: swatch }]} />
       <Text style={styles.colorChipText}>{label}</Text>
-      <X size={14} color={colors.accentText} />
+      <X size={14} color={c.accentText} />
     </Pressable>
   );
 }
 
 /** The chip over Today's "See excluded pieces": the grid shows only pieces out of suggestions. */
 function ExcludedFilterChip({ onClear }: { onClear: () => void }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   return (
@@ -208,9 +213,9 @@ function ExcludedFilterChip({ onClear }: { onClear: () => void }): React.JSX.Ele
       onPress={onClear}
       style={styles.colorChip}
     >
-      <EyeOff size={14} color={colors.accentText} />
+      <EyeOff size={14} color={c.accentText} />
       <Text style={styles.colorChipText}>{t('closet.excludedFilter')}</Text>
-      <X size={14} color={colors.accentText} />
+      <X size={14} color={c.accentText} />
     </Pressable>
   );
 }
@@ -262,6 +267,7 @@ function ItemsSegment({
   excludedOnly: boolean;
   onClearExcluded: () => void;
 }): React.JSX.Element {
+  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const insets = useScreenContentInsets();
@@ -453,7 +459,7 @@ function ItemsSegment({
       {status === 'offline' ? <Text style={styles.offline}>{t('closet.offline')}</Text> : null}
       {status === 'loading' && garments.length === 0 ? (
         // The first read on a fresh launch: a spinner, not the empty closet's goal card.
-        <ActivityIndicator accessibilityLabel={t('closet.loading')} color={colors.accent} style={styles.loading} />
+        <ActivityIndicator accessibilityLabel={t('closet.loading')} color={c.accent} style={styles.loading} />
       ) : firstOutfit.complete ? (
         note.visible ? <FirstOutfitNote onOpen={openToday} onDismiss={dismissNote} /> : null
       ) : (
@@ -473,7 +479,7 @@ function ItemsSegment({
             <View style={[styles.tools, largeText ? styles.stacked : null]} testID="closet-tools">
               <SortControl value={sort} onChange={setSort} />
               <Pressable accessibilityRole="button" onPress={startSelecting} style={styles.toolButton}>
-                <ListChecks size={14} color={colors.accentText} />
+                <ListChecks size={14} color={c.accentText} />
                 <Text style={styles.toolButtonText}>{t('closet.select')}</Text>
               </Pressable>
             </View>
