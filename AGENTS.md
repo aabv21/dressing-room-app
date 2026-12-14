@@ -87,7 +87,7 @@ Docs for agents: `https://docs.expo.dev/llms.txt`
 - Colors (`src/ui/__tests__/themeUsage.test.ts` enforces each rule):
   - A stylesheet that reads a color goes through `makeStyles((c) => StyleSheet.create(…))` (`src/ui/useTheme.ts`).
   - A new file reads colors only through `useTheme()` or `makeStyles`, never by importing `colors`. The files in the test's `STATIC_COLOR_READERS` still read the static light palette inline or at module scope until the dark palette; the list only shrinks.
-  - No color literal in `src/` outside `src/ui/theme.ts`. The garment palette's hex in `supabase/functions/_shared/catalog.ts` is data, not theme.
+  - No color literal in `src/` outside `src/ui/theme.ts`. The garment palette's hex in `supabase/functions/_shared/catalog.ts` and the color palette's swatch hex in `supabase/functions/_shared/colorSeasons.ts` are data, not theme.
   - Shadows are a `boxShadow` from `theme.ts`'s `shadows`, never `elevation` or `shadow*`: those paint under a see-through card too, where its background shows them.
 - Typography (`themeUsage.test.ts` and `theme.test.ts` enforce it):
   - The brand face, Plus Jakarta Sans, comes only from `theme.ts`'s `fonts` roles, spread into a style: `display` (ExtraBold) for screen titles and big numbers, `heading` (Bold) for card, sheet and section titles, `button` (Bold) for the anchored CTAs and filled pill buttons.

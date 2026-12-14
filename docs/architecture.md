@@ -242,7 +242,8 @@ queue, so each piece costs one extraction like any photo. No photo, box or answe
 contrast) that fixed rules map to one of 12 seasons; only the season is saved, with the profile's own
 update (`profiles.color_season`). An optional selfie prefills the answers: the front camera shoots against
 an oval guide, `garment-cutout`'s `averageColors` reads the hair, eyes and cheeks on the phone, fixed Lab
-rules suggest answers for the person to check, and the file is deleted at once, whatever happens. Nothing
+rules suggest answers for the person to check, and the file is deleted as soon as it's read, whatever happens
+(a killed app's copy at the next launch). Nothing
 of the selfie leaves the phone. The stylist, For you's lines and the rating's Claude fallback then get the
 season as one fixed line of text ([`ai.md`](ai.md#the-color-season)).
 

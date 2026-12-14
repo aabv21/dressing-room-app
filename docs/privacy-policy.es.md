@@ -54,7 +54,8 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
 - **Tu paleta de colores, solo si respondes su cuestionario.** Cinco preguntas sobre tus colores dan una de
   12 paletas de temporada, como "otoño cálido". Solo esa temporada se guarda, en tu perfil; tus respuestas
   no. Si empiezas con una selfie, la foto se toma con la cámara frontal, se lee en tu teléfono para sugerir
-  respuestas que luego revisas, y se borra de inmediato: nunca sale de tu teléfono, ni la app ni su servidor
+  respuestas que luego revisas, y se borra apenas se lee (si la app se cierra antes, la próxima vez que la
+  abras con tu sesión iniciada): nunca sale de tu teléfono, ni la app ni su servidor
   la guardan, y no se envía a ningún servicio. Cuando tienes una temporada, se envía a Anthropic como texto
   (en inglés, como "warm autumn, which favors warm, muted, earthy colors") con tus mensajes a tu estilista,
   con las solicitudes de "Para ti" y cuando funciona la calificación de respaldo. Puedes borrarla en Perfil →

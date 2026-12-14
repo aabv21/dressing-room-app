@@ -116,18 +116,24 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   on a light screen, and on the dark tone a dark pill with light ink), and `garmentPhotoFile.test.ts` (a garment's
   stored photo signed and downloaded into the cache, a cut-off copy replaced, null with nothing to sign).
 - `src/closet/__tests__/photoCache.test.ts` — which URIs are the app's cache copies (never a gallery original,
-  the documents folder or a `content://` URI); the launch sweep deleting `ImagePicker/`, `Camera/` (expo-camera's
-  shots, the color palette's selfie among them) and `garment-cutout/` files older than 10 minutes and nothing
-  else (fresh, unknown-age and other folders' files stay); a missing folder skipped; account deletion removing
-  the three folders whole.
+  the documents folder or a `content://` URI); the first sweep of a JavaScript runtime (a fresh module through
+  `jest.isolateModules`) clearing `ImagePicker/`, `Camera/` (expo-camera's shots, the color palette's selfie among
+  them) and `garment-cutout/` whatever their age, and a later one keeping a fresh file; a later sweep deleting
+  files older than 10 minutes and nothing else (fresh, unknown-age and other folders' files stay); a missing
+  folder skipped; account deletion removing the three folders whole.
 - `src/palette/__tests__/` — the color palette's parts. `quiz.test.ts` (the five questions and their answers;
-  twelve worked answer sets, one per season; the all-neutral set is soft autumn; all 945 answer sets give a
-  season and every season is reachable; a draft is complete only with five answers). `selfieRules.test.ts`
-  (`srgbToLab` against reference values; the undertone at the 60° and 45° hue edges and a nearly gray sample;
-  each hair branch on both sides of its threshold; the eyes only when clear; the contrast at 45 and 20; a
-  missing sample suggesting nothing; two whole selfies). `selfieFrame.test.ts` (the oval; the cover mapping for
-  a photo of the viewfinder's shape, a taller and a wider one; the five regions inside the oval, mirrored in
-  pairs and inside the photo whatever its shape). `selfieSampling.test.ts` (the selfie sampled in the oval's five
+  twelve worked answer sets, one per season; over all 945 answer sets: cool with a lot of contrast always a
+  winter and with little a summer, warm with a lot a spring and with little an autumn; cool, light coloring with
+  a lot of contrast a winter, never a summer; a neutral undertone never a warm or cool season, all neutral answers
+  soft summer; every season between 5 % and 15 % of the sets; a draft complete only with five answers;
+  `fillUnanswered` filling only open questions). `selfieRules.test.ts` (`srgbToLab` against reference values; the
+  undertone at the 60° and 45° hue edges, a nearly gray sample and a cheek sample that isn't skin-like; each hair
+  branch on both sides of its threshold; red only at 10°–60°; a saturated sample outside hair hues, light or dark,
+  suggesting no hair, while a nearly gray one keeps its lightness reading; a blue, purple or teal wall or cap
+  suggesting neither hair nor contrast; the eyes only when clear; the contrast at 45 and 20; a missing sample
+  suggesting nothing; two whole selfies). `selfieFrame.test.ts` (the oval; the contain mapping for a photo of the
+  viewfinder's shape, a taller one with bars left and right and a wider one with bars above and below; the five
+  regions inside the oval, mirrored in pairs and inside a photo of the viewfinder's shape or a taller one). `selfieSampling.test.ts` (the selfie sampled in the oval's five
   regions, suggestions made and the photo deleted; a sampling failure still deleting it; a failed capture
   deleting nothing; the eyes and cheeks averaged, a side with no usable pixel left out). `selfieSession.test.ts`
   (as `editSession.test.ts`). `colorSampling.test.ts` (a build without `averageColors`, or without the module,
@@ -194,11 +200,13 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   screen isn't in front.
 - `src/__tests__/palette.test.tsx` — the color palette screen (`useAuth`, the profile write, the selfie hand-off
   and the native check mocked): the quiz with its convention line and selfie entry; "See your palette" waiting
-  for five answers; an old build offering the quiz alone; the save sending only `{ color_season }`, then the
-  result with 12 named swatches, announced; a failed save keeping the answers; a saved season opening on the
-  result, Retake (an empty quiz, the season kept) and Clear (asked first, then null); a selfie's suggestions
-  prefilling and marking answers, a change dropping its mark; a selfie that suggested nothing, and a closed
-  camera changing nothing.
+  for five answers; the selfie button said once (no hint repeating the visible line); an old build offering the
+  quiz alone; the save sending only `{ color_season }`, then the result with 12 named swatches, announced; a
+  failed save keeping the answers; a saved season opening on the result, Retake (an empty quiz, the season kept)
+  and Clear (asked first, then null); a failed Clear keeping the result, saying why and leaving the shared profile
+  alone; a selfie's suggestions prefilling and marking answers, a change dropping its mark; a selfie filling only
+  the open questions (an answer already picked stays, unmarked), one whose suggestions were all answered saying
+  so, one that suggested nothing, and a closed camera changing nothing.
 - `src/__tests__/selfie.test.tsx` — the selfie screen through the real sampling pipeline (only expo-camera, the
   native read and the file delete mocked): a deep link with no held request closing at once; the front camera,
   4:3 on Android, no shutter animation, the oval hidden from screen readers; the shutter handing back the
@@ -1313,7 +1321,8 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   doesn't know stays for the day.
 - `supabase/functions/for-you/__tests__/handler.test.ts` — too small, the 3–5 ideas in gain × fit
   order with Claude lines and store queries (Spanish too), what Jev and Claude see, each model
-  failing (template lines or gain-only order, cached degraded), laundry or donated garments,
+  failing (template lines or gain-only order, cached degraded), Claude getting no user data but the color
+  season's fixed text, laundry or donated garments,
   an unsuggested garment changing the key while still owning its archetype, and a typed city geocoded,
   or taking its newest cached weather hour's coordinates with a failing geocoder and the same season.
 - `supabase/functions/apple-token/__tests__/handler.test.ts` — the code exchange stored with the
@@ -1686,8 +1695,9 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   quota kind; both cascade on user delete.
 - `buy_check_quota.test.sql` — the `buy_check` quota kind: five checks on a local day, the sixth
   refused, counted apart from `extraction` and from another user.
-- `profile_color_season.test.sql` — the `color_season` enum's 12 values in order, the nullable column, the
-  owner setting and clearing it, another user unable to change it, and a value outside the enum refused.
+- `profile_color_season.test.sql` — the `color_season` enum's 12 values in order, the nullable column, the type's
+  and the column's comments, the owner setting and clearing it, another user unable to change it, and a value
+  outside the enum refused.
 - `detection_quota.test.sql` — the `detection` kind's limit of 10, the 11th refused, its `quota_status` row
   on the caller's local day and the caller's own count.
 - `link_import.test.sql` — the `link_import` kind's limit of 20, the 21st refused, its `quota_status`

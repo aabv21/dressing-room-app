@@ -363,10 +363,13 @@ they're queued into `uploads/`, and the color palette's selfie, deleted as soon 
 copy and crops, the queue's cut-outs). `isCacheCopy(uri)` says
 whether a picked file is such a copy, the app's to delete ("Several from one photo" and "Should I buy it?" delete
 it when they're done; a picker that hands back a gallery original is never deleted). A screen killed mid-way
-leaves its copies behind, so `UploadQueueProvider` sweeps the three folders on mount, before the queue's first step:
-it deletes files older than 10 minutes (`SWEEP_AFTER_MS`). Every queued photo is already copied into `uploads/`,
-and no screen or queue step holds a copy that long, so a fresh one being used is never touched; a file whose age
-can't be read stays. Account deletion removes the three folders whole (`forgetDeviceFiles`).
+leaves its copies behind, so `UploadQueueProvider` sweeps the three folders on mount, before the queue's first step.
+The first sweep of a JavaScript runtime (a launch, or an update's restart) deletes everything in them, whatever its
+age: only signed-in screens and the queue write there, and they all start after the provider mounts, so anything
+already there belongs to a process that's gone (a selfie from a killed app included). Later sweeps in the same
+runtime (another account signing in) delete only files older than 10 minutes (`SWEEP_AFTER_MS`), since a screen or
+queue step of this runtime may hold a fresh one; a file whose age can't be read stays. Every queued photo is
+already copied into `uploads/`. Account deletion removes the three folders whole (`forgetDeviceFiles`).
 
 ### The upload queue (`src/closet/upload/`)
 
@@ -637,16 +640,23 @@ science.
   palette" waits for all five, then saves `{ color_season }` through `saveProfile` and shows the result,
   announced; a failed save keeps the answers and shows `profile.error.*` in the button's notice. Retake keeps
   the saved season until a new one is saved. No animation of its own.
-- **The season rule (`quiz.ts`, `seasonFor`):** three integer scores on one scale (each −6…6):
-  hue = 2·veins + 2·jewelry + hair + eyes (green and gold +1, blue and silver −1; platinum or ash hair −1,
-  golden blond and red hair +1; blue or gray eyes −1, green and hazel +1); depth = 2·(2·hair + eyes)
-  (platinum, ash and golden blond −1, dark brown and black +1; blue or gray eyes −1, dark brown +1);
-  clarity = 6·contrast (little −1, a lot +1). The largest magnitude picks the family (ties: hue, then depth,
-  then clarity), and the other two pick between its two seasons: warm → spring when clarity − depth > 0,
-  else autumn; cool → winter when clarity + depth > 0, else summer; deep → autumn when 2·hue − clarity ≥ 0,
-  else winter; light → spring when 2·hue + clarity > 0, else summer; bright → spring when hue − depth > 0,
-  else winter; soft → autumn when 2·hue + depth ≥ 0, else summer. All three at 0 is soft autumn. Every one of
-  the 945 answer sets gives a season, and all 12 are reachable.
+- **The season rule (`quiz.ts`, `seasonFor`):** three scores. Hue = 2·veins + 2·jewelry + hair + eyes (green and
+  gold +1, blue and silver −1; platinum or ash hair −1, golden blond and red hair +1; blue or gray eyes −1, green
+  and hazel +1), −6…6. Depth = 2·hair + eyes (platinum, ash and golden blond −1, dark brown and black +1; blue or
+  gray eyes −1, dark brown +1), −3…3. Contrast: little −1, some 0, a lot +1.
+  - **The family, the usual way:** contrast first, depth at medium contrast. Warm (hue > 0): spring with a lot of
+    contrast, autumn with little; at some contrast, spring when light (depth < 0), else autumn. Cool (hue < 0):
+    winter with a lot, summer with little; at some, winter when deep (depth > 0), else summer. Neutral (hue 0)
+    takes its quadrant from both: a lot of contrast is winter unless light (then spring), little is summer unless
+    deep (then autumn), and some contrast is winter when deep, spring when light, summer otherwise.
+  - **The season within the family:** each family's three seasons stand for a trait (spring: bright, light, warm;
+    summer: soft, light, cool; autumn: soft, deep, warm; winter: bright, deep, cool), scored on one scale: warm or
+    cool 3·|hue|, light −4·depth, deep 4·depth, bright 6·contrast, soft −6·contrast. The strongest wins (ties:
+    bright or soft, then light or deep, then warm or cool). A neutral undertone is never a warm or cool season.
+  - **The spread:** of the 945 answer sets, warm autumn gets 137, warm spring 86, cool summer 85, light spring 80,
+    soft summer 80, deep winter 74, bright winter 73, soft autumn 71, bright spring 70, light summer 64, deep
+    autumn 63 and cool winter 62: each between 5 % and 15 %, which `quiz.test.ts` checks. All neutral answers are
+    soft summer.
 - **The selfie (`src/app/selfie.tsx`):** only when the build has the native `averageColors`
   (`colorSampling.ts`'s `canSampleColors()`; older builds get the quiz alone). "Start from a selfie" calls
   `openSelfie()` (`selfieSession.ts`, an in-memory hand-off like the photo editor's: a deep link to `/selfie`
@@ -656,18 +666,24 @@ science.
   the oval) and the privacy line. The shutter (no shutter animation) runs `captureSuggestions`
   (`selfieSampling.ts`): take the photo at JPEG 0.7, sample five regions, turn them into suggested answers,
   and delete the file in a `finally`, so a failed sampling, a Close or a back while it runs, and an unmount
-  all still delete it. A double tap takes one photo. The suggestions fill the quiz, each marked "Suggested
-  from your selfie" until the person changes it; a selfie that suggested nothing says so.
+  all still delete it. A double tap takes one photo. The suggestions fill only the questions still open
+  (`fillUnanswered`: an answer the person already picked stays), each marked "Suggested from your selfie" until
+  the person changes it; a selfie that suggested nothing says so, and one whose suggestions were all answered
+  already says the answers stay.
 - **Where it samples (`selfieFrame.ts`):** the oval is `{ x 0.2, y 0.17, width 0.6, height 0.62 }` of the
   viewfinder; inside it, the hair (`{0.36, 0.04, 0.28, 0.08}` of the oval), both eyes (`{0.26 and 0.60, 0.44,
   0.14, 0.06}`) and both cheeks (`{0.22 and 0.62, 0.60, 0.16, 0.10}`), mirror-symmetric so the front camera's
-  mirroring changes nothing. `toPhotoRect` maps them onto the photo assuming the preview covers the viewfinder
-  by cropping the photo's longer side equally. The two eyes and the two cheeks are averaged (a side with no
-  usable pixel is left out).
-- **The suggestion rules (`selfieRules.ts`):** each sample goes to CIE Lab (sRGB, D65). Undertone from the
+  mirroring changes nothing. `toPhotoRect` maps them onto the photo as the preview shows it: the whole photo,
+  scaled to fit and centered (contain). On Android `ratio="4:3"` makes expo-camera's preview letterbox
+  (`FIT_CENTER`), and with a 4:3 capture in the 3:4 viewfinder there's no bar at all; on iOS expo-camera crops
+  the photo to the preview's shape, so the mapping is the identity. A rect over a bar maps outside the photo and
+  the sampling clamps it. The two eyes and the two cheeks are averaged (a side with no usable pixel is left out).
+- **The suggestion rules (`selfieRules.ts`):** each sample goes to CIE Lab (sRGB, D65). A saturated sample at a
+  hue that skin (0°–100°, chroma 6 or more) or hair (10°–100°, chroma 20 or more) never has is a wall, a cap or
+  a scarf in the oval, and is dropped: a blue cap suggests no hair and no contrast. Undertone from the
   cheeks' hue angle: 60° or more → green veins and gold, 45° or less → blue and silver, between (or a nearly
   gray sample, chroma under 6) → a mix and both. Hair by lightness: under 14 black, under 30 dark brown, then
-  red when chroma ≥ 25, hue ≤ 60° and L < 65, else under 52 brown, else golden blond when b ≥ 18 or platinum
+  red when chroma ≥ 25, hue 10°–60° and L < 65, else under 52 brown, else golden blond when b ≥ 18 or platinum
   or ash. Eyes only when clear: b ≤ 4 with L ≥ 30 → blue or gray; else L at least 35 below the cheeks → dark
   brown; else no suggestion (the region mixes the iris, the white, lashes and skin). Contrast from hair and
   cheek lightness: 45 or more apart → a lot, 20 or less → little, else somewhat. A missing sample suggests

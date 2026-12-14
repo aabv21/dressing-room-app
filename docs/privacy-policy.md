@@ -53,8 +53,9 @@ where it is kept, who processes it and how you can export or delete it. Question
 - **Your color palette, only if you take its quiz.** Five questions about your coloring give one of 12
   seasonal palettes, such as "warm autumn". Only that season is stored, in your profile; your answers are
   not. If you start from a selfie, the photo is taken with the front camera, read on your phone to suggest
-  answers you then check, and deleted right away: it never leaves your phone, isn't stored by the app or its
-  server, and isn't sent to any service. When you have a season, it goes to Anthropic as text (such as "warm
+  answers you then check, and deleted as soon as it's read (if the app is closed before then, the next time
+  you open it signed in): it never leaves your phone, isn't stored by the app or its server, and isn't sent to
+  any service. When you have a season, it goes to Anthropic as text (such as "warm
   autumn, which favors warm, muted, earthy colors") with your stylist messages, with "For you" requests, and
   when the backup rating runs. You can clear it in Profile → Color palette.
 - **Your wishlist, only what you save.** For each checked piece you save: its photo (cut out, like a
