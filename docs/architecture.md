@@ -316,13 +316,14 @@ the run can't read (anything but a damaged entry, which is skipped and counted) 
 so no garment is left without its photo. A finished run clears its map, so the same file imported
 again starts over and finds its rows already there. While a run is going the screen can't be left (the
 back button, gesture and hardware back wait), and only one run goes at a time. Not imported: the
-profile (the account has its own from onboarding), push choices, caches and quota counters. The app
+profile (the account has its own from onboarding), push choices, challenges (goals over dates that have
+passed, and an open one would collide with the account's own), caches and quota counters. The app
 deletes its copy of the picked file when the import ends or fails, or the screen closes; on iOS the
 system also keeps a copy in the app's temporary folder, which iOS clears by itself.
 
 ## What gets stored where
 
-![Data model: auth.users owns every row through on-delete-cascade user_id keys; outfit_items and wears cascade from their outfit and garment; profiles, garments, outfits, outfit_items, wears, dismissed outfits, plans, saved trips, push tokens and the photos are client tables under RLS, and the quota counters, result caches (trip plans included), Apple tokens, push claims and weather cache are service-role only](diagrams/data-model.svg)
+![Data model: auth.users owns every row through on-delete-cascade user_id keys; outfit_items and wears cascade from their outfit and garment; profiles, garments, outfits, outfit_items, wears, dismissed outfits, plans, saved trips, the wishlist, challenges, push tokens and the photos are client tables under RLS, and the quota counters, result caches (trip plans included), Apple tokens, push claims and weather cache are service-role only](diagrams/data-model.svg)
 
 Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/data-model.json)
 
@@ -334,6 +335,7 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | `garments` bucket | `full.webp` (784 px) and `thumb.webp` (256 px) per garment; `full.webp` (1280 px) and `thumb.webp` per diary entry with an outfit photo; both sizes per wishlist item | Until the garment, the photo, its diary entry, the wishlist item or the account is deleted |
 | `public.planned_outfits`, `public.saved_trips` | One planned outfit per day (garment ids and occasion); trips the user saved with their plan's snapshot | Until the user removes them or the account |
 | `public.wishlist_items` | Checked pieces the user saved: attributes, price, brand, note and the check's last result | Until removed, bought or the account is deleted |
+| `public.challenges` | Each challenge the user started: its kind, goal, window, and when it was paused, completed or ended; never its progress | Until the account is deleted |
 | `public.usage_counters` | Per user, day and kind: extraction (UTC day); rating, lucky, for_you, trip, buy_check, stylist, link_import, resale_draft (the user's local day) | Until the account is deleted |
 | `public.quota_limits` | Each AI quota kind's daily limit, with no user id | Until the owner changes it |
 | `public.rating_cache`, `lucky_cache`, `for_you_cache` | AI results by cache key; a degraded entry is served for an hour (a lucky list ranked without weather after a failed weather call, until a request has the weather and it's 15 minutes old), a For you entry for 7 days | A daily `pg_cron` job deletes degraded entries after 2 hours, rating and lucky entries after 30 days and For you entries after 8 days, except each user's newest For you entry; the account's deletion removes the rest |
@@ -342,7 +344,7 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | `public.apple_tokens` | The Sign in with Apple refresh token, for revocation | Until the account is deleted |
 | `public.push_tokens` | Per opted-in phone: its Expo push token, platform, the two choices, the SHA-256 of its device secret and the last "ready to review" push time | Until both notices are turned off, the user signs out on that phone, Expo reports the token gone, or the account is deleted |
 | `public.push_claims` | A token reclaim in flight: the SHA-256 of the pushed code | 10 minutes (the daily job deletes expired ones) |
-| Phone | The session, the upload queue and its photo copies, the newest data export and the picked copy of a file being imported (both in the cache), an import's id map, offline copies of the closet, lucky list, For you ideas, wear history and plans, a trip's packing check-offs, cached images, the daily reminder's time and its scheduled notification, the notices' choices and push token, the device secret | Copies go after upload; the rest until sign-out or deletion clears it (sign-out turns the reminder off and keeps its time, and deletes the push token); the device secret stays with the app's data |
+| Phone | The session, the upload queue and its photo copies, the newest data export and the picked copy of a file being imported (both in the cache), an import's id map, offline copies of the closet, lucky list, For you ideas, wear history, plans and the current challenge, a trip's packing check-offs, cached images, the daily reminder's time and its scheduled notification, the notices' choices and push token, the device secret | Copies go after upload; the rest until sign-out or deletion clears it (sign-out turns the reminder off and keeps its time, and deletes the push token); the device secret stays with the app's data |
 | `~/dressing-room-backups/` | Nightly dumps and photos on the owner's Mac | The newest 14 complete backups |
 
 ## What happens when something fails
@@ -530,6 +532,15 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
   one statement later, plus `source_id` and `created_at`.
 - **Stats and Diary on the device.** They're arithmetic over rows the app already has, so they cost
   no AI call and work offline.
+- **Personal challenges instead of a streak, computed on the phone.** A streak counts days in a row, so one
+  missed day resets it; a challenge is a goal over a window the user picks, and a day off costs nothing. The
+  eight kinds are arithmetic over the same wears and garments Stats reads, in one module both Stats' tile
+  and the challenge screen call, so their numbers can't disagree. Only the choice is stored
+  (`public.challenges`), so the export, the account's deletion and later household mode all see it. Rejected:
+  server-computed challenges with push reminders (Android push is parked, and a reminder is a nag), and
+  challenges written by Claude (free text, a cost, nothing to check progress against). One open challenge per
+  user is a partial unique index, not an RPC: every write touches one row that RLS and the column grants
+  already bound.
 - **Quotas and caches before any paid call.** Each function checks its cache, then the per-user
   quota, before it calls a model; a degraded result is cached for only an hour.
 - **A manual tool loop for the stylist, over an agent framework.** The function owns the loop:

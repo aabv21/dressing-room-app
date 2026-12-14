@@ -65,7 +65,7 @@ init`, the OAuth clients and the store records.
 
 ## 2. Hosted project
 
-**Status (2026-12-13): Done through wave 9 and wave 10c (2026-12-11); Pending: waves 10a, 11a, 11b, 11c and 12a; waves 10b and 12b have nothing to deploy. The live checks in section 5 are pending.**
+**Status (2026-12-14): Done through wave 9 and wave 10c (2026-12-11); Pending: waves 10a, 11a, 11b, 11c, 12a, 12c and 13c; waves 10b and 12b have nothing to deploy. The live checks in section 5 are pending.**
 
 - **Done.** Create the project, then `pnpm exec supabase login`,
   `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
@@ -570,6 +570,29 @@ init`, the OAuth clients and the store records.
     `color_season` column, the profile read fails and that function answers 500 for everyone. Hence step 1 first.
   - APK 1.3.0 has no Profile row for the palette, whatever is deployed; the functions treat its users as having no
     season, so their requests and For you cache keys stay as they were.
+- **Pending (after merge).** Wave 13c (personal challenges in place of Stats' streak: one at a time, a kind, a goal and
+  a window, computed on the phone, stored in `public.challenges`): one migration and one function; no new secret and no
+  flag.
+  1. From a checkout of 13c's merge commit, `pnpm exec supabase db push --remote --dry-run`, which must list
+     `20261220120000_challenges.sql` alone (push earlier waves first, each from its own merge commit), then
+     `pnpm exec supabase db push --remote`: the `challenge_kind` enum, the table, its one-open index, policies and
+     column grants.
+  2. Then, not before, `pnpm exec supabase functions deploy export-data --remote` (it keeps `verify_jwt = true` from
+     `config.toml`): the export gains `challenges`. `delete-account` needs no deploy: the cascade from `auth.users`
+     removes the rows.
+  3. No EAS Update: this JavaScript sits on develop after wave 13a's native `userInterfaceStyle`, so it arrives with
+     APK 1.4.0 ([section 4](#4-eas-project-and-builds)). Check it on the phone then
+     ([section 5](#5-live-checks-on-the-phone)).
+  4. The privacy policies gained a bullet ("Your challenges"), the export's list and the phone's copy. Publish both with
+     the rest of the third pass ([section 8](#8-privacy-policy-and-store-forms)).
+
+  Incompatible combinations:
+  - The new app on the old schema (APK 1.4.0 before step 1): the challenge read fails, so Stats' fourth tile offers
+    "try a challenge" and the challenge screen shows its load error; the rest of Stats works.
+  - The new app with the old `export-data` (between steps 1 and 2): "Export my data" fails, since the app refuses an
+    export without `challenges`. Hence step 2 right after step 1, long before the APK.
+  - APK 1.3.0 on the new schema and function works as before: it never reads the table and ignores the export's new
+    section.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -799,6 +822,12 @@ project:
   included) and sharp. Measure how often the cut-out of a worn piece takes the person, to confirm the default.
   Airplane mode, then a 10th scan of the day, should each show their own "add a box" copy. With TalkBack and
   VoiceOver each box reads "Add 2. Jeans" with where it is, and each switch says whose background it removes.
+- **Pending (after APK 1.4.0 and wave 13c's deploy).** Challenges, on an Android phone (and the iPhone once it exists):
+  Closet → Stats → the fourth tile → pick "Outfit days" for this week, log an outfit, and see Stats' tile and the
+  challenge screen agree on the progress. Pause, wait a day, Resume: the end moves a day later. Reach a goal: one calm
+  completion, announced once by TalkBack (and VoiceOver). Start one on a second phone signed in to the same account
+  while the first is open: it says another device started one. Airplane mode: the stored challenge shows offline.
+  Check the picker's goal stepper with TalkBack's swipe up and down.
 - **Pending (after APK 1.4.0 and wave 12c's deploy).** The color palette, on an iPhone and an Android phone:
   Profile → "Color palette" → "Start from a selfie", facing a window in daylight with the head in the oval. Check
   that the suggested hair, undertone, eyes and contrast are plausible for a few people and lights (indoor warm light
@@ -1129,7 +1158,8 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
   Deploy `export-data` (wave 10a, [section 2](#2-hosted-project)) the same day. Wave 11a adds Cloudflare (Turnstile)
   and GitHub (Pages) as processors while the sign-in check is on; the republish comes before its step 5.5. Wave 11b
   adds "ask for a new sign-up code" to Cloudflare's row. Wave 11c adds that, on Android, Apple's page opens in a
-  browser tab; the republish comes before its flag goes on.
+  browser tab; the republish comes before its flag goes on. Wave 13c adds "Your challenges", challenges in the export
+  and the challenge among what the phone keeps; the republish comes with its `export-data` deploy or after.
 - **Pending.** Store privacy forms: App Store Connect's privacy policy URL and App Privacy answers,
   and Play Console's Data safety form and policy URL (declare crash logs: collected, not shared,
   not for tracking).

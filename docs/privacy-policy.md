@@ -2,7 +2,7 @@
 
 [Español](privacy-policy.es.md)
 
-Last updated: December 13, 2026
+Last updated: December 14, 2026
 
 Dressing Room is a digital closet app: you photograph your clothes, and it suggests outfits, rates
 the outfits you build and keeps track of what you wear. This page explains what the app collects,
@@ -97,6 +97,10 @@ where it is kept, who processes it and how you can export or delete it. Question
   occasion and the outfits and packing list shown. A trip you don't save is not stored.
 - **What you don't want suggested.** The outfit combinations you marked "Not for me", so they
   aren't suggested again.
+- **Your challenges, only if you start one.** Each challenge you pick in Stats: its kind (such as "wear pieces you
+  haven't worn in 3 months"), your goal, its start and end days, and when you paused, finished or ended it. Your
+  progress isn't stored: the app works it out on your phone from the outfits you logged and your closet. Nothing
+  about a challenge is sent to the AI services, and the app sends no reminders about it.
 - **Your voice, only when you tap a mic.** Dictating a city, Today's occasion or a stylist message uses the
   microphone only while you hold that session (tap to start, tap again or pause to stop); the app
   never records or keeps the audio. Your phone's own speech recognizer turns it into text: on an
@@ -141,7 +145,7 @@ connections and holds no other key.
 
 Your phone also keeps a copy of your closet, the outfits you logged, today's outfit suggestions, your saved outfits, your
 planned outfits, the packing items you checked off for each trip, the combinations you marked "Not
-for me", your last "For you" ideas and cached photos, so the app works offline. A photo waiting to upload is kept in the app's own
+for me", your last "For you" ideas, your current challenge and cached photos, so the app works offline. A photo waiting to upload is kept in the app's own
 folder until it is uploaded. If you turn on the daily reminder, its time stays on your phone and
 the phone itself schedules the notification (on a day you planned, it names the planned pieces):
 nothing about it reaches a server or a push service. Crash reports that haven't been sent yet wait
@@ -198,7 +202,7 @@ Each processor above applies its own retention rules to what it receives from th
 
 - **Export.** Profile → Privacy → "Export my data" gives you a ZIP file with your profile (your time zone,
   body measurements and color palette's season included), garments (with any prices, brands, sizes and notes you entered), outfits, wears, planned
-  outfits, saved trips, wishlist, the combinations you marked "Not for me" and your notification choices (not the push
+  outfits, saved trips, wishlist, challenges, the combinations you marked "Not for me" and your notification choices (not the push
   token itself), plus your garment, outfit and wishlist photos as image files. The phone builds the file and hands it to
   the share sheet; the app keeps only the newest one, in its cache, and deletes it with your account. If a photo can't
   be downloaded, you get the data alone, with links to your photos that work for one hour. Keep the file somewhere

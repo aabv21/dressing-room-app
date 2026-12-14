@@ -132,7 +132,7 @@ A daily `pg_cron` job prunes the caches ([Server-started work](#server-started-w
 | `POST /rest/v1/rpc/consume_quota` | The functions | Service role | user, kind, day (null for extraction) | `true` / `false` | — |
 | `POST /rest/v1/rpc/register_push_token` | `src/push/pushRegistration.ts` `setPushPreferences` | User JWT | token, platform, both choices, device secret | — | `22023`, `42501` |
 | `POST /rest/v1/rpc/claim_review_push`, `weekly_summary_targets` | `extract-attributes`, `weekly-summary` | Service role | user / `{}` | rows | — |
-| `/rest/v1/profiles`, `garments`, `wears`, `outfits`, `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items`, `push_tokens` | The repositories | User JWT + RLS | select, update, insert, delete | rows | `42501`, `23514` |
+| `/rest/v1/profiles`, `garments`, `wears`, `outfits`, `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items`, `challenges`, `push_tokens` | The repositories | User JWT + RLS | select, update, insert, delete | rows | `42501`, `23514` |
 | `/storage/v1/object/garments/…` | Upload queue, `garmentRepository.ts`, functions, backup | User JWT or service role | upload, sign, remove, download | — | Storage error statuses ([Storage](#storage)) |
 | `/auth/v1/*` | `src/auth/emailAuth.ts`, `socialAuth.ts`, `accountSecurity.ts`, `accountClient.ts` | Anon key or session | sign-up, sign-in, recovery (the first three with a captcha token while a site key is set), ID tokens, password and email changes | session | Auth error codes, `captcha_failed` included |
 | `https://aabv21.github.io/dressing-room-app/captcha.html` | `src/auth/captcha/CaptchaSheet.tsx`, in a WebView | none (a public page from `web/`) | `?sitekey=…&theme=light\|dark` | the Turnstile widget, which posts the token back | the sheet's retryable message |
@@ -520,8 +520,8 @@ user and client id ([`database.md`](database.md#account-deletion-and-data-export
   `result` snapshot), pushPreferences (each phone's `platform`, `review_ready`, `weekly`,
   `last_review_push_at` and `updated_at`, never the token), photos: [{ garmentId, full, thumb }],
   wearPhotos: [{ wearId, full, thumb }], wishlistItems (every column), wishlistPhotos: [{ itemId, full,
-  thumb }] }` (`wearPhotos` are the diary's outfit photos).
-  The app refuses a document without `dismissedOutfits`, `plannedOutfits`, `savedTrips`, `pushPreferences` or `wearPhotos`
+  thumb }], challenges (every column, open and closed) }` (`wearPhotos` are the diary's outfit photos).
+  The app refuses a document without `dismissedOutfits`, `plannedOutfits`, `savedTrips`, `pushPreferences`, `wearPhotos` or `challenges`
   (`isDataExport`), so the function ships before or with an app that reads it. Rows are read with
   the caller's token in pages of 1000 (`PAGE`); photo URLs are signed for one hour
   (`SIGNED_URL_TTL_S`), since the app downloads them into its ZIP right away
@@ -566,6 +566,7 @@ All through PostgREST with the user's JWT; RLS limits every row to the caller's 
 | `planned_outfits` | select own by `planned_on` range (today to today + 13); delete one by id; writes through `plan_outfit` | Select, insert, update, delete own; insert and update only for the caller's own distinct garments on a day in the window | `src/planner/plannedOutfits.ts` |
 | `saved_trips` | select own, newest first (at most 50); insert `{ city, start_on, end_on, occasion, result }`; delete one by id | Select, insert, delete own; no update | `src/trips/savedTrips.ts` |
 | `wishlist_items` | count own (head); select own, newest first (at most 200); upsert one ignoring duplicates, after its photos; after a failed or repeated save, select its `price, currency, brand, note` and update them when they differ; delete one by id, after its photos (a new check's result is written by `buy-check`) | Select, insert, delete own; update only `price`, `currency`, `brand`, `note`, `verdict`, `duplicate_ids`, `new_outfits`, `checked_at` | `src/wishlist/wishlistRepository.ts` |
+| `challenges` | select own, newest by `created_at` (one row); insert `{ id, kind, target, starts_on, ends_on }`, a `23505` read as "one is already open" (reload); update one by id while open (`completed_at` and `ended_at` null): `paused_at: 'now'` while running, `{ paused_at: null, ends_on }` while paused, `completed_at: 'now'` while running, `{ ended_at: 'now', paused_at: null }`; a write that reaches no row reloads the newest | Select, insert, update own; insert only `id`, `kind`, `target`, `starts_on`, `ends_on`; update only `ends_on`, `paused_at`, `completed_at`, `ended_at`; no delete | `src/challenges/challengeRepository.ts` |
 | `dismissed_outfits` | insert `{ outfit_key }` ignoring duplicates (upsert on `user_id,outfit_key`); delete one by key (Today's Undo) or all own (Profile's restore); count own (head) | Select, insert, delete own; no update | `src/outfits/suggestionFeedback.ts` (which also sets `garments.suggest` false, or true for the Undo) |
 | `push_tokens` | writes through `rpc/register_push_token`; select own; delete own by token (both switches off, sign-out, an old token) | Select every column but `device_secret_hash`, delete own; no insert or update | `src/push/pushRegistration.ts` |
 

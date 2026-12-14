@@ -1,8 +1,8 @@
 # Database: schema, RLS and storage
 
 The local backend is Supabase (Postgres 17) run via `pnpm db:*` scripts (see [`local-stack.md`](local-stack.md)). This
-document covers every table in `public` (profiles, garments, outfits and wears, the planner, push
-tokens, the server-only caches and counters, crash reports and the app config), their enums,
+document covers every table in `public` (profiles, garments, outfits and wears, the planner, challenges,
+push tokens, the server-only caches and counters, crash reports and the app config), their enums,
 triggers and RPCs, row level security, the `garments` storage bucket, and what account deletion and
 data export do to them. See
 `docs/testing.md` for how these are exercised by pgTAP and the integration Jest project.
@@ -268,6 +268,35 @@ The `wishlist_items_limit` trigger (`security definer`, execute revoked from cli
 201st item with `23514`, after refusing another user's row with `42501` (so the limit never tells their
 count), under a per-user advisory lock. `wishlist_items_user_id_created_at_idx` on `(user_id, created_at
 desc)` backs the list and the count.
+
+### `public.challenges`
+
+One personal challenge at a time (`20261220120000_challenges.sql`): a kind, a target and a window the user
+picked, in place of a streak. `(id uuid primary key default gen_random_uuid(), user_id uuid not null default
+auth.uid() references auth.users on delete cascade, kind challenge_kind not null, target smallint not null,
+starts_on date not null, ends_on date not null, paused_at timestamptz, completed_at timestamptz, ended_at
+timestamptz, created_at timestamptz not null default now())`. The app generates the id, so a retried start
+finds its own row. Progress is never stored: the app computes it from the wears and garments it already
+has, with one rule per kind ([`app.md`](app.md#challenges-srcchallenges)).
+
+- `challenge_kind`: `log_days`, `rewear_forgotten`, `distinct_outfits`, `every_shoe`, `top_rated_again`,
+  `let_go`, `color_variety`, `closet_share`. Adding a kind is a migration (`alter type … add value`) and an
+  app change.
+- Checks: `target` 1–100 for every kind (each kind's own bounds are the app's, so tuning one needs no
+  migration); `ends_on >= starts_on` and `ends_on - starts_on <= 182` (the app picks at most 92 days, and
+  resuming after a pause moves the end later, up to 182); never both `completed_at` and `ended_at`; no
+  `paused_at` on a closed challenge.
+- **Open** means neither `completed_at` nor `ended_at` is set. The partial unique index
+  `challenges_one_open_key (user_id) where completed_at is null and ended_at is null` holds one open
+  challenge per user, so a second open insert raises `23505`; the app then reloads and shows the open one
+  (another phone's start, or its own retried one). A challenge past its `ends_on` stays open in the table
+  until the user ends it or starts the next one, which closes it first with `ended_at`.
+- Timestamps are written as `'now'`, the server's clock, like `wears.photo_updated_at`.
+- `challenges_user_id_created_at_idx` on `(user_id, created_at desc)` backs the read of the newest one.
+- Writes go through PostgREST, not an RPC: each one touches a single row, RLS and the column grants bound
+  it, and the index already enforces the one-open rule, so an RPC would add code without adding a check.
+- Household mode leaves it personal: ownership is `user_id` like every other table, and only garments gain
+  a shared visibility.
 
 ### `public.push_tokens`
 
@@ -655,6 +684,15 @@ auth.uid())`. `revoke all from anon`. Insert is granted on every column the save
 the row's times); update on `verdict`, `duplicate_ids`, `new_outfits` and `checked_at`, which `buy-check`
 rewrites with the caller's token, and on `price`, `currency`, `brand` and `note`, for a retried save that finds its
 earlier row. The attributes are never updated: there is no edit screen.
+
+### `public.challenges`
+
+`challenges_select_own`, `challenges_insert_own` (`with check`) and `challenges_update_own` (`using` and
+`with check`), all comparing `user_id = (select auth.uid())`. `revoke all from anon`; `revoke insert, update,
+delete, truncate, trigger, references from authenticated`, then `grant insert (id, kind, target, starts_on,
+ends_on)` and `grant update (ends_on, paused_at, completed_at, ended_at)`. So a kind, target or start never
+changes and a challenge is never deleted by a client: each of those raises `42501` instead of matching zero
+rows. The account's deletion removes them through the cascade.
 
 ### `public.push_tokens`
 
@@ -1209,7 +1247,7 @@ inside them, never in `src/`.
      outcome `revoke_failed`, stops neither the other rows' revokes nor the deletion;
   3. with the service role, `DELETE /auth/v1/admin/users/{uid}`, after which every public table cascades away:
      `profiles`, `garments` (and through them `outfit_items`), `outfits`, `wears`,
-     `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items`, `push_tokens`, `push_claims`, `push_claim_starts`, `client_errors`, `usage_counters`, `rating_cache`,
+     `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items`, `challenges`, `push_tokens`, `push_claims`, `push_claim_starts`, `client_errors`, `usage_counters`, `rating_cache`,
      `lucky_cache`, `for_you_cache`, `trip_cache` and `apple_tokens` all
      reference `auth.users` with `on delete cascade` (pinned by `insights_account.test.sql`).
   4. once this call has deleted the user, sweeps `garments/{uid}/` one last time, best effort:
@@ -1230,8 +1268,8 @@ inside them, never in `src/`.
 - **`export-data`** — reads `profiles` and `garments` (every column, so `price`, `currency`, `brand`,
   `size`, `notes`, the time zone, the wash thresholds and the laundry columns too), `outfits` (with
   `items:outfit_items(garment_id)`),
-  `wears`, `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items` and `push_tokens` (every column but
-  the token and its secret's hash) with the caller's own token, so RLS applies, in pages (at most 1000 rows each, the
+  `wears`, `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items`, `challenges` and `push_tokens` (every
+  column but the token and its secret's hash) with the caller's own token, so RLS applies, in pages (at most 1000 rows each, the
   `max_rows` cap) until a page comes back empty, and drops any row whose `user_id` isn't the
   caller's. Each page starts after the rows already received, so a lower hosted `max_rows` still
   reads every row. Photo URLs are signed with the service role for one hour (the app downloads them
@@ -1280,6 +1318,10 @@ rebuilds a closet from that file in the signed-in account ([`app.md`](app.md#acc
   laundry count starts from the garment's `counted_since`, the import's day, so past wears don't send
   pieces to the laundry. The 50-trip and 200-item limits refuse the rest (`23514`), and the planner's
   policy refuses a plan outside yesterday to 14 days ahead; the app skips and counts those rows.
+- **Challenges aren't imported.** The export carries them, but a challenge is a goal over dates that have
+  passed, counted from the source account's own wears; and an open one would collide with the account's
+  own open challenge (`challenges_one_open_key`). The import reads no `challenges` section, so the file's
+  format stays version 2.
 
 ## New table checklist
 
