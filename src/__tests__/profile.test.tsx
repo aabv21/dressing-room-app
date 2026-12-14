@@ -115,6 +115,7 @@ function profileRow(overrides: Partial<Profile> = {}): Profile {
     city_lat: 4.711,
     city_lon: -74.0721,
     language: null,
+    color_season: null,
     onboarding_completed_at: '2026-11-01T00:00:00Z',
     ...LAUNDRY_DEFAULTS,
     created_at: '2026-11-01T00:00:00Z',
