@@ -16,6 +16,8 @@ export type PublicAppConfig = {
   tryOn: boolean;
   connector: boolean;
   household: boolean;
+  /** Polls by link: on once GitHub Pages serves the poll page. */
+  polls: boolean;
 };
 
 export const PUBLIC_APP_CONFIG_OFF: PublicAppConfig = {
@@ -25,6 +27,7 @@ export const PUBLIC_APP_CONFIG_OFF: PublicAppConfig = {
   tryOn: false,
   connector: false,
   household: false,
+  polls: false,
 };
 
 /** The same shape `app_config_captcha_site_key_check` enforces, so the key is safe in a query string. */
@@ -44,6 +47,7 @@ export async function fetchPublicAppConfig(client: PublicAppConfigClient = supab
       tryOn: data.try_on === true,
       connector: data.connector === true,
       household: data.household === true,
+      polls: data.polls === true,
     };
   } catch {
     return PUBLIC_APP_CONFIG_OFF;

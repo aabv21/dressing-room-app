@@ -1,4 +1,4 @@
-// The image an outfit is shared as: the pieces' cut-out thumbnails stacked as a look on a light
+// The image an outfit is shared as: the pieces' thumbnails (cut out, or as saved) stacked as a look on a light
 // background, the score when known, and a small "Dressing Room" footer.
 import { Image } from 'expo-image';
 import { useMemo } from 'react';

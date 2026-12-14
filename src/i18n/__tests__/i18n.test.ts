@@ -97,6 +97,9 @@ const USER_VOICE: ReadonlySet<string> = new Set([
   'stylist.example.2',
   'stylist.example.3',
   'stylist.example.4',
+  // A poll's question is the user asking their friends.
+  'poll.question.which_one',
+  'poll.entry.title',
 ]);
 
 test('the app speaks in the second person, never as I or we', () => {

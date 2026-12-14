@@ -142,5 +142,17 @@ export function exportFixture(): DataExport {
     challenges: [
       { id: id(601), user_id: SOURCE_USER, kind: 'log_days', target: 5, starts_on: '2026-12-07', ends_on: '2026-12-13', paused_at: null, completed_at: null, ended_at: null, created_at: '2026-12-07T09:00:00+00:00' },
     ],
+    polls: [
+      {
+        id: id(701),
+        user_id: SOURCE_USER,
+        question: 'which_one',
+        option_count: 2,
+        expires_at: '2026-12-08T09:00:00+00:00',
+        closed_at: null,
+        created_at: '2026-12-07T09:00:00+00:00',
+        options: [{ position: 1, votes: 2 }, { position: 2, votes: 4 }],
+      },
+    ],
   };
 }

@@ -1,4 +1,4 @@
-// Profile's "Daily AI uses": every kind in a fixed order, when they reset, loading and failure.
+// Profile's "Daily uses": every kind in a fixed order, when they reset, loading and failure.
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AppState, type AppStateStatus } from 'react-native';
 
@@ -32,6 +32,7 @@ const FULL = quotaStatus({
   for_you: { used: 1, limit: 1, resetsAt: null },
   link_import: { used: 2, limit: 20, resetsAt: null },
   detection: { used: 3, limit: 10, resetsAt: null },
+  poll: { used: 1, limit: 5, resetsAt: null },
 });
 
 let now = 1_000_000;
@@ -74,6 +75,7 @@ test('one row per kind in a fixed order, with what is left', async () => {
     'Photo readings, 96 of 100 left',
     'Photo scans, 7 of 10 left',
     'Store links, 18 of 20 left',
+    'Polls, 4 of 5 left',
   ]);
   expect(screen.getByText('They reset at midnight.')).toBeTruthy();
   expect(screen.getByText(`Photo readings reset at ${formatResetTime(UTC_MIDNIGHT, 'en')}.`)).toBeTruthy();

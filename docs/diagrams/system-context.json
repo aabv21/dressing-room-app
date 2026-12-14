@@ -57,6 +57,18 @@
       ]
     },
     {
+      "id": "pollpage",
+      "type": "frontend",
+      "label": "Poll page",
+      "sublabel": "GitHub Pages · no account",
+      "row": 5,
+      "col": 0,
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
       "id": "gateway",
       "type": "security",
       "label": "API gateway",
@@ -96,7 +108,7 @@
       "id": "turnstile",
       "type": "external",
       "label": "Cloudflare Turnstile",
-      "sublabel": "check page on GitHub Pages",
+      "sublabel": "sign-in · poll vote checks",
       "row": 1,
       "col": 0,
       "size": [
@@ -108,7 +120,7 @@
       "id": "functions",
       "type": "backend",
       "label": "Edge Functions",
-      "sublabel": "16 · quotas · caches",
+      "sublabel": "19 · quotas · caches",
       "row": 2,
       "col": 2,
       "size": [
@@ -276,6 +288,15 @@
       "labelSegment": 0
     },
     {
+      "id": "poll-public",
+      "from": "pollpage",
+      "to": "gateway",
+      "label": "poll-public · link token",
+      "fromSide": "right",
+      "toSide": "bottom",
+      "labelSegment": 0
+    },
+    {
       "id": "to-auth",
       "from": "gateway",
       "to": "auth",
@@ -347,7 +368,7 @@
       "id": "trigger",
       "from": "postgres",
       "to": "functions",
-      "label": "on insert · Sundays",
+      "label": "on insert · cron jobs",
       "variant": "dashed",
       "fromSide": "right",
       "toSide": "right"
@@ -428,7 +449,8 @@
       "items": [
         "RLS and folder policies: no cross-user reads",
         "Model keys and the service role stay in the functions",
-        "Per-user daily quotas before any paid call"
+        "Per-user daily quotas before any paid call",
+        "Poll page: one poll per link token, no account"
       ]
     },
     {
@@ -439,7 +461,7 @@
         "Jev: height, age and body buckets, never photos",
         "Brevo: the emailed codes; Open-Meteo: the city; Expo: opt-in notices",
         "Store sites: a GET for the pasted page and photo, nothing about the user",
-        "Cloudflare: the sign-in check's token, once the owner turns it on"
+        "Cloudflare: the sign-in check's and poll votes' tokens, once the owner turns them on"
       ]
     }
   ]

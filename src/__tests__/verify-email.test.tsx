@@ -228,7 +228,7 @@ describe('after a sign-in that needs the address confirmed', () => {
 describe('the sign-in check', () => {
   const KEY = '1x00000000000000000000AA';
   const FROM_PAGE = `https://aabv21.github.io/dressing-room-app/captcha.html?sitekey=${KEY}&theme=light`;
-  const ON: PublicAppConfig = { captchaSiteKey: KEY, appleWebSignIn: false, studioPhoto: false, tryOn: false, connector: false, household: false };
+  const ON: PublicAppConfig = { captchaSiteKey: KEY, appleWebSignIn: false, studioPhoto: false, tryOn: false, connector: false, household: false, polls: false };
 
   test('a new code waits for the check and sends its token', async () => {
     jest.mocked(fetchPublicAppConfig).mockResolvedValue(ON);

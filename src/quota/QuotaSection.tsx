@@ -1,4 +1,4 @@
-// Profile's "Daily AI uses": what's left of each kind today and when they reset.
+// Profile's "Daily uses": what's left of each kind today and when they reset.
 import { RotateCw } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 

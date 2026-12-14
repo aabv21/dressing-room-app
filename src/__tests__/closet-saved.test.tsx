@@ -11,9 +11,12 @@ import { kvRemove } from '../lib/kv';
 import { logWear } from '../outfits/outfitRepository';
 import { deleteSavedOutfit, listSavedOutfits, renameSavedOutfit, type SavedOutfit } from '../outfits/savedOutfits';
 import { readStoredSaved, storedSavedKey, storeSaved } from '../outfits/storedSaved';
+import { fetchPublicAppConfig } from '../lib/publicAppConfig';
 import { wearQueueKey } from '../outfits/wearQueue';
 import { garment } from '../test/garmentFixture';
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/publicAppConfigMock.ts
+jest.mock('../lib/publicAppConfig', () => require('../test/publicAppConfigMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('@shopify/flash-list', () => require('../test/flashListMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/reanimatedMock.ts's module doc
@@ -365,5 +368,26 @@ describe('names and occasions', () => {
     expect(router.push).toHaveBeenCalledWith({ pathname: '/rate', params: { ids: NAMED.garmentIds.join(','), occasion: 'going_out' } });
     await fireEvent.press(within(card('o-2')).getByRole('button', { name: "I'll wear it" }));
     expect(mockedLogWear).toHaveBeenCalledWith(expect.objectContaining({ occasion: 'going_out' }));
+  });
+});
+
+describe("the polls entry, while the owner's polls flag is on", () => {
+  const ON = { captchaSiteKey: null, appleWebSignIn: false, studioPhoto: false, tryOn: false, connector: false, household: false, polls: true };
+
+  test('counts only saved outfits a poll can show: one whose pieces all left the closet doesn’t make two', async () => {
+    jest.mocked(fetchPublicAppConfig).mockResolvedValue(ON);
+    const gone: SavedOutfit = { id: 'o-9', savedAt: '2026-10-01T15:00:00Z', score: null, garmentIds: ['00000000-0000-4000-8000-0000000000ff'], name: null, occasion: null };
+    mockedList.mockResolvedValue([NEWEST, gone]);
+    await render(<ClosetScreen />);
+    await fireEvent.press(screen.getByRole('tab', { name: 'Saved' }));
+    expect(await screen.findByText('Save at least 2 outfits to ask.')).toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: 'Ask friends' })).toBeDisabled();
+  });
+
+  test('two usable saved outfits let the user ask', async () => {
+    jest.mocked(fetchPublicAppConfig).mockResolvedValue(ON);
+    await render(<ClosetScreen />);
+    await fireEvent.press(screen.getByRole('tab', { name: 'Saved' }));
+    expect(await screen.findByRole('button', { name: 'Ask friends' })).toBeEnabled();
   });
 });

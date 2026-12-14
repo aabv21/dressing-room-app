@@ -12,6 +12,8 @@ import { deleteGarments, updateGarments, type Garment } from '../garmentReposito
 import { canCropNatively } from '../photoEdit/nativeCrop';
 import { usePendingPolling } from '../ClosetProvider';
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/publicAppConfigMock.ts
+jest.mock('../../lib/publicAppConfig', () => require('../../test/publicAppConfigMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('@shopify/flash-list', () => require('../../test/flashListMock'));
 // The frame callback runs on Reanimated's UI runtime, which jest-expo doesn't provide; its logic is

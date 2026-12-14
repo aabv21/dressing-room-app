@@ -14,6 +14,7 @@ const config = (appleWebSignIn: boolean): PublicAppConfig => ({
   tryOn: false,
   connector: false,
   household: false,
+  polls: false,
 });
 
 afterEach(() => {

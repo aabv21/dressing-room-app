@@ -53,7 +53,7 @@ set local role anon;
 select set_config('request.jwt.claims', json_build_object('role', 'anon')::text, true);
 select is(
   public.public_app_config(),
-  '{"captcha_site_key": null, "apple_web_sign_in": false, "studio_photo": false, "try_on": false, "connector": false, "household": false}'::jsonb,
+  '{"captcha_site_key": null, "apple_web_sign_in": false, "studio_photo": false, "try_on": false, "connector": false, "household": false, "polls": false}'::jsonb,
   'anon reads every flag off and no site key'
 );
 
@@ -91,7 +91,7 @@ select is(public.email_change_enabled(), false, 'email_change_enabled() still an
 delete from public.app_config;
 select is(
   public.public_app_config(),
-  '{"captcha_site_key": null, "apple_web_sign_in": false, "studio_photo": false, "try_on": false, "connector": false, "household": false}'::jsonb,
+  '{"captcha_site_key": null, "apple_web_sign_in": false, "studio_photo": false, "try_on": false, "connector": false, "household": false, "polls": false}'::jsonb,
   'without the row, everything reads off'
 );
 

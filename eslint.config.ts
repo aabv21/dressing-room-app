@@ -54,7 +54,7 @@ export default defineConfig(
   },
   {
     // Reads the repo's own `web/` pages, by fixed names.
-    files: ['src/auth/captcha/__tests__/webPage.test.ts'],
+    files: ['src/auth/captcha/__tests__/webPage.test.ts', 'src/polls/__tests__/pollPage.test.ts'],
     rules: { 'security/detect-non-literal-fs-filename': 'off' },
   },
   {

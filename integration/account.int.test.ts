@@ -139,6 +139,16 @@ async function userWithCloset(label: string): Promise<SignedInUser> {
   expect(trip.error).toBeNull();
   const challenge = await client.from('challenges').insert({ kind: 'log_days', target: 4, starts_on: '2026-12-14', ends_on: '2026-12-20' });
   expect(challenge.error).toBeNull();
+  // A poll as poll-create stores it (the service role's RPC); its images don't matter to the export.
+  const poll = await serviceClient().rpc('create_poll', {
+    p_id: randomUUID(),
+    p_user_id: id,
+    p_token_hash: randomUUID().replace(/-/g, '').repeat(2),
+    p_question: 'tonight',
+    p_option_count: 3,
+    p_hours: 24,
+  });
+  expect(poll.error).toBeNull();
   return { ...user, garmentIds, wearId };
 }
 
@@ -170,6 +180,7 @@ type UserTable =
   | 'planned_outfits'
   | 'saved_trips'
   | 'challenges'
+  | 'polls'
   | 'apple_tokens'
   | 'usage_counters';
 
@@ -255,7 +266,7 @@ test('apple-token stores nothing for a code whose Apple user isn’t the caller�
   expect(revokes.map((form) => form.get('token'))).toEqual([mockAppleRefreshToken(code)]);
 }, FUNCTION_TIMEOUT_MS);
 
-test('export-data holds the caller’s profile, garments (with their prices and own words), outfits with items, wears, dismissed outfits, plans, saved trips, challenges and photo URLs, and nothing of B', async () => {
+test('export-data holds the caller’s profile, garments (with their prices and own words), outfits with items, wears, dismissed outfits, plans, saved trips, challenges, polls and photo URLs, and nothing of B', async () => {
   const { status, body } = await invoke(userA.client, 'export-data', {});
 
   expect(status).toBe(200);
@@ -269,6 +280,7 @@ test('export-data holds the caller’s profile, garments (with their prices and 
     plannedOutfits: { user_id: string; garment_ids: string[] }[];
     savedTrips: { user_id: string; city: string }[];
     challenges: { user_id: string; kind: string; target: number; starts_on: string; ends_on: string; completed_at: string | null }[];
+    polls: Record<string, unknown>[];
     photos: { garmentId: string; full: string | null; thumb: string | null }[];
     wearPhotos: { wearId: string; full: string | null; thumb: string | null }[];
   };
@@ -302,6 +314,22 @@ test('export-data holds the caller’s profile, garments (with their prices and 
   expect(data.challenges).toEqual([
     expect.objectContaining({ user_id: userA.id, kind: 'log_days', target: 4, starts_on: '2026-12-14', ends_on: '2026-12-20', completed_at: null }),
   ]);
+
+  // The poll with its counts, never its link's token hash.
+  expect(data.polls).toEqual([
+    expect.objectContaining({
+      user_id: userA.id,
+      question: 'tonight',
+      option_count: 3,
+      closed_at: null,
+      options: [
+        { position: 1, votes: 0 },
+        { position: 2, votes: 0 },
+        { position: 3, votes: 0 },
+      ],
+    }),
+  ]);
+  expect(data.polls[0]).not.toHaveProperty('token_hash');
 
   expect(data.photos.map((photo) => photo.garmentId).sort()).toEqual([...userA.garmentIds].sort());
   for (const photo of data.photos) {
@@ -353,6 +381,7 @@ test('delete-account removes A’s garment and outfit photos, revokes the Apple 
     'planned_outfits',
     'saved_trips',
     'challenges',
+    'polls',
     'apple_tokens',
     'usage_counters',
   ] as const) {
@@ -385,6 +414,7 @@ test('B is unaffected: the account, rows and photos are all still there', async 
   expect(await rowCount('planned_outfits', userB.id)).toBe(1);
   expect(await rowCount('saved_trips', userB.id)).toBe(1);
   expect(await rowCount('challenges', userB.id)).toBe(1);
+  expect(await rowCount('polls', userB.id)).toBe(1);
   expect(await objectsOf(userB.id)).toEqual(photoPathsOf(userB));
 
   const own = await userB.client.from('garments').select('id');

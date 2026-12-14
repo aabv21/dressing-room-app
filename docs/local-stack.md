@@ -36,6 +36,7 @@ The stack uses its own port block, 54420–54429 (`supabase/config.toml`):
 | Postgres | `127.0.0.1:54422` (user and password `postgres`) |
 | Studio | `http://127.0.0.1:54423` |
 | Mailpit | `http://127.0.0.1:54424` |
+| The poll page, served from `web/` by hand ([below](#the-poll-page)) | `http://127.0.0.1:54497` on the host |
 | Mock Jev, Open-Meteo, Apple and Expo push | `54498` on the host |
 | Mock Claude | `54499` on the host |
 
@@ -87,18 +88,31 @@ The local secrets are literal, local-only values in `supabase/config.toml`'s
 `[edge_runtime.secrets]` (`EXTRACT_WEBHOOK_SECRET`, `WEEKLY_SUMMARY_SECRET`, `ANTHROPIC_API_KEY`,
 `ANTHROPIC_BASE_URL`, `TYPESAFE_API_KEY`, `TYPESAFE_BASE_URL`, `OPEN_METEO_URL`,
 `OPEN_METEO_GEOCODING_URL`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_CLIENT_ID`, `APPLE_SERVICES_ID`, `APPLE_BASE_URL`,
-`EXPO_PUSH_URL`; `APPLE_PRIVATE_KEY` comes from the environment; `EXPO_ACCESS_TOKEN` stays unset). They apply when the stack starts, so restart it after changing them.
+`EXPO_PUSH_URL`, `POLL_LOCAL_ORIGIN`, `POLL_SWEEP_SECRET`; `APPLE_PRIVATE_KEY` comes from the environment;
+`EXPO_ACCESS_TOKEN` and `TURNSTILE_SECRET_KEY` stay unset). They apply when the stack starts, so restart it after changing them.
 `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` are injected by the runtime.
+
+- `POLL_LOCAL_ORIGIN = "http://127.0.0.1:54497"` lets `poll-public` answer the poll page served from the host
+  ([below](#the-poll-page)) besides `https://aabv21.github.io`. The function honors it only when it is a loopback
+  origin (`http://127.0.0.1` or `http://localhost` with a port), so the value can't admit a real site even if it
+  reached a hosted project.
+- `POLL_SWEEP_SECRET = "local-only-not-a-secret"` is the `x-webhook-secret` `poll-sweep` checks; it matches the
+  `poll_sweep_secret` Vault secret `seed.sql` creates ([below](#the-vault-secrets)).
+- Without `TURNSTILE_SECRET_KEY`, `poll-public` never checks a vote with Cloudflare, whatever
+  `app_config.captcha_site_key` holds.
 
 Those values must never reach the hosted project: `supabase secrets set` run from this repo can push
 them too. Hosted secrets are set from an empty directory
 ([`owner-runbook.md`](owner-runbook.md#setting-a-hosted-secret)).
 
-`rate-outfit`, `lucky-list`, `for-you`, `trip-plan`, `buy-check`, `stylist`, `push-claim`, `apple-token`, `delete-account` and `export-data` run with
+`rate-outfit`, `lucky-list`, `for-you`, `trip-plan`, `buy-check`, `detect-garments`, `resale-draft`, `stylist`,
+`import-link`, `push-claim`, `apple-token`, `delete-account`, `export-data` and `poll-create` run with
 `verify_jwt = true`: the anon key passes the gateway but has no user, and the function answers 401.
-`extract-attributes`, `weekly-summary` and `push-unregister` run with `verify_jwt = false`.
+`extract-attributes`, `weekly-summary`, `poll-sweep`, `push-unregister` and `poll-public` run with
+`verify_jwt = false`: the first three check their own secret, `push-unregister` the phone's device secret, and
+`poll-public` reads no caller at all, only the link's token in the body.
 
-## The extraction trigger's Vault secrets
+## The Vault secrets
 
 The garments insert trigger reads the function URL and webhook secret from the Vault secrets
 `extract_attributes_url` and `extract_webhook_secret`, which `supabase/seed.sql` creates on every
@@ -109,6 +123,47 @@ The weekly-summary job reads `weekly_summary_url` and `weekly_summary_secret` th
 too; the secret matches `WEEKLY_SUMMARY_SECRET`). The job only fires on Sundays at 13:00 UTC; to run
 it by hand, `select public.request_weekly_summary();` in Studio's SQL editor
 ([`database.md`](database.md#push-notifications)).
+
+The `poll-cleanup` job reads `poll_sweep_url` and `poll_sweep_secret` the same way (seeded too; the secret
+matches `POLL_SWEEP_SECRET`). It runs daily at 04:10 UTC; to run it by hand, `select public.poll_cleanup();` in
+Studio's SQL editor deletes the votes of polls over 7 days past their expiry and every salt before today (UTC),
+drops the vote salt of every poll that ended, then asks `poll-sweep` to remove those polls' images and rows
+([`database.md`](database.md#publicpolls)).
+
+## The poll page
+
+`web/poll/index.html`, the page a poll's link opens, is a static file GitHub Pages serves; locally nothing serves
+it until you do:
+
+```bash
+python3 -m http.server 54497 --bind 127.0.0.1 --directory web
+```
+
+Then open `http://127.0.0.1:54497/poll/#<token>`. Served over http from `127.0.0.1` or `localhost`, the page
+calls the local stack (`http://127.0.0.1:54421`) instead of the hosted project, and its CSP allows both. Use
+`127.0.0.1`, not `localhost`: `poll-public` answers only the origin `POLL_LOCAL_ORIGIN` names, exactly, so the page
+at `http://localhost:54497` gets a 403.
+
+- **Polls are off** here as on a new hosted project: `app_config.polls` is false, so the Saved segment shows no
+  poll entry, `poll-create` answers 403 and `poll-public` 404. To try them, `update app_config set polls = true;`
+  in Studio's SQL editor (`pnpm db:reset` turns it off again); `integration/polls.int.test.ts` turns it on for its
+  run and off after.
+- **The token** comes from a poll made in a dev build pointed at the local stack: its share text links to the
+  GitHub Pages page, which calls the hosted project, so open the local page with the same token after `#`.
+- **Images** are signed by the function with the Edge Runtime's internal `SUPABASE_URL` (`http://kong:8000`); the
+  page keeps only the signed Storage path and loads it from its own API origin.
+- **Votes** carry no `cf-connecting-ip` locally (no Cloudflare in front of Kong), so every local vote counts in the
+  one shared `unknown` bucket: a fourth vote on a poll answers `network_limit`, and the 31st in an hour across polls
+  `rate_limited`, whoever casts them; `poll-public`'s log shows `ip: "none"` (and `captcha: "off"`, below). The
+  integration suite sends
+  the header itself to stand in for Cloudflare ([`testing.md`](testing.md#integration)).
+- **No Turnstile check**: `TURNSTILE_SECRET_KEY` stays unset and there is no mock, since `siteverify`'s URL is fixed
+  in `_shared/turnstile.ts`; the unit tests pin the check with a fake `fetch`.
+- **CORS differs from the hosted gateway.** The local Kong's CORS plugin answers every preflight itself and adds
+  `access-control-allow-origin: *` to every function's answer; the hosted gateway passes on `poll-public`'s own
+  headers, which name only the page's origin. So a local browser check proves nothing about CORS: the
+  function's own answer is read straight from the Edge Runtime by the integration suite (`edgeRuntimeCall`,
+  [`testing.md`](testing.md#integration)). A wrong origin still gets the function's 403 through Kong.
 
 ## Cache cleanup
 

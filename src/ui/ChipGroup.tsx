@@ -13,6 +13,8 @@ export type ChipOption<T extends string> = {
   label: string;
   /** A color dot before the label. */
   swatch?: string;
+  /** What a screen reader says when the label is shorthand ("3 h"). */
+  accessibilityLabel?: string;
   disabled?: boolean;
 };
 
@@ -71,7 +73,7 @@ export function ChipGroup<T extends string>(props: {
             key={option.value}
             accessibilityRole={multiple ? 'checkbox' : 'radio'}
             accessibilityState={{ checked: isOn, selected: isOn, disabled }}
-            accessibilityLabel={option.label}
+            accessibilityLabel={option.accessibilityLabel ?? option.label}
             disabled={disabled}
             hitSlop={{ top: VERTICAL_SLOP, bottom: VERTICAL_SLOP, left: 2, right: 2 }}
             onPress={() => {

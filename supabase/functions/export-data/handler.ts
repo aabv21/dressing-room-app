@@ -42,11 +42,15 @@ export type DataExport = {
   wishlistPhotos: ExportWishlistPhoto[];
   /** Every challenge the user started, open or closed. */
   challenges: Row[];
+  /** The user's polls with each option's count; never the link's token hash, nor the images. */
+  polls: Row[];
 };
 
 // The app downloads every photo into its export file at once, so a link only has to outlive that;
 // one leaked from a JSON-only export dies within the hour.
 export const SIGNED_URL_TTL_S = 60 * 60;
+// Every polls column the owner may read (the token hash has no grant), and the counts.
+const POLL_COLUMNS = 'id,user_id,question,option_count,expires_at,closed_at,created_at,options:poll_options(position,votes)';
 // Every push_tokens column but the token, which is a delivery address, not the user's data.
 const PUSH_PREFERENCE_COLUMNS = 'user_id,platform,review_ready,weekly,last_review_push_at,updated_at';
 
@@ -124,7 +128,7 @@ export async function handleExportData(request: Request, deps: ExportDataDeps): 
 
   const { env, fetch: fetchFn } = deps;
   try {
-    const [profiles, garments, outfits, wears, dismissedOutfits, plannedOutfits, savedTrips, pushPreferences, wishlistItems, challenges] = await Promise.all([
+    const [profiles, garments, outfits, wears, dismissedOutfits, plannedOutfits, savedTrips, pushPreferences, wishlistItems, challenges, polls] = await Promise.all([
       readAll(env, fetchFn, auth, userId, 'profiles', '*', 'user_id'),
       readAll(env, fetchFn, auth, userId, 'garments', '*', 'created_at,id'),
       readAll(env, fetchFn, auth, userId, 'outfits', '*,items:outfit_items(garment_id)', 'created_at,id'),
@@ -135,6 +139,7 @@ export async function handleExportData(request: Request, deps: ExportDataDeps): 
       readAll(env, fetchFn, auth, userId, 'push_tokens', PUSH_PREFERENCE_COLUMNS, 'updated_at,platform'),
       readAll(env, fetchFn, auth, userId, 'wishlist_items', '*', 'created_at,id'),
       readAll(env, fetchFn, auth, userId, 'challenges', '*', 'created_at,id'),
+      readAll(env, fetchFn, auth, userId, 'polls', POLL_COLUMNS, 'created_at,id'),
     ]);
     const { photos, wearPhotos, wishlistPhotos } = await photosOf(env, fetchFn, userId, garments, wears, wishlistItems);
     const body: DataExport = {
@@ -152,6 +157,7 @@ export async function handleExportData(request: Request, deps: ExportDataDeps): 
       wishlistItems,
       wishlistPhotos,
       challenges,
+      polls,
     };
     return reply('exported', 200, body);
   } catch {

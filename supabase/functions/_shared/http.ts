@@ -3,14 +3,20 @@
 
 import { isRecord, UUID } from './guards.ts';
 
-export function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+export function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), { status, headers: { ...headers, 'content-type': 'application/json' } });
 }
 
-/** Answers `body` and logs the outcome word, plus any `words` given; never anything the caller sent. */
-export function reply(outcome: string, status: number, body: unknown, words: Record<string, string> = {}): Response {
+/** Answers `body` (with any `headers`) and logs the outcome word, plus any `words` given; never anything the caller sent. */
+export function reply(
+  outcome: string,
+  status: number,
+  body: unknown,
+  words: Record<string, string> = {},
+  headers: Record<string, string> = {},
+): Response {
   console.info(JSON.stringify({ outcome, ...words }));
-  return json(status, body);
+  return json(status, body, headers);
 }
 
 /** The request's JSON body, or null when it isn't JSON. */
@@ -20,6 +26,38 @@ export async function readJson(request: Request): Promise<unknown> {
   } catch {
     return null;
   }
+}
+
+export type BoundedText = { ok: true; text: string } | { ok: false; status: 413 };
+
+/**
+ * The body as text, read as a stream that stops past `maxBytes` (413), so a chunked or lying body can't fill memory.
+ * A Content-Length over the cap is refused unread; a missing one changes nothing, since the stream's count is the limit.
+ */
+export async function readBoundedText(request: Request, maxBytes: number): Promise<BoundedText> {
+  const declared = request.headers.get('content-length');
+  if (declared !== null && /^\d+$/.test(declared) && Number(declared) > maxBytes) return { ok: false, status: 413 };
+  const reader = request.body?.getReader();
+  if (reader === undefined) return { ok: true, text: '' };
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      return { ok: false, status: 413 };
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, text: new TextDecoder().decode(bytes) };
 }
 
 /**

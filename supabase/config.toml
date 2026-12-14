@@ -476,6 +476,11 @@ APPLE_PRIVATE_KEY = "env(LOCAL_APPLE_PRIVATE_KEY)"
 # Expo's push send points at integration/mockServices.ts too, so local pushes never reach Expo.
 # EXPO_ACCESS_TOKEN stays unset: it's only for Expo's enhanced push security on the hosted project.
 EXPO_PUSH_URL = "http://host.docker.internal:54498/--/api/v2/push/send"
+# poll-public also answers the poll page served from the host on this port (docs/local-stack.md); the function
+# honors only a loopback origin here, so this value can't admit a real site even if it reached a hosted project.
+POLL_LOCAL_ORIGIN = "http://127.0.0.1:54497"
+# Must match the `poll_sweep_secret` Vault secret in seed.sql. TURNSTILE_SECRET_KEY stays unset: votes take no check.
+POLL_SWEEP_SECRET = "local-only-not-a-secret"
 
 # Called by the garments insert webhook (pg_net), which authenticates with the
 # `x-webhook-secret` header checked inside the function, not with a user JWT.
@@ -547,6 +552,21 @@ verify_jwt = true
 # Called by signed-in users; reads their rows with that token and signs their own photo URLs (service role).
 [functions.export-data]
 verify_jwt = true
+
+# Called by signed-in users after uploading a poll's images to their own folder; checks them, spends the caller's
+# poll quota and stores the poll (service role), reading no table as the caller.
+[functions.poll-create]
+verify_jwt = true
+
+# Called by the public poll page (web/poll/) with no account: the link's token in the body is the credential,
+# no caller id is read, and only the page's origin is answered (POLL_LOCAL_ORIGIN adds a loopback one locally).
+[functions.poll-public]
+verify_jwt = false
+
+# Called by the poll-cleanup pg_cron job (pg_net), which authenticates with the `x-webhook-secret` header checked
+# inside the function, like weekly-summary.
+[functions.poll-sweep]
+verify_jwt = false
 
 [analytics]
 enabled = true
