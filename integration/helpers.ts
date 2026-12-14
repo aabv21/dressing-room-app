@@ -251,12 +251,48 @@ export async function pkceFlowsOf(userId: string): Promise<string[]> {
   return rows.flatMap((row) => (typeof row.authentication_method === 'string' ? [row.authentication_method] : []));
 }
 
+/**
+ * Runs `sql` on the local database as postgres through the Supabase CLI, for what no API reaches (a pg_cron
+ * job's function). Callers pass fixed SQL with uuids only, never user input.
+ */
+export async function runSql(sql: string): Promise<void> {
+  await execFileAsync('pnpm', ['exec', 'supabase', 'db', 'query', sql]);
+}
+
+export type RawAnswer = { status: number; headers: Map<string, string>; body: string };
+
+/**
+ * One HTTP request straight to the Edge Runtime, past Kong: the local gateway's CORS plugin answers every preflight
+ * and stamps `access-control-allow-origin: *` on every answer, which the hosted gateway doesn't, so a function's own
+ * CORS answer is only visible here. Sent from Kong's container (busybox `nc`), on the stack's Docker network.
+ */
+export async function edgeRuntimeCall(fn: string, method: string, headers: Record<string, string>, body = ''): Promise<RawAnswer> {
+  const lines = [`${method} /${fn} HTTP/1.1`, 'Host: edge-runtime', 'Connection: close', `Content-Length: ${String(Buffer.byteLength(body))}`];
+  for (const [name, value] of Object.entries(headers)) lines.push(`${name}: ${value}`);
+  const raw = Buffer.from(`${lines.join('\r\n')}\r\n\r\n${body}`).toString('base64');
+  const { stdout } = await execFileAsync('docker', [
+    'exec',
+    'supabase_kong_dressing-room-app',
+    'sh',
+    '-c',
+    `(echo ${raw} | base64 -d; sleep 1) | nc supabase_edge_runtime_dressing-room-app 8081`,
+  ]);
+  const [head = '', ...rest] = stdout.split('\r\n\r\n');
+  const [statusLine = '', ...headerLines] = head.split('\r\n');
+  const answered = new Map<string, string>();
+  for (const line of headerLines) {
+    const colon = line.indexOf(':');
+    if (colon > 0) answered.set(line.slice(0, colon).trim().toLowerCase(), line.slice(colon + 1).trim());
+  }
+  return { status: Number(statusLine.split(' ')[1]), headers: answered, body: rest.join('\r\n\r\n') };
+}
+
 export type Invoked = { status: number | undefined; body: unknown };
 
 /** `functions.invoke` with the status and JSON body of any answer, 2xx or not. */
 export async function invokeFunction(
   client: SupabaseClient<Database>,
-  name: 'apple-token' | 'export-data' | 'delete-account',
+  name: 'apple-token' | 'export-data' | 'delete-account' | 'poll-create',
   body: Record<string, unknown>,
 ): Promise<Invoked> {
   const result = await client.functions.invoke<unknown>(name, { body });

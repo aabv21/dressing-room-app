@@ -10,9 +10,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 const FUNCTIONS_DIR = new URL('../../', import.meta.url);
 
 /** The only functions the gateway lets through unsigned: the database's webhook and cron job, which check their own secrets. */
-const WEBHOOK_FUNCTIONS = ['extract-attributes', 'weekly-summary'];
+const WEBHOOK_FUNCTIONS = ['extract-attributes', 'weekly-summary', 'poll-sweep'];
 /** Called without a session (after sign-out): the push token and the phone's device secret are the credential; no user id is read. */
 const TOKEN_FUNCTIONS = ['push-unregister'];
+/** Called by the public poll page with no account: the link's token is the credential, and no user id is read. */
+const PUBLIC_FUNCTIONS = ['poll-public'];
 
 function functionNames(): string[] {
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- a fixed path inside the repo.
@@ -47,7 +49,9 @@ describe('the gateway verifies every user-called function’s JWT', () => {
     expect([...verifyJwtSettings().keys()].sort()).toEqual(functionNames());
   });
 
-  test.each(functionNames().filter((name) => !WEBHOOK_FUNCTIONS.includes(name) && !TOKEN_FUNCTIONS.includes(name)))(
+  test.each(
+    functionNames().filter((name) => !WEBHOOK_FUNCTIONS.includes(name) && !TOKEN_FUNCTIONS.includes(name) && !PUBLIC_FUNCTIONS.includes(name)),
+  )(
     '%s has verify_jwt = true',
     (name) => {
       expect(verifyJwtSettings().get(name)).toBe(true);
@@ -61,6 +65,24 @@ describe('the gateway verifies every user-called function’s JWT', () => {
     expect(handler).not.toContain('userIdFromJwt');
     expect(handler).not.toContain('callerOf');
     expect(handler).toContain('device_secret_hash=eq.');
+  });
+
+  test('poll-public skips the gateway check and never trusts a caller id: it reads polls only by the token hash, for allowed origins', () => {
+    expect(verifyJwtSettings().get('poll-public')).toBe(false);
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- a fixed path inside the repo.
+    const handler = readFileSync(new URL('poll-public/handler.ts', FUNCTIONS_DIR), 'utf8');
+    expect(handler).not.toContain('userIdFromJwt');
+    expect(handler).not.toContain('callerOf');
+    expect(handler).toContain("request.headers.get('origin')");
+    expect(handler).toContain('pollTokenHash(');
+  });
+
+  test('the poll-sweep cron call skips the gateway check, and checks its own secret instead', () => {
+    expect(verifyJwtSettings().get('poll-sweep')).toBe(false);
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- a fixed path inside the repo.
+    const handler = readFileSync(new URL('poll-sweep/handler.ts', FUNCTIONS_DIR), 'utf8');
+    expect(handler).toContain("request.headers.get('x-webhook-secret')");
+    expect(handler).not.toContain('userIdFromJwt');
   });
 
   test('the weekly-summary cron call skips the gateway check, and checks its own secret instead', () => {

@@ -41,6 +41,7 @@ test('anyone reads public_app_config, every flag off and no captcha site key, si
       try_on: false,
       connector: false,
       household: false,
+      polls: false,
     });
   }
 });

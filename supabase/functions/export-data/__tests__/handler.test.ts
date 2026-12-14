@@ -59,6 +59,18 @@ const WISHLIST: Row[] = [
 const CHALLENGES: Row[] = [
   { id: idOf(601), user_id: USER_ID, kind: 'log_days', target: 5, starts_on: '2026-11-09', ends_on: '2026-11-15', paused_at: null, completed_at: null, ended_at: null, created_at: '2026-11-09T10:00:00Z' },
 ];
+const POLLS: Row[] = [
+  {
+    id: idOf(701),
+    user_id: USER_ID,
+    question: 'which_one',
+    option_count: 2,
+    expires_at: '2026-11-10T10:00:00Z',
+    closed_at: null,
+    created_at: '2026-11-09T10:00:00Z',
+    options: [{ position: 1, votes: 3 }, { position: 2, votes: 5 }],
+  },
+];
 const WEARS: Row[] = [
   { id: idOf(201), user_id: USER_ID, outfit_id: idOf(101), worn_on: '2026-11-01', occasion: 'office', score: 82, photo_updated_at: null },
   { id: idOf(202), user_id: USER_ID, outfit_id: idOf(101), worn_on: '2026-11-02', occasion: null, score: null, photo_updated_at: '2026-11-02T20:00:00Z' },
@@ -75,6 +87,7 @@ const FOREIGN = {
   wishlist: { id: idOf(509), user_id: OTHER_ID, category: 'shirt', verdict: 'buy', new_outfits: 12 },
   dismissed: { user_id: OTHER_ID, outfit_key: `${idOf(9)},${idOf(10)}`, created_at: '2026-11-02T09:00:00Z' },
   challenge: { id: idOf(609), user_id: OTHER_ID, kind: 'let_go', target: 3, starts_on: '2026-11-09', ends_on: '2026-11-30', paused_at: null, completed_at: null, ended_at: null },
+  poll: { id: idOf(709), user_id: OTHER_ID, question: 'today', option_count: 3, expires_at: '2026-11-10T10:00:00Z', closed_at: null, options: [] },
 };
 
 type Tables = {
@@ -88,6 +101,7 @@ type Tables = {
   push_tokens: Row[];
   wishlist_items: Row[];
   challenges: Row[];
+  polls: Row[];
 };
 
 type World = {
@@ -113,6 +127,7 @@ function world(overrides: Partial<Omit<World, 'tables'>> & { tables?: Partial<Ta
       push_tokens: PUSH,
       wishlist_items: WISHLIST,
       challenges: CHALLENGES,
+      polls: POLLS,
       ...tables,
     },
     // Garment 3 has no photo yet; garment 2 has only its full-size one.
@@ -132,7 +147,7 @@ function world(overrides: Partial<Omit<World, 'tables'>> & { tables?: Partial<Ta
   };
 }
 
-const TABLES = ['profiles', 'garments', 'outfits', 'wears', 'dismissed_outfits', 'planned_outfits', 'saved_trips', 'push_tokens', 'wishlist_items', 'challenges'] as const;
+const TABLES = ['profiles', 'garments', 'outfits', 'wears', 'dismissed_outfits', 'planned_outfits', 'saved_trips', 'push_tokens', 'wishlist_items', 'challenges', 'polls'] as const;
 
 /** PostgREST's projection for a plain column list (`*` and embeds are answered whole). */
 function project(rows: Row[], select: string | null): Row[] {
@@ -212,6 +227,7 @@ type Export = {
   wishlistItems: Row[];
   wishlistPhotos: { itemId: string; full: string | null; thumb: string | null }[];
   challenges: Row[];
+  polls: Row[];
 };
 
 describe('export-data', () => {
@@ -230,6 +246,7 @@ describe('export-data', () => {
       'outfits',
       'photos',
       'plannedOutfits',
+      'polls',
       'profile',
       'pushPreferences',
       'savedTrips',
@@ -248,6 +265,7 @@ describe('export-data', () => {
     expect(body.savedTrips).toEqual(TRIPS);
     expect(body.pushPreferences).toEqual(PUSH_PREFERENCES);
     expect(body.challenges).toEqual(CHALLENGES);
+    expect(body.polls).toEqual(POLLS);
     expect(body.photos).toEqual([
       { garmentId: idOf(1), full: signed(`${USER_ID}/${idOf(1)}/full.webp`), thumb: signed(`${USER_ID}/${idOf(1)}/thumb.webp`) },
       { garmentId: idOf(2), full: signed(`${USER_ID}/${idOf(2)}/full.webp`), thumb: null },
@@ -311,6 +329,11 @@ describe('export-data', () => {
     }
     const outfits = reads.find(({ url }) => url.pathname === '/rest/v1/outfits');
     expect(outfits?.url.searchParams.get('select')).toBe('*,items:outfit_items(garment_id)');
+    // Every column the owner may read, never the link's token hash; the counts with them.
+    const polls = reads.find(({ url }) => url.pathname === '/rest/v1/polls');
+    expect(polls?.url.searchParams.get('select')).toBe(
+      'id,user_id,question,option_count,expires_at,closed_at,created_at,options:poll_options(position,votes)',
+    );
 
     const signs = calls.filter(({ url }) => url.pathname.startsWith('/storage/'));
     expect(signs.length).toBeGreaterThan(0);
@@ -336,6 +359,7 @@ describe('export-data', () => {
         saved_trips: [...TRIPS, FOREIGN.trip],
         push_tokens: [FOREIGN.push, ...PUSH],
         challenges: [FOREIGN.challenge, ...CHALLENGES],
+        polls: [FOREIGN.poll, ...POLLS],
       },
     });
     const { fetch: fetchFn, calls } = fakeFetch(state);
@@ -354,6 +378,7 @@ describe('export-data', () => {
     expect(body.savedTrips).toEqual(TRIPS);
     expect(body.pushPreferences).toEqual(PUSH_PREFERENCES);
     expect(body.challenges).toEqual(CHALLENGES);
+    expect(body.polls).toEqual(POLLS);
     const signedPaths = calls
       .filter(({ url }) => url.pathname.startsWith('/storage/'))
       .flatMap(({ body: sent }) => (JSON.parse(sent) as { paths: string[] }).paths);
@@ -391,7 +416,7 @@ describe('export-data', () => {
   test('answers a null profile and empty sections for a brand-new account, signing nothing', async () => {
     const { fetch: fetchFn, calls } = fakeFetch(
       world({
-        tables: { profiles: [], garments: [], outfits: [], wears: [], dismissed_outfits: [], planned_outfits: [], saved_trips: [], push_tokens: [], wishlist_items: [], challenges: [] },
+        tables: { profiles: [], garments: [], outfits: [], wears: [], dismissed_outfits: [], planned_outfits: [], saved_trips: [], push_tokens: [], wishlist_items: [], challenges: [], polls: [] },
       }),
     );
 
@@ -413,11 +438,12 @@ describe('export-data', () => {
       wishlistItems: [],
       wishlistPhotos: [],
       challenges: [],
+      polls: [],
     });
     expect(calls.some(({ url }) => url.pathname.startsWith('/storage/'))).toBe(false);
   });
 
-  test.each([['garments'], ['wears'], ['dismissed_outfits'], ['planned_outfits'], ['saved_trips'], ['push_tokens'], ['wishlist_items'], ['challenges']] as const)('answers 500 when the %s read fails', async (table) => {
+  test.each([['garments'], ['wears'], ['dismissed_outfits'], ['planned_outfits'], ['saved_trips'], ['push_tokens'], ['wishlist_items'], ['challenges'], ['polls']] as const)('answers 500 when the %s read fails', async (table) => {
     const { fetch: fetchFn } = fakeFetch(world({ failTable: table }));
 
     const response = await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW });

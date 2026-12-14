@@ -11,6 +11,9 @@ export type WebhookEnv = { webhookSecret: string };
 /** `expoAccessToken` is empty unless Expo's enhanced push security is on. */
 export type PushEnv = { expoPushUrl: string; expoAccessToken: string };
 export type WeeklyEnv = { weeklySummarySecret: string };
+/** Both blank unless set: no Turnstile check on votes, and only the GitHub Pages origin. */
+export type PollEnv = { turnstileSecret: string; pollLocalOrigin: string };
+export type PollSweepEnv = { pollSweepSecret: string };
 /** Everything an outfit function can read. */
 export type FnEnv = SupabaseEnv & JevEnv & ClaudeEnv & WeatherEnv;
 
@@ -24,6 +27,8 @@ type Capabilities = {
   webhook: WebhookEnv;
   push: PushEnv;
   weekly: WeeklyEnv;
+  poll: PollEnv;
+  pollSweep: PollSweepEnv;
 };
 export type Capability = keyof Capabilities;
 
@@ -59,6 +64,11 @@ const VARIABLES: { [C in Capability]: Record<keyof Capabilities[C], Variable> } 
     expoAccessToken: { name: 'EXPO_ACCESS_TOKEN', fallback: '' },
   },
   weekly: { weeklySummarySecret: { name: 'WEEKLY_SUMMARY_SECRET' } },
+  poll: {
+    turnstileSecret: { name: 'TURNSTILE_SECRET_KEY', fallback: '' },
+    pollLocalOrigin: { name: 'POLL_LOCAL_ORIGIN', fallback: '' },
+  },
+  pollSweep: { pollSweepSecret: { name: 'POLL_SWEEP_SECRET' } },
 };
 
 const trimSlash = (url: string): string => url.replace(/\/+$/, '');

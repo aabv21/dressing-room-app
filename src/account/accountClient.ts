@@ -134,6 +134,7 @@ function isDataExport(value: unknown): value is DataExport {
     isRows(value.pushPreferences) &&
     isRows(value.wishlistItems) &&
     isRows(value.challenges) &&
+    isRows(value.polls) &&
     isPhotos(value.photos, (photo) => photo.garmentId) &&
     isPhotos(value.wearPhotos, (photo) => photo.wearId) &&
     isPhotos(value.wishlistPhotos, (photo) => photo.itemId)

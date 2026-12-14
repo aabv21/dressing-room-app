@@ -15,7 +15,7 @@ export async function consumeQuota(
   env: ServiceEnv,
   fetchFn: FetchFn,
   userId: string,
-  kind: 'rating' | 'lucky' | 'for_you' | 'trip' | 'buy_check' | 'stylist' | 'extraction' | 'detection' | 'link_import' | 'resale_draft',
+  kind: 'rating' | 'lucky' | 'for_you' | 'trip' | 'buy_check' | 'stylist' | 'extraction' | 'detection' | 'link_import' | 'resale_draft' | 'poll',
   day: string | null,
 ): Promise<boolean> {
   const allowed = await restJson(fetchFn, `${env.supabaseUrl}/rest/v1/rpc/consume_quota`, {
