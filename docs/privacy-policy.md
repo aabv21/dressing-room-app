@@ -102,6 +102,22 @@ where it is kept, who processes it and how you can export or delete it. Question
   haven't worn in 3 months"), your goal, its start and end days, and when you paused, finished or ended it. Your
   progress isn't stored: the app works it out on your phone from the outfits you logged and your closet. Nothing
   about a challenge is sent to the AI services, and the app sends no reminders about it.
+- **Polls you share by link, only if you make one.** "Which one should I wear?" in Saved turns 2 to 4 of
+  your saved outfits into a poll: the question you picked from a fixed list, how long it stays open (3 days at
+  most), and each outfit as an image made only of its clothes' photos (cut out, at most 600 pixels; never
+  you, a selfie or a diary photo). The server stores the poll, the images, when you closed it early and each
+  outfit's vote count. The link's secret code is kept on your phone, and on the server only in a form that
+  can't be turned back into the link (a hash), so the link can be shared again only from the phone that made
+  it. **Anyone who has the link**, the friends you send it to and anyone they forward it to, can open the
+  poll's page in a browser while it's open and see the question and the outfit images; the vote counts show
+  only to someone who has voted, and after the poll ends, only people who voted still see the result. The
+  page asks search engines not to list it. Nothing about a poll is sent to the AI services.
+- **Votes in a poll.** People who vote need no account and give no name. The poll's page keeps a random
+  code for that poll in the voter's browser, so each browser votes once. To stop one network from voting
+  over and over, the app's server turns the voter's IP address into a code that can't be turned back into
+  the address (a hash with a random key made each day) and stores that code with the vote and the option
+  chosen; the IP address itself is never stored, and each day's key is deleted the next day, after which no
+  stored code can be tied back to an address. The poll's owner sees only the counts, never who voted.
 - **Your voice, only when you tap a mic.** Dictating a city, Today's occasion or a stylist message uses the
   microphone only while you hold that session (tap to start, tap again or pause to stop); the app
   never records or keeps the audio. Your phone's own speech recognizer turns it into text: on an
@@ -119,7 +135,7 @@ where it is kept, who processes it and how you can export or delete it. Question
   the switch on, and on Android it asks only to read your calendar, never to change it. An occasion you
   pick yourself always wins for the day; turning the switch off, or calendar access off in your phone's
   settings, stops it.
-- **Usage counts.** How many AI requests and store links of each kind you used each day, to enforce the daily
+- **Usage counts.** How many AI requests, store links and polls of each kind you used each day, to enforce the daily
   limits, and the results of recent AI requests, so repeating one costs nothing.
 - **Notifications from the app, only if you turn them on.** In Profile → "Notifications from the
   app", "Garments ready to review" and "Weekly summary" are off until you turn one on. Then the app
@@ -155,12 +171,14 @@ connections and holds no other key.
 
 Your phone also keeps a copy of your closet, the outfits you logged, today's outfit suggestions, your saved outfits, your
 planned outfits, the packing items you checked off for each trip, the combinations you marked "Not
-for me", your last "For you" ideas, your current challenge and cached photos, so the app works offline. A photo waiting to upload is kept in the app's own
+for me", your last "For you" ideas, your current challenge and cached photos, so the app works offline. It also keeps the links of
+the polls you made on it, so you can share them again. A photo waiting to upload is kept in the app's own
 folder until it is uploaded. If you turn on the daily reminder, its time stays on your phone and
 the phone itself schedules the notification (on a day you planned, it names the planned pieces):
 nothing about it reaches a server or a push service. If you turn on "Use my calendar", that choice
 stays on your phone too, and your events are read there each time, never copied into the app. Crash
-reports that haven't been sent yet wait on your phone too.
+reports that haven't been sent yet wait on your phone too. Someone who votes in a poll keeps that poll's
+random code in their own browser, until they clear the site's data.
 "Listen" reads the screen's text with your phone's own text-to-speech voices.
 
 ## Who processes it
@@ -174,8 +192,8 @@ reports that haven't been sent yet wait on your phone too.
 | Apple | Your Sign in with Apple identity, and, when you delete your account, a request to revoke the app's access | Sign-in, and ending that link when you leave |
 | Google | Your Sign in with Google identity | Sign-in |
 | Brevo | Your email address and the confirmation or reset code | Sending your account's emails |
-| Cloudflare (Turnstile) | Only while the sign-in check is on, when you create an account, sign in with your password, ask for a new sign-up code or ask for a reset code: your IP address and signals from the phone's web view (browser and device characteristics, and how the check's page is used), and, from the sign-in service, the check's one-time answer with your IP address. Never your email, password or anything in your closet. Signing in with Apple or Google, or staying signed in, never shows the check | Telling people from automated sign-ups |
-| GitHub (Pages) | Only while the sign-in check is on: the request for the check's page, with your IP address, as for any website | Hosting the check's page |
+| Cloudflare (Turnstile) | Only while the sign-in check is on, when you create an account, sign in with your password, ask for a new sign-up code or ask for a reset code: your IP address and signals from the phone's web view (browser and device characteristics, and how the check's page is used), and, from the sign-in service, the check's one-time answer with your IP address. Never your email, password or anything in your closet. Signing in with Apple or Google, or staying signed in, never shows the check. Only if the owner also turns on the check for poll votes, when someone votes in a poll: the same kind of signals from the voter's browser, and, from the app's server, the check's one-time answer. Never a name, the poll or the vote | Telling people from automated sign-ups and automated votes |
+| GitHub (Pages) | Only while the sign-in check is on: the request for the check's page, with your IP address, as for any website. For a poll, the request for the poll's page from anyone who opens its link, with their IP address; the link's secret code is in the part of the address a browser never sends | Hosting the check's page and the poll page |
 | Expo (app updates) | When the app checks for an update of itself: your phone type (iPhone or Android), the app build's version and update channel, which updates it has and which failed, a random installation id the update library creates on your phone, and, after a crash while the app was opening, the first part of that error's message. Nothing about your account, closet or profile | Delivering fixes to the app without a new install |
 | Expo (push notifications) | Only if you turn on a notice: your phone's push token and each notice's text ("3 garments are ready to review", or your week's count of logged outfits and pieces waiting to be worn), which Expo hands to Apple's or Google's push service to show on your phone | Delivering the notifications you turned on |
 
@@ -197,11 +215,12 @@ browser opens that site's page with nothing about you or the piece; its own priv
 ## How long it is kept
 
 Your data stays until you delete it or delete your account, except plans, which go 30 days after
-their day, crash reports and the hourly counts of turned-away reports, which are deleted
+their day, polls (each lasts at most 3 days; about 7 days after it ends, a daily cleanup deletes its votes,
+its images and the poll itself, and each day's key for the voters' codes is deleted the next day), crash reports and the hourly counts of turned-away reports, which are deleted
 automatically after 30 days (and a report goes with your account), and your phone's push token, which is deleted when you turn both notices off, when you
 sign out on that phone, when Apple or Google report the phone no longer accepts it, or with your
 account. You can delete any garment (its photos
-are removed too), any logged wear (with its outfit photo), saved outfit, plan, saved trip or wishlist item (with its photo) at any time, put a piece back into
+are removed too), any logged wear (with its outfit photo), saved outfit, plan, saved trip, wishlist item (with its photo) or poll (with its images and votes; you can also close one early) at any time, put a piece back into
 suggestions from its detail screen, and restore every hidden combination from Profile. The owner keeps a nightly backup of the database
 and photos on their own computer, for recovery only, and keeps the 14 most recent ones; data you
 delete disappears from the backups after the next 14 nightly backups (about two weeks when they run
@@ -213,7 +232,8 @@ Each processor above applies its own retention rules to what it receives from th
 
 - **Export.** Profile → Privacy → "Export my data" gives you a ZIP file with your profile (your time zone,
   body measurements and color palette's season included), garments (with any prices, brands, sizes and notes you entered), outfits, wears, planned
-  outfits, saved trips, wishlist, challenges, the combinations you marked "Not for me" and your notification choices (not the push
+  outfits, saved trips, wishlist, challenges, polls (each one's question, dates and vote counts, not its link or
+  images), the combinations you marked "Not for me" and your notification choices (not the push
   token itself), plus your garment, outfit and wishlist photos as image files. The phone builds the file and hands it to
   the share sheet; the app keeps only the newest one, in its cache, and deletes it with your account. If a photo can't
   be downloaded, you get the data alone, with links to your photos that work for one hour. Keep the file somewhere
@@ -225,8 +245,8 @@ Each processor above applies its own retention rules to what it receives from th
   anything else you save, and no part of it goes to an AI provider. The app deletes its copy of the file when the
   import ends or fails; on an iPhone the system also keeps a temporary copy, which iOS clears by itself.
 - **Delete your account.** Profile → Privacy → "Delete account", confirmed twice, removes your
-  photos, revokes Sign in with Apple if you used it, and deletes your account and every row that
-  belongs to it. The app then clears its copy of your data on that phone and signs you out.
+  photos and poll images, revokes Sign in with Apple if you used it, and deletes your account and every row
+  that belongs to it, your polls and their votes included. The app then clears its copy of your data on that phone and signs you out.
 
 You can also change or clear any profile field at any time in the Profile tab, and choose not to
 give your city or body details at all.

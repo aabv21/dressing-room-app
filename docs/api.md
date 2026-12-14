@@ -17,7 +17,8 @@ server starts by itself, and the providers the functions call. Algorithms, promp
 | Mode | Header | Who uses it |
 | --- | --- | --- |
 | User JWT | `apikey: <anon key>`, `Authorization: Bearer <session token>` | The app, for every table, RPC, Storage and function call; the user-called functions re-use it to read the caller's rows under RLS |
-| Webhook secret | `x-webhook-secret: <EXTRACT_WEBHOOK_SECRET>` or `<WEEKLY_SUMMARY_SECRET>` | The garments insert trigger calling `extract-attributes`, and the `weekly-summary` cron job (both `verify_jwt = false`) |
+| Webhook secret | `x-webhook-secret: <EXTRACT_WEBHOOK_SECRET>`, `<WEEKLY_SUMMARY_SECRET>` or `<POLL_SWEEP_SECRET>` | The garments insert trigger calling `extract-attributes`, and the `weekly-summary` and `poll-cleanup` cron jobs calling `weekly-summary` and `poll-sweep` (all `verify_jwt = false`) |
+| A poll link's token | No `apikey` or `Authorization`; the token in the JSON body, from the page's `Origin` | The public poll page (`web/poll/index.html`) calling `poll-public` (`verify_jwt = false`) |
 | Anon key | `apikey` and `Authorization: Bearer <anon key>` | `.github/workflows/keepalive.yml` calling `rpc/keep_alive`; the app before sign-in (Auth, `rpc/report_client_error` and `rpc/min_app_version`); the app's pending-list flush calling `push-unregister` (`verify_jwt = false`) |
 | Service role | `apikey` and `Authorization: Bearer <service-role key>` | Inside the functions only (quota, caches, `apple_tokens`, Storage, the Auth admin API), and the owner's scripts (`pnpm backup`, `pnpm calibrate export`). Never in `src/` |
 | Tester session | `apikey: <anon key>`, `Authorization: Bearer <a password sign-in's token>` | The owner's `pnpm calibrate detect-collect`, which calls `detect-garments` as a tester account ([`owner-runbook.md`](owner-runbook.md#6-calibration)) |
@@ -25,9 +26,10 @@ server starts by itself, and the providers the functions call. Algorithms, promp
 
 Every user-called function has `verify_jwt = true` in `supabase/config.toml`, so the gateway checks
 the token's signature first; the anon key passes the gateway but has no `sub`, and the function
-answers 401. The three exceptions never read a caller id: `extract-attributes` and `weekly-summary`
-check their own secret, and `push-unregister` deletes only rows matching the push token and the
-phone's device secret.
+answers 401. The five exceptions never read a caller id: `extract-attributes`, `weekly-summary` and
+`poll-sweep` check their own secret, `push-unregister` deletes only rows matching the push token and the
+phone's device secret, and `poll-public` reads a poll only by its link token's hash, for the poll page's
+origin only.
 `gateway.test.ts` pins the setting per function.
 
 **Bodies.** Requests and responses are JSON. An error is `{ "error": "<word>" }` with a non-2xx
@@ -41,12 +43,17 @@ worker never boots: the gateway answers an error (most likely a 503, which the a
 exception: `appleEnvFrom` answers null without them and the Apple calls are skipped. Its optional
 `APPLE_SERVICES_ID` (Android's web sign-in) only turns `apple-token`'s web path on.
 
-**Shared code.** `_shared/http.ts` holds `json` and `reply` (the answer plus its logged outcome word),
-`readJson`, `callerOf` (the bearer and its `sub`), `secretMatches` (the webhooks' constant-time compare)
-and `fetchWithDeadline`, which every outbound call uses so a stalled body can't outlive its timeout.
+**Shared code.** `_shared/http.ts` holds `json` and `reply` (the answer, with any extra headers, plus its logged outcome
+word), `readJson`, `readBoundedText` (a body read as a stream that stops past a byte cap: 411 without a
+numeric `Content-Length`, 413 past the cap), `callerOf` (the bearer and its `sub`), `secretMatches` (the
+webhooks' constant-time compare) and `fetchWithDeadline`, which every outbound call uses so a stalled body
+can't outlive its timeout.
 `_shared/push.ts` sends Expo push messages and deletes dead tokens; `_shared/pushCopy.ts` holds the
 notices' en/es copy. `_shared/guards.ts` holds `isRecord` and the `UUID`
-pattern.
+pattern. `_shared/pollRules.ts` holds what a poll may be (the questions, 2 to 4 options, 72 hours, the
+token's shape), which the app imports too; `_shared/polls.ts` the link token and its hash, the voter's
+network and its salted hash, and the poll page's origins and CORS headers; `_shared/turnstile.ts` the
+Turnstile check of a vote.
 
 **Logs.** Each function logs one JSON line per call with an outcome word (and the garment id for
 `extract-attributes`), never a photo, profile, prompt, token or model answer. The words per function
@@ -54,7 +61,8 @@ are in [`ai.md`](ai.md) and in each section below.
 
 **Idempotency.** `extract-attributes` writes back only while the garment is unchanged; `log_wear` is
 keyed by a client wear id; `delete-account` is safe to retry; Storage uploads are upserts; the garment
-insert is `on conflict do nothing`.
+insert is `on conflict do nothing`; `poll-create` stores a poll id once and answers 409 for it again; a
+second vote by the same voter id in a poll answers the first.
 
 **Timeouts.**
 
@@ -77,10 +85,12 @@ insert is `on conflict do nothing`.
 | App: the sign-out delete and each `push-unregister` call | 5 s | `FORGET_TIMEOUT_MS`, `src/push/pushRegistration.ts`; on a timeout the token stays pending |
 | pg_net, trigger → `extract-attributes` | 5 s | the trigger's `timeout_milliseconds`; the function keeps running after pg_net stops waiting |
 | pg_net, cron → `weekly-summary` | 30 s | `request_weekly_summary()`'s `timeout_milliseconds`; same |
+| pg_net, cron → `poll-sweep` | 30 s | `poll_cleanup()`'s `timeout_milliseconds`; same |
+| Cloudflare Turnstile `siteverify` (a poll vote) | 5 s | `VERIFY_TIMEOUT_MS`, `_shared/turnstile.ts`; a timeout fails the check |
 
 **Quotas and caches.** Quotas count cache misses only, through `consume_quota`, before any paid
 call (or, for `trip-plan`, any outbound call), against the limit stored in `public.quota_limits`
-(the functions send none). Rating, the lucky list, For you, trips, buy checks, the stylist and photo scans count the user's local day sent in the request, accepted
+(the functions send none). Rating, the lucky list, For you, trips, buy checks, the stylist, photo scans and polls count the user's local day sent in the request, accepted
 when it is within one day of the server's UTC date (else the UTC day); extraction, started by a
 trigger with no client day, counts the UTC day. The app reads what's left with `quota_status`.
 
@@ -95,6 +105,7 @@ trigger with no client day, counts the UTC day. The app reads what's left with `
 | `detect-garments` | 10 (`detection`) | none |
 | `resale-draft` | 10 (`resale_draft`) | none |
 | `stylist` | 20 messages (`stylist`), one per request whatever its tool rounds | none |
+| `poll-create` | 5 polls (`poll`); no AI, but each publishes up to four images for up to three days | none |
 | any weather read | none | `weather_cache`, shared by place and UTC hour; a typed city's newest entry (any hour) also lends its coordinates, which each new hour's entry carries on, so the geocoder is called again only after 2 days without a read |
 
 A daily `pg_cron` job prunes the caches ([Server-started work](#server-started-work)).
@@ -119,6 +130,9 @@ A daily `pg_cron` job prunes the caches ([Server-started work](#server-started-w
 | `POST /functions/v1/weekly-summary` | The `weekly-summary` pg_cron job, through pg_net | Webhook secret | `{}` | 200 `{ outcome, targets, sent, failed, removed }` | 401, 405, 500 |
 | `POST /functions/v1/push-claim` | `src/push/pushRegistration.ts` (after a `42501` from `register_push_token`) | User JWT | `{ token, step: 'start', nonce }` or `{ token, step: 'confirm', code, nonce, device_secret, platform, review_ready, weekly }` | 202 `{ outcome: 'accepted' }` / 200 `{ outcome: 'claimed' }` | 400, 401, 403, 405, 500 |
 | `POST /functions/v1/push-unregister` | `src/push/pushRegistration.ts` (the pending-list flush) | Anon key or user JWT; the device secret is the credential | `{ token, device_secret }` | 204 | 400, 405, 413, 500 |
+| `POST /functions/v1/poll-create` | `src/polls/pollRepository.ts` `invokePollCreate` (through `createPoll`) | User JWT | `{ pollId, question, options, hours, day }` | 200 `PollCreateResponse` | 400, 401, 403, 405, 409, 429, 500 |
+| `POST /functions/v1/poll-public` | The public poll page, `web/poll/index.html` | A poll link's token, from the page's origin only | `{ op: 'view', token, voterId }` or `{ op: 'vote', token, voterId, option, captchaToken? }` | 200 `PollView` (204 for a preflight) | 400, 403, 404, 405, 409, 410, 411, 413, 429, 500 |
+| `POST /functions/v1/poll-sweep` | The `poll-cleanup` pg_cron job, through pg_net | Webhook secret | `{}` | 200 `{ swept }` | 401, 405, 500 |
 | `POST /rest/v1/rpc/log_wear` | `src/outfits/outfitRepository.ts` `logWear` | User JWT | wear id, garment ids, day, occasion?, score? | the wear id | `22023`, `42501`, `23505` |
 | `POST /rest/v1/rpc/save_outfit` | `outfitRepository.ts` `saveOutfit` | User JWT | garment ids, score?, name?, occasion? | the outfit id | `22023`, `42501`, `23514` (a name over 40) |
 | `POST /rest/v1/rpc/update_saved_outfit` | `outfitRepository.ts` `updateSavedOutfit` ("Save changes") | User JWT | saved outfit id, garment ids, score?, name?, occasion? | the same outfit id | `22023`, `42501`, `P0002`, `23514` |
@@ -128,14 +142,16 @@ A daily `pg_cron` job prunes the caches ([Server-started work](#server-started-w
 | `POST /rest/v1/rpc/report_client_error` | `src/lib/errorReport.ts` (the root `ErrorBoundary`, the global error handler, the launch flush) | Anon key or user JWT | message, stack?, route?, app version?, update id?, platform? | 204, nothing (stored or dropped alike) | 400 for a body PostgREST can't take (a NUL or a lone surrogate, which the app removes first; it drops a report refused this way instead of retrying it) |
 | `POST /rest/v1/rpc/min_app_version` | `src/lib/minVersion.ts` (at launch) | Anon key or user JWT | `{}` | the minimum version, `"X.Y.Z"` | — |
 | `POST /rest/v1/rpc/email_change_enabled` | `src/auth/accountSecurity.ts` `fetchEmailChangeEnabled` (Profile, the change-email screen) | Anon key or user JWT | `{}` | `true` / `false` (a failure counts as `false`) | — |
-| `POST /rest/v1/rpc/public_app_config` | `src/lib/publicAppConfig.ts` `fetchPublicAppConfig` (the sign-in screens, once per visit) | Anon key or user JWT | `{}` | the captcha site key and five flags (a failure counts as all off) | — |
+| `POST /rest/v1/rpc/public_app_config` | `src/lib/publicAppConfig.ts` `fetchPublicAppConfig` (the sign-in screens, once per visit; the Saved segment's poll entry, once per mount) | Anon key or user JWT | `{}` | the captcha site key and six flags (a failure counts as all off) | — |
 | `POST /rest/v1/rpc/consume_quota` | The functions | Service role | user, kind, day (null for extraction) | `true` / `false` | — |
 | `POST /rest/v1/rpc/register_push_token` | `src/push/pushRegistration.ts` `setPushPreferences` | User JWT | token, platform, both choices, device secret | — | `22023`, `42501` |
 | `POST /rest/v1/rpc/claim_review_push`, `weekly_summary_targets` | `extract-attributes`, `weekly-summary` | Service role | user / `{}` | rows | — |
-| `/rest/v1/profiles`, `garments`, `wears`, `outfits`, `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items`, `challenges`, `push_tokens` | The repositories | User JWT + RLS | select, update, insert, delete | rows | `42501`, `23514` |
+| `POST /rest/v1/rpc/create_poll`, `poll_vote_salt`, `poll_view`, `cast_poll_vote`, `polls_to_sweep` | `poll-create`, `poll-public`, `poll-sweep` | Service role | see [RPCs](#rpcs) | the poll, the salt, the view, an outcome word, rows | `22023`, `23505`, `23514` (`create_poll`) |
+| `/rest/v1/profiles`, `garments`, `wears`, `outfits`, `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items`, `challenges`, `polls`, `poll_options`, `push_tokens` | The repositories | User JWT + RLS | select, update, insert, delete | rows | `42501`, `23514` |
 | `/storage/v1/object/garments/…` | Upload queue, `garmentRepository.ts`, functions, backup | User JWT or service role | upload, sign, remove, download | — | Storage error statuses ([Storage](#storage)) |
 | `/auth/v1/*` | `src/auth/emailAuth.ts`, `socialAuth.ts`, `accountSecurity.ts`, `accountClient.ts` | Anon key or session | sign-up, sign-in, recovery (the first three with a captcha token while a site key is set), ID tokens, password and email changes | session | Auth error codes, `captcha_failed` included |
 | `https://aabv21.github.io/dressing-room-app/captcha.html` | `src/auth/captcha/CaptchaSheet.tsx`, in a WebView | none (a public page from `web/`) | `?sitekey=…&theme=light\|dark` | the Turnstile widget, which posts the token back | the sheet's retryable message |
+| `https://aabv21.github.io/dressing-room-app/poll/#<token>` | `src/polls/pollLink.ts` `pollUrl`: the link the app shares, opened in any browser | none (a public page from `web/`); the token stays in the fragment | — | the poll, its vote buttons, and the counts after a vote | a broken-link message (404 or 400), a retryable offline one |
 
 ## Edge Functions
 
@@ -520,13 +536,116 @@ user and client id ([`database.md`](database.md#account-deletion-and-data-export
   `result` snapshot), pushPreferences (each phone's `platform`, `review_ready`, `weekly`,
   `last_review_push_at` and `updated_at`, never the token), photos: [{ garmentId, full, thumb }],
   wearPhotos: [{ wearId, full, thumb }], wishlistItems (every column), wishlistPhotos: [{ itemId, full,
-  thumb }], challenges (every column, open and closed) }` (`wearPhotos` are the diary's outfit photos).
-  The app refuses a document without `dismissedOutfits`, `plannedOutfits`, `savedTrips`, `pushPreferences`, `wearPhotos` or `challenges`
+  thumb }], challenges (every column, open and closed), polls (every column but `token_hash`, each with
+  options: [{ position, votes }]) }` (`wearPhotos` are the diary's outfit photos; a poll's images aren't
+  exported). The app refuses a document without `dismissedOutfits`, `plannedOutfits`, `savedTrips`, `pushPreferences`, `wearPhotos`, `challenges` or `polls`
   (`isDataExport`), so the function ships before or with an app that reads it. Rows are read with
   the caller's token in pages of 1000 (`PAGE`); photo URLs are signed for one hour
   (`SIGNED_URL_TTL_S`), since the app downloads them into its ZIP right away
   ([`app.md`](app.md#account-privacy-srcaccount)).
 - 405 and 401 as above; 500 `{ error: 'internal' }` when a read or the signing fails.
+
+### `poll-create`
+
+Publishes a "which one do I wear?" poll whose images the app already uploaded
+([`app.md`](app.md#polls-srcpolls)). `verify_jwt = true`.
+
+- Request: `POST { "pollId": "<uuid>", "question": <PollQuestion>, "options": 2–4, "hours": 1–72, "day": "YYYY-MM-DD" | null }`.
+  The app chooses `pollId` and uploads option n's image to `{uid}/polls/{pollId}/{n}.webp` first;
+  `question` is one of `which_one`, `today`, `tonight`, `work`, `event`; the app offers 3, 24 or 72 hours.
+  `day` is the app's local day (the quota's day); left out, the quota counts the UTC day.
+- In order: reads `public_app_config`'s `polls` flag; lists the poll's folder with the service role and
+  requires exactly `1.webp` to `n.webp` (a missing upload, or one left from a bigger attempt, isn't
+  published); spends one `poll` use; makes a 128-bit token (16 random bytes as 22 base64url characters);
+  and stores its SHA-256 through `rpc/create_poll`, which also writes the option rows.
+- Response: 200 `PollCreateResponse` (`poll-create/handler.ts`) = `{ pollId, token, expiresAt }`. The token
+  is answered once and never stored or logged by the server: the app keeps it on the phone and shares it
+  as `https://aabv21.github.io/dressing-room-app/poll/#<token>`.
+
+| Status | Body | Logged outcome | When |
+| --- | --- | --- | --- |
+| 405 | `{ error: 'method_not_allowed' }` | `invalid` | Not `POST` |
+| 401 | `{ error: 'unauthorized' }` | `invalid` | No bearer with a user |
+| 400 | `{ error: 'invalid' }` | `invalid` | Not the body above |
+| 403 | `{ error: 'disabled' }` | `disabled` | The owner's `polls` flag is off; nothing spent |
+| 409 | `{ error: 'images_missing' }` | `images_missing` | The folder doesn't hold exactly the options' images; nothing spent |
+| 429 | `{ error: 'over_quota' }` | `over_quota` | Today's 5 polls are spent; nothing stored |
+| 409 | `{ error: 'conflict' }` | `conflict` | The poll id (or, in theory, the token's hash) was used before: a retry after a lost answer. The use is spent |
+| 200 | `PollCreateResponse` | `created` | Stored |
+| 500 | `{ error: 'internal' }` | `error` | A read, the listing, the quota RPC or the insert failed |
+
+### `poll-public`
+
+The public poll page's one backend: views a poll and takes an anonymous vote, by the link's token only,
+for the page's origin only. It reads no caller id, and the voter needs no account. `verify_jwt = false`.
+Why each limit is there: [`red-team.md`](red-team.md#polls-by-link).
+
+- **Who may call.** Only a request whose `Origin` is `https://aabv21.github.io` (`PAGE_ORIGIN`), plus
+  `POLL_LOCAL_ORIGIN` when it is a loopback origin (`http://127.0.0.1:<port>` or `http://localhost:<port>`;
+  local config only). Any other origin, or none, answers 403 `{ error: 'forbidden' }` with no CORS
+  headers, so a page elsewhere can't read even the refusal. A preflight (`OPTIONS`) answers 204 with
+  `access-control-allow-origin: <that origin>`, `access-control-allow-methods: POST, OPTIONS`,
+  `access-control-allow-headers: content-type`, `access-control-max-age: 600` and `vary: Origin`; every
+  other answer to an allowed origin carries the same headers plus `cache-control: no-store`.
+- **The body** is read as a bounded stream (`readBoundedText`, `MAX_BODY_BYTES` = 2,048): 411
+  `{ error: 'length_required' }` without a numeric `Content-Length` (a browser's fetch of a string body
+  always sends one), 413 `{ error: 'too_large' }` past 2,048 bytes, whatever the header said. Then one of:
+  - `{ "op": "view", "token": "<22 base64url>", "voterId": "<uuid>" }`;
+  - `{ "op": "vote", "token", "voterId", "option": 1–4, "captchaToken"?: "<at most 2,048 characters>" }`.
+
+  `voterId` is the random id the page keeps for this poll in the voter's browser. The token travels only
+  in the body; the function looks the poll up by its SHA-256.
+- **View.** With the `polls` flag off, every token answers 404, as if no poll had it. Otherwise
+  `rpc/poll_view` and 200 `PollView` (`poll-public/handler.ts`) = `{ question, optionCount, expiresAt,
+  open, closed, myVote, counts, options: [{ position, imageUrl }], captchaSiteKey }`. `closed` means its
+  owner closed it early. `counts` (in option order) and `myVote` come only to a voter id that voted.
+  `options` carries each image's signed link, valid 15 minutes (`SIGNED_URL_TTL_S`), only while the poll
+  is open or for someone who voted; someone who never voted on an ended poll gets an empty list. An image
+  Storage no longer has comes back with `imageUrl: null`. `captchaSiteKey` is `public_app_config`'s
+  `captcha_site_key` when it has the stored shape, else null.
+- **Vote.** While `TURNSTILE_SECRET_KEY` is set **and** `captcha_site_key` is (the page shows the widget
+  only then), the vote needs a `captchaToken` Cloudflare's `siteverify` accepts for the action `poll_vote`
+  (5 s, never throws; a refusal or timeout answers 403 `{ error: 'captcha' }`). Then `rpc/poll_vote_salt`,
+  the HMAC-SHA-256 of the voter's network under that salt (computed here, so the address never leaves the
+  function), and `rpc/cast_poll_vote`. The network is Cloudflare's `cf-connecting-ip` only, as its IPv4
+  address or its IPv6 /64; a missing, listed, port-carrying or malformed value counts in one shared
+  `unknown` bucket under the same limits, and `x-forwarded-for` and `x-real-ip` are never read.
+
+| Status | Body | Logged outcome | When |
+| --- | --- | --- | --- |
+| 403 | `{ error: 'forbidden' }`, no CORS headers | `forbidden` | No `Origin`, or not an allowed one |
+| 204 | none | none | A preflight from an allowed origin |
+| 405 | `{ error: 'method_not_allowed' }` | `invalid` | Not `POST` |
+| 411 / 413 | `{ error: 'length_required' }` / `{ error: 'too_large' }` | the same words | No numeric `Content-Length` / over 2,048 bytes |
+| 400 | `{ error: 'invalid' }` | `invalid` | Not JSON, or not a view or vote above; a vote for an option the poll doesn't have |
+| 404 | `{ error: 'not_found' }` | `not_found` | No poll has that token, or the `polls` flag is off |
+| 200 | `PollView` | `viewed` | A view |
+| 200 | `PollView`, with the counts | `voted` / `already_voted` | A vote counted, or this voter id had voted before (the answer shows their first vote) |
+| 410 | `{ error: 'closed' }` | `closed` | Closed early or expired |
+| 409 | `{ error: 'full' }` | `full` | 200 votes already |
+| 409 | `{ error: 'network_limit' }` | `network_limit` | 3 votes from this network in this poll already |
+| 429 | `{ error: 'rate_limited' }` | `rate_limited` | 30 votes from this network in the last hour, across polls |
+| 403 | `{ error: 'captcha' }` | `captcha` | The Turnstile check is on and the token is missing or refused |
+| 500 | `{ error: 'internal' }` | `error` | A read failed, or an answer of an unexpected shape |
+
+A vote's log line adds `ip: 'cf' | 'none'`, the source of the network (Cloudflare's header, or the shared
+bucket), never the address, the token or the voter id. After the first live vote, `ip: 'cf'` is what the
+owner checks for ([`owner-runbook.md`](owner-runbook.md#polls-by-link)).
+
+### `poll-sweep`
+
+Called by the `poll-cleanup` pg_cron job (daily 04:10 UTC) through `public.poll_cleanup()`, never by the
+app. `verify_jwt = false`.
+
+- Request: `POST {}` with `x-webhook-secret` (`POLL_SWEEP_SECRET`, constant-time compare).
+- Reads `rpc/polls_to_sweep` with the service role, 100 polls at a time (`SWEEP_BATCH`), up to 5 batches a
+  run (`SWEEP_BATCHES`); a bigger backlog waits for the next day. For each batch it removes the polls'
+  images through `_shared/photoStore.ts` (one Storage call for at most 400 paths), then deletes the rows
+  (`DELETE /rest/v1/polls?id=in.(…)`; options and votes cascade). Images first: a row left behind is
+  retried the next day, while an image without its row would never be found again.
+- Response: 200 `{ swept }` (the polls removed); 405, 401 before any read; 500 `{ error: 'internal' }` when
+  a read, a removal or a delete fails, keeping the rows that remain for the next run. Logs the outcome and
+  `swept`.
 
 ## RPCs
 
@@ -541,7 +660,7 @@ user and client id ([`database.md`](database.md#account-deletion-and-data-export
 | `report_client_error` | `(p_message text, p_stack text default null, p_route text default null, p_app_version text default null, p_update_id text default null, p_platform text default null) returns void` | `anon`, `authenticated` | `security definer`. Stores a crash report for `auth.uid()` (null signed out), each field cut to its limit (message 500, stack 4000, route 200, version and platform 40, update id 64); a blank message stores nothing. Two pools, each advisory-locked before it's counted: signed-out callers share 30 an hour; signed-in users get 20 an hour each under 2,000 an hour together. A full pool adds 1 to `client_error_drops` for the hour and reason. Void either way ([`database.md`](database.md#crash-reports)) |
 | `min_app_version` | `() returns text` | `anon`, `authenticated` | `security definer`, `stable`. The oldest supported app version, `app_config.min_app_version` ([`database.md`](database.md#minimum-app-version)) |
 | `email_change_enabled` | `() returns boolean` | `anon`, `authenticated` | `security definer`, `stable`. `app_config.email_change_enabled`, false without a row: whether the app offers "Change email" ([`database.md`](database.md#publicapp_config)) |
-| `public_app_config` | `() returns jsonb` | `anon`, `authenticated` | `security definer`, `stable`. `{ captcha_site_key, apple_web_sign_in, studio_photo, try_on, connector, household }` from `app_config`: the Turnstile site key (text or null) and five booleans, all off and the key null without a row. The sign-in screens read it once per visit; a failed read means all off ([`database.md`](database.md#publicapp_config)) |
+| `public_app_config` | `() returns jsonb` | `anon`, `authenticated` | `security definer`, `stable`. `{ captcha_site_key, apple_web_sign_in, studio_photo, try_on, connector, household, polls }` from `app_config`: the Turnstile site key (text or null) and six booleans, all off and the key null without a row. The sign-in screens read it once per visit, and the Saved segment's poll entry once per mount; a failed read means all off. `poll-create` and `poll-public` read `polls` and the site key with the service role ([`database.md`](database.md#publicapp_config)) |
 | `garment_slot` | `(p_category garment_category) returns text` | `service_role` | `immutable`. The catalog slot of a category, for the laundry thresholds; only the drift check in `integration/laundry.int.test.ts` calls it |
 | `consume_quota` | `(p_user_id uuid, p_kind quota_kind, p_day date default null) returns boolean` | `service_role` | The limit from `quota_limits` (no row: `false`); `p_day` when within one day of the UTC date, else (or null) the UTC day (`20261212120000_quota_status.sql`) |
 | `consume_quota` | `(p_user_id uuid, p_kind quota_kind, p_limit integer)`, `(…, p_limit integer, p_day date)` | `service_role` | The limit as an argument; kept only for functions deployed before `20261212120000_quota_status.sql`, to drop in the next migration |
@@ -549,9 +668,14 @@ user and client id ([`database.md`](database.md#account-deletion-and-data-export
 | `register_push_token` | `(p_token text, p_platform text, p_review_ready boolean, p_weekly boolean, p_device_secret text) returns void` | `authenticated` | `security definer`. Stores the caller's token, both choices and the secret's SHA-256. `22023` for a bad token, platform or secret (under 128 bits); `42501` when another account holds the token under another secret; the same secret (that phone, a new account) deletes the other accounts' rows first ([`database.md`](database.md#push-notifications)) |
 | `claim_review_push` | `(p_user_id uuid) returns table (token text, language text, ready integer)` | `service_role` | `security definer`. The "ready to review" check and the 60-minute claim ([`extract-attributes`](#extract-attributes)) |
 | `weekly_summary_targets` | `() returns table (user_id uuid, token text, language text, outfits integer, unused integer)` | `service_role` | `security definer`. One row per weekly phone with something to say ([`weekly-summary`](#weekly-summary)) |
+| `create_poll` | `(p_id uuid, p_user_id uuid, p_token_hash text, p_question poll_question, p_option_count smallint, p_hours integer) returns jsonb` | `service_role` | `security definer`. The poll and its option rows in one transaction; answers `{ id, expires_at }`. `22023` for hours outside 1–72, `23505` for a reused id or hash, `23514` for under 2 or over 4 options ([`poll-create`](#poll-create)) |
+| `poll_vote_salt` | `() returns text` | `service_role` | `security definer`. Today's (UTC) salt as hex, made on first use |
+| `poll_view` | `(p_token_hash text, p_voter_id uuid) returns jsonb` | `service_role` | `security definer`, `stable`. The poll a hash names with that voter's vote, and the counts only when they voted; null for none ([`poll-public`](#poll-public)) |
+| `cast_poll_vote` | `(p_token_hash text, p_voter_id uuid, p_ip_hash text, p_position smallint) returns text` | `service_role` | `security definer`. `voted`, `already_voted`, `not_found`, `closed`, `invalid`, `full`, `network_limit` or `rate_limited`, under an advisory lock on the IP hash and the poll's row lock ([`database.md`](database.md#polls-by-link)) |
+| `polls_to_sweep` | `(p_limit integer) returns table (id uuid, user_id uuid, option_count smallint)` | `service_role` | `security definer`, `stable`. Polls over 7 days past their expiry, oldest first, at most `p_limit` (1–1000) ([`poll-sweep`](#poll-sweep)) |
 
-`prune_expired_caches()` and `request_weekly_summary()` are not callable from the API (execute
-revoked from `anon` and `authenticated`); only their cron jobs run them. Details: [`database.md`](database.md#logging-a-wear).
+`prune_expired_caches()`, `request_weekly_summary()` and `poll_cleanup()` are not callable from the API
+(execute revoked from `anon` and `authenticated`); only their cron jobs run them. Details: [`database.md`](database.md#logging-a-wear).
 
 ## Tables the app reads and writes
 
@@ -569,6 +693,7 @@ All through PostgREST with the user's JWT; RLS limits every row to the caller's 
 | `challenges` | select own, newest by `created_at` (one row); insert `{ id, kind, target, starts_on, ends_on }`, a `23505` read as "one is already open" (reload); update one by id while open (`completed_at` and `ended_at` null): `paused_at: 'now'` while running and `ends_on` is on or after the phone's day, `{ paused_at: null, ends_on }` while paused and `starts_on` is within the 182 days before the phone's day, `completed_at: 'now'` while running, `{ ended_at: 'now', paused_at: null }`; a write that reaches no row reloads the newest | Select, insert, update own; insert only `id`, `kind`, `target`, `starts_on`, `ends_on`; update only `ends_on`, `paused_at`, `completed_at`, `ended_at`, held by `challenges_guard` (no reopening, server-clock stamps, the end moved only by a resume); no delete | `src/challenges/challengeRepository.ts` |
 | `dismissed_outfits` | insert `{ outfit_key }` ignoring duplicates (upsert on `user_id,outfit_key`); delete one by key (Today's Undo) or all own (Profile's restore); count own (head) | Select, insert, delete own; no update | `src/outfits/suggestionFeedback.ts` (which also sets `garments.suggest` false, or true for the Undo) |
 | `push_tokens` | writes through `rpc/register_push_token`; select own; delete own by token (both switches off, sign-out, an old token) | Select every column but `device_secret_hash`, delete own; no insert or update | `src/push/pushRegistration.ts` |
+| `polls`, `poll_options` | select own `id, question, option_count, expires_at, closed_at, created_at, options:poll_options(position, votes)`, newest first (at most 20), or one by id; update one's `closed_at` while it is null (Close poll; the server stamps the time); delete one by id, after its images (its options and votes cascade); created only by `poll-create` | `polls`: select every column but `token_hash`, update only `closed_at` (held by `polls_guard`: no reopening, a server-clock stamp), delete own; no insert. `poll_options`: select own; no write | `src/polls/pollRepository.ts` |
 
 **"Import a closet"** (`src/account/importStore.ts`, through the user's own client): selects `id, source_id`
 of `garments` and `outfits` with `or=(id.in.(…),source_id.in.(…))`, 50 ids a request; selects `saved_trips`'
@@ -596,21 +721,23 @@ the same filter from the first of the month. The inner join runs on indexes that
 garment_id)` primary keys (or, from the garment, `outfit_items_garment_id_idx` and
 `wears_outfit_id_idx`), so no new index.
 
-The caches, `usage_counters`, `quota_limits` and `apple_tokens` have no client grants at all.
+The caches, `usage_counters`, `quota_limits`, `apple_tokens`, `poll_votes` and `poll_salts` have no client
+grants at all.
 
 ## Storage
 
 Bucket `garments`: private, 2 MiB per object, `image/webp`, `image/png` or `image/jpeg`. Paths are
 `{user id}/{garment id}/full.webp` (784 px) and `thumb.webp` (256 px), and for a diary outfit photo
 `{user id}/wears/{wear id}/full.webp` (1280 px, no background cut-out) and `thumb.webp` (256 px). A wishlist item's are
-`{user id}/wishlist/{item id}/full.webp` (784 px, cut out like a garment's) and `thumb.webp`.
+`{user id}/wishlist/{item id}/full.webp` (784 px, cut out like a garment's) and `thumb.webp`. A poll's are
+`{user id}/polls/{poll id}/{n}.webp`, option n's outfit card (at most 600 px a side).
 
 | Operation | Caller | Auth | Notes |
 | --- | --- | --- | --- |
-| Upload (upsert) | Upload queue, `uploadGarmentPhotoBytes` (an imported garment's photos too, queued already prepared); the Diary, `attachWearPhoto` (not queued: offline it fails); "Import a closet", a wear's and a wishlist item's photos under their new ids, before their rows | User JWT | Folder policy: the first path segment must be the caller's id. 60 s app timeout. A 4xx other than 401, 403, 408 and 429 is a `PermanentUploadError`, which retrying can't fix |
-| Sign (`createSignedUrls`) | `signedPhotoUrls` (used by `ClosetProvider`, `GarmentPhoto.tsx`, `useWearPhotos` and `WearPhotoSheet`, and by `garmentPhotoFile.ts`, which downloads a garment's `full.webp` for the photo editor and a wishlist item's for the queue) | User JWT | 1 hour |
-| Remove | `deleteGarment` and `deleteWear` (photos before the row), `removeWearPhoto`; `queueSteps.ts` for a replacement (or an imported garment's photos) whose garment was deleted meanwhile; an imported wishlist item the full list refused | User JWT | A missing object isn't an error |
-| List, remove, sign, download | Functions, only through `_shared/photoStore.ts` | Service role | Download for extraction; 1-hour signing for the export; list and remove for deletion |
+| Upload (upsert) | Upload queue, `uploadGarmentPhotoBytes` (an imported garment's photos too, queued already prepared); the Diary, `attachWearPhoto` (not queued: offline it fails); "Import a closet", a wear's and a wishlist item's photos under their new ids, before their rows; a new poll's option images, `uploadPollImages`, before `poll-create` (not queued) | User JWT | Folder policy: the first path segment must be the caller's id. 60 s app timeout. A 4xx other than 401, 403, 408 and 429 is a `PermanentUploadError`, which retrying can't fix |
+| Sign (`createSignedUrls`) | `signedPhotoUrls` (used by `ClosetProvider`, `GarmentPhoto.tsx`, `useWearPhotos` and `WearPhotoSheet`, and by `garmentPhotoFile.ts`, which downloads a garment's `full.webp` for the photo editor and a wishlist item's for the queue); `signPollImages` for the poll screen | User JWT | 1 hour |
+| Remove | `deleteGarment` and `deleteWear` (photos before the row), `removeWearPhoto`; `queueSteps.ts` for a replacement (or an imported garment's photos) whose garment was deleted meanwhile; an imported wishlist item the full list refused; `deletePoll` (images before the row), and `removePollImages` after `poll-create` refused (best effort) | User JWT | A missing object isn't an error |
+| List, remove, sign, download | Functions, only through `_shared/photoStore.ts` | Service role | Download for extraction; 1-hour signing for the export; list and remove for deletion; a poll folder's listing for `poll-create`; 15-minute signing for `poll-public`; remove for `poll-sweep` |
 | List and download | `scripts/backup.ts` | Service role | Every object, into the nightly backup |
 
 ## Auth calls the app makes
@@ -661,6 +788,7 @@ admin API with the service role (`GET` and `DELETE /auth/v1/admin/users/{uid}`, 
 | Extraction trigger | After each garment insert | `garments_request_extraction` → `net.http_post` (5 s) to `extract-attributes`, URL and secret from the Vault; nothing when either is missing |
 | `prune-expired-caches` | `pg_cron`, daily at 04:00 UTC | `public.prune_expired_caches()`, which deletes cache rows past their lifetime, and crash reports and drop counts over 30 days old ([`database.md`](database.md)) |
 | `weekly-summary` | `pg_cron`, Sundays at 13:00 UTC (`0 13 * * 0`) | `public.request_weekly_summary()` → `net.http_post` (30 s) to `weekly-summary`, URL and secret from the Vault (`weekly_summary_url`, `weekly_summary_secret`); nothing when either is missing |
+| `poll-cleanup` | `pg_cron`, daily at 04:10 UTC (`10 4 * * *`) | `public.poll_cleanup()`, which deletes the votes of polls over 7 days past their expiry and the salts before today (UTC), then `net.http_post` (30 s) to `poll-sweep`, URL and secret from the Vault (`poll_sweep_url`, `poll_sweep_secret`); nothing sent when either is missing ([`database.md`](database.md#polls-by-link)) |
 | Keep-alive | GitHub Actions, daily at 14:23 UTC (`23 14 * * *`), and by hand | `POST rpc/keep_alive` with the anon key, from the repository variables `SUPABASE_URL` and `SUPABASE_ANON_KEY`; GitHub stops it after 60 days without repo activity |
 | Backup | launchd on the owner's Mac, daily at 03:30 local time | `pnpm backup`: two `supabase db dump` runs and every Storage object ([`owner-runbook.md`](owner-runbook.md#7-backups)) |
 
@@ -680,11 +808,14 @@ hosted, the URLs stay unset and default to the real hosts.
 | Expo push service | `POST /--/api/v2/push/send` (`EXPO_PUSH_URL`; `Authorization: Bearer <EXPO_ACCESS_TOKEN>` only when Expo's enhanced push security is on) | `https://exp.host/--/api/v2/push/send` | `mockServices.ts`, 54498 |
 | Brevo (Auth's SMTP) | SMTP `smtp-relay.brevo.com:587` | hosted Auth only | Mailpit, port 54424 |
 | Cloudflare Turnstile (Auth's CAPTCHA) | `POST /turnstile/v0/siteverify` | `https://challenges.cloudflare.com`, hosted Auth only while CAPTCHA is on | none: CAPTCHA stays off locally; a manual check uses Cloudflare's test keys ([`testing.md`](testing.md#the-sign-in-check-by-hand-cloudflares-test-keys)) |
+| Cloudflare Turnstile (a poll vote) | `POST /turnstile/v0/siteverify` (form: `secret`, `response`), from `poll-public` (`_shared/turnstile.ts`); the answer must say `success` for the action `poll_vote` | `https://challenges.cloudflare.com` (fixed, no variable), only while `TURNSTILE_SECRET_KEY` and `captcha_site_key` are both set | none: `TURNSTILE_SECRET_KEY` stays unset locally, so votes skip the check; the handler tests fake the call |
 
 How to run the mocks: [`local-stack.md`](local-stack.md#mocks).
 
 While `captcha_site_key` is set, the sign-in sheet's WebView also loads `web/captcha.html` from
 **GitHub Pages** and Turnstile's widget from **`challenges.cloudflare.com`** ([above](#the-captcha-token)).
+A poll's link opens `web/poll/` from GitHub Pages in the voter's own browser, which calls `poll-public`
+and, while the vote check is on, loads the same widget ([`poll-public`](#poll-public)).
 
 Besides Supabase and that check, the app calls one outside service: **EAS Update**
 (`https://u.expo.dev/<extra.eas.projectId>`), through `expo-updates` in a release build only (off in
@@ -710,7 +841,13 @@ The status is read off the error's `context` whatever its class: on a phone the 
 answer (`FetchResponse`) isn't the global `Response`.
 
 `src/account/accountClient.ts` maps to `network` | `unknown` | `reauth` (a 401 Auth doesn't explain
-as a deleted user, or no session). The repositories map write results through
+as a deleted user, or no session).
+
+`src/polls/pollRepository.ts` maps `poll-create`'s answer to a `CreatePollError`: 403 → `disabled`, 409 →
+`images_missing` (a `conflict` too, since the app reads only the status), 429 →
+`over_quota`, any other status or an answer of another shape → `unknown`, and no answer → `network`.
+`createPoll` removes the uploaded images after any refusal, but keeps them after `network`, since the
+poll may exist ([`app.md`](app.md#polls-srcpolls)). The repositories map write results through
 `src/lib/requestResult.ts`'s `runRequest` to `network` | `invalid` | `unknown`.
 
 ## Changing an endpoint

@@ -187,6 +187,30 @@
         160,
         64
       ]
+    },
+    {
+      "id": "polls",
+      "type": "database",
+      "label": "polls · poll_options",
+      "sublabel": "owner reads, closes, deletes",
+      "row": 5,
+      "col": 1,
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "votes",
+      "type": "database",
+      "label": "poll_votes · poll_salts",
+      "sublabel": "IP hash · daily salt",
+      "row": 5,
+      "col": 3,
+      "size": [
+        160,
+        64
+      ]
     }
   ],
   "boundaries": [
@@ -201,7 +225,8 @@
         "items",
         "wears",
         "dismissed",
-        "plans"
+        "plans",
+        "polls"
       ],
       "pad": 20
     },
@@ -213,7 +238,8 @@
         "caches",
         "apple",
         "weather",
-        "crash"
+        "crash",
+        "votes"
       ],
       "pad": 20
     }
@@ -318,6 +344,22 @@
       "label": "cascade",
       "fromSide": "bottom",
       "toSide": "right"
+    },
+    {
+      "id": "own-polls",
+      "from": "users",
+      "to": "polls",
+      "label": "cascade",
+      "fromSide": "bottom",
+      "toSide": "right"
+    },
+    {
+      "id": "poll-votes",
+      "from": "polls",
+      "to": "votes",
+      "label": "poll_id cascade",
+      "fromSide": "bottom",
+      "toSide": "bottom"
     }
   ],
   "cards": [
@@ -334,7 +376,8 @@
       "title": "Client writes",
       "items": [
         "Outfits and wears through log_wear, save_outfit, update_saved_outfit",
-        "RLS limits a direct insert, a wear's photo or delete, a saved name, to own rows"
+        "RLS limits a direct insert, a wear's photo or delete, a saved name, to own rows",
+        "Polls only through poll-create; the owner closes or deletes one"
       ]
     },
     {

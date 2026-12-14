@@ -107,6 +107,25 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   hace 3 meses"), tu meta, sus días de inicio y fin, y cuándo lo pausaste, lo cumpliste o lo terminaste. Tu avance no se
   guarda: la app lo calcula en tu teléfono con los outfits que registraste y tu clóset. Nada de un reto se envía a los
   servicios de IA, y la app no manda recordatorios sobre él.
+- **Encuestas que compartes por enlace, solo si creas una.** "¿Cuál me pongo?" en Guardados convierte de 2 a 4
+  de tus outfits guardados en una encuesta: la pregunta que elegiste de una lista fija, cuánto tiempo queda
+  abierta (3 días como máximo) y cada outfit como una imagen hecha solo con las fotos de sus prendas (sin fondo,
+  de 600 píxeles como máximo; nunca tú, una selfie ni una foto del diario). El servidor guarda la encuesta, las
+  imágenes, cuándo la cerraste antes de tiempo y la cantidad de votos de cada outfit. El código secreto del
+  enlace se guarda en tu teléfono, y en el servidor solo de una forma que no permite reconstruir el enlace (un
+  hash), así que el enlace solo se puede volver a compartir desde el teléfono que creó la encuesta.
+  **Cualquier persona que tenga el enlace**, los amigos a quienes se lo envías y cualquiera a quien ellos se lo
+  reenvíen, puede abrir la página de la encuesta en un navegador mientras está abierta y ver la pregunta y las
+  imágenes de los outfits; los votos solo los ve quien ya votó, y cuando la encuesta termina, solo quienes
+  votaron siguen viendo el resultado. La página pide a los buscadores que no la incluyan. Nada de una encuesta
+  se envía a los servicios de IA.
+- **Votos en una encuesta.** Quienes votan no necesitan una cuenta ni dan su nombre. La página de la encuesta
+  guarda en el navegador de cada persona un código aleatorio para esa encuesta, para que cada navegador vote
+  una sola vez. Para evitar que una misma red vote una y otra vez, el servidor de la app convierte la dirección
+  IP de quien vota en un código que no permite recuperar la dirección (un hash con una clave aleatoria que se
+  crea cada día) y guarda ese código con el voto y la opción elegida; la dirección IP nunca se guarda, y la clave
+  de cada día se borra al día siguiente, después de lo cual ningún código guardado puede vincularse con una
+  dirección. Quien creó la encuesta solo ve los conteos, nunca quién votó.
 - **Tu voz, solo cuando tocas un micrófono.** Dictar una ciudad, la ocasión de Hoy o un mensaje a tu estilista usa el
   micrófono solo durante esa sesión (tocas para empezar y vuelves a tocar o haces una pausa para
   terminar); la app nunca graba ni guarda el audio. El reconocedor de voz de tu propio teléfono lo
@@ -125,7 +144,7 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   reportes de errores. La app pide acceso al calendario solo cuando activas el interruptor, y en Android
   solo pide leerlo, nunca cambiarlo. Una ocasión que elijas tú siempre gana ese día; desactivar el
   interruptor, o el acceso al calendario en la configuración de tu teléfono, lo detiene.
-- **Conteos de uso.** Cuántas solicitudes de IA y enlaces de tiendas de cada tipo usaste cada día, para aplicar los
+- **Conteos de uso.** Cuántas solicitudes de IA, enlaces de tiendas y encuestas de cada tipo usaste cada día, para aplicar los
   límites diarios, y los resultados de solicitudes recientes, para que repetir una no cueste nada.
 - **Avisos de la app, solo si los activas.** En Perfil → "Avisos de la app", "Prendas listas para
   revisar" y "Resumen semanal" están desactivados hasta que actives uno. Entonces la app guarda el
@@ -165,13 +184,16 @@ cambie. La app se comunica con Supabase por conexiones cifradas y no guarda ning
 Tu teléfono guarda además una copia de tu clóset, los outfits que registraste, las sugerencias de outfit del día, tus outfits
 guardados, tus outfits planeados, las prendas que marcaste como empacadas en cada viaje, las
 combinaciones que marcaste con "No es para mí", tus últimas ideas de "Para ti", tu reto actual y
-fotos en caché, para que la app funcione sin conexión. Una foto que espera para
+fotos en caché, para que la app funcione sin conexión. También guarda los enlaces de las encuestas que
+creaste en él, para que puedas volver a compartirlos. Una foto que espera para
 subirse se guarda en la carpeta propia de la app hasta que se sube. Si activas el recordatorio
 diario, su hora se queda en tu teléfono y el propio teléfono programa la notificación (un día que
 planeaste, nombra las prendas planeadas): nada de eso
 llega a un servidor ni a un servicio de notificaciones push. Si activas "Usar mi calendario", esa
 elección también se queda en tu teléfono, y tus eventos se leen ahí cada vez, sin copiarse nunca a la
-app. Los reportes de errores que aún no se enviaron también esperan en tu teléfono. "Escuchar" lee el texto de la
+app. Los reportes de errores que aún no se enviaron también esperan en tu teléfono. Quien vota en una
+encuesta guarda el código aleatorio de esa encuesta en su propio navegador, hasta que borra los datos
+del sitio. "Escuchar" lee el texto de la
 pantalla con las voces de texto a voz de tu propio teléfono.
 
 ## Quién los procesa
@@ -185,8 +207,8 @@ pantalla con las voces de texto a voz de tu propio teléfono.
 | Apple | Tu identidad de Iniciar sesión con Apple y, cuando eliminas tu cuenta, una solicitud para revocar el acceso de la app | El inicio de sesión, y cortar ese vínculo cuando te vas |
 | Google | Tu identidad de Iniciar sesión con Google | El inicio de sesión |
 | Brevo | Tu correo electrónico y el código de confirmación o para restablecer la contraseña | Enviar los correos de tu cuenta |
-| Cloudflare (Turnstile) | Solo mientras la verificación de inicio de sesión esté activa, cuando creas una cuenta, inicias sesión con tu contraseña, pides un nuevo código de registro o pides un código para restablecerla: tu dirección IP y señales del navegador integrado del teléfono (características del navegador y del dispositivo, y cómo se usa la página de la verificación) y, desde el servicio de inicio de sesión, la respuesta de un solo uso de la verificación con tu dirección IP. Nunca tu correo, tu contraseña ni nada de tu clóset. Iniciar sesión con Apple o Google, o mantener la sesión abierta, nunca muestra la verificación | Distinguir a las personas de los registros automáticos |
-| GitHub (Pages) | Solo mientras la verificación de inicio de sesión esté activa: la solicitud de la página de la verificación, con tu dirección IP, como en cualquier sitio web | Alojar la página de la verificación |
+| Cloudflare (Turnstile) | Solo mientras la verificación de inicio de sesión esté activa, cuando creas una cuenta, inicias sesión con tu contraseña, pides un nuevo código de registro o pides un código para restablecerla: tu dirección IP y señales del navegador integrado del teléfono (características del navegador y del dispositivo, y cómo se usa la página de la verificación) y, desde el servicio de inicio de sesión, la respuesta de un solo uso de la verificación con tu dirección IP. Nunca tu correo, tu contraseña ni nada de tu clóset. Iniciar sesión con Apple o Google, o mantener la sesión abierta, nunca muestra la verificación. Solo si el dueño de la app activa también la verificación de los votos de las encuestas, cuando alguien vota en una encuesta: el mismo tipo de señales del navegador de quien vota y, desde el servidor de la app, la respuesta de un solo uso de la verificación. Nunca un nombre, la encuesta ni el voto | Distinguir a las personas de los registros y votos automáticos |
+| GitHub (Pages) | Solo mientras la verificación de inicio de sesión esté activa: la solicitud de la página de la verificación, con tu dirección IP, como en cualquier sitio web. Para una encuesta, la solicitud de la página de la encuesta de cualquier persona que abre su enlace, con su dirección IP; el código secreto del enlace va en la parte de la dirección que un navegador nunca envía | Alojar la página de la verificación y la de las encuestas |
 | Expo (actualizaciones de la app) | Cuando la app busca una actualización de sí misma: el tipo de teléfono (iPhone o Android), la versión y el canal de actualizaciones de la compilación de la app, qué actualizaciones tiene y cuáles fallaron, un id de instalación aleatorio que la biblioteca de actualizaciones crea en tu teléfono y, después de un cierre inesperado mientras la app abría, la primera parte del mensaje de ese error. Nada de tu cuenta, tu clóset ni tu perfil | Llevar correcciones a la app sin instalarla de nuevo |
 | Expo (notificaciones push) | Solo si activas un aviso: el token push de tu teléfono y el texto de cada aviso ("3 prendas listas para revisar", o el conteo semanal de outfits registrados y prendas que esperan a que las uses), que Expo entrega al servicio push de Apple o de Google para mostrarlo en tu teléfono | Entregar los avisos que activaste |
 
@@ -208,12 +230,14 @@ privacidad.
 ## Cuánto tiempo se guardan
 
 Tus datos se guardan hasta que los eliminas o eliminas tu cuenta, salvo los planes, que se borran
-30 días después de su día, los reportes de errores y los conteos por hora de reportes rechazados, que
+30 días después de su día, las encuestas (cada una dura como máximo 3 días; unos 7 días después de que
+termina, una limpieza diaria borra sus votos, sus imágenes y la encuesta misma, y la clave de cada día para
+los códigos de quienes votan se borra al día siguiente), los reportes de errores y los conteos por hora de reportes rechazados, que
 se borran solos después de 30 días (y un reporte se borra junto con tu cuenta), y el token push de tu
 teléfono, que se borra cuando desactivas ambos
 avisos, cuando cierras sesión en ese teléfono, cuando Apple o Google informan que el teléfono ya no lo
 acepta, o junto con tu cuenta. Puedes eliminar cualquier prenda
-(sus fotos también se borran), cualquier uso registrado (con su foto del outfit), outfit guardado, plan, viaje guardado o prenda de tu lista de deseos (con su foto) cuando quieras,
+(sus fotos también se borran), cualquier uso registrado (con su foto del outfit), outfit guardado, plan, viaje guardado, prenda de tu lista de deseos (con su foto) o encuesta (con sus imágenes y votos; también puedes cerrar una antes de tiempo) cuando quieras,
 volver a incluir una prenda en las sugerencias desde su detalle y restaurar todas las combinaciones
 ocultas desde Perfil. El dueño de la app guarda
 cada noche una copia de seguridad de la base de datos y las fotos en su propia computadora, solo para
@@ -227,7 +251,8 @@ Cada proveedor de arriba aplica sus propias reglas de conservación a lo que rec
 
 - **Exportar.** Perfil → Privacidad → "Exportar mis datos" te da un archivo ZIP con tu perfil (incluidas tu zona
   horaria, tus medidas y la temporada de tu paleta de colores), tus prendas (con los precios, marcas, tallas y notas que hayas escrito), tus outfits, tus usos,
-  tus outfits planeados, tus viajes guardados, tu lista de deseos, tus retos, las combinaciones que marcaste con "No es para mí" y tus
+  tus outfits planeados, tus viajes guardados, tu lista de deseos, tus retos, tus encuestas (la pregunta, las fechas y los
+  votos de cada una, sin su enlace ni sus imágenes), las combinaciones que marcaste con "No es para mí" y tus
   preferencias de avisos (sin el token push), más las fotos de tus prendas, outfits y lista de deseos como archivos de
   imagen. El teléfono arma el archivo y lo pasa al menú de compartir; la app guarda solo el más reciente, en su caché, y
   lo borra con tu cuenta. Si una foto no se puede descargar, recibes solo los datos, con enlaces a tus fotos que funcionan
@@ -241,8 +266,8 @@ Cada proveedor de arriba aplica sus propias reglas de conservación a lo que rec
   archivo cuando la importación termina o falla; en un iPhone el sistema también guarda una copia temporal, que
   iOS borra por su cuenta.
 - **Eliminar tu cuenta.** Perfil → Privacidad → "Eliminar cuenta", confirmado dos veces, borra tus
-  fotos, revoca Iniciar sesión con Apple si lo usaste, y elimina tu cuenta y cada fila que le
-  pertenece. Después la app borra su copia de tus datos en ese teléfono y cierra tu sesión.
+  fotos y las imágenes de tus encuestas, revoca Iniciar sesión con Apple si lo usaste, y elimina tu cuenta y
+  cada fila que le pertenece, incluidas tus encuestas y sus votos. Después la app borra su copia de tus datos en ese teléfono y cierra tu sesión.
 
 También puedes cambiar o borrar cualquier dato de tu perfil cuando quieras en la pestaña Perfil, y
 elegir no dar tu ciudad ni tus datos corporales.

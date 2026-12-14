@@ -32,7 +32,8 @@ code (components, hooks, utils) stays outside `src/app/`.
   [below](#account-privacy-srcaccount)), and `add-link` ("Add from a store link",
   pushed from the closet's "Add from…" and by the share sheet, which hands it the shared text in memory;
   [below](#add-from-a-store-link-srclinkimport)), and `add-shared` (a photo shared from another app,
-  shown before it's added; [below](#the-share-sheet-srcshare)).
+  shown before it's added; [below](#the-share-sheet-srcshare)), and `polls`, `new-poll` and `poll/[id]` (["Your
+  polls", a new poll and one poll](#polls-srcpolls), pushed from the Closet tab's Saved segment).
 - The root `_layout.tsx` also exports the `ErrorBoundary` expo-router wraps it in ([Crash
   reports](#crash-reports-srcliberrorreportts)), mounts the update banner and checks the minimum version
   at launch ([Updates](#updates-and-the-minimum-version)).
@@ -147,7 +148,7 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   Donated card) and Diary
   (`DiarySegment.tsx`: a Monday-first month calendar with each worn day's thumbnail; a tapped day's
   wears with their pieces, occasion and score, an outfit photo each and Delete; "Add a past day") and
-  Saved (`SavedSegment.tsx`: the saved
+  Saved (`SavedSegment.tsx`: [`PollEntry`](#polls-srcpolls) first while polls are on, then the saved
   outfits newest first, each titled with its name, else "Saved {date}" (a named one shows the date and
   its occasion under the name), and its score; occasion chips filter the list, offering only the
   occasions saved outfits have (none while none has one; a retag that empties the chosen one lets it
@@ -729,7 +730,8 @@ How many AI uses are left today, from `quota_status` ([`api.md`](api.md#rpcs)); 
 the server ([`database.md`](database.md#publicusage_counters)).
 
 - `quotaClient.ts`: `fetchQuotaStatus(day)`, the caller's count, limit and reset instant per kind (a
-  kind this version doesn't know is skipped).
+  kind this version doesn't know is skipped, and so is `poll`: `QuotaKind` leaves it out, since a poll isn't an
+  AI use and the create screen says when today's 5 are spent).
 - `quotaStore.ts`: one in-memory entry for the phone's local day, fetched in the background by any
   mounted reader and reused for 60 s (`QUOTA_TTL_MS`); a screen never waits on it. `noteQuotaUse`
   (from `aiClient.ts`'s `invoke`) marks it stale after each AI answer and, on a 429, shows that kind
@@ -780,9 +782,9 @@ and the review screen's extraction note says the time from `resets_at`.
 - `e2eLaunch.ts`: `quietDevToastsForE2e` hides LogBox's toasts in a dev build Maestro launched: with
   `-e2e 1` on iOS, or from the `dressingroom://?e2e=1` link on Android.
 - `publicAppConfig.ts`: `fetchPublicAppConfig` reads `public_app_config()`
-  ([`database.md`](database.md#publicapp_config)): the captcha site key and the five feature flags.
+  ([`database.md`](database.md#publicapp_config)): the captcha site key and the six feature flags.
   Like `min_app_version()` and `email_change_enabled()`, it isn't cached: whoever needs it reads it
-  (the sign-in screens once per visit). A failed read, a malformed answer, a flag that isn't exactly
+  (the sign-in screens once per visit, the Saved segment's poll entry once per mount, `usePollsEnabled`). A failed read, a malformed answer, a flag that isn't exactly
   `true` and a site key of the wrong shape all read as off.
 - `errorReport.ts`, `appVersion.ts`, `appUpdates.ts`, `minVersion.ts`: crash reports, the build's
   version, over-the-air updates and the minimum-version check (the two sections below). `links.ts`:
@@ -1539,10 +1541,92 @@ the same year of wears Stats reads, so it costs no AI use. The row lives in `pub
   `challenge-pause` and `challenge-end` serve the Maestro flow. The copy never counts what was missed: a challenge past its end "wrapped up", and "each step
   counted".
 
+## Polls (`src/polls/`)
+
+"Which one do I wear?": the user sends 2 to 4 saved outfits to friends as a link, the friends vote
+anonymously in their browser with no account, and the result shows here. The flow end to end is in
+[`architecture.md`](architecture.md#how-a-poll-by-link-works), the functions in [`api.md`](api.md#poll-create),
+the tables in [`database.md`](database.md#publicpolls) and the defenses in
+[`red-team.md`](red-team.md#polls-by-link). It's off until the owner turns on `public_app_config().polls`.
+
+- `pollModel.ts`: a poll as the app reads it (`pollFromRow`, which reads a `polls` row with
+  `options:poll_options(position, votes)` into counts in option order, a missing option at 0, and refuses a row
+  this version can't show), its state (`pollState`: `open`, `ended` past `expires_at`, or `closed` once its owner
+  closed it), `timeLeft` (the last partial minute counted up), `totalVotes`, `leaders` (every option tied at the
+  most votes, none before the first) and `removalAt` (7 days after the expiry, `KEEP_DAYS`, when the cleanup
+  removes it). The lengths the create screen offers are `POLL_HOURS`, 3, 24 (the default) and 72 hours; what a
+  poll may be (the questions, 2 to 4 options, 72 hours at most, the token's shape) comes from
+  `supabase/functions/_shared/pollRules.ts`, which the functions share.
+- `pollCopy.ts`: the state line ("Open · 5 h 20 min left", "Ended", "Closed early"), the spelled-out votes ("1
+  vote", "N votes") and each option's whole-percent share.
+- `pollLink.ts`: `pollUrl(token)`, `https://aabv21.github.io/dressing-room-app/poll/#<token>`: the token goes
+  in the fragment, so it never reaches a server log or a referrer.
+- `pollStore.ts`: the tokens of the polls this phone made, in kv `pollLinks.v1.<userId>` (the newest 50,
+  `POLL_LINKS_KEEP`). The server keeps only a hash, so "Share link" works only on the phone that made the poll;
+  a value of another shape reads as none.
+- `pollRepository.ts`: the user's polls under RLS (`listPolls`, the newest 20; `getPoll`, null once deleted or
+  swept), never the token's hash; `closePoll` (only while open; the server stamps the time); `deletePoll` (the
+  images first, then the row, so a row left behind still names its images); `uploadPollImages` (option n to
+  `{uid}/polls/{pollId}/{n}.webp`, an upsert); `removePollImages` (best effort); `signPollImages` (an hour);
+  and `invokePollCreate`, with its error mapping ([`api.md`](api.md#how-the-app-maps-errors)).
+- `createPoll.ts`: publishing: the images up, then `poll-create` with the question, the option count, the hours
+  and the phone's local day, then the token into `pollStore`. A failed upload or a refusal takes the images back
+  down; a lost answer (`network`) leaves them, since the poll may exist and its row is what the cleanup removes
+  them by.
+- `pollImage.ts`: an option's image. `react-native-view-shot` captures the card as a PNG (it writes PNG for
+  anything but JPEG on iOS), then `expo-image-manipulator` scales its long side to at most 600 px
+  (`POLL_IMAGE_MAX`) and encodes WebP, which it does on both platforms. Every temporary file and decoded image is
+  released, also on a failure.
+- `sharePollLink.ts`: the system share sheet (React Native's `Share`) with the question and the link; it never
+  throws, so a dismissed sheet leaves the poll as it is.
+- `usePollsEnabled.ts`: the owner's `polls` flag, read once per mount through `fetchPublicAppConfig`; off until it
+  answers and when it fails.
+- `PollEntry.tsx`: the card at the top of the Closet tab's Saved segment, shown only while the flag is on: "Your
+  polls" and "Ask friends", which waits for 2 saved outfits and says so.
+- `src/app/polls.tsx`: "Your polls", the newest first, each with its question, state, votes and the day it was
+  asked; a poll past its removal date is left out (it only waits for the cleanup). "New poll" is the anchored CTA.
+- `src/app/new-poll.tsx`: "Ask your friends". The user picks 2 to 4 saved outfits (one whose pieces have all left
+  the closet isn't offered; a fifth pick says a poll takes 4 at most), a question from five chips and 3, 24 or 72
+  hours. "What friends will see" previews each option as `ShareCard` with no score
+  ([Outfits](#outfits-srcoutfits)), and Create link waits until their thumbnails load (or `IMAGE_WAIT_MS`). It
+  captures each card in pick order, calls `createPoll` with a fresh poll id, opens the share sheet with "{question}
+  Vote here: {url}" and replaces itself with the poll. Each failure (a capture, the network, polls off, today's 5
+  spent, an image missing) shows its own message and shares nothing.
+- `src/app/poll/[id].tsx`: one poll: each option's image (signed once per visit) with its votes, a percent bar and
+  "Most votes" on the leaders; the state line with the time left; and the removal date. While the poll is open
+  and on screen it reads the counts again every 15 s (`POLL_REFRESH_MS`). Share link, the anchored CTA, shows only
+  while the poll is open and only on the phone that made it (another phone says why); Close poll shows only while
+  open, and Delete poll always, both asking first. A delete forgets the token and leaves; a failed action says so
+  and stays.
+
+The page a link opens is `web/poll/index.html`, published by `pages.yml` with the sign-in check's page and
+served at `https://aabv21.github.io/dressing-room-app/poll/#<token>`. It isn't app code, but it speaks to the
+same function contract ([`api.md`](api.md#poll-public)):
+
+- One file, with one inline script and one inline style, each pinned in its CSP by hash
+  (`src/polls/__tests__/pollPage.test.ts` fails until a changed hash is updated). `noindex, nofollow` and
+  `no-referrer`; the DOM is built with `createElement` and `textContent` only.
+- The token comes only from the fragment, is checked against the same 22-character shape, and travels only in
+  the POST body. The API is the hosted project, or the local stack (`http://127.0.0.1:54421`) only when the page
+  itself is served from `http://127.0.0.1` or `http://localhost` ([`local-stack.md`](local-stack.md)). An image
+  loads only from a signed Storage path (`/storage/v1/object/sign/garments/…`), re-based onto that API origin.
+- One random voter id per poll in `localStorage`, under `dr-poll-voter-` and the first 16 hex characters of the
+  token's SHA-256; with storage blocked (a private window), one for the visit only.
+- English or Spanish from the browser's languages (the first one it supports, else English), light or dark from
+  `prefers-color-scheme`. Counts show only after a vote; on an ended poll a voter sees the final result and
+  anyone else only that it ended. Turnstile loads, from `challenges.cloudflare.com`, only when the view of an open poll
+  not yet voted on carries a well-formed site key, and a vote waits for its token. Opening another poll's link in the same tab (a fragment
+  change) reloads the page. The time left ticks every 30 s, and an open poll reloads once it expires.
+
+Polls cost no AI, so Profile's "Daily AI uses" leaves them out ([Quota](#quota-srcquota)); the create screen
+says when today's 5 are spent. The data export carries the polls, never the token's hash or the images, and the
+import leaves them out ([Account privacy](#account-privacy-srcaccount)).
+
 ## Account privacy (`src/account/`)
 
 - `accountClient.ts`: `deleteAccount`, `verifyAccount` (Auth's view of the session token; no
-  function call) and `exportData`, plus `exportFileName` (`dressing-room-export-YYYY-MM-DD.zip`, or
+  function call) and `exportData` (a document without its `challenges` or `polls`, an older function's, is
+  refused), plus `exportFileName` (`dressing-room-export-YYYY-MM-DD.zip`, or
   `.json` for the export without photos).
 - The export file ([`architecture.md`](architecture.md#exporting-and-importing-a-closet)):
   `zipWriter.ts` (`crc32` and `ZipWriter`, stored entries appended as they come), `zipReader.ts`
@@ -1558,7 +1642,8 @@ the same year of wears Stats reads, so it costs no AI use. The row lives in `pub
 - `forgetAccount.ts`: `forgetAccountOnDevice` cancels the daily reminder, then removes every kv key
   with the user's id as a dot-separated segment, plus `deviceState`'s entries, after refusing that
   user's later kv writes.
-  New per-user kv keys must keep the `<name>.<id>[.<more>]` shape to be cleared and refused;
+  New per-user kv keys must keep the `<name>.<id>[.<more>]` shape to be cleared and refused (the poll links'
+  `pollLinks.v1.<id>` does, so a deleted account's tokens leave the phone);
   `queue.purge.<id>` is the one key it keeps. The device-wide `push.deviceSecret`,
   `push.pendingUnregister`, `push.pendingClaim`, `errorReports.pending`, `locale-preference` and
   `appearance-preference` have no user id in the key, so they stay (each queued crash report names its
@@ -1569,7 +1654,8 @@ the same year of wears Stats reads, so it costs no AI use. The row lives in `pub
   picker's copies and the cut-out outputs (`removePhotoCaches`, [above](#photo-copies-in-the-cache)), plus
   expo-image's caches).
 - The import ([`architecture.md`](architecture.md#exporting-and-importing-a-closet)): `importManifest.ts`
-  (`parseManifest`, the manifest read row by row against the columns' rules, and `previewCounts`),
+  (`parseManifest`, the manifest read row by row against the columns' rules, reading no `challenges` or `polls`
+  section, and `previewCounts`),
   `closetImport.ts` (`runImport`: new ids, the lookup by `source_id`, own id or the file row's source id
   (a round trip), the steps in order, each recorded done, a wear of an outfit already here matched by
   day, a photo it can't read stopping the run, and a report counting what the preview counts: added,

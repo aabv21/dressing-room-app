@@ -2,7 +2,7 @@
 
 The local backend is Supabase (Postgres 17) run via `pnpm db:*` scripts (see [`local-stack.md`](local-stack.md)). This
 document covers every table in `public` (profiles, garments, outfits and wears, the planner, challenges,
-push tokens, the server-only caches and counters, crash reports and the app config), their enums,
+polls, push tokens, the server-only caches and counters, crash reports and the app config), their enums,
 triggers and RPCs, row level security, the `garments` storage bucket, and what account deletion and
 data export do to them. See
 `docs/testing.md` for how these are exercised by pgTAP and the integration Jest project.
@@ -317,6 +317,48 @@ has, with one rule per kind ([`app.md`](app.md#challenges-srcchallenges)).
 - Household mode leaves it personal: ownership is `user_id` like every other table, and only garments gain
   a shared visibility.
 
+### `public.polls`
+
+"Which one do I wear?" polls shared by link (`20261221120100_polls.sql`): the user picks 2 to 4 saved
+outfits, the app uploads each one's card as an image, and friends vote on a public page with no account
+([`app.md`](app.md#polls-srcpolls), [`architecture.md`](architecture.md#how-a-poll-by-link-works)). Four
+tables: the owner reads the first two under RLS, and the votes and the salts are server-only. The rules the
+app and the functions share (the questions, 2 to 4 options, 72 hours, the token's shape) live in
+`supabase/functions/_shared/pollRules.ts`, and the checks below hold the same ones.
+
+- `polls`: `(id uuid primary key, user_id uuid not null references auth.users on delete cascade, token_hash
+  bytea not null, question poll_question not null, option_count smallint not null, expires_at timestamptz not
+  null, closed_at timestamptz, created_at timestamptz not null default now())`. The app chooses the id,
+  because it uploads the images under `<uid>/polls/<id>/` before `poll-create` stores the row
+  ([`api.md`](api.md#poll-create)). `token_hash` is the SHA-256 of the link's token, unique
+  (`polls_token_hash_key`) and exactly 32 bytes; the token itself exists only in the link's fragment and on
+  the phone that made the poll. Checks: `option_count` 2–4; `expires_at` after `created_at` and at most
+  72 hours later; `closed_at` null or not before `created_at`. Open means `closed_at` is null and
+  `expires_at` is still ahead. Indexes: `polls_user_id_created_at_idx` on `(user_id, created_at desc)` for
+  the app's list, and `polls_expires_at_idx` on `(expires_at)` for the sweep.
+- `poll_question`: `which_one`, `today`, `tonight`, `work`, `event`. Fixed questions, so no free text
+  reaches the public page; their en and es copy lives in the app and in `web/poll/index.html`. Adding one is
+  a migration, an app change and a page change.
+- `poll_options`: `(poll_id uuid references polls on delete cascade, position smallint, votes integer not
+  null default 0, primary key (poll_id, position))`, `position` 1–4 and `votes` 0–200. One row per option,
+  its image at `<uid>/polls/<poll>/<position>.webp`. The count is kept here rather than counted from
+  `poll_votes`, so the owner reads the counts without any voter's row; only `cast_poll_vote()` writes it.
+- `poll_votes`: `(poll_id uuid, voter_id uuid, position smallint, ip_hash bytea not null, created_at
+  timestamptz not null default now(), primary key (poll_id, voter_id))`, with `(poll_id, position)`
+  referencing `poll_options` `on delete cascade`. `voter_id` is a random id the voter's browser keeps for
+  that poll. `ip_hash` (32 bytes) is the HMAC-SHA-256 of the voter's network under that UTC day's salt,
+  computed in `poll-public`, so the address itself is never stored
+  ([`red-team.md`](red-team.md#polls-by-link)). The rows exist only for the dedupe and the limits.
+  `poll_votes_ip_hash_created_at_idx` on `(ip_hash, created_at)` backs the hourly limit across polls, and
+  `poll_votes_poll_id_ip_hash_idx` on `(poll_id, ip_hash)` the per-poll network cap.
+- `poll_salts`: `(day date primary key, salt bytea not null default extensions.gen_random_bytes(32))`,
+  the salt exactly 32 bytes. One random salt per UTC day, made by the day's first vote and deleted the next
+  day by `poll_cleanup()`; once it's gone, a stored hash can't be tied back to an address. No secret of the
+  owner's is involved.
+
+The trigger, the service role's RPCs and the daily cleanup are in [Polls by link](#polls-by-link), and the
+grants in [RLS and storage rules](#rls-and-storage-rules).
+
 ### `public.push_tokens`
 
 One opted-in phone per row for the server's two notices (`20261125120000_push_notifications.sql`):
@@ -403,18 +445,19 @@ Backs the extraction quota (100 per user per UTC day), the rating quota (50 per 
 feeling-lucky quota (10 per user per day), the For-you quota (1 per user per day, counting cache
 misses only), the trip quota (5 per user per day), the buy-check quota (5 per user per day), the
 stylist quota (20 messages per user per day), the store-link quota (20 links per user per day, no
-AI: every page `import-link` fetches) and the photo-scan quota (10 per user per day, `detect-garments`). The limits live in `public.quota_limits` (below), not
+AI: every page `import-link` fetches), the photo-scan quota (10 per user per day, `detect-garments`) and the
+poll quota (5 polls per user per day, no AI: `poll-create`). The limits live in `public.quota_limits` (below), not
 in the functions. All but extraction count the user's local day (see `quota_day` below), so they
 reset at the user's midnight wherever they live.
 `(user_id uuid references auth.users on delete cascade, day date, kind quota_kind, count integer
-not null default 0 check (count >= 0))`, primary key `(user_id, day, kind)`. `quota_kind` has ten
+not null default 0 check (count >= 0))`, primary key `(user_id, day, kind)`. `quota_kind` has eleven
 values: `extraction` (Plan 3), `rating`/`lucky` (Plan 4, added by `alter type … add value` in
 `20261108120000_outfits_wears_caches.sql`), `for_you` (Plan 5, added the same way in
 `20261109000000_insights_account.sql`), `trip` (`20261122120000_planner_trips.sql`), `buy_check`
 (`20261123120000_buy_check_quota.sql`), `stylist` (`20261124120000_stylist_quota.sql`),
 `link_import` (`20261213120000_link_import_quota_kind.sql`), `resale_draft`
-(`20261214120000_resale_draft_quota_kind.sql`) and `detection` (`20261218120000_detection_quota_kind.sql`),
-these three alone in their files because the next one seeds their limit, each the same way — each `add value` is its own statement, and the new value
+(`20261214120000_resale_draft_quota_kind.sql`), `detection` (`20261218120000_detection_quota_kind.sql`) and
+`poll` (`20261221120000_poll_quota_kind.sql`), these four alone in their files because the next one seeds their limit, each the same way — each `add value` is its own statement, and the new value
 isn't referenced anywhere else in that migration, so it commits in the same transaction as the rest
 of it; Postgres only forbids using a brand new enum value in the same transaction that added it, not
 adding it). RLS is enabled with **no policies at all** and `revoke all` from
@@ -424,7 +467,8 @@ through `public.consume_quota()` and `public.quota_status()`.
 `public.quota_limits (kind quota_kind primary key, daily_limit integer not null check (daily_limit >=
 1))` (`20261212120000_quota_status.sql`) holds each kind's daily limit, seeded with the values above
 (the functions' former constants), plus `link_import` = 20 (`20261213120100_link_import.sql`), `resale_draft` = 10
-(`20261214120100_wishlist_resale.sql`) and `detection` = 10 (`20261218120100_detection_quota.sql`). A table rather than constants in SQL: the owner can raise a limit
+(`20261214120100_wishlist_resale.sql`), `detection` = 10 (`20261218120100_detection_quota.sql`) and `poll` = 5
+(`20261221120100_polls.sql`: a poll publishes up to four images for up to three days). A table rather than constants in SQL: the owner can raise a limit
 for a demo day from the SQL editor with no deploy, as with `app_config`
 ([`owner-runbook.md`](owner-runbook.md#changing-an-ai-quota)). RLS with no policies and `revoke all`
 from `anon` and `authenticated`; only the two definer functions read it. pgTAP pins one row per
@@ -439,13 +483,14 @@ acceptable at these limits; upgrade path: count on `profiles.timezone`'s day.
 function calls: `security definer`, `search_path = ''`, executable only by `service_role`. It reads the
 kind's `daily_limit` (no row: `false`), then upserts the counter for `(p_user_id, quota_day(p_day),
 p_kind)` the same way as below and returns whether it moved. Rating, the lucky list, For you,
-`trip-plan`, `buy-check`, `stylist`, `import-link`, `resale-draft` and `detect-garments` pass the app's local day; `extract-attributes` passes null (its
+`trip-plan`, `buy-check`, `stylist`, `import-link`, `resale-draft`, `detect-garments` and `poll-create` pass the app's local day; `extract-attributes` passes null (its
 trigger has no client day), so extraction counts on the UTC day.
 
 `public.quota_status(p_local_day date) returns table (kind quota_kind, used integer, daily_limit
 integer, resets_at timestamptz)` is the app's read: `security definer` (the counters and the limits
 have no client grant), `search_path = ''`, executable by `authenticated` only, and only ever the
-caller's (`auth.uid()`) counters. One row per kind with a stored limit; `used` is 0 without a counter
+caller's (`auth.uid()`) counters. One row per kind with a stored limit (`poll`'s too, which Profile's "Daily AI
+uses" leaves out: [`app.md`](app.md#quota-srcquota)); `used` is 0 without a counter
 and is the raw count (the app clamps what's left at 0 when the owner lowers a limit under it). It reads
 the same counter `consume_quota` spends: `quota_day(p_local_day)`, or the UTC day for extraction.
 `resets_at` is null when that counter is the caller's local day (it resets at their midnight), and the
@@ -518,8 +563,13 @@ sets it from the SQL editor:
 - `apple_web_sign_in`, `studio_photo`, `try_on`, `connector`, `household`: `boolean not null default
   false`: Sign in with Apple on Android, the studio photo, virtual try-on, the closet connector and
   household mode, none built yet, so nothing reads them.
-- `public.public_app_config() returns jsonb`: the six as one object (`captcha_site_key` text or null,
-  the five booleans), all off and the key null without a row. `stable`, `security definer`,
+- `polls boolean not null default false` (`20261221120100_polls.sql`): polls by link. It gates the app's
+  entry points, `poll-create` (403 while off) and the public page's answers (`poll-public` answers every
+  token 404 while off), so it is also the feature's kill switch. The owner sets it once GitHub Pages serves
+  `web/poll/` ([`owner-runbook.md`](owner-runbook.md#polls-by-link)).
+- `public.public_app_config() returns jsonb`: the seven as one object (`captcha_site_key` text or null,
+  the six booleans), all off and the key null without a row; `20261221120100_polls.sql` redefined it to add
+  `polls`. `stable`, `security definer`,
   `search_path = ''`, owned by `postgres`, `execute` revoked from `public` and granted to `anon` and
   `authenticated`, so the signed-out sign-in screens read it. New flags go here, not in one function
   each; `min_app_version()` and `email_change_enabled()` stay for the builds that call them.
@@ -713,6 +763,25 @@ ends_on)` and `grant update (ends_on, paused_at, completed_at, ended_at)`. So a 
 changes and a challenge is never deleted by a client: each of those raises `42501` instead of matching zero
 rows. The account's deletion removes them through the cascade.
 
+### `public.polls`, `public.poll_options`, `public.poll_votes`, `public.poll_salts`
+
+RLS is enabled on all four, and `revoke all` from `anon` and `authenticated` first. Then, for `authenticated`:
+
+- `polls`: `grant select` on every column but `token_hash`, `grant update (closed_at)` and `grant delete`,
+  under `polls_select_own`, `polls_update_own` (`using` and `with check`) and `polls_delete_own`, all
+  comparing `user_id = (select auth.uid())`. So the owner reads their polls, closes one early and deletes
+  one (its options and votes cascade); selecting `token_hash`, even on their own row, raises `42501`, and
+  so does any insert: polls are created only by `poll-create`, with the service role.
+- `poll_options`: `grant select`, under `poll_options_select_own`, which matches an option whose poll is the
+  caller's. The counts are written only by `cast_poll_vote()`.
+- `poll_votes` and `poll_salts`: no grant and no policy, like the caches: only the service role's RPCs
+  touch them, so no client, the poll's owner included, reads a vote, a hash or a salt.
+
+`polls_guard` (before each update, execute revoked from clients) refuses (`23514`) reopening a closed poll
+or moving its `closed_at`, for anyone; a client's close (`auth.uid()` set) is stamped with `now()`, whatever
+time it sent. pgTAP: `polls.test.sql`; integration: `integration/polls.int.test.ts` (user B reads, closes and
+deletes none of A's polls).
+
 ### `public.push_tokens`
 
 `push_tokens_select_own` and `push_tokens_delete_own`, comparing `user_id = (select auth.uid())`.
@@ -758,9 +827,10 @@ migrations:
 Object paths are namespaced per user: `<user_id>/<anything>`: a garment's photos at
 `{uid}/{garmentId}/{full,thumb}.webp` and a diary outfit photo at
 `{uid}/wears/{wearId}/{full,thumb}.webp` (uploaded by the Diary without the background cut-out, the
-full image up to 1280 px), and a wishlist item's at `{uid}/wishlist/{itemId}/{full,thumb}.webp`. The app
-deletes an outfit or wishlist photo before its row, so a failure
-part-way leaves the row to retry, never a photo nobody can see. Four policies on `storage.objects`
+full image up to 1280 px), a wishlist item's at `{uid}/wishlist/{itemId}/{full,thumb}.webp`, and a poll
+option's card at `{uid}/polls/{pollId}/{n}.webp` (`n` 1–4, at most 600 px a side). The app
+deletes an outfit, wishlist or poll image before its row, so a failure
+part-way leaves the row to retry, never an image nobody can see. Four policies on `storage.objects`
 (select, insert, update, delete) all require:
 
 ```sql
@@ -776,9 +846,11 @@ with the service role (which bypasses these policies, so every caller passes a u
 
 - `photoPath(uid, garmentId, 'full' | 'thumb')` builds `{uid}/{garmentId}/{kind}.webp`, and
   `wearPhotoPath(uid, wearId, kind)` `{uid}/wears/{wearId}/{kind}.webp`, `wishlistPhotoPath(uid, itemId, kind)`
-  `{uid}/wishlist/{itemId}/{kind}.webp`; each throws when an id isn't a uuid;
+  `{uid}/wishlist/{itemId}/{kind}.webp`, `pollImagePath(uid, pollId, n)` `{uid}/polls/{pollId}/{n}.webp`; each
+  throws when an id isn't a uuid (and `pollImagePath` when `n` isn't 1–4);
 - `listUserObjects` lists everything under `{uid}/` at any depth (1000 entries a page, the garment
-  folders 5 at a time), and `removeObjects` removes paths 1000 per call;
+  folders 5 at a time), `listPollImages` only the files directly in one poll's folder, and `removeObjects`
+  removes paths 1000 per call;
 - `signedUrls` signs up to 500 paths per call;
 - `downloadObject` reads an object's bytes.
 
@@ -1223,6 +1295,57 @@ pgTAP: `supabase/tests/client_errors.test.sql`; integration: `integration/client
 ([`app.md`](app.md#updates-and-the-minimum-version)), and it answers one public version string.
 pgTAP: `supabase/tests/app_config.test.sql`; integration: `integration/appConfig.int.test.ts`.
 
+### Polls by link
+
+The tables are [`public.polls`](#publicpolls) and its three neighbors. The app reads and closes its own
+polls under RLS; everything else goes through five `security definer` RPCs (`search_path = ''`, execute
+revoked from `public`, `anon` and `authenticated`, granted only to `service_role`), called by the three poll
+functions ([`api.md`](api.md#poll-create)). Hashes travel as hex text, since PostgREST's JSON has no `bytea`.
+
+- **`create_poll(p_id, p_user_id, p_token_hash, p_question, p_option_count, p_hours)`** (`poll-create`)
+  inserts the poll, expiring `p_hours` from `now()`, and its option rows at 0 votes, in one transaction,
+  and answers `{ id, expires_at }`. `22023` for hours outside 1–72; `23505` for a reused id or token hash;
+  `23514` for fewer than 2 or more than 4 options, or a hash that isn't 32 bytes.
+- **`poll_vote_salt()`** (`poll-public`) answers today's (UTC) salt as hex, inserting the day's row on its
+  first use.
+- **`poll_view(p_token_hash, p_voter_id)`** (`poll-public`, `stable`) answers the poll a hash names, as
+  `{ id, user_id, question, option_count, expires_at, closed_at, open, my_vote, counts }`, or null when no
+  poll has it. `my_vote` is that voter id's option, and `counts` (in option order) are there only when
+  they voted: the page shows the counts after the vote.
+- **`cast_poll_vote(p_token_hash, p_voter_id, p_ip_hash, p_position)`** (`poll-public`) answers one word.
+  It first takes a transaction advisory lock on the IP hash, then locks the poll's row (`for update`), so
+  no cap below can be raced by one network or within one poll. In order: `not_found` (no such poll),
+  `closed` (closed or expired), `invalid` (no such option), `already_voted` (this voter id voted in this
+  poll), `full` (200 votes), `network_limit` (3 votes from this IP hash in this poll, not 1, so a
+  household's Wi-Fi or a carrier's shared address still gets a few in) and `rate_limited` (30 from this IP
+  hash in the last hour, across polls). Otherwise it inserts the vote, adds 1 to the option's count and
+  answers `voted`.
+- **`polls_to_sweep(p_limit)`** (`poll-sweep`, `stable`) answers `(id, user_id, option_count)` of the polls
+  over 7 days past their expiry, oldest first, at most `p_limit` (1–1000, 100 when null).
+
+**The daily cleanup.** `public.poll_cleanup()` (`security definer`, owned by `postgres`, no client
+grants) deletes the votes of polls over 7 days past their expiry, deletes every salt before today (UTC),
+prunes its own job's run history over 30 days old, then `net.http_post`s `{}` to `poll-sweep` with
+`x-webhook-secret` and a 30 s timeout, the URL and secret read from the Vault (`poll_sweep_url`,
+`poll_sweep_secret`) like `request_weekly_summary()` ([Push notifications](#push-notifications)); without
+either it sends nothing, and any error is a warning carrying only the SQLSTATE. The votes and salts go in
+SQL, but the images need Storage's API, so `poll-sweep` removes those polls' images and then their rows
+([`api.md`](api.md#poll-sweep)). The pg_cron job `poll-cleanup` runs it daily at 04:10 UTC (`10 4 * * *`).
+The owner's early delete from the app takes the images first and then the row, whose options and votes
+cascade.
+
+**Local values** come from `supabase/seed.sql`: `poll_sweep_secret = 'local-only-not-a-secret'` (matching
+`POLL_SWEEP_SECRET` in `config.toml`) and `poll_sweep_url =
+'http://supabase_kong_dressing-room-app:8000/functions/v1/poll-sweep'`. **Hosted values** are set by hand
+([`owner-runbook.md`](owner-runbook.md#polls-by-link)):
+
+```sql
+select vault.create_secret('https://<project-ref>.supabase.co/functions/v1/poll-sweep', 'poll_sweep_url');
+select vault.create_secret('<the POLL_SWEEP_SECRET function secret>', 'poll_sweep_secret');
+```
+
+pgTAP: `polls.test.sql`; integration: `integration/polls.int.test.ts`.
+
 ### Account deletion and data export (Plan 5)
 
 Three Edge Functions, all `verify_jwt = true` and called by the signed-in user
@@ -1258,7 +1381,7 @@ inside them, never in `src/`.
      and answers `deleted`, with no revoke or user deletion; any other failure, a bare 404
      included, answers 500;
   1. with the service role, lists every object under `garments/{uid}/` at any depth, outfit photos
-     included (Storage's list, 1000 entries a page, the garment folders 5 at a time) and only then
+     and poll images included (Storage's list, 1000 entries a page, the garment folders 5 at a time) and only then
      removes them, 1000 paths per call;
   2. revokes every `apple_tokens` refresh token the user has with Apple, each with the client id its
      `client_kind` names (the bundle id, or the Services ID for `web`; anything else reads as native) —
@@ -1266,7 +1389,8 @@ inside them, never in `src/`.
      outcome `revoke_failed`, stops neither the other rows' revokes nor the deletion;
   3. with the service role, `DELETE /auth/v1/admin/users/{uid}`, after which every public table cascades away:
      `profiles`, `garments` (and through them `outfit_items`), `outfits`, `wears`,
-     `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items`, `challenges`, `push_tokens`, `push_claims`, `push_claim_starts`, `client_errors`, `usage_counters`, `rating_cache`,
+     `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items`, `challenges`, `polls` (and through
+     them `poll_options` and `poll_votes`), `push_tokens`, `push_claims`, `push_claim_starts`, `client_errors`, `usage_counters`, `rating_cache`,
      `lucky_cache`, `for_you_cache`, `trip_cache` and `apple_tokens` all
      reference `auth.users` with `on delete cascade` (pinned by `insights_account.test.sql`).
   4. once this call has deleted the user, sweeps `garments/{uid}/` one last time, best effort:
@@ -1287,7 +1411,8 @@ inside them, never in `src/`.
 - **`export-data`** — reads `profiles` and `garments` (every column, so `price`, `currency`, `brand`,
   `size`, `notes`, the time zone, the wash thresholds and the laundry columns too), `outfits` (with
   `items:outfit_items(garment_id)`),
-  `wears`, `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items`, `challenges` and `push_tokens` (every
+  `wears`, `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items`, `challenges`, `polls` (every column
+  but `token_hash`, which has no grant, with `options:poll_options(position, votes)`) and `push_tokens` (every
   column but the token and its secret's hash) with the caller's own token, so RLS applies, in pages (at most 1000 rows each, the
   `max_rows` cap) until a page comes back empty, and drops any row whose `user_id` isn't the
   caller's. Each page starts after the rows already received, so a lower hosted `max_rows` still
@@ -1297,7 +1422,7 @@ into its export file at once: [Importing a closet](#importing-a-closet)), only f
   `{uid}/wears/{wearId}/{full,thumb}.webp` paths of the caller's own wears whose `photo_updated_at` is
   set, and `{uid}/wishlist/{itemId}/{full,thumb}.webp` of the caller's own wishlist items (a missing variant is
   `null`, and a garment, wear or item with no photo at all is left out of `photos`, `wearPhotos` and
-  `wishlistPhotos`). The answer's
+  `wishlistPhotos`). A poll's images aren't exported, only its row and counts. The answer's
   shape is in [`api.md`](api.md#export-data). It leaves out `client_errors`: crash reports are kept
   only to fix errors, are scrubbed on the phone and go after 30 days, as the privacy policies say,
   though a message may quote what the user typed and the route can carry a garment id.
@@ -1343,6 +1468,9 @@ rebuilds a closet from that file in the signed-in account ([`app.md`](app.md#acc
   passed, counted from the source account's own wears; and an open one would collide with the account's
   own open challenge (`challenges_one_open_key`). The import reads no `challenges` section, so the file's
   format stays version 2.
+- **Polls aren't imported either.** The export carries them, but no client may insert a poll (only
+  `poll-create` does, with its images and a new link's hash), and the file holds neither the images nor the
+  hash. The import reads no `polls` section, so the format stays version 2.
 
 ## New table checklist
 

@@ -20,6 +20,9 @@ step's status and date when it changes.
   [Setting a hosted secret](#setting-a-hosted-secret)).
 - **Nothing is deployed before the owner merges:** migrations, functions, builds and EAS updates go
   out only from merged code.
+- **The public pages live on this repo's GitHub Pages site,** `https://aabv21.github.io/dressing-room-app/`, with no
+  custom domain: the sign-in check's page and the poll page. The poll page names the hosted project's URL itself, so
+  moving to another project means editing `web/poll/index.html` (its CSP and its API) too.
 
 ## Setting a hosted secret
 
@@ -65,7 +68,7 @@ init`, the OAuth clients and the store records.
 
 ## 2. Hosted project
 
-**Status (2026-12-14): Done through wave 9 and wave 10c (2026-12-11); Pending: waves 10a, 11a, 11b, 11c, 12a, 12c and 13c; waves 10b and 12b have nothing to deploy. The live checks in section 5 are pending.**
+**Status (2026-12-14): Done through wave 9 and wave 10c (2026-12-11); Pending: waves 10a, 11a, 11b, 11c, 12a, 12c, 13c and 13e; waves 10b and 12b have nothing to deploy. The live checks in section 5 are pending.**
 
 - **Done.** Create the project, then `pnpm exec supabase login`,
   `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
@@ -612,6 +615,9 @@ init`, the OAuth clients and the store records.
      reason: [section 8](#8-privacy-policy-and-store-forms).
 
   Incompatible combinations: none. APK 1.3.0 never had the switch, and the server sees the same occasion values.
+- **Pending (after merge).** Wave 13e ("Which one do I wear?", polls by link, shipped off behind `polls`): two
+  migrations, `poll-create`, `poll-public`, `poll-sweep` and `export-data`, the sweep's secrets, GitHub Pages and the
+  flag, in the order of [Polls by link](#polls-by-link) below.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -620,6 +626,71 @@ init`, the OAuth clients and the store records.
   "No required characters" (the app checks only the length); email OTP length 6 (the dashboard's
   default is 8, and the reset screen takes exactly 6 digits); Site URL `dressingroom://`; and
   `skip_nonce_check` on the Google provider.
+
+### Polls by link
+
+**Status (2026-12-14): Pending (after merge).** Wave 13e ("Which one do I wear?": friends vote on 2 to 4 saved outfits
+through a link, on a public page with no account; [`architecture.md`](architecture.md#how-a-poll-by-link-works)) ships
+off behind `app_config.polls`, which is also its kill switch. Two migrations, three new functions and `export-data`, two
+Vault secrets and one function secret, the GitHub Pages site, and an optional Turnstile secret. Nothing changes for
+anyone until step 4.
+
+1. After the merge to `develop`, from a checkout of 13e's merge commit:
+   1. `pnpm exec supabase db push --remote --dry-run`, which must list `20261221120000_poll_quota_kind.sql` and
+      `20261221120100_polls.sql` alone (push earlier waves first, each from its own merge commit), then
+      `pnpm exec supabase db push --remote`: the `poll` quota kind and its limit of 5, the `polls` flag (false) in
+      `public_app_config()`, the four tables, their grants and guard trigger, the service role's RPCs, and the
+      `poll-cleanup` pg_cron job (daily 04:10 UTC).
+   2. Then, not before, `pnpm exec supabase functions deploy poll-create poll-public poll-sweep export-data --remote`
+      (each keeps its `verify_jwt` from `config.toml`: `poll-create` and `export-data` `true`, `poll-public` and
+      `poll-sweep` `false`). The export gains `polls`.
+   3. The sweep's secret: one random value (`openssl rand -hex 32`) as the function secret `POLL_SWEEP_SECRET`,
+      [from an empty directory](#setting-a-hosted-secret), and, in the SQL editor, the same value and the function's
+      URL in the Vault, like the weekly summary's ([section 3](#3-secrets-keys-and-spend-caps)):
+
+      ```sql
+      select vault.create_secret('https://lkmolwiywnnmzmsarjmb.supabase.co/functions/v1/poll-sweep', 'poll_sweep_url');
+      select vault.create_secret('<the same value as POLL_SWEEP_SECRET>', 'poll_sweep_secret');
+      ```
+
+      Without them the daily job still deletes old votes and salts, and polls' images and rows wait; `poll-sweep`
+      doesn't boot without `POLL_SWEEP_SECRET`. To check: `select public.poll_cleanup();` in the SQL editor, then
+      `poll-sweep`'s log shows `swept`.
+2. GitHub Pages, once (still off: `gh api repos/aabv21/dressing-room-app/pages` answers 404): Settings → Pages → Source:
+   "GitHub Actions", with the `github-pages` environment on `main` only, as in wave 11a's step 4 above. `pages.yml`
+   publishes `web/` on the next push to `main` that touches `web/**` (the release that carries 13e), or on a manual run
+   of the Pages workflow on `main`. Then check in a browser that `https://aabv21.github.io/dressing-room-app/poll/`
+   loads ("This link doesn't work" is right: there's no token).
+3. Optional, and as soon as `captcha_site_key` is set for Auth's CAPTCHA (wave 11a's step 5.5): the function secret
+   `TURNSTILE_SECRET_KEY`, the **secret** key of the same Turnstile widget, [from an empty
+   directory](#setting-a-hosted-secret). With it and the site key both set, every vote needs Cloudflare's check (the
+   page shows the widget); with either unset, votes take none and rely on the network caps alone
+   ([`red-team.md`](red-team.md#polls-by-link)). Check it with a vote from a phone's browser after step 4.
+4. Once APK 1.4.0 is on the phones and the page loads (step 2): `update public.app_config set polls = true;` in the SQL
+   editor. Polls show in the Closet tab's Saved segment; the app's 1.4.0 build is the first with them (this JavaScript
+   sits on `develop` after earlier waves' native modules, so no EAS Update reaches 1.3.0 with it).
+5. The live check, right after step 4: on one phone, create a poll (Saved → "Ask friends", two saved outfits) and share
+   the link; on another phone, open it in the browser and vote. The vote must show the counts, and the app's poll
+   screen must show it within 15 s. Then, in the dashboard, `poll-public`'s logs: the vote's line must say
+   `ip: "cf"`, and no line may say `length_required`. **If it says `ip: "none"`,** the hosted gateway doesn't pass
+   Cloudflare's client address, so every vote shares one bucket: `update public.app_config set polls = false;` and
+   keep it off ([`red-team.md`](red-team.md#polls-by-link)). A `length_required` means a browser's vote arrived without a
+   `Content-Length`; keep polls off and report it.
+
+To turn polls off at any time: `update public.app_config set polls = false;`. The app hides its entry points, the page
+reads every link as broken, and `poll-create` refuses; existing polls keep their rows until the daily cleanup.
+
+The privacy policies changed: polls shared by link (who can see what), anonymous votes (a voter's IP address never
+stored), Cloudflare for votes once step 3 is done, GitHub Pages for the poll page, the retention, and polls in the
+export. Publish both with the rest of the third pass ([section 8](#8-privacy-policy-and-store-forms)), before step 4.
+
+Incompatible combinations:
+- APK 1.3.0 on the new schema and functions works as before: it never reads the flag or the tables, and ignores the
+  export's new section.
+- The new app with the old `export-data` (between steps 1.1 and 1.2): "Export my data" fails, since the app refuses an
+  export without `polls`. Hence step 1.2 right after 1.1, long before the APK.
+- The new app before step 1: `public_app_config()` has no `polls`, which reads as off, so no entry point shows.
+- The flag on before the page is published: a link opens a 404 page. Hence step 2 before step 4.
 
 ## 3. Secrets, keys and spend caps
 
@@ -648,6 +719,9 @@ init`, the OAuth clients and the store records.
   Leave `EXPO_PUSH_URL` unset (the functions then call `https://exp.host`). Optional:
   `EXPO_ACCESS_TOKEN`, only if you turn on "Enhanced Security for Push Notifications" in the Expo
   project's settings; without that setting, leave it unset too.
+- **Pending (after wave 13e's merge).** The poll sweep's secrets: the function secret `POLL_SWEEP_SECRET` and the Vault
+  values `poll_sweep_url` and `poll_sweep_secret`, and the optional `TURNSTILE_SECRET_KEY` for poll votes: steps 1.3 and
+  3 of [Polls by link](#polls-by-link).
 - **Pending.** TypeSafe rate limits: check them against a lucky list's up to 30 ratings (5 at once),
   a rating's up to 8 swap checks and For you's up to 10 fits (5 at once); a 429 from Jev looks like
   a failure.
@@ -865,6 +939,9 @@ project:
   differently, the regions shift). Then answer the quiz, see the 12 named swatches, Retake and Clear. Ask the
   stylist which colors suit you: the answer should lean to the season. With TalkBack and VoiceOver each answer
   reads as a radio in its named group and each swatch reads its name.
+- **Pending (after APK 1.4.0 and wave 13e's deploy).** A poll by link, created on one phone and voted from another
+  phone's browser, with `poll-public`'s log checked for `ip: "cf"` and no `length_required`: step 5 of
+  [Polls by link](#polls-by-link).
 - **Pending.** Offline for over an hour: the closet still shows photos from expo-image's disk cache
   after the signed URLs expire.
 - **Pending.** The outfit screens by touch: Today's "Another", "I'll wear it" and occasion chips;
@@ -1189,7 +1266,12 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
   browser tab; the republish comes before its flag goes on. Wave 13c adds "Your challenges", challenges in the export
   and the challenge among what the phone keeps; the republish comes with its `export-data` deploy or after. Wave 13d
   adds "Your calendar, only if you turn it on" and the "Use my calendar" switch among what the phone keeps; the
-  republish comes before APK 1.4.0 reaches the family.
+  republish comes before APK 1.4.0 reaches the family. Wave 13e adds "Polls you share by link" (anyone with the link
+  sees the question and the outfit images, the counts only after voting) and "Votes in a poll" (no account; a random
+  code in the voter's browser; the IP address never stored, only a hash under a daily key deleted the next day), the
+  poll links among what the phone keeps, Cloudflare for poll votes and GitHub Pages for the poll page, the polls'
+  retention, polls in the export and their deletion with the account; the republish comes before its flag goes on
+  ([Polls by link](#polls-by-link), step 4).
 - **Pending.** Store privacy forms: App Store Connect's privacy policy URL and App Privacy answers,
   and Play Console's Data safety form and policy URL (declare crash logs: collected, not shared,
   not for tracking). The outfits you log are collected too, each with its day, occasion and score (user content

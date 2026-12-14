@@ -56,7 +56,9 @@ test that needs a failure stubs the call with `jest.mocked(…)`, and no databas
 from it. Their list reads (`listSavedOutfits`, `listWears`, `listPlans`) and the AI calls still never
 settle, since the screen suites rely on the loading states. `challengeClientsMock.ts` stands in for the
 challenge repository in suites that render the Closet tab or a route tree that lands on it: no challenge yet,
-and no write settles. `jest.setupAfterEnv.ts` empties the store
+and no write settles. Those suites, and `closet-stats.test.tsx`, also stand `src/lib/publicAppConfig.ts` in with
+`src/test/publicAppConfigMock.ts` (every flag off), since the Saved segment's poll entry reads the `polls` flag and
+would otherwise load the Supabase client. `jest.setupAfterEnv.ts` empties the store
 before every test of this project, so a write never leaks into the next test. A suite moves to the
 fake's reads, seeding it with `fakeBackend.reset(seed)` in its own `beforeEach`, when a wave touches
 it. The other `src/test/` mocks stand in for providers, account state or libraries the store doesn't
@@ -296,8 +298,8 @@ The Profile tab's Privacy section (data export and account deletion):
   isn't a global `Response` (Expo's `FetchResponse` on a phone) still checks Auth. `verifyAccount` calls no
   function: `user_not_found` for the session token is `gone`, the same user is `exists`, and
   another user, Auth unreachable, an expired token, a lost session or no session is `unknown`.
-  `exportData`'s document and failures (a document without its wishlist, or a photo pair of another
-  shape, included), and `exportFileName`'s local-day name, `.json` or `.zip`.
+  `exportData`'s document and failures (a document without its wishlist or its polls, polls that aren't rows,
+  or a photo pair of another shape, included), and `exportFileName`'s local-day name, `.json` or `.zip`.
 - `src/account/__tests__/zipWriter.test.ts` — `crc32` against the standard check value and Node's
   `zlib.crc32` (a megabyte of random bytes, and a running value over two chunks); the writer's local
   headers, central directory and end record, stored with no comment; each `add` writes only its own
@@ -328,7 +330,8 @@ The Profile tab's Privacy section (data export and account deletion):
   `discardPicked`.
 - `src/account/__tests__/importManifest.test.ts` — the import's manifest checks
   ([`red-team.md`](red-team.md#closet-import)): a valid export read into typed rows and its preview
-  counts; a file's challenges left out of the plan and the preview; a newer format, a JSON-only export, a missing or non-array section and anything not an object
+  counts; a file's challenges left out of the plan and the preview (its polls too: `src/test/exportFixture.ts`
+  carries one, and the plan's sections are pinned); a newer format, a JSON-only export, a missing or non-array section and anything not an object
   refused; each broken field (ids, enums, ranges, prices, text lengths, timestamps, plan and outfit
   pieces, trip days and snapshots, wishlist duplicates, dismissed keys) drops only its own row and
   counts it; a second row with the same id dropped; a worn outfit kept only for a wear; a photo counted
@@ -953,6 +956,56 @@ Outfits, Stats and Diary:
   when the wear sends a piece to the laundry), Delete after a confirm
   (and a failed delete keeping the outfit); the stored list offline; the empty state; and
   `?segment=saved` opening it.
+- `src/polls/__tests__/` — polls by link ([`app.md`](app.md#polls-srcpolls)): `pollModel.test.ts` (open until it
+  expires, ended after, closed once its owner closes it; the time left with the last partial minute counted up,
+  none once ended or closed; the total and the leading options, none before a vote and every tied one; the removal
+  7 days after the expiry; a row read with its counts in option order and a missing option at 0, and refused for a
+  question this version doesn't know, five options, options that aren't rows or a negative count),
+  `pollCopy.test.ts` (the state line in en and es: hours and minutes left, ended, closed early; votes spelled out;
+  whole percents, 0 before any vote), `pollLink.test.ts` (the Pages URL with the token after `#`; the token's
+  shape), `pollStore.test.ts` (each poll's token under kv `pollLinks.v1.<userId>`, the `<name>.<id>` shape deletion
+  clears, read only for that account and forgotten on delete; the newest 50 kept; a stored value of another shape
+  read as nothing), `createPoll.test.ts` (the upload, then `poll-create` with the options, question, hours and day,
+  then the token kept; a failed upload cleaned up with nothing asked; a refusal (`over_quota`, `disabled`,
+  `images_missing`, `unknown`) removing the images; a lost answer keeping them, since the poll may exist and the
+  sweep removes them by its row), `pollImage.test.ts` (the card captured as PNG, its long side scaled to 600 px,
+  saved as WebP at 0.8 and read back as bytes, with the capture, the WebP file and the decoded images let go; a card
+  within 600 px kept at its size), `pollRepository.test.ts` (the image path under the user's own folder;
+  `poll-create`'s answer; 429, 403, 409 and 500 as `over_quota`, `disabled`, `images_missing` and `unknown`; no
+  answer as `network`, and an answer of another shape, a malformed token included, as `unknown`; the table and
+  Storage calls run against the stack in `polls.int.test.ts`) and `PollEntry.test.tsx` (nothing while polls are off;
+  with them on, "Ask friends" opening the create screen and "Your polls" the list; asking disabled, with the
+  reason, under 2 saved outfits).
+- `src/polls/__tests__/pollPage.test.ts` — `web/poll/index.html`, the public poll page
+  ([`red-team.md`](red-team.md#polls-by-link)): one inline script and one inline style, with no external script
+  tag, inline handler, inline style or HTML-writing call; the CSP pinning each by its sha256 and allowing
+  nothing else but the hosted project and the local stack for images and calls, and Cloudflare's challenges;
+  `noindex` and no referrer; every element the script fills. Its script, run in `node:vm` against a fake window and
+  DOM: a missing or malformed token said and nothing called; the view asked of the hosted `poll-public` with the
+  token only in the POST body and one voter id per poll kept in `localStorage` under the token's hash; served over
+  http from `127.0.0.1` or `localhost`, the local stack asked instead; storage blocked (a private window) still
+  showing the vote buttons, with an id for the visit; another poll's link in the same tab reloading the page. An
+  open poll shows the question, each option's image from a signed `garments` Storage path re-based on its own API
+  host (anything else, `javascript:` included, shown as "Image unavailable"), a vote button each and no counts; a
+  vote shows the counts, the shares and the pick; a voter coming back sees the result at once; a 429,
+  `network_limit`, `full` or `captcha` answer, or a lost vote, says why and leaves the buttons; a vote after the end
+  (410) shows the ended poll. An ended poll shows someone who never voted no image and no result, one closed early
+  says so, a 404 reads as a broken link, and a failed load offers a retry. Spanish from the browser's first supported
+  language, English otherwise. With the owner's site key, Turnstile loaded once with the action `poll_vote` and the
+  vote waiting for its token; without a key, or with a malformed one, nothing loaded.
+- `src/__tests__/new-poll.test.tsx` — "Ask your friends": Create link disabled until 2 outfits are picked, each pick
+  previewed as its option; 4 at most, said so; each picked outfit captured, the poll created with the question,
+  the length and the local day, the question and link shared, and the poll opened; an `over_quota`, `network` or
+  `disabled` refusal said, with nothing shared; a failed capture publishing nothing; fewer than 2 saved outfits
+  explaining how to get there.
+- `src/__tests__/poll-screen.test.tsx` — one poll: the question, the time left and the total, each option's count and
+  share with the leader marked, a missing image as "Image unavailable"; Share link from the phone that made the poll
+  and, on another phone, why there is none; Close poll after a confirmation, then read again as closed early with no
+  Close or Share; Delete poll after a confirmation, its kv link forgotten and the screen left; a failed delete
+  staying and saying so; an ended poll with Delete but no Close; a deleted poll said.
+- `src/__tests__/polls-list.test.tsx` — "Your polls": each poll's question, state and votes, one past its removal
+  date left out, a row opening its poll; the empty state, with New poll opening the create screen; a failed read's
+  retry.
 - `src/stats/__tests__/` — `periods.test.ts` (the period ranges, the Monday-first month grid, `endOfWeek` across a year
   end and `endOfMonth` in leap Februaries),
   `statsModel.test.ts` (the KPIs, a past day logged later counting on its own day, `wornShare`'s rounding and its
@@ -1057,7 +1110,8 @@ Shared UI, the app shell and helpers:
   foreground reading the new day, a lapsed challenge past its summary still closed by the next start, and a failed
   outfits read showing a retry and no count.
 - `src/i18n/__tests__/` — `i18n.test.ts` (es has exactly the en keys, every reason and label the
-  functions send has a message, neutral Spanish statuses, the app never speaking as "I" or "we", challenge copy
+  functions send has a message, neutral Spanish statuses, the app never speaking as "I" or "we" (the poll's "Which
+  one should I wear?" aside: the user asks it of their friends), challenge copy
   with no streak, miss or falling behind in either language, the kind body-type warning) and `I18nProvider.test.tsx` (the device
   language, the override and its persistence).
 - `src/lib/__tests__/` — `supabase.test.ts` (the client's options, the PKCE flow type included, a missing URL or key named in the
@@ -1087,8 +1141,8 @@ Shared UI, the app shell and helpers:
   and between checks, never runs during the native startup check, and stops once ready; an update or a
   rollback is fetched and offered, nothing new or a failed check or fetch offers nothing;
   `checkOnMount` checks at once; `restart` reloads; the banner's Restart and Later.
-- `src/lib/__tests__/publicAppConfig.test.ts` — `fetchPublicAppConfig`: the key and the five flags
-  mapped; an error answer, a throw, `null`, an array or a string turning everything off; a flag that
+- `src/lib/__tests__/publicAppConfig.test.ts` — `fetchPublicAppConfig`: the key and the six flags (`polls`
+  included) mapped; an error answer, a throw, `null`, an array or a string turning everything off; a flag that
   isn't exactly `true` off; a malformed site key read as none.
 - `src/lib/__tests__/minVersion.test.tsx` — `fetchMinAppVersion` (null on an error, a throw or a
   non-string), `useMinVersionGate` (ok while pending, blocked only for a lower version, never for a
@@ -1289,10 +1343,16 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
 - `supabase/functions/_shared/__tests__/fakeRest.ts` — not a suite: the env, JSON replies, recording `fetch` and never-answering call those suites share.
 - `supabase/functions/_shared/__tests__/env.test.ts` — `readEnv`: only the asked capabilities'
   variables, a throw naming a missing one, the real API hosts as fallbacks for unset or empty base
-  URLs, trailing slashes trimmed, and `appleEnvFrom`'s trimmed base URL.
+  URLs, trailing slashes trimmed, and `appleEnvFrom`'s trimmed base URL; the `poll` capability's
+  `TURNSTILE_SECRET_KEY` and `POLL_LOCAL_ORIGIN` optional and blank when unset, and `pollSweep`'s
+  `POLL_SWEEP_SECRET` required.
 - `supabase/functions/_shared/__tests__/http.test.ts` — `fetchWithDeadline` (an abort once the
   deadline passes, the body read inside it, the response passed through intact, a body-less answer),
-  `callerOf`, `readJson`, `reply` (it logs only the outcome word), the JWT's `sub` (`userIdFromJwt`) and `mapLimit`.
+  `callerOf`, `readJson`, `reply` (it logs only the outcome word, and adds the headers given, CORS and
+  `no-store`, next to the JSON content type), the JWT's `sub` (`userIdFromJwt`), `mapLimit`, and
+  `readBoundedText` (a body within the cap; 411 without a numeric Content-Length and 413 for a declared length
+  over the cap, both reading nothing; 413 once the bytes read pass the cap whatever the header said, the read
+  stopped; a body cut into chunks read whole, multi-byte characters included).
 - `supabase/functions/_shared/__tests__/apple.test.ts` — `appleEnvFrom` (from `env.ts`; the optional
   Services ID trimmed, a blank or unresolved one null without touching the rest), the ES256
   client secret (a PEM with literal `\n`s too), the id_token's Apple user, the token exchange
@@ -1306,14 +1366,18 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   call, listing past 1000 entries and at most 5 folders at a time, removal in chunks of 1000,
   signing 500 paths per call, a missing object as `null` (a 404, or Storage's 400 with
   `"statusCode": "404"`), a throw on a 5xx, and that no function file outside `photoStore.ts`
-  contains `/storage/v1/`.
+  contains `/storage/v1/`; a poll option's path (`{uid}/polls/{pollId}/{n}.webp`, options 1 to 4; a climbing
+  user id, a poll id with a slash, option 0, 5 or a fraction refused) and `listPollImages` (one poll's folder
+  only, with the service role; ids that aren't uuids refused before any call).
 - `supabase/functions/_shared/__tests__/gateway.test.ts` — the gateway's JWT check, read from
   `supabase/config.toml`: every function folder has its own `[functions.<name>]` section and no
   section names a missing folder; every user-called function has `verify_jwt = true`, since
   `userIdFromJwt` reads the token's `sub` without checking its signature; and `extract-attributes`,
-  `extract-attributes` and `weekly-summary` have `verify_jwt = false` and check their
+  `weekly-summary` and `poll-sweep` have `verify_jwt = false` and check their
   `x-webhook-secret` header instead, and `push-unregister` has it off too but never reads a caller
-  id, deleting only rows matching the token and device secret.
+  id, deleting only rows matching the token and device secret. `poll-public` has it off as well and
+  reads no caller (no `callerOf` or `userIdFromJwt`): it checks the request's `Origin` and finds polls only by
+  the token's hash.
 - `supabase/functions/_shared/__tests__/push.test.ts` — Expo sends: JSON on the app's channel, the
   bearer only with an access token, a data-only message at high priority without title or sound,
   batches of 100, `DeviceNotRegistered` tickets naming their tokens, a failed batch (500, no tickets,
@@ -1465,7 +1529,7 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   the 6th attempt, an expired claim, another caller's claim and a claim ended meanwhile all answering
   403, the attempt carrying the nonce's hash; 401 and every 400 (a missing or short nonce too) before
   any fetch; logs without the token, code or secret.
-- `supabase/functions/export-data/__tests__/handler.test.ts` — every section (dismissed outfits, plans, saved trips, challenges, the notification preferences without the push token and the outfit photos included), rows read with the
+- `supabase/functions/export-data/__tests__/handler.test.ts` — every section (dismissed outfits, plans, saved trips, challenges, polls with each option's count and never the link's token hash, the notification preferences without the push token and the outfit photos included), rows read with the
   caller's token and only the caller's paths signed for one hour (an outfit photo only for a wear that has one), another user's rows dropped, paging
   until an empty page (also when the server caps a page below 1000 rows), a brand-new account, a
   failed read or signing answering 500, and a log of only an outcome word.
@@ -1478,6 +1542,53 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   answer was lost), a 404 from the user deletion sweeping again, the final best-effort sweep after
   the deletion (a photo uploaded meanwhile is removed; a failed sweep still answers `deleted`),
   failures answering 500 so the app retries, and logs with outcome words only.
+- `supabase/functions/_shared/__tests__/polls.test.ts` — the polls' shared rules
+  ([`red-team.md`](red-team.md#polls-by-link)): the link's token (22 base64url characters, 128 random bits, new each
+  time; a short, long, other-alphabet or empty one refused; stored as the hex SHA-256 of its text); the voter's
+  network (Cloudflare's `cf-connecting-ip`; `x-forwarded-for` and `x-real-ip` never read; no header, a word, a
+  multi-hop list, a port, an octet over 255, an overlong value or a malformed IPv6 address all the one shared
+  `unknown` bucket; an IPv6 address as its /64, an IPv4-mapped one as its IPv4 address); the HMAC-SHA-256 under the
+  day's salt, different under another salt; the origins (the GitHub Pages site only by default, a loopback local
+  origin added, and anything else, a loopback origin without a port or with a trailing slash included, ignored; the
+  answer headers naming the one origin, varying on it, and allowing only POST with a JSON body).
+- `supabase/functions/_shared/__tests__/turnstile.test.ts` — `verifyTurnstile`: the secret and the token posted to
+  Cloudflare's `siteverify` as a form; false for a failed check, a token solved for another action, an error answer
+  or one that isn't JSON; false, never a throw, when Cloudflare is unreachable or still silent after 5 s; false
+  without asking for an empty token or one over 2,048 characters.
+- `supabase/functions/poll-create/__tests__/handler.test.ts` — the flag, the listing of
+  `{uid}/polls/{pollId}/`, one `poll` use on the app's day and the insert, in that order and with the service role;
+  only the token's SHA-256 stored, the token answered and never logged; a missing day counting on the UTC day; 405
+  and 401 before any call, and each 400 before any call (not JSON, an array, a poll id that isn't a uuid, a question
+  outside the list, 1, 5 or a fraction of options, 0 or 73 hours or hours as text, a day that isn't a date); 403
+  `disabled` while polls are off, spending nothing; 409 `images_missing` for one image short, one too many, one under
+  another name or none, before any quota; 429 once the day's five are spent, storing nothing; 409 `conflict` for a
+  poll id used before; 500 when the flag read, the listing, the quota or the insert fails, or the insert answers
+  another shape.
+- `supabase/functions/poll-public/__tests__/handler.test.ts` — who may call: a preflight from the page answered
+  with its CORS headers and nothing else touched; 403 with no CORS header, preflight or not, for another site,
+  `null`, the page over http or a local page without local config, and 403 with no Origin at all; a local page
+  answered only when local config names its loopback origin; 405 for another method, still with CORS. What it
+  accepts: each 400 before any call (not JSON, an unknown op, a short or other-alphabet token, a voter id that isn't
+  a uuid, option 0, 5, a fraction or text, a captcha token that isn't text); 413 over 2 KB before any call; a
+  streamed body cut off past 2 KB whatever its Content-Length said, and one without a length refused unread (411
+  `length_required`); 404 while polls are off. Viewing: an open poll before a vote with its images signed for 15
+  minutes, no counts, `no-store` and the page's origin, and the token only as its hash in every call; the owner's
+  site key passed on and a malformed one dropped; after a vote, the counts and the voter's own pick; an ended poll
+  showing a voter the result and someone who never voted nothing, with no signing; a poll closed early; an image
+  Storage no longer has coming back without a URL; 404 for a token no poll has; 500 on a view row with an owner
+  that isn't a uuid, an unknown question or counts of the wrong length. Voting: the network hashed with the day's
+  salt, the vote, then the counts, the address in no call or log line (the log's `ip` word `cf`); `x-forwarded-for`,
+  forged or not, never a network (without Cloudflare's header the vote counts as `unknown` and logs `ip: 'none'`);
+  a second vote by the same voter answering the result they gave; each outcome's status (`not_found` 404, `closed`
+  410, `full` and `network_limit` 409, `rate_limited` 429, `invalid` 400); 500 on an outcome this version doesn't
+  know or a failed salt or vote call. The Turnstile check: with a secret and a site key, a vote needs a token
+  Cloudflare accepts for `poll_vote`, asked before the salt (a refused or missing token: 403 `captcha`, with no
+  salt or vote); no check without the secret or the key; a view never asks Cloudflare.
+- `supabase/functions/poll-sweep/__tests__/handler.test.ts` — 401 without the cron job's secret (missing or wrong)
+  and 405 for anything but POST, before any call; each due poll's images removed through Storage, then the rows by
+  id, and the count answered and logged; nothing due, nothing removed; at most 5 batches a run, the rest left for
+  the next day's; a Storage failure keeping the rows (500), so no image is orphaned; 500 on a due row of another
+  shape.
 
 ### `integration`
 
@@ -1509,9 +1620,10 @@ Supabase stack:
 - `account.int.test.ts` — the account functions end to end through the gateway: `apple-token`
   exchanges a code with the mock Apple and stores the refresh token (and stores nothing for a code
   whose Apple user isn't the caller's); `export-data` returns the
-  caller's rows (dismissed outfits, plans, saved trips, a challenge, garments' `left_at`, garment prices, brand, size and notes, and the profile's
+  caller's rows (dismissed outfits, plans, saved trips, a challenge, a poll with its options' counts and no token
+  hash, garments' `left_at`, garment prices, brand, size and notes, and the profile's
   color season included) and signed garment and outfit photo URLs; `delete-account` removes the caller's photos (an outfit photo included), revokes the
-  Apple token with the mock and deletes the auth user, whose rows cascade, and a retry with the
+  Apple token with the mock and deletes the auth user, whose rows cascade (the poll's too), and a retry with the
   same token answers `deleted` without calling Apple again. A second user is untouched throughout.
   The stored row is `native`.
 - `appleWeb.int.test.ts` — Android's web path through the gateway, against the mock's `refresh_token` grant:
@@ -1624,6 +1736,28 @@ Supabase stack:
   delete (`42501`); another user reading, ending or adding none. Through the app's repository: two phones starting at
   once (the second `taken`), a retried start of the same id succeeding, a stale second pause keeping the first stamp,
   resume, complete, and a lapsed challenge closed by the next start.
+- `polls.int.test.ts` — polls by link on the local stack, with the `polls` flag on for the run and off after.
+  Creating: `poll-create` publishing uploaded images under a 22-character token, the owner reading the poll and its
+  zeroed options but never `token_hash` (`42501`); 409 `images_missing` for an image that never arrived, 403 while
+  polls are off; the sixth poll of the day 429. Voting through the gateway, with `cf-connecting-ip` sent by the
+  test in Cloudflare's place (a fresh address per test, so one test's limits never reach another): no counts before
+  a vote, the images loading from their signed path on the API origin, the counts after; one vote per voter id;
+  three per network in a poll, then `network_limit`; without Cloudflare's header, a rotating `x-forwarded-for`
+  landing every vote in the one `unknown` bucket under the same caps; thirty per network an hour across polls, then
+  429 (seeded with that day's salted hash); 200 a poll, then `full`; 404 for a token no poll has, 400 for malformed
+  input. Closing, expiry and cleanup: a poll closed early takes no vote (410) and reads as closed; an expired one
+  takes none, a voter still seeing the result and anyone else nothing; `poll_cleanup()`, run through the CLI
+  (`runSql`), deleting the votes of a poll 8 days past its expiry and keeping a 6-day one's, then its pg_net call
+  to `poll-sweep` removing that poll's images and row only; `poll-sweep` refusing a call without the secret. Between
+  two users: B reads, closes and deletes none of A's polls, no client (anon included) reads a vote or a salt, anon
+  reads no poll or count, B can't call `poll_vote_salt` or upload into A's poll folder, and the owner's delete takes
+  the images and the row, after which the link answers 404. The app's own repository (`src/polls/pollRepository.ts`):
+  upload, publish, list, the live counts, the signed images, a close only by the owner and only once, and the
+  delete; the missing-image refusal as the app reads it. CORS, read straight from the Edge Runtime with
+  `edgeRuntimeCall` (below): a preflight and a call from the page answered for its origin only, with `no-store`;
+  the local page's origin only because `config.toml` names it; 403 and no CORS header for another site, `null` or
+  another loopback port; 403 with no Origin, through the gateway too. Account deletion: the polls, their options and
+  votes, and their images gone, and the link answering 404. Needs the Edge Runtime and the `docker` CLI.
 - `wishlist.int.test.ts` — the wishlist through the app's repository: an item and its photos under RLS, saved once
   when retried, with the values last typed; a garment inserted with its attributes `done` at once with no Claude call; `buy-check` comparing the
   item again (the new result stored, one `buy_check`, no Claude call) and 404 for another user; the export; and the
@@ -1681,6 +1815,15 @@ functions; `--runInBand` because the suites share one database and create/delete
 The mock Claude (`integration/mockAnthropic.ts`, port 54499) and the mock Jev, Open-Meteo and
 Apple (`integration/mockServices.ts`, port 54498), their helpers and their `--serve` modes are in
 [`local-stack.md`](local-stack.md#mocks).
+
+Two `integration/helpers.ts` helpers reach past the API. `runSql` runs fixed SQL (uuids only, never user input)
+on the local database as `postgres` through the Supabase CLI, for what no API reaches, such as the poll cleanup's
+function, like `pkceFlowsOf` and `linkAppleIdentity` do. `edgeRuntimeCall` sends one raw HTTP request straight
+to the Edge Runtime, past Kong, from Kong's own container (`docker exec` and busybox `nc` on the stack's Docker
+network). The local Kong's CORS plugin answers every preflight itself and stamps `access-control-allow-origin: *`
+on every answer, which the hosted gateway doesn't ([`local-stack.md`](local-stack.md#the-poll-page)), so a
+function's own CORS answer is visible only there. It relies on the CLI's container names
+(`supabase_kong_dressing-room-app`, `supabase_edge_runtime_dressing-room-app`).
 
 `integration/fixtures/garment.webp` is a 784 px, ~9 KB WebP of a garment silhouette, encoded once
 with sharp from `scripts/perf-fixtures.ts`'s `fixtureSvg` and committed.
@@ -1758,9 +1901,9 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
 - `public_app_config.test.sql` — `app_config.captcha_site_key` null to start, an empty or malformed key
   refused; the five flags boolean, never null, false by default; `public_app_config()` stable,
   `security definer`, `search_path = ''`, `jsonb`, executable by anon and authenticated only, answering
-  all off with no key, then the owner's key and flags; no client read or write; all off without the row;
+  all off with no key (`polls` included, whose column `polls.test.sql` pins), then the owner's key and flags; no client read or write; all off without the row;
   `min_app_version()` and `email_change_enabled()` still answering for older builds.
-- `quota_status.test.sql` — `quota_limits`: one row per `quota_kind` with the seeded limits, a limit
+- `quota_status.test.sql` — `quota_limits`: one row per `quota_kind` with the seeded limits (`poll` = 5 too), a limit
   under 1 refused, unreadable to clients; the stored-limit `consume_quota`: five buy checks then a
   refusal, no day and a far day counting on the UTC day, a lowered limit applying at once, a kind
   with no limit refused, only the service role; `quota_day` not callable by clients; `quota_status`:
@@ -1856,13 +1999,30 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   completed or ended challenge, the pause and completion stamped with the server's time whatever is sent, the end
   moving only on a resume, never earlier and by the days it rested at most; another user reading or ending none,
   anon nothing, and the cascade on user delete.
+- `polls.test.sql` — polls by link ([`database.md`](database.md#publicpolls)), 67 assertions: the four tables with
+  RLS on, the five questions in order and the four indexes; five polls a day and the `polls` flag off to start. The
+  grants: no client reads `token_hash`, a client only closes a poll (never creates one, or moves its expiry or
+  owner), options and counts read-only, votes and salts server-only, anon nothing; the five RPCs for the service
+  role only, `poll_cleanup()` for no client, `cast_poll_vote` `security definer` with an empty `search_path`.
+  `create_poll`: one option row per option at 0 votes, the expiry the hours asked after creation, over 72 or zero
+  hours, one option or five refused, a token hash never reused and one that isn't 32 bytes refused, no row expiring
+  over 72 hours after it was made. Each user sees only their own polls and options, never a token hash (even their
+  own); a client never inserts a poll, closes or deletes another's, moves an expiry or writes a count. The vote: no
+  counts before it, a first vote counted and the counts then shown to that voter, one vote per voter id from any
+  network, an option past the last refused, an unknown hash `not_found`, three per poll from one network, each vote
+  adding one to its option, the 31st in an hour from one network refused and allowed again once those are over an
+  hour old, 200 a poll; an expired poll taking no vote and viewed as no longer open, the voter still seeing the
+  counts. `polls_guard`: a client's close stamped with the server's clock, a closed poll staying closed and taking no
+  vote. The salt: 32 random bytes as hex, one per UTC day. The cleanup: only a poll over 7 days past its expiry due for the sweep, its votes deleted and a younger poll's
+  kept, every salt but today's deleted, the job scheduled daily at 04:10 UTC; deleting the account deleting its
+  polls, options and votes.
 - `garment_left_at.test.sql` — `garments.left_at`: a nullable timestamptz; null while in the closet, stamped with the
   server's time on a donation, kept by a sale, an edit and a wear-count update (deleting an old wear that included
   the donated piece), never client-written (`42501`), cleared by a restore, stamped when a garment arrives donated;
   the trigger function not callable by clients.
 - `insights_account.test.sql` — the `donated` status and the client-writable `pinned_on`, the
   `for_you` quota kind, the server-only `for_you_cache` and `apple_tokens`, and that every public
-  table with a `user_id` cascades from `auth.users` (deleting a user empties them all).
+  table with a `user_id` (`polls` included) cascades from `auth.users` (deleting a user empties them all).
 - `apple_token_client_kind.test.sql` — `apple_tokens.client_kind`: text, never null, `native` for a row written
   without one; the key `(user_id, client_kind)`, so a user keeps a web row beside a native one but never two of a
   kind; anything else refused; no client grant on it; deleting the user removes both rows.
@@ -2135,7 +2295,8 @@ A test site key answers the dummy token `XXXX.DUMMY.TOKEN.XXXX`, which only the 
 | `pnpm test:int` | yes                             | yes (`pnpm env:local` first) |
 | `pnpm e2e`      | yes, plus a simulator or emulator and Metro | yes (`pnpm env:local` first) |
 
-`pnpm typecheck`, `pnpm lint`, and `pnpm test` need nothing beyond `pnpm install`.
+`pnpm typecheck`, `pnpm lint`, and `pnpm test` need nothing beyond `pnpm install`. `pnpm test:int` also calls
+the `docker` CLI itself, for `polls.int.test.ts`'s `edgeRuntimeCall` ([Integration](#integration)).
 
 ## Reading codes from Mailpit
 
