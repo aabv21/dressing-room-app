@@ -2,7 +2,8 @@
 import type { Locale } from '../i18n';
 import type { Database } from '../lib/database.types';
 
-export type QuotaKind = Database['public']['Enums']['quota_kind'];
+/** The AI kinds Profile's "Daily AI uses" lists; a poll isn't one, and its screen says when they're spent. */
+export type QuotaKind = Exclude<Database['public']['Enums']['quota_kind'], 'poll'>;
 
 /** `resetsAt`: null when the counter resets at the user's local midnight. */
 export type QuotaCount = { used: number; limit: number; resetsAt: string | null };

@@ -22,3 +22,11 @@ select vault.create_secret(
   'http://supabase_kong_dressing-room-app:8000/functions/v1/weekly-summary',
   'weekly_summary_url'
 );
+
+-- The poll-cleanup pg_cron job (public.poll_cleanup) asks poll-sweep to remove expired polls' images: must match
+-- POLL_SWEEP_SECRET in supabase/config.toml, and the URL is Kong's container name as above.
+select vault.create_secret('local-only-not-a-secret', 'poll_sweep_secret');
+select vault.create_secret(
+  'http://supabase_kong_dressing-room-app:8000/functions/v1/poll-sweep',
+  'poll_sweep_url'
+);
