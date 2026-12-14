@@ -52,7 +52,6 @@ function pairs(c: Palette): Pair[] {
   };
   const stops = c.gradients.background.map((color, i) => [`screen stop ${String(i)}`, color] as const);
   const cards = Object.entries(c.glass).filter(([alpha]) => CARD_GLASS.includes(alpha));
-  const tabBar = Object.entries(c.glass).filter(([alpha]) => alpha === '85');
   const surface = ['surface', c.surface] as const;
   const bodyText = [['ink', c.ink], ['muted', c.muted], ['accentText', c.accentText]] as const;
   for (const fg of [...bodyText, ['inkSoft', c.inkSoft], ['error', c.error], ['positiveText', c.positiveText], ['warning', c.warning]] as const) add(fg, surface, TEXT);
@@ -61,10 +60,8 @@ function pairs(c: Palette): Pair[] {
       add(fg, [name, color], TEXT);
       for (const [alpha, glass] of cards) add(fg, [`glass ${alpha} card over ${name}`, over(glass, color)], TEXT);
     }
-    for (const [, glass] of tabBar) {
-      add(['tabInactive', c.tabInactive], [`tab bar over ${name}`, over(glass, color)], TEXT);
-      add(['accentText', c.accentText], [`tab bar over ${name}`, over(glass, color)], TEXT);
-    }
+    add(['tabInactive', c.tabInactive], [`tab bar over ${name}`, over(c.tabBarFill, color)], TEXT);
+    add(['accentText', c.accentText], [`tab bar over ${name}`, over(c.tabBarFill, color)], TEXT);
     add(['accent', c.accent], [name, color], NON_TEXT);
   }
   const onFill = ['onFill', c.onFill] as const;
@@ -189,4 +186,10 @@ test("the splash's light and dark backgrounds are each palette's first screen st
   expect(splash.backgroundColor).toBe(palettes.light.gradients.background[0]);
   expect(splash.dark?.backgroundColor).toBe(palettes.dark.gradients.background[0]);
   expect(splash.dark?.image).toBe(splash.image);
+});
+
+// Android has no blur behind the tab bar, so light text scrolled under it would show through a dark glass.
+test('the tab bar fill keeps its light glass and turns nearly opaque in dark', () => {
+  expect(palettes.light.tabBarFill).toBe(palettes.light.glass[85]);
+  expect(channels(palettes.dark.tabBarFill).alpha).toBeGreaterThanOrEqual(0.94);
 });

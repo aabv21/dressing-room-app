@@ -137,7 +137,7 @@ const useStyles = makeStyles((c) =>
       backgroundColor: c.glass[42],
     },
     opaqueFallback: {
-      backgroundColor: c.glass[85],
+      backgroundColor: c.tabBarFill,
     },
     row: {
       flex: 1,

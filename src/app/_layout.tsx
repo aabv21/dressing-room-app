@@ -23,7 +23,7 @@ import { ShareIntentSync } from '../share/ShareIntentSync';
 import { ErrorScreen } from '../ui/ErrorScreen';
 import { UpdateBanner } from '../ui/UpdateBanner';
 import { UpdateRequired } from '../ui/UpdateRequired';
-import { applyAppearancePreference, readAppearancePreference } from '../ui/appearance';
+import { AppearanceProvider, applyAppearancePreference, readAppearancePreference } from '../ui/appearance';
 import { navigationTheme } from '../ui/navigationTheme';
 import { OnboardingArrivalContext } from '../ui/onboardingArrival';
 import { useScheme, useTheme } from '../ui/useTheme';
@@ -31,7 +31,7 @@ import { useScheme, useTheme } from '../ui/useTheme';
 // The splash stays up until `AuthProvider` first settles (auth event, then the profile when signed
 // in), so no intermediate route flashes before the guards know which group to show.
 void SplashScreen.preventAutoHideAsync();
-// Before the first render, so no screen draws in the phone's scheme and then flips to the stored choice.
+// For native dialogs and the keyboard, before the first render; `AppearanceProvider` pins the screens.
 applyAppearancePreference(readAppearancePreference());
 quietDevToastsForE2e();
 presentRemindersInForeground();
@@ -232,8 +232,9 @@ function SchemeChrome({ children }: { children: React.ReactNode }): React.JSX.El
   }, [c]);
   return (
     <ThemeProvider value={theme}>
-      {/* The camera and the photo tools set their own light icons over their dark screens. */}
-      <StatusBar style="auto" />
+      {/* `auto`, from the app's own scheme: expo-status-bar's `auto` misses Profile's choice on Android. The camera
+          and the photo tools set their own light icons over their dark screens. */}
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       {children}
     </ThemeProvider>
   );
@@ -245,13 +246,15 @@ export default function RootLayout() {
     void flushErrorReports();
   }, []);
   return (
-    <I18nProvider>
-      <AuthProvider>
-        <SchemeChrome>
-          <ReportRouteSync />
-          <Guards />
-        </SchemeChrome>
-      </AuthProvider>
-    </I18nProvider>
+    <AppearanceProvider>
+      <I18nProvider>
+        <AuthProvider>
+          <SchemeChrome>
+            <ReportRouteSync />
+            <Guards />
+          </SchemeChrome>
+        </AuthProvider>
+      </I18nProvider>
+    </AppearanceProvider>
   );
 }

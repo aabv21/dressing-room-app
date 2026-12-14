@@ -1,5 +1,5 @@
 // The root layout's system surfaces follow the app's scheme: the stored Appearance choice applied before the first
-// render, the status bar on auto, the root view's background and React Navigation's theme. The first test loads
+// render, the status bar's icons, the root view's background and React Navigation's theme. The first test loads
 // the layout, so it must run first.
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('../closet/ClosetProvider', () => require('../test/closetProvidersMock'));
@@ -76,14 +76,28 @@ test('the stored Appearance choice is applied when the app loads, before the fir
   expect(setColorScheme).toHaveBeenCalledWith('dark');
 });
 
-test.each(['light', 'dark'] as const)('in %s, the status bar is auto and the root view and navigation take the palette', async (scheme) => {
+// Appearance's override reaches no useColorScheme listener on Android, so the root reads the choice itself.
+test('with Dark chosen on a light phone, the status bar, the root view and navigation are dark', async () => {
+  kvSet('appearance-preference', 'dark');
+  mockScheme.mockReturnValue('light');
+  const RootLayout = loadRootLayout();
+
+  await render(<RootLayout />);
+
+  expect(mockStatusBar).toHaveBeenLastCalledWith({ style: 'light' });
+  expect(SystemUI.setBackgroundColorAsync).toHaveBeenLastCalledWith(palettes.dark.gradients.background[0]);
+  expect(mockThemeProvider.mock.lastCall?.[0].value.dark).toBe(true);
+  kvSet('appearance-preference', 'system');
+});
+
+test.each(['light', 'dark'] as const)("following a %s phone, the status bar's icons, the root view and navigation take the palette", async (scheme) => {
   mockScheme.mockReturnValue(scheme);
   const RootLayout = loadRootLayout();
   const c = scheme === 'dark' ? palettes.dark : palettes.light;
 
   await render(<RootLayout />);
 
-  expect(mockStatusBar).toHaveBeenLastCalledWith({ style: 'auto' });
+  expect(mockStatusBar).toHaveBeenLastCalledWith({ style: scheme === 'dark' ? 'light' : 'dark' });
   expect(SystemUI.setBackgroundColorAsync).toHaveBeenLastCalledWith(c.gradients.background[0]);
   const theme = mockThemeProvider.mock.lastCall?.[0].value;
   expect(theme?.dark).toBe(scheme === 'dark');

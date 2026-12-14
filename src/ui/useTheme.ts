@@ -14,16 +14,21 @@ export function schemeOf(name: string | null | undefined): ColorScheme {
 
 const FixedScheme = createContext<ColorScheme | null>(null);
 
-/** The subtree's scheme: the phone's (or Profile's choice, through `Appearance`), unless a `LightOnly` pins it. */
+/** The subtree's scheme: the phone's, unless an override above pins one (Profile's choice, or `LightOnly`). */
 export function useScheme(): ColorScheme {
   const fixed = useContext(FixedScheme);
   const phone = schemeOf(useColorScheme());
   return fixed ?? phone;
 }
 
+/** Pins `children` to `scheme`, or with `null` lets them follow the phone; the nearest override wins. */
+export function SchemeOverride({ scheme, children }: { scheme: ColorScheme | null; children: ReactNode }): React.JSX.Element {
+  return createElement(FixedScheme.Provider, { value: scheme }, children);
+}
+
 /** Renders `children` with the light palette whatever the scheme: the shared pictures are light images. */
 export function LightOnly({ children }: { children: ReactNode }): React.JSX.Element {
-  return createElement(FixedScheme.Provider, { value: 'light' }, children);
+  return createElement(SchemeOverride, { scheme: 'light', children });
 }
 
 const paletteFor = (scheme: ColorScheme): Palette => (scheme === 'dark' ? palettes.dark : palettes.light);

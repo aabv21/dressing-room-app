@@ -44,6 +44,8 @@ const light = {
   },
   // A frosted card's and the tab bar's 1 pt edge.
   rim: 'rgba(255,255,255,0.95)',
+  // The tab bar's fill where nothing blurs behind it (Android).
+  tabBarFill: 'rgba(255,255,255,0.85)',
   divider: '#eee9f8',
   // Behind an outfit's thumbnails: neutral, so a white garment doesn't vanish into a white or violet fill.
   thumbFill: '#f1f0f3',
@@ -135,6 +137,8 @@ const dark: Palette = {
     95: 'rgba(38,34,54,0.95)',
   },
   rim: 'rgba(255,255,255,0.09)',
+  // Nearly opaque: light text scrolled under a dark glass would read through it.
+  tabBarFill: 'rgba(38,34,54,0.95)',
   divider: '#2a2537',
   thumbFill: '#dcd9e2',
   photoTile: '#dcd9e2',

@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Check } from 'lucide-react-native';
 import { useCallback, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { bulkOutcomeText } from '../closet/bulkOutcome';
 import { useCloset } from '../closet/ClosetProvider';
@@ -21,6 +21,7 @@ import { CtaBackdrop } from '../ui/CtaBackdrop';
 import { ScreenTitle, useScreenContentInsets } from '../ui/Screen';
 import { fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles, useTheme } from '../ui/useTheme';
+import { ThemedSwitch } from '../ui/ThemedSwitch';
 
 const THUMB_SIZE = 40;
 
@@ -37,7 +38,6 @@ function LaundryRow({
   disabled: boolean;
   onChange: (washed: boolean) => void;
 }): React.JSX.Element {
-  const c = useTheme();
   const styles = useStyles();
   const { t } = useI18n();
   const label = pieceLabel(garment, t);
@@ -54,11 +54,10 @@ function LaundryRow({
         )}
       </View>
       <Text style={styles.rowLabel}>{label}</Text>
-      <Switch
+      <ThemedSwitch
         accessibilityLabel={t('laundry.washed.piece', { piece: label })}
         value={washed}
         disabled={disabled}
-        trackColor={{ true: c.accent, false: c.track }}
         onValueChange={onChange}
       />
     </View>

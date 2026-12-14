@@ -5,6 +5,7 @@ import { fonts } from '../../theme';
 import { HorizontalBars } from '../HorizontalBars';
 import { KpiTile } from '../KpiTile';
 import { ProportionBar } from '../ProportionBar';
+import { SchemeOverride } from '../../useTheme';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import; see src/test/reanimatedMock.ts's module doc
 jest.mock('react-native-reanimated', () => require('../../../test/reanimatedMock'));
@@ -180,6 +181,19 @@ describe('ProportionBar', () => {
     const blackStyle = flattenStyle(screen.getByTestId('proportion-segment-black', { includeHiddenElements: true }).props.style);
     expect(whiteStyle.borderWidth).toBeGreaterThan(0);
     expect(blackStyle.borderWidth === undefined || blackStyle.borderWidth === 0).toBe(true);
+  });
+
+  // On a dark card the edge goes to the fills that would vanish there instead.
+  test('in dark, a dark segment such as black gets the hairline and white does not', async () => {
+    await render(
+      <SchemeOverride scheme="dark">
+        <ProportionBar segments={segments} onSelect={jest.fn()} />
+      </SchemeOverride>,
+    );
+    const whiteStyle = flattenStyle(screen.getByTestId('proportion-segment-white', { includeHiddenElements: true }).props.style);
+    const blackStyle = flattenStyle(screen.getByTestId('proportion-segment-black', { includeHiddenElements: true }).props.style);
+    expect(blackStyle.borderWidth).toBeGreaterThan(0);
+    expect(whiteStyle.borderWidth === undefined || whiteStyle.borderWidth === 0).toBe(true);
   });
 
   test('the legend lists each segment as "Label pct%" with a swatch', async () => {

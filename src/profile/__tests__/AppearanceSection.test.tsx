@@ -1,9 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { Appearance } from 'react-native';
+import { Appearance, Text } from 'react-native';
 
 import { I18nProvider } from '../../i18n/I18nProvider';
 import { kvGet, kvRemove, kvSet } from '../../lib/kv';
-import { APPEARANCE_PREFERENCE_KEY } from '../../ui/appearance';
+import { APPEARANCE_PREFERENCE_KEY, AppearanceProvider } from '../../ui/appearance';
+import { useScheme } from '../../ui/useTheme';
 import { AppearanceSection } from '../AppearanceSection';
 
 let setColorScheme: jest.SpyInstance;
@@ -20,9 +21,11 @@ afterEach(() => {
 
 async function renderSection(): Promise<void> {
   await render(
-    <I18nProvider>
-      <AppearanceSection />
-    </I18nProvider>,
+    <AppearanceProvider>
+      <I18nProvider>
+        <AppearanceSection />
+      </I18nProvider>
+    </AppearanceProvider>,
   );
 }
 
@@ -73,4 +76,27 @@ test('reads in Spanish', async () => {
 
   expect(screen.getByLabelText('Apariencia')).toHaveProp('accessibilityRole', 'tablist');
   for (const name of ['Sistema', 'Claro', 'Oscuro']) expect(screen.getByRole('tab', { name })).toBeOnTheScreen();
+});
+
+// On Android, React Native's Appearance applies an override without telling useColorScheme's listeners, so
+// the choice itself has to re-render every screen.
+test('choosing Dark re-renders the rest of the app in dark at once, even when Appearance sends no event', async () => {
+  function Probe(): React.JSX.Element {
+    return <Text testID="scheme">{useScheme()}</Text>;
+  }
+  await render(
+    <AppearanceProvider>
+      <I18nProvider>
+        <AppearanceSection />
+        <Probe />
+      </I18nProvider>
+    </AppearanceProvider>,
+  );
+  expect(screen.getByTestId('scheme')).toHaveTextContent('light');
+
+  await fireEvent.press(screen.getByRole('tab', { name: 'Dark' }));
+
+  expect(screen.getByTestId('scheme')).toHaveTextContent('dark');
+  await fireEvent.press(screen.getByRole('tab', { name: 'System' }));
+  expect(screen.getByTestId('scheme')).toHaveTextContent('light');
 });

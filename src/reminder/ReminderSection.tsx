@@ -2,7 +2,7 @@
 // (docs/app.md#the-daily-reminder-srcreminder).
 import { ChevronRight } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n, type Locale } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
@@ -11,6 +11,7 @@ import { ChipGroup } from '../ui/ChipGroup';
 import { OpenSettingsLink } from '../ui/OpenSettingsLink';
 import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles, useTheme } from '../ui/useTheme';
+import { ThemedSwitch } from '../ui/ThemedSwitch';
 import { scheduleReminder, turnOffReminder, turnOnReminder } from './dailyReminder';
 import { markReminderPromptAsked } from './reminderPrompt';
 import { formatReminderTime, useReminderSettings, writeReminder, type ReminderTime } from './reminderStore';
@@ -128,12 +129,11 @@ export function ReminderSection({ userId }: { userId: string }): React.JSX.Eleme
     <View style={styles.card}>
       <View style={styles.row}>
         <Text style={styles.rowLabel}>{t('reminder.switch')}</Text>
-        <Switch
+        <ThemedSwitch
           accessibilityLabel={t('reminder.switch')}
           accessibilityHint={t('reminder.switch.hint')}
           value={pending ?? settings.enabled}
           disabled={busy}
-          trackColor={{ true: c.accent, false: c.track }}
           onValueChange={(next) => {
             void toggle(next);
           }}

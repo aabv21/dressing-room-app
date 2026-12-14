@@ -2,7 +2,7 @@
 // values and their defaults live on the profile row (docs/database.md#laundry).
 import { ChevronRight, Minus, Plus } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '../auth/AuthProvider';
 import { SLOTS, type Slot } from '../closet/catalog';
@@ -11,6 +11,7 @@ import { announceForAccessibility } from '../ui/a11y';
 import { BottomSheet } from '../ui/BottomSheet';
 import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles, useTheme } from '../ui/useTheme';
+import { ThemedSwitch } from '../ui/ThemedSwitch';
 import { saveProfile, type ProfilePatch } from './profileRepository';
 
 /** The profile's CHECK allows 1–30 wears; null is "never". */
@@ -188,12 +189,11 @@ export function LaundrySection({ userId }: { userId: string }): React.JSX.Elemen
           <Text style={styles.rowLabel}>{t('laundry.auto')}</Text>
           <Text style={styles.hint}>{t('laundry.auto.hint')}</Text>
         </View>
-        <Switch
+        <ThemedSwitch
           accessibilityLabel={t('laundry.auto')}
           accessibilityHint={t('laundry.auto.hint')}
           value={pending ?? stored.laundry_auto ?? true}
           disabled={pending !== null}
-          trackColor={{ true: c.accent, false: c.track }}
           onValueChange={(next) => {
             void toggle(next);
           }}

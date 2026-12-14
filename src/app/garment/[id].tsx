@@ -5,7 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router, useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { Check, Crop, ImageIcon, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { GARMENT_FIELDS } from '../../closet/catalog';
 import { useCloset, usePendingPolling } from '../../closet/ClosetProvider';
@@ -35,6 +35,7 @@ import { SheetChoice } from '../../ui/SheetChoice';
 import { TextField } from '../../ui/TextField';
 import { fonts, fontSizes, layout, radii, spacing } from '../../ui/theme';
 import { makeStyles, useTheme } from '../../ui/useTheme';
+import { ThemedSwitch } from '../../ui/ThemedSwitch';
 
 type GarmentStatus = Garment['status'];
 
@@ -428,12 +429,11 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
             <Text style={styles.label}>{t('garment.suggest')}</Text>
             <Text style={styles.suggestHint}>{t('garment.suggest.hint')}</Text>
           </View>
-          <Switch
+          <ThemedSwitch
             accessibilityLabel={t('garment.suggest')}
             accessibilityHint={t('garment.suggest.hint')}
             value={suggest}
             disabled={statusLocked}
-            trackColor={{ true: c.accent, false: c.track }}
             onValueChange={(next) => {
               void changeSuggest(next);
             }}

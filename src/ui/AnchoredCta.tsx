@@ -18,7 +18,7 @@ export type CtaAction = {
   disabled?: boolean;
 };
 
-function ActionButton({ action, flexBasisPercent }: { action: CtaAction; flexBasisPercent?: number }) {
+function ActionButton({ action, flexBasisPercent, underlay }: { action: CtaAction; flexBasisPercent?: number; underlay: string }) {
   const androidRipple = useAndroidRipple();
   const c = useTheme();
   const styles = useStyles();
@@ -45,8 +45,15 @@ function ActionButton({ action, flexBasisPercent }: { action: CtaAction; flexBas
       ? { flexBasis: `${String(flexBasisPercent)}%`, flexGrow: 0 }
       : styles.flexFill;
 
+  // Content scrolled under the zone would show through a disabled or glass button where the fade isn't solid yet.
+  const wrap = (button: React.JSX.Element): React.JSX.Element => (
+    <View style={[styles.underlay, flexStyle, { backgroundColor: underlay }]} testID="cta-underlay">
+      {button}
+    </View>
+  );
+
   if (tone === 'ai') {
-    return (
+    return wrap(
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ disabled }}
@@ -54,16 +61,16 @@ function ActionButton({ action, flexBasisPercent }: { action: CtaAction; flexBas
         onPress={onPress}
         // In the foreground: the gradient child would cover a background ripple.
         android_ripple={{ ...androidRipple, foreground: true }}
-        style={(state) => [styles.button, flexStyle, disabled ? styles.disabled : null, pressed(state)]}
+        style={(state) => [styles.button, disabled ? styles.disabled : null, pressed(state)]}
       >
         <LinearGradient colors={c.gradients.ai} style={styles.fill}>
           {content}
         </LinearGradient>
-      </Pressable>
+      </Pressable>,
     );
   }
 
-  return (
+  return wrap(
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled }}
@@ -72,14 +79,13 @@ function ActionButton({ action, flexBasisPercent }: { action: CtaAction; flexBas
       android_ripple={androidRipple}
       style={(state) => [
         styles.button,
-        flexStyle,
         tone === 'commit' ? styles.commitFill : styles.ghostFill,
         disabled ? styles.disabled : null,
         pressed(state),
       ]}
     >
       {content}
-    </Pressable>
+    </Pressable>,
   );
 }
 
@@ -96,6 +102,7 @@ export function AnchoredCta(props: {
   const styles = useStyles();
   const { primary, secondary, chrome = 'tabs', surface = 'light', notice } = props;
   const { ctaBottom } = useBottomChrome(chrome);
+  const underlay = surface === 'dark' ? c.night : c.gradients.background[2];
 
   return (
     <View style={[styles.zone, { bottom: ctaBottom }]} pointerEvents="box-none">
@@ -116,8 +123,8 @@ export function AnchoredCta(props: {
       />
       {notice === undefined ? null : <View style={styles.notice}>{notice}</View>}
       <View style={styles.row}>
-        {secondary ? <ActionButton action={secondary} flexBasisPercent={36} /> : null}
-        <ActionButton action={primary} />
+        {secondary ? <ActionButton action={secondary} flexBasisPercent={36} underlay={underlay} /> : null}
+        <ActionButton action={primary} underlay={underlay} />
       </View>
     </View>
   );
@@ -149,7 +156,11 @@ const useStyles = makeStyles((c) =>
     flexFill: {
       flex: 1,
     },
+    underlay: {
+      borderRadius: radii.pill,
+    },
     button: {
+      flexGrow: 1,
       minHeight: layout.ctaHeight,
       borderRadius: radii.pill,
       overflow: 'hidden',

@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { Check, Lock, RotateCw, Send, SquarePen, Star } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ScrollViewInstance } from 'react-native';
-import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCloset } from '../closet/ClosetProvider';
@@ -21,6 +21,7 @@ import { BackChevron } from '../ui/BackChevron';
 import { Screen, ScreenTitle } from '../ui/Screen';
 import { fontSizes, layout, radii, spacing } from '../ui/theme';
 import { makeStyles, useScheme, useTheme } from '../ui/useTheme';
+import { ThemedSwitch } from '../ui/ThemedSwitch';
 import { useDictation } from '../voice/dictation';
 import { ListenButton } from '../voice/ListenButton';
 import { MicButton } from '../voice/MicButton';
@@ -236,11 +237,10 @@ export default function StylistScreen(): React.JSX.Element {
           </View>
           <View style={styles.switchRow}>
             <Text style={styles.switchLabel}>{t('stylist.speakReplies')}</Text>
-            <Switch
+            <ThemedSwitch
               accessibilityRole="switch"
               accessibilityLabel={t('stylist.speakReplies')}
               value={speakReplies}
-              trackColor={{ true: c.accent, false: c.track }}
               onValueChange={(next) => {
                 setSpeakReplies(next);
                 if (!next) stopSpeaking();

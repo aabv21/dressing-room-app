@@ -184,18 +184,22 @@ installed on the phone. On an iPhone in silent mode it makes no sound.
   `expo_system_ui_user_interface_style`, which the module applies as the night mode when the activity starts; on iOS
   it becomes `UIUserInterfaceStyle` `Automatic`. Changing the key needs a new binary, so dark mode reaches phones with
   APK 1.4.0.
-- **Profile's choice at run time.** `Appearance.setColorScheme` (`src/ui/appearance.ts`) overrides that: on Android it
-  sets AppCompat's default night mode, and Expo's `MainActivity` already lists `uiMode` in its `configChanges`, so the
-  activity isn't recreated and React Native reports the new scheme in place; on iOS it sets the windows'
-  `overrideUserInterfaceStyle`. Native dialogs, the keyboard and the status bar's `auto` follow the same override.
+- **Profile's choice at run time.** `AppearanceProvider` (`src/ui/appearance.ts`) pins the screens, and
+  `Appearance.setColorScheme` overrides the native side: on Android AppCompat's default night mode (Expo's
+  `MainActivity` lists `uiMode` in its `configChanges`, so the activity isn't recreated), on iOS the windows'
+  `overrideUserInterfaceStyle`. Native dialogs, pickers and the keyboard follow it. On the emulator React Native's
+  `useColorScheme` listeners weren't told about that override, which is why the provider, not `Appearance`,
+  re-renders the screens; a system change still reaches them through `useColorScheme`.
 - **No white flash.** `expo-splash-screen` has a `dark` variant: the same hanger on the dark screen's first stop
   (`#0f0d15`, `theme.test.ts` keeps both splash colors equal to the palettes' first stops). It follows the phone's
   setting, since it shows before any JavaScript: with Light chosen on a dark phone, the splash is dark for that
   moment. Once JavaScript runs, the root layout sets the root view's background (`expo-system-ui`'s
   `setBackgroundColorAsync`) to the scheme's first stop, so a keyboard or a transition never uncovers white. `app.json`
   sets no root `backgroundColor`, which would be one color for both schemes.
-- **Status bar.** The root renders `expo-status-bar` with `style="auto"`; the camera, the photo editor, "Several from
-  one photo" and the selfie keep their own `light`, over their dark screens.
+- **Status bar.** The root renders `expo-status-bar` with the icons `auto` would pick, from the app's own scheme
+  (`light` on dark, `dark` on light): expo-status-bar's `auto` reads `useColorScheme`, which misses Profile's choice on
+  Android. The camera, the photo editor, "Several from one photo" and the selfie keep their own `light`, over their
+  dark screens.
 
 ## Native dependencies
 

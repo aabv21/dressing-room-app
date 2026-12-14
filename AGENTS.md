@@ -83,7 +83,7 @@ Docs for agents: `https://docs.expo.dev/llms.txt`
 - Lint: typescript-eslint `strictTypeChecked`, `eslint-plugin-security` and `eslint-plugin-react-hooks` (not `eslint-config-expo`; see [`CONTRIBUTING.md`](CONTRIBUTING.md#supply-chain-hardening)).
 - Navigation is Expo Router: routes in `src/app/`, `Link`, `router` and `useLocalSearchParams` from `expo-router` (`https://docs.expo.dev/router/introduction.md`).
 - App identity: display name "Dressing Room", slug `dressing-room-app`, scheme `dressingroom`, bundle id and package `com.aabv21.dressingroom`.
-- Appearance follows the system (`userInterfaceStyle: "automatic"`), and Profile offers System, Light or Dark, applied with `Appearance.setColorScheme` ([`docs/native-config.md`](docs/native-config.md#appearance)). The splash has a dark variant. The icon and splash are provisional: `assets/images/icon.svg` is the source of the five PNGs in `assets/images/`.
+- Appearance follows the system (`userInterfaceStyle: "automatic"`), and Profile offers System, Light or Dark, held by `AppearanceProvider` for the screens and passed to `Appearance.setColorScheme` for native dialogs and the keyboard ([`docs/native-config.md`](docs/native-config.md#appearance)). The splash has a dark variant. The icon and splash are provisional: `assets/images/icon.svg` is the source of the five PNGs in `assets/images/`.
 - Colors (`src/ui/__tests__/themeUsage.test.ts` enforces each rule):
   - A stylesheet that reads a color goes through `makeStyles((c) => StyleSheet.create(…))` (`src/ui/useTheme.ts`).
   - Every file reads colors only through `useTheme()` or `makeStyles`; only `src/ui/useTheme.ts` imports `palettes`. A token that changes with the scheme (a color, a gradient, a shadow) lives in both palettes.

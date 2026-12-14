@@ -496,8 +496,9 @@ Accounts, onboarding and the profile:
 - `src/__tests__/root-layout-loading.test.tsx` — a later loading state keeps the auth screens
   mounted instead of unmounting the navigator.
 - `src/__tests__/root-appearance.test.tsx` — the stored Appearance choice applied when the root layout loads, before
-  the first render; in each scheme, the status bar on `auto`, the root view's background and React Navigation's theme
-  (`dark`, the background) from the palette. `src/ui/__tests__/navigationTheme.test.ts` — the theme's colors from
+  the first render; Dark chosen on a light phone making the status bar's icons, the root view and navigation dark; and
+  following each scheme, the status bar's icons (`light` on dark), the root view's background and React Navigation's
+  theme (`dark`, the background) from the palette. `src/ui/__tests__/navigationTheme.test.ts` — the theme's colors from
   each palette and React Navigation's own fonts kept.
 - `src/__tests__/error-boundary.test.tsx` — the root `ErrorBoundary`: "Something went wrong" with Try
   again calling `retry`, the error reported once across re-renders, the chosen language (it sits
@@ -564,7 +565,8 @@ Accounts, onboarding and the profile:
   `mailto:`, and 44 pt link rows whose text isn't clamped.
 - `src/profile/__tests__/AppearanceSection.test.tsx` — Profile's Appearance: System, Light and Dark as tabs with System
   chosen by default, the stored choice shown, choosing Dark stored and applied through `Appearance` at once, the chosen
-  tab doing nothing, and the Spanish labels. `src/ui/__tests__/appearance.test.ts` — the device-wide key, `system` when
+  tab doing nothing, the Spanish labels, and the choice re-rendering the rest of the app at once though `Appearance`
+  sends no event (as on Android). `src/ui/__tests__/appearance.test.ts` — the device-wide key, `system` when
   nothing, an unknown value or an unreadable store, each stored value read back, Light and Dark overriding the scheme,
   System handing it back (`unspecified`), and a save stored and applied.
 - `src/auth/__tests__/AuthProvider.test.tsx` — the session, an offline launch, the language sync, the time
@@ -830,6 +832,7 @@ Outfits, Stats and Diary:
   ready at once, 3 s is enough without them), and the card inside the sheet's scroll view.
   `ShareCard.test.tsx` — under a dark phone the card keeps the light palette.
 - `src/ui/__tests__/TextField.test.tsx` — in each scheme, the placeholder's color and the iOS keyboard's appearance.
+  `ThemedSwitch.test.tsx` — in each scheme, the violet track when on, the track token when off and a white thumb.
 - `src/ui/__tests__/BottomSheet.test.tsx` — the sheet slides up, or fades in with Reduce Motion on, and its title
   is a header in the brand heading face.
 - `src/__tests__/wornToday.test.tsx` and `src/outfits/__tests__/wornToday.test.ts` — "Logged ✓"
@@ -919,7 +922,8 @@ Outfits, Stats and Diary:
 Shared UI, the app shell and helpers:
 
 - `src/ui/__tests__/` — `AnchoredCta.test.tsx` and `ChipGroup.test.tsx` (roles, states and the CTA
-  label's cap; both CTA labels in the brand button face), `ActionNotice.test.tsx` (an error is an alert, both notes are live regions, Undo is a named button), `GlassTabBar.test.tsx` (48 pt tabs) and `SegmentTabs.test.tsx` (tablists, selection, the
+  label's cap; both CTA labels in the brand button face; each anchored button on an opaque underlay of the light or
+  dark surface), `ActionNotice.test.tsx` (an error is an alert, both notes are live regions, Undo is a named button), `GlassTabBar.test.tsx` (48 pt tabs) and `SegmentTabs.test.tsx` (tablists, selection, the
   large content viewer and the violet selected style, shared with the chips), `OptionCard.test.tsx` (the emoji's cap), `layout.test.ts`
   (`useBottomChrome` and `useLargeText`), `SocialButton.test.tsx` (on Android, Apple's black style: the black fill at
   48 pt, the decorative logo hidden from screen readers, the title in the brand button face at `appleTitle`, white,
@@ -961,7 +965,7 @@ Shared UI, the app shell and helpers:
   a device that rejects haptics neither throws nor leaves the rejection unhandled).
 - `src/ui/charts/__tests__/charts.test.tsx` — `HorizontalBars` (rows as buttons, selection, the
   columns growing with the text and the stacked rows above the large-text threshold),
-  `ProportionBar` (widths, each color read once, 44 pt targets) and `KpiTile` (a full row at a large
+  `ProportionBar` (widths, each color read once, 44 pt targets, the hairline on a light fill and, in dark, on a dark one) and `KpiTile` (a full row at a large
   text size, the value in the brand display face and the label in the system one). `reducedMotion.test.tsx` — with Reduce Motion on, the bars and the score ring (arc and
   number) render their final state without animating.
 - `src/i18n/__tests__/` — `i18n.test.ts` (es has exactly the en keys, every reason and label the

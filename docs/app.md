@@ -80,10 +80,17 @@ the always-dark screens read only night tokens. `theme.test.ts` checks every tex
 every icon, spinner or chosen fill against 3:1, in both palettes. `appearance.ts` holds Profile's Appearance choice:
 the device-wide kv key `appearance-preference` (`system`, `light` or `dark`; anything else, or an unreadable store,
 reads as `system`), like `locale-preference` kept through sign-out and account deletion, since it applies before
-anyone signs in and says nothing about the account. The root layout applies it at module load, before the first
-render, and Profile on each change, with React Native's `Appearance.setColorScheme` (`unspecified` for System): one
-override for `useColorScheme`, the status bar's `auto`, native dialogs and the keyboard, and on Android a night-mode
-change the activity handles in place, so every mounted screen re-renders without a restart.
+anyone signs in and says nothing about the account. `AppearanceProvider`, at the root, holds it and pins every screen
+below to Light or Dark (a `SchemeOverride`; System lets `useColorScheme` through), so a change re-renders every
+mounted screen at once, without a restart: React Native's `Appearance.setColorScheme` applies an override on Android
+without telling `useColorScheme`'s listeners, so it can't do that alone. It's still called (at module load, before the
+first render, and on each change; `unspecified` for System) for what React doesn't draw: native dialogs and pickers and
+the keyboard. The root's status bar takes `light` or `dark` icons from the app's own scheme for the same reason.
+`ThemedSwitch` is React Native's `Switch` in the palette (a violet track when on, a white thumb), since Android draws
+its own teal thumb otherwise. `AnchoredCta` puts each button on an opaque underlay of the screen's last stop (`night`
+on a dark surface), so content scrolled under a disabled or glass button doesn't show through where the fade isn't
+solid yet. On Android the tab bar's fill is `tabBarFill`, nearly opaque in dark, where light text under a dark glass
+would read through. `ProportionBar` edges the fills close to the card: a light one on light, a dark one on dark.
 `ErrorScreen` (the
 root `ErrorBoundary`'s "Something went wrong" with Try again), `UpdateBanner` ("An update is ready."
 with Restart and Later) and `UpdateRequired` (the blocking "Update Dressing Room") belong to the root
