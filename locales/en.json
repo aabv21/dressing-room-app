@@ -4,6 +4,8 @@
     "NSPhotoLibraryUsageDescription": "Dressing Room uses the photos you pick to add clothes to your closet or to compare a piece with it.",
     "NSLocationWhenInUseUsageDescription": "Dressing Room uses your location once to find your city, so outfit suggestions can match the weather.",
     "NSMicrophoneUsageDescription": "Dressing Room uses the microphone only while you tap to dictate a city, an occasion or a message to your stylist.",
-    "NSSpeechRecognitionUsageDescription": "Dressing Room turns what you dictate into text to fill in a city, pick an occasion or write to your stylist."
+    "NSSpeechRecognitionUsageDescription": "Dressing Room turns what you dictate into text to fill in a city, pick an occasion or write to your stylist.",
+    "NSCalendarsUsageDescription": "Dressing Room reads today's events on your phone to fill in the occasion for your outfit. Your events never leave your phone.",
+    "NSCalendarsFullAccessUsageDescription": "Dressing Room reads today's events on your phone to fill in the occasion for your outfit. Your events never leave your phone."
   }
 }

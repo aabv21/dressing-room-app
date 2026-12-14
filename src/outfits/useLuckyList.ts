@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { useAuth } from '../auth/AuthProvider';
+import { useCalendarSetting } from '../calendar/calendarSetting';
+import { useCalendarOccasion } from '../calendar/useCalendarOccasion';
 import { OCCASIONS, type Occasion, type Slot } from '../closet/catalog';
 import { isSuggestable } from '../closet/closetSelectors';
 import { useCloset } from '../closet/ClosetProvider';
@@ -66,33 +68,54 @@ function occasionKey(userId: string, day: string): string {
   return `today.occasion.${userId}.${day}`;
 }
 
-function readOccasion(userId: string | null, day: string): Occasion | null {
-  if (userId === null) return null;
+// Stored when the user clears the chips while the calendar is on, so its occasion doesn't come back that day.
+const NO_OCCASION = 'none';
+
+type OwnChoice = { chosen: boolean; occasion: Occasion | null };
+const NOT_CHOSEN: OwnChoice = { chosen: false, occasion: null };
+
+function readOccasion(userId: string | null, day: string): OwnChoice {
+  if (userId === null) return NOT_CHOSEN;
   const stored = kvGet(occasionKey(userId, day));
-  return OCCASIONS.find((occasion) => occasion === stored) ?? null;
+  if (stored === NO_OCCASION) return { chosen: true, occasion: null };
+  const occasion = OCCASIONS.find((value) => value === stored) ?? null;
+  return occasion === null ? NOT_CHOSEN : { chosen: true, occasion };
 }
 
+/** Where today's occasion came from: `fromCalendar` when the calendar filled it, `settled` once Today may fetch. */
+export type TodayOccasionSource = { fromCalendar: boolean; settled: boolean };
+
 // NOTE: past days' keys are never removed (one short row per day); upgrade path: drop them on write if kv needs trimming.
-/** Today's occasion in kv `today.occasion.<userId>.<date>`: survives a restart, empty the next day. */
-export function useTodayOccasion(): [Occasion | null, (next: Occasion | null) => void] {
+/**
+ * Today's occasion: the user's own choice in kv `today.occasion.<userId>.<date>` (survives a restart, empty
+ * the next day), else the calendar's when Profile's "Use my calendar" is on (docs/app.md#outfits-srcoutfits).
+ */
+export function useTodayOccasion(): [Occasion | null, (next: Occasion | null) => void, TodayOccasionSource] {
   const { userId } = useAuth();
   const day = useLocalDay();
-  const [choice, setChoice] = useState<{ key: string; occasion: Occasion | null } | null>(null);
+  const calendarOn = useCalendarSetting(userId);
+  const [choice, setChoice] = useState<(OwnChoice & { key: string }) | null>(null);
   const key = `${userId ?? ''}|${day}`;
   const stored = useMemo(() => readOccasion(userId, day), [userId, day]);
-  const occasion = choice?.key === key ? choice.occasion : stored;
+  const own = choice?.key === key ? choice : stored;
+  const calendar = useCalendarOccasion(userId, day, !own.chosen);
 
   const choose = useCallback(
     (next: Occasion | null) => {
+      // With the calendar off, clearing is no choice at all, as before it existed.
+      const chosen = next !== null || calendarOn;
       if (userId !== null) {
-        if (next === null) kvRemove(occasionKey(userId, day));
-        else kvSet(occasionKey(userId, day), next);
+        if (next !== null) kvSet(occasionKey(userId, day), next);
+        else if (calendarOn) kvSet(occasionKey(userId, day), NO_OCCASION);
+        else kvRemove(occasionKey(userId, day));
       }
-      setChoice({ key, occasion: next });
+      setChoice({ key, chosen, occasion: next });
     },
-    [userId, day, key],
+    [userId, day, key, calendarOn],
   );
-  return [occasion, choose];
+
+  if (own.chosen) return [own.occasion, choose, { fromCalendar: false, settled: true }];
+  return [calendar.occasion, choose, { fromCalendar: calendar.occasion !== null, settled: calendar.settled }];
 }
 
 /** How long closet changes settle before they refetch the list: an upload burst is one call. */
@@ -119,11 +142,12 @@ const outfitKey = (outfit: LuckyOutfit): string => outfit.garmentIds.join(',');
 const NO_OUTFITS: readonly LuckyOutfit[] = [];
 
 /**
- * Fetches once the closet has loaded, and again on occasion or day change, refocus (e.g. after the city
- * modal), `reload`, and 3 s after a relevant closet change. A refetch keeps the shown outfit while it's
- * still listed; outfits with a no-longer-available piece hide at once.
+ * Fetches once the closet has loaded and the occasion is settled (the calendar answered), and again on
+ * occasion or day change, refocus (e.g. after the city modal), `reload`, and 3 s after a relevant closet
+ * change. A refetch keeps the shown outfit while it's still listed; outfits with a no-longer-available
+ * piece hide at once.
  */
-export function useLuckyList(occasion: Occasion | null): LuckyList {
+export function useLuckyList(occasion: Occasion | null, occasionSettled = true): LuckyList {
   const { userId } = useAuth();
   const day = useLocalDay();
   const focused = useIsFocused();
@@ -141,14 +165,16 @@ export function useLuckyList(occasion: Occasion | null): LuckyList {
     latestFingerprint.current = fingerprint;
   });
 
-  // Not while the closet loads: the stored outfits are filtered against it.
+  // Not while the closet loads (the stored outfits are filtered against it), nor before the occasion is
+  // settled, so a no-occasion list never flashes (or spends a quota use) before the calendar's.
+  const ready = closetReady && occasionSettled;
   const readStored = useCallback(
-    () => (userId === null || !closetReady ? null : readStoredLucky(userId, day, occasion)),
-    [userId, day, occasion, closetReady],
+    () => (userId === null || !ready ? null : readStoredLucky(userId, day, occasion)),
+    [userId, day, occasion, ready],
   );
   const { data: response, status, error, reload, refetch, lastData } = useStoredQuery<LuckyResponse>({
     key: query,
-    enabled: focused && closetReady,
+    enabled: focused && ready,
     fetch: () => {
       fetchedFingerprint.current = fingerprint;
       return fetchLuckyList({ occasion, date: day });
@@ -160,7 +186,7 @@ export function useLuckyList(occasion: Occasion | null): LuckyList {
   });
 
   useEffect(() => {
-    if (!focused || !closetReady || fingerprint === fetchedFingerprint.current) return undefined;
+    if (!focused || !ready || fingerprint === fetchedFingerprint.current) return undefined;
     // Another trigger (focus, occasion) may fetch this same closet before the delay ends.
     const timer = setTimeout(() => {
       if (latestFingerprint.current !== fetchedFingerprint.current) refetch();
@@ -168,7 +194,7 @@ export function useLuckyList(occasion: Occasion | null): LuckyList {
     return () => {
       clearTimeout(timer);
     };
-  }, [focused, closetReady, fingerprint, refetch]);
+  }, [focused, ready, fingerprint, refetch]);
 
   // While another occasion's list loads, the last known weather stays up (it doesn't depend on it).
   const lastResponse = response ?? lastData;

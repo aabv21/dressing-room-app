@@ -28,8 +28,9 @@ create or edit them by hand. Native behavior lives in `app.json` and its config 
   The app asks for both permissions only when the user taps a mic.
 - **Localized usage strings.** `locales/en.json` and `locales/es.json` (from `app.json`'s
   `expo.locales`) hold `NSCameraUsageDescription`, `NSPhotoLibraryUsageDescription`,
-  `NSLocationWhenInUseUsageDescription`, `NSMicrophoneUsageDescription` and
-  `NSSpeechRecognitionUsageDescription` as `{"ios": {...}}`. `ios.infoPlist.CFBundleAllowMixedLocalizations: true`
+  `NSLocationWhenInUseUsageDescription`, `NSMicrophoneUsageDescription`,
+  `NSSpeechRecognitionUsageDescription`, `NSCalendarsUsageDescription` and
+  `NSCalendarsFullAccessUsageDescription` ([Calendar](#calendar)) as `{"ios": {...}}`. `ios.infoPlist.CFBundleAllowMixedLocalizations: true`
   makes iOS pick the translated string instead of the base one. The camera and photo strings name both uses,
   the closet and comparing a piece with it ("Should I buy it?"), and the camera string also names the color
   palette's optional selfie and that it never leaves the phone; `app.json`'s plugin strings repeat
@@ -106,6 +107,34 @@ create or edit them by hand. Native behavior lives in `app.json` and its config 
 
 `expo-speech` (Listen) has no config plugin and asks for no permission: it uses the voices
 installed on the phone. On an iPhone in silent mode it makes no sound.
+
+## Calendar
+
+- **`expo-calendar`** (58.0.8, the SDK 58 version) reads today's events for Today's occasion
+  ([`app.md`](app.md#the-calendar-srccalendar)), with the object API (`getCalendars`, `listEvents`,
+  `getCalendarPermissions`, `requestCalendarPermissions`; the old `*Async` functions throw unless imported from
+  `expo-calendar/legacy`). It isn't in Expo Go: a development build or a release build only.
+- **Its plugin** sits after `expo-location` with `calendarPermission` (the English string, repeated from
+  `locales/en.json`, `scripts/__tests__/calendar-config.test.ts`) and `remindersPermission: false`. The
+  plugin writes `NSCalendarsUsageDescription` and, for iOS 17's full access, `NSCalendarsFullAccessUsageDescription`
+  from that one string; `false` deletes both `NSReminders*` keys it would otherwise add with an English default,
+  since the app never reads reminders. Its keys overlap no other plugin's, so its place in the list isn't
+  load-bearing. `locales/en.json` and `es.json` hold both calendar keys, saying the events never leave the phone.
+- **Read only on Android.** The plugin adds `READ_CALENDAR` and `WRITE_CALENDAR`; `app.json`'s
+  `android.blockedPermissions` lists `android.permission.WRITE_CALENDAR`, which prebuild writes as a
+  `tools:node="remove"` entry that wins at manifest merge. Reading needs `READ_CALENDAR` alone (expo-calendar's
+  `getCalendars` and `listEvents` check no permission of their own; the provider does).
+- **Why Android asks through `PermissionsAndroid`.** expo-calendar's `getCalendarPermissions` and
+  `requestCalendarPermissions` ask for both permissions and report `granted` only when both are
+  (expo-modules-core's `PermissionsService`), so with the write one blocked they'd never say granted. The app
+  checks and asks `READ_CALENDAR` alone through React Native's `PermissionsAndroid`; iOS keeps expo-calendar's
+  calls (full access, `NSCalendarsFullAccessUsageDescription`).
+- **A new native build.** The module, the plugin and the blocked permission change the fingerprint, so the
+  calendar reaches phones with APK 1.4.0, never an EAS Update to 1.3.0.
+- **Verify** with `pnpm expo prebuild -p android --clean` (the main manifest has `READ_CALENDAR` and a
+  `WRITE_CALENDAR` with `tools:node="remove"`; after a build, the merged manifest has `READ_CALENDAR` and no
+  `WRITE_CALENDAR`) and `pnpm expo prebuild -p ios --clean` (`Info.plist` has both `NSCalendars*` keys and no
+  `NSReminders*`; `es.lproj/InfoPlist.strings` has the Spanish string).
 
 ## Sign-in configuration
 

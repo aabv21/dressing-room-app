@@ -452,6 +452,14 @@ test('the daily reminder section sits in Profile, off until turned on', async ()
   expect(screen.getByRole('switch', { name: 'Daily notification' })).not.toBeChecked();
 });
 
+test('"Use my calendar" sits under Calendar, right after the daily reminder, off until turned on', async () => {
+  await openProfile();
+
+  const headers = screen.getAllByRole('header').map((header) => header.props.accessibilityLabel as string | undefined);
+  expect(headers.indexOf('Calendar')).toBe(headers.indexOf('Daily reminder') + 1);
+  expect(screen.getByRole('switch', { name: 'Use my calendar' })).not.toBeChecked();
+});
+
 test('household mode is listed as coming soon, with what it will do, and is not a control', async () => {
   await openProfile();
 

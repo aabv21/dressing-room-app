@@ -2,16 +2,20 @@
 // "Another" and "I'll wear it". Rendered directly with the closet, auth, the AI client and the
 // outfit repository mocked.
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { PermissionStatus } from 'expo';
+import { getCalendarPermissions, getCalendars, listEvents, type ExpoCalendar, type ExpoCalendarEvent } from 'expo-calendar';
 import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import * as Speech from 'expo-speech';
-import { Alert, AppState, Linking, type AppStateStatus } from 'react-native';
+import { AccessibilityInfo, Alert, AppState, Linking, type AppStateStatus } from 'react-native';
 
 import TodayScreen from '../app/(tabs)/index';
+import { calendarSettingKey, writeCalendarSetting } from '../calendar/calendarSetting';
+import { CALENDAR_READ_TIMEOUT_MS } from '../calendar/useCalendarOccasion';
 import { I18nProvider } from '../i18n/I18nProvider';
 import type { Garment } from '../closet/garmentRepository';
-import { kvGet, kvRemove, kvSet } from '../lib/kv';
+import { kvGet, kvKeys, kvRemove, kvSet } from '../lib/kv';
 import { storeLucky } from '../outfits/storedLucky';
 import { fetchLuckyList, type AiOutcome } from '../outfits/aiClient';
 import { logWear } from '../outfits/outfitRepository';
@@ -1637,5 +1641,217 @@ describe('the quota line', () => {
       await Promise.resolve();
     });
     expect(screen.queryByText('None left today. Resets at midnight.')).toBeNull();
+  });
+});
+
+describe('occasion from the calendar', () => {
+  // 2026-11-09 is a Monday; 14:00 UTC is 09:00 in Bogotá (jest.config.ts).
+  const DAY_KEY = 'today.occasion.user-1.2026-11-09';
+  const NOTE = 'From your calendar. Tap another to change it.';
+  const STANDUP = {
+    id: 'e-1',
+    title: 'Team standup',
+    startDate: '2026-11-09T14:00:00.000Z',
+    endDate: '2026-11-09T14:15:00.000Z',
+    allDay: false,
+    status: 'confirmed',
+  } as unknown as ExpoCalendarEvent;
+  // The same slot, named a wedding: added to the calendar later in the day.
+  const WEDDING = {
+    id: 'e-2',
+    title: 'Wedding',
+    startDate: '2026-11-09T14:00:00.000Z',
+    endDate: '2026-11-09T14:15:00.000Z',
+    allDay: false,
+    status: 'confirmed',
+  } as unknown as ExpoCalendarEvent;
+
+  beforeEach(() => {
+    mockDay.today = '2026-11-09';
+    kvRemove(DAY_KEY);
+    kvRemove(calendarSettingKey('user-1'));
+    jest.mocked(getCalendarPermissions).mockReset().mockResolvedValue({ granted: true, canAskAgain: true, status: PermissionStatus.GRANTED, expires: 'never' });
+    jest.mocked(getCalendars).mockReset().mockResolvedValue([{ id: 'c-1', title: 'Work', isVisible: true } as unknown as ExpoCalendar]);
+    jest.mocked(listEvents).mockReset().mockResolvedValue([STANDUP]);
+    mockedFetch.mockReturnValue(ok(list()));
+  });
+
+  afterEach(() => {
+    kvRemove(DAY_KEY);
+    kvRemove(calendarSettingKey('user-1'));
+  });
+
+  test("with the calendar on, Today fetches once, with the occasion from today's events", async () => {
+    writeCalendarSetting('user-1', true);
+    await render(<TodayScreen />);
+    await screen.findByText('Jeans · Blue');
+
+    expect(screen.getByRole('radio', { name: 'Office' })).toBeSelected();
+    expect(screen.getByText(NOTE)).toBeOnTheScreen();
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    expect(mockedFetch).toHaveBeenCalledWith({ occasion: 'office', date: '2026-11-09' });
+    // A suggestion, not a choice: nothing is stored for the day.
+    expect(kvGet(DAY_KEY)).toBeNull();
+  });
+
+  test('tapping another occasion overrides the calendar for the day, also after a restart', async () => {
+    writeCalendarSetting('user-1', true);
+    const first = await render(<TodayScreen />);
+    await screen.findByText('Jeans · Blue');
+
+    await fireEvent.press(screen.getByRole('radio', { name: 'Sport' }));
+    expect(mockedFetch).toHaveBeenLastCalledWith({ occasion: 'sport', date: '2026-11-09' });
+    expect(kvGet(DAY_KEY)).toBe('sport');
+    expect(screen.queryByText(NOTE)).toBeNull();
+    await first.unmount();
+
+    await render(<TodayScreen />);
+    await screen.findByText('Jeans · Blue');
+    expect(screen.getByRole('radio', { name: 'Sport' })).toBeSelected();
+    expect(screen.queryByText(NOTE)).toBeNull();
+    expect(mockedFetch).toHaveBeenLastCalledWith({ occasion: 'sport', date: '2026-11-09' });
+  });
+
+  test("clearing the calendar's chip keeps no occasion for the day", async () => {
+    writeCalendarSetting('user-1', true);
+    const first = await render(<TodayScreen />);
+    await screen.findByText('Jeans · Blue');
+
+    await fireEvent.press(screen.getByRole('radio', { name: 'Office' }));
+    expect(kvGet(DAY_KEY)).toBe('none');
+    expect(mockedFetch).toHaveBeenLastCalledWith({ occasion: null, date: '2026-11-09' });
+    expect(screen.queryByText(NOTE)).toBeNull();
+    await first.unmount();
+
+    await render(<TodayScreen />);
+    await screen.findByText('Jeans · Blue');
+    expect(screen.getByRole('radio', { name: 'Office' })).not.toBeSelected();
+    expect(screen.queryByText(NOTE)).toBeNull();
+    expect(mockedFetch).toHaveBeenLastCalledWith({ occasion: null, date: '2026-11-09' });
+  });
+
+  test('with the calendar off nothing is read', async () => {
+    await render(<TodayScreen />);
+    await screen.findByText('Jeans · Blue');
+
+    expect(jest.mocked(getCalendarPermissions)).not.toHaveBeenCalled();
+    expect(jest.mocked(getCalendars)).not.toHaveBeenCalled();
+    expect(jest.mocked(listEvents)).not.toHaveBeenCalled();
+    expect(mockedFetch).toHaveBeenCalledWith({ occasion: null, date: '2026-11-09' });
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
+  test('access revoked: no occasion, no note, one fetch without one', async () => {
+    writeCalendarSetting('user-1', true);
+    jest.mocked(getCalendarPermissions).mockResolvedValue({ granted: false, canAskAgain: false, status: PermissionStatus.DENIED, expires: 'never' });
+    await render(<TodayScreen />);
+    await screen.findByText('Jeans · Blue');
+
+    expect(jest.mocked(listEvents)).not.toHaveBeenCalled();
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    expect(mockedFetch).toHaveBeenCalledWith({ occasion: null, date: '2026-11-09' });
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
+  test('a calendar read that never answers lets Today load after 3 s', async () => {
+    jest.useFakeTimers();
+    writeCalendarSetting('user-1', true);
+    jest.mocked(listEvents).mockReturnValue(new Promise(() => undefined));
+    await render(<TodayScreen />);
+    await advance(CALENDAR_READ_TIMEOUT_MS - 100);
+    expect(mockedFetch).not.toHaveBeenCalled();
+
+    await advance(100);
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    expect(mockedFetch).toHaveBeenCalledWith({ occasion: null, date: '2026-11-09' });
+  });
+
+  test('a read that answers after the 3 s wait still fills the chip, with one more fetch', async () => {
+    jest.useFakeTimers();
+    writeCalendarSetting('user-1', true);
+    let answer: (events: ExpoCalendarEvent[]) => void = () => undefined;
+    jest.mocked(listEvents).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await render(<TodayScreen />);
+    await advance(CALENDAR_READ_TIMEOUT_MS);
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    expect(mockedFetch).toHaveBeenLastCalledWith({ occasion: null, date: '2026-11-09' });
+
+    await act(async () => {
+      answer([STANDUP]);
+      await Promise.resolve();
+    });
+    await advance(0);
+    expect(mockedFetch).toHaveBeenCalledTimes(2);
+    expect(mockedFetch).toHaveBeenLastCalledWith({ occasion: 'office', date: '2026-11-09' });
+    expect(screen.getByRole('radio', { name: 'Office' })).toBeSelected();
+    expect(screen.getByText(NOTE)).toBeOnTheScreen();
+  });
+
+  test("wearing the calendar's outfit keeps its occasion for the day, so a later calendar change can't swap the list", async () => {
+    writeCalendarSetting('user-1', true);
+    mockedLogWear.mockResolvedValue({ ok: true });
+    await render(<TodayScreen />);
+    await screen.findByText('Jeans · Blue');
+
+    await fireEvent.press(screen.getByRole('button', { name: "I'll wear it" }));
+    expect(mockedLogWear).toHaveBeenCalledWith(expect.objectContaining({ occasion: 'office' }));
+    expect(kvGet(DAY_KEY)).toBe('office');
+
+    // A wedding added later in the day, read back in the foreground.
+    jest.mocked(listEvents).mockResolvedValue([WEDDING]);
+    await act(async () => {
+      for (const listener of appStateListeners) listener('active');
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('radio', { name: 'Office' })).toBeSelected();
+    expect(mockedFetch).not.toHaveBeenCalledWith({ occasion: 'event', date: '2026-11-09' });
+  });
+
+  test("rating the calendar's outfit keeps its occasion for the day too", async () => {
+    writeCalendarSetting('user-1', true);
+    await render(<TodayScreen />);
+    await screen.findByText('Jeans · Blue');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'How does it look?' }));
+    expect(kvGet(DAY_KEY)).toBe('office');
+    expect(mockedPush).toHaveBeenCalledWith(expect.objectContaining({ params: expect.objectContaining({ occasion: 'office' }) as unknown }));
+  });
+
+  test("the calendar's pick is a polite live region and is announced once", async () => {
+    // React Native's preset already mocks it, so the spy carries earlier tests' calls until cleared.
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+    announce.mockClear();
+    writeCalendarSetting('user-1', true);
+    await render(<TodayScreen />);
+    await screen.findByText('Jeans · Blue');
+
+    expect(screen.getByText(NOTE).parent?.props).toMatchObject({ accessibilityLiveRegion: 'polite' });
+    expect(announce.mock.calls.filter(([message]) => message === 'Office, from your calendar')).toHaveLength(1);
+
+    // Back in the foreground the calendar now names a wedding: the chip follows, but the day was announced.
+    jest.mocked(listEvents).mockResolvedValue([WEDDING]);
+    await act(async () => {
+      for (const listener of appStateListeners) listener('active');
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole('radio', { name: 'Events', selected: true })).toBeOnTheScreen();
+    expect(announce.mock.calls.filter(([message]) => message.endsWith('from your calendar'))).toHaveLength(1);
+  });
+
+  test('event titles never reach kv or a request', async () => {
+    writeCalendarSetting('user-1', true);
+    mockedLogWear.mockResolvedValue({ ok: true });
+    await render(<TodayScreen />);
+    await screen.findByText('Jeans · Blue');
+    await fireEvent.press(screen.getByRole('button', { name: "I'll wear it" }));
+
+    const stored = kvKeys().map((key) => `${key}=${kvGet(key) ?? ''}`);
+    const sent = JSON.stringify([...mockedFetch.mock.calls, ...mockedLogWear.mock.calls]);
+    for (const text of [...stored, sent]) expect(text.toLowerCase()).not.toContain('standup');
+    expect(mockedLogWear).toHaveBeenCalledWith(expect.objectContaining({ occasion: 'office' }));
   });
 });

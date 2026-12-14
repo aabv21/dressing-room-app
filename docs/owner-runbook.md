@@ -600,6 +600,18 @@ init`, the OAuth clients and the store records.
     section, and reads a donated piece's leaving day from `updated_at` as it always did.
   - `export-data` before step 1: its `select *` has no `challenges` table to read, so every export answers 500. Hence
     the order.
+- **Pending (after merge).** Wave 13d (the occasion from the phone's calendar, opt-in from Profile's "Use my
+  calendar"): nothing to deploy. No migration, function, secret or flag: the app reads today's events on the phone and
+  sends only the occasion, in the requests a tapped chip already sends.
+  1. No EAS Update: `expo-calendar`, its plugin and the blocked `WRITE_CALENDAR` are native, so the switch arrives with
+     APK 1.4.0 ([section 4](#4-eas-project-and-builds)). Check it on the phone then ([section 5](#5-live-checks-on-the-phone)).
+  2. The privacy policies gained a bullet ("Your calendar, only if you turn it on") and the switch among what the phone
+     keeps. Publish both with the rest of the third pass ([section 8](#8-privacy-policy-and-store-forms)), before APK
+     1.4.0 reaches the family.
+  3. The owner's decision on Play Console's Data safety form for the calendar, with the recommendation and its
+     reason: [section 8](#8-privacy-policy-and-store-forms).
+
+  Incompatible combinations: none. APK 1.3.0 never had the switch, and the server sees the same occasion values.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -835,6 +847,15 @@ project:
   completion, announced once by TalkBack (and VoiceOver). Start one on a second phone signed in to the same account
   while the first is open: it says another device started one. Airplane mode: the stored challenge shows offline.
   Check the picker's goal stepper with TalkBack's swipe up and down.
+- **Pending (after APK 1.4.0).** The calendar's occasion, on an Android phone (and the iPhone once it exists): add a
+  weekday event titled "Team standup" at 10:00 to the phone's calendar app. Profile → Calendar → "Use my calendar":
+  the system asks once, for calendar access only (on Android, "Allow Dressing Room to access your calendar?", with no
+  write prompt); allow it, then open Today: Office is picked with "From your calendar. Tap another to change it." under
+  the chips. Tap Sport: it stays Sport after closing and reopening the app, and Office never comes back that day.
+  Clear the chip on another day: it stays cleared. Add "Boda" (all-day) for tomorrow: tomorrow, Today opens on Event.
+  In the phone's settings turn calendar access off, come back: Profile says "Calendar access is off for Dressing Room…"
+  with Open settings, and Today shows no occasion and no note. Check the Spanish copy and TalkBack on the switch, and
+  that `Settings → Apps → Dressing Room → Permissions` lists Calendar with no write access.
 - **Pending (after APK 1.4.0 and wave 12c's deploy).** The color palette, on an iPhone and an Android phone:
   Profile → "Color palette" → "Start from a selfie", facing a window in daylight with the head in the oval. Check
   that the suggested hair, undertone, eyes and contrast are plausible for a few people and lights (indoor warm light
@@ -1166,10 +1187,25 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
   and GitHub (Pages) as processors while the sign-in check is on; the republish comes before its step 5.5. Wave 11b
   adds "ask for a new sign-up code" to Cloudflare's row. Wave 11c adds that, on Android, Apple's page opens in a
   browser tab; the republish comes before its flag goes on. Wave 13c adds "Your challenges", challenges in the export
-  and the challenge among what the phone keeps; the republish comes with its `export-data` deploy or after.
+  and the challenge among what the phone keeps; the republish comes with its `export-data` deploy or after. Wave 13d
+  adds "Your calendar, only if you turn it on" and the "Use my calendar" switch among what the phone keeps; the
+  republish comes before APK 1.4.0 reaches the family.
 - **Pending.** Store privacy forms: App Store Connect's privacy policy URL and App Privacy answers,
   and Play Console's Data safety form and policy URL (declare crash logs: collected, not shared,
-  not for tracking).
+  not for tracking). The outfits you log are collected too, each with its day, occasion and score (user content
+  the app stores and the rating services receive), and the form's entry for them covers every occasion, however
+  it was picked.
+  - **The owner's decision for APK 1.4.0 (wave 13d): update the form for the calendar, or not.** The app now
+    reads the calendar. The recommendation is to leave **Calendar → Calendar events** undeclared:
+    - the events are read and processed only on the phone, and Play's definition exempts that: data "only
+      processed locally on the user's device" doesn't need to be disclosed, since "Collect" means transmitting
+      data off the device (https://support.google.com/googleplay/android-developer/answer/10787469);
+    - the occasion the calendar suggests travels with each wear and rating exactly like a tapped occasion, so the
+      form's entry for logged outfits above already covers it.
+
+    Declaring "Calendar events" anyway would tell people the app collects events it never sends. Either way,
+    record the choice here. App Store Connect's App Privacy answers follow the
+    same reasoning (data processed only on the device isn't collected).
 
 ## 9. End-to-end flows
 
