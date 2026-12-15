@@ -926,6 +926,10 @@ parked by the owner); Blocked: iOS push (Apple).**
 - **Done (2026-12-10).** The 1.3.0 APK for the share sheet, EAS build `c67fbe93` from `a2b3960`: `app.json`'s `SEND` intent filters
   and the local `modules/share-intent` module are native, so no EAS Update can deliver them (step 3
   of wave 8a in [section 2](#2-hosted-project)).
+- **Pending (after merge).** The 1.4.0 APK for the third pass (waves 10a to 15; every native change since 1.3.0), built
+  from the merged `develop`. The same day: both policies republished ([section 8](#8-privacy-policy-and-store-forms)),
+  the APK on every phone, then `min_app_version` raised to `1.4.0` ([Raising the minimum
+  version](#raising-the-minimum-version)), then the checks in [section 5](#5-live-checks-on-the-phone).
 - **Pending (owner).** Push notifications on Android need FCM V1 credentials. Until they're in place,
   turning a notice on in Profile says "Notifications aren't available on this phone yet" and
   nothing else changes.
