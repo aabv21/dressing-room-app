@@ -6,6 +6,11 @@ import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 
 import { initialWidgetProps, type OutfitWidgetProps } from './widgetProps';
 
+/**
+ * `stale` compares `props.day` with the local day the widget is drawn on, written the same way: Android
+ * redraws it without the app (a reboot, a launcher restart), so that may be a later day. Comments stay out of
+ * the body, which ships as a string.
+ */
 export const outfitWidgetLayout = (props: OutfitWidgetProps, environment: WidgetEnvironment) => {
   'widget';
   const colors = environment.colorScheme === 'dark' ? props.palettes.dark : props.palettes.light;
@@ -19,7 +24,6 @@ export const outfitWidgetLayout = (props: OutfitWidgetProps, environment: Widget
       </Column>
     );
   }
-  // The local day it's drawn on, written like `props.day`: Android redraws without the app, so this may be later.
   const now = new Date();
   const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
   const stale = props.day !== today;

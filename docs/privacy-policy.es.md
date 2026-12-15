@@ -195,7 +195,10 @@ diario, su hora se queda en tu teléfono y el propio teléfono programa la notif
 planeaste, nombra las prendas planeadas): nada de eso
 llega a un servidor ni a un servicio de notificaciones push. Si activas "Usar mi calendario", esa
 elección también se queda en tu teléfono, y tus eventos se leen ahí cada vez, sin copiarse nunca a la
-app. Los reportes de errores que aún no se enviaron también esperan en tu teléfono. Quien vota en una
+app. En Android, si agregas el widget de Dressing Room a tu pantalla de inicio, muestra tu outfit del día con
+sus fotos, donde cualquiera que vea tu teléfono puede verlas; las fotos que muestra son copias en la carpeta
+propia de la app, y cerrar sesión o eliminar tu cuenta borra el widget y esas copias. Los reportes de errores
+que aún no se enviaron también esperan en tu teléfono. Quien vota en una
 encuesta guarda el código aleatorio de esa encuesta en su propio navegador, hasta que borra los datos
 del sitio. "Escuchar" lee el texto de la
 pantalla con las voces de texto a voz de tu propio teléfono.

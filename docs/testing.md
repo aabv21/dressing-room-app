@@ -368,7 +368,7 @@ The Profile tab's Privacy section (data export and account deletion):
 - `src/account/__tests__/deviceFiles.test.ts` — `removeExports` deletes the JSON and ZIP exports and
   the export's photo folder and nothing else; `forgetDeviceFiles` also deletes the picked copies of
   imported files, the picker's photo copies and the cut-out outputs, and clears the image caches, also when a
-  folder is already gone.
+  folder is already gone, and the home-screen widget, also when another step fails.
 - `src/account/__tests__/deletionMarker.test.ts` — the `account.deleting.<id>` marker's states, and
   `forgetInterruptedDeletions` dropping a `deleting` account's data and marker while keeping a
   `reauth` one's and the active user's own, and recording a `queue.purge.<id>` request only for the
@@ -402,7 +402,7 @@ The Profile tab's Privacy section (data export and account deletion):
   refused (`refresh_token_not_found`), and offline with an expired token (the stored session is
   cleared directly) all end in SIGNED_OUT with nothing left in storage; `storedSessionUserId`.
 - `src/__tests__/profile-privacy.test.tsx` — through the real route tree: the section's note and
-  buttons, what the export file holds, and "Import a closet" opening its screen; Export replaces earlier exports (JSON and ZIP) in the cache
+  buttons, what the export file holds, the widget note on Android only, and "Import a closet" opening its screen; Export replaces earlier exports (JSON and ZIP) in the cache
   directory and shares the ZIP as `public.zip-archive`, shows the photos' progress, and when the
   photos can't be saved shares the JSON as `public.json` with a notice; no share sheet on the device
   has its own message, and a failed export, file write or share shows the export message; a second Delete or an Export while the delete confirms are
@@ -465,6 +465,27 @@ The Profile tab's Privacy section (data export and account deletion):
   message and "Open settings" after a refusal, on with that message when access was revoked later, the
   message gone once access is back on return to the app (after a refusal too, the switch left off), and off
   removing the setting.
+- `src/widget/__tests__/OutfitWidget.test.ts` — the home-screen widget's layout as the widget runtime runs it:
+  the string Babel makes of the `'widget'` function, evaluated with only the runtime's globals (components,
+  modifiers, `_jsx`), so a reference to anything outside its body fails here, registered under `app.json`'s
+  `OutfitWidget`. The empty state shows only its message; every state opens `dressingroom://`; today's
+  snapshot shows its title, its day and weather, and one photo per piece with its label; a piece without a copy
+  gets an empty tile; drawn on a later day it shows "Open for today's" over dimmed photos; the dark palette
+  under a dark scheme.
+- `src/widget/__tests__/widgetSnapshot.test.ts` — the props in English and Spanish ("Mon, Dec 14 · 24 °C,
+  sunny", "Lun, 14 dic · 24 °C, soleado"), the worn title, the day alone without the weather, photos in slot
+  order with Today's piece names, the first four of five pieces, and the empty state per language.
+- `src/widget/__tests__/outfitWidgetStore.android.test.ts` — on the in-memory file system: a publish copies
+  each thumbnail and shows the copies; an existing copy is reused, a replaced photo (a new `photo_version`)
+  fetched again; no signed URL or a failed download gives an empty tile; a leftover `.part` never shows; the
+  next outfit drops the copies it no longer shows; a clear writes the empty state in the app's language and
+  deletes the folder; a clear during a publish wins (one snapshot, the empty one, and no copy left); and
+  neither call throws when the widget does. `outfitWidgetStore.test.ts`: the non-Android twin does nothing
+  and never loads `expo-widgets`.
+- `src/widget/__tests__/useOutfitWidget.test.tsx` — Today's outfit goes out once with each piece's id,
+  category, colors, photo version and signed URL; a wear writes again; a thumbnail that arrives writes again,
+  a re-signed one doesn't; a return to the foreground writes again; nothing without an outfit or once signed
+  out, not even on resume.
 - `src/reminder/__tests__/DailyReminderSync.test.tsx` — a reminder tap that launched the app or
   arrives while it runs opens Today and is cleared, another notification's doesn't, the listener is
   removed on unmount, a language change re-schedules an enabled reminder (never an off one), an
@@ -614,7 +635,8 @@ Accounts, onboarding and the profile:
   `Appearance` modeled (the night mode set after a delay, the scheme cached before it lands, no event): Light or Dark
   and then System going back to the phone's scheme, both ways, and the stored choice applied again on mount and on each
   return to the foreground.
-- `src/auth/__tests__/AuthProvider.test.tsx` — the session, an offline launch, the language sync, the time
+- `src/auth/__tests__/AuthProvider.test.tsx` — the session, an offline launch, the home-screen widget cleared whenever a
+  session ends (a signed-out launch too, never by a sign-in or refresh), the language sync, the time
   zone stored only when it changed (a failed save silent, retried at the next launch; `src/lib/__tests__/deviceTimeZone.test.ts`
   reads it),
   and the shared profile: read at sign-in (no row as `{}`), an error until a retry succeeds (loading
@@ -735,7 +757,9 @@ Outfits, Stats and Diary:
   "Yes" storing the answer before the permission prompt and turning the reminder on at the stored
   time, a denial with Profile's message and "Open settings" until closed, a scheduling failure, "Not
   now" asking nothing and never again, hidden with the reminder on, and one flag per account.
-- `src/__tests__/today.test.tsx` — Today's route and its parts in `src/outfits/today/`: the lucky list ("More ideas" after the outfit card, its four
+- `src/__tests__/today.test.tsx` — Today's route and its parts in `src/outfits/today/`: the home-screen widget
+  (the list's first outfit, kept through "Another"; the worn one after "I'll wear it", even when it isn't the
+  first; left alone with no outfit); the lucky list ("More ideas" after the outfit card, its four
   buttons opening the stylist, the buy check, the planner and trip packing): the occasion chips, debounced refetches on
   closet changes (a piece taken out of suggestions too), one fetch at a time, "I'll wear it" with a
   reused wear id and its Undo, "Not for me" (the combination dismissed or one piece turned off, the
@@ -1129,7 +1153,8 @@ Shared UI, the app shell and helpers:
   a retried start keeping its id while a new pick gets a new one, Start past midnight beginning on the new day, the
   foreground reading the new day, a lapsed challenge past its summary still closed by the next start, and a failed
   outfits read showing a retry and no count.
-- `src/i18n/__tests__/` — `i18n.test.ts` (es has exactly the en keys, every reason and label the
+- `src/i18n/__tests__/` — `i18n.test.ts` (es has exactly the en keys, `appLocale` following Profile's language
+  else the phone's, every reason and label the
   functions send has a message, neutral Spanish statuses, the app never speaking as "I" or "we" (the poll's "Which
   one should I wear?" aside: the user asks it of their friends), challenge copy
   with no streak, miss or falling behind in either language, the kind body-type warning) and `I18nProvider.test.tsx` (the device
@@ -1208,6 +1233,10 @@ installs lazy globals (`fetch`, `structuredClone`, …) that conflict with a `sc
   and `remindersPermission: false`, `WRITE_CALENDAR` (never `READ_CALENDAR`) in `android.blockedPermissions`,
   and both iOS calendar keys in both languages, equal, naming the occasion and that the events never leave
   the phone, with no reminders key.
+- `scripts/__tests__/widget-config.test.ts` — `app.json` lists `expo-widgets`' Android half and not the whole
+  plugin (which would add an iOS extension and app group), that path still resolves to a plugin function in the
+  installed package, and the one widget entry is `OutfitWidget`, whose `initialLayout` file exists and registers
+  that name.
 - `scripts/__tests__/perf-fixtures.test.ts` — the 500 fixture specs and file names, a transparent
   SVG, and `perf:serve` refusing paths outside the fixtures folder.
 - `scripts/__tests__/detectCalibration.test.ts` — the box calibration: matching greedy by overlap and one

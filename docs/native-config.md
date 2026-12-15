@@ -136,6 +136,36 @@ installed on the phone. On an iPhone in silent mode it makes no sound.
   `WRITE_CALENDAR`) and `pnpm expo prebuild -p ios --clean` (`Info.plist` has both `NSCalendars*` keys and no
   `NSReminders*`; `es.lproj/InfoPlist.strings` has the Spanish string).
 
+## Home-screen widget
+
+- **`expo-widgets`** (58.0.33) and **`@expo/ui`** (58.1.2) draw the Android widget with Glance
+  ([`app.md`](app.md#home-screen-widget-srcwidget)). `@expo/ui` is a direct dependency because the layout imports
+  its Jetpack Compose components and modifiers; `expo-widgets` depends on the same version, so one copy is linked.
+  58.0.33 is the first with Android's `openURL` modifier, which the tap needs. Neither is in Expo Go.
+- **Only the plugin's Android half.** `app.json` lists `expo-widgets/plugin/build/android/withAndroidWidgets`,
+  not `expo-widgets`: the whole plugin, once `ios.bundleIdentifier` is set, always adds an iOS `ExpoWidgetsTarget`
+  extension, an app group entitlement (`group.com.aabv21.dressingroom`) and an EAS app extension, even with no iOS
+  widget, and an iOS build would have to provision them. The iOS module is still linked, but nothing loads it
+  (`src/widget/outfitWidgetStore.ts` is the non-Android twin). `scripts/__tests__/widget-config.test.ts` fails if
+  that path stops resolving in an update, or if the whole plugin comes back.
+- **The widget entry**: `OutfitWidget` ("Today's outfit", the name `createWidget` registers), 4×2 cells on Android
+  12 and later (250×110 dp before), `resizeMode: "none"`, since its tiles have fixed sizes. Prebuild writes
+  `OutfitWidgetProvider.kt`, `res/xml/outfit_widget_info.xml` (`updatePeriodMillis="0"`: Android never asks for an
+  update), its strings and the manifest's receiver. The picker's name and description are English only: the
+  plugin writes one `values/` string each.
+- **Its own JavaScript.** `initialLayout` (`src/widget/OutfitWidget.android.tsx`) is bundled at build time by
+  `expo-widgets`' Gradle tasks: `generateExpoWidgetsLayoutRegistry` runs `expo export:embed` on that file (every
+  bare import stubbed, relative ones followed, so it imports only `widgetProps.ts` and the theme) and records the
+  layout and initial props, so a widget added before the app's first launch still draws; `generateExpoWidgetsBundle`
+  bundles the runtime the layout runs on (`@expo/ui`'s components). Both run in a debug build too, from the
+  installed packages, not from Metro; the layout the app registers at runtime (`createWidget` on import) then
+  replaces the build-time one. Both tasks run the Expo CLI, so run Gradle with `EXPO_NO_DOTENV=1` too.
+- **A new native build.** The modules and the plugin change the fingerprint, so the widget reaches phones with
+  APK 1.4.0, never an EAS Update to 1.3.0.
+- **Verify** with `EXPO_NO_DOTENV=1 pnpm expo prebuild -p android --clean` (the provider, the widget info XML and
+  the receiver above) and `EXPO_NO_DOTENV=1 pnpm expo prebuild -p ios --clean --no-install` (no
+  `ExpoWidgetsTarget`, no `com.apple.security.application-groups` entitlement), then a debug build.
+
 ## Sign-in configuration
 
 - `@react-native-google-signin/google-signin`'s plugin sets `iosUrlScheme` to the iOS OAuth client's
