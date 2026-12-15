@@ -983,7 +983,9 @@ project:
   Widgets → Dressing Room → "Today's outfit", and place it (4×2). Signed in, open the app on Today: the widget shows
   "Today's outfit", today's short date with the weather, and the outfit's photos (an empty tile only for a piece with
   no photo). Tap "Another": the widget keeps the first outfit; tap "I'll wear it" on another: it shows that one under
-  "Wearing today". Tap the widget anywhere with the app closed and with it open on Closet: Today opens. Switch the phone
+  "Wearing today". Plan an outfit for today: the widget shows the plan, and "Wearing today" once its own "I'll wear
+  it" is tapped. Send every piece of the shown outfit to the laundry with no other outfit left: the widget shows
+  "Open Dressing Room". Tap the widget anywhere with the app closed and with it open on Closet: Today opens. Switch the phone
   to dark mode and reopen the app: the widget turns dark. The next morning, before opening the app, the widget still
   shows yesterday's date; after a reboot it shows that date with "Open for today's" over dimmed photos; opening the app
   brings today's. Sign out: the widget shows "Open Dressing Room" with no photo, and `run-as com.aabv21.dressingroom

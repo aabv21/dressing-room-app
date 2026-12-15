@@ -22,7 +22,7 @@ export type OutfitWidgetProps = {
   photos: readonly WidgetPhoto[];
   url: string;
   palettes: Readonly<Record<ColorScheme, WidgetPalette>>;
-  sizes: { title: number; line: number };
+  sizes: { title: number; line: number; tile: number };
 };
 
 /** Until the app first writes: the app's name alone, the same in either language. */
@@ -36,5 +36,5 @@ export const initialWidgetProps: OutfitWidgetProps = {
   photos: [],
   url: WIDGET_URL,
   palettes: widgetPalettes,
-  sizes: { title: fontSizes.body, line: fontSizes.caption },
+  sizes: { title: fontSizes.body, line: fontSizes.caption, tile: fontSizes.micro },
 };

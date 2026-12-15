@@ -14,7 +14,7 @@ import { initialWidgetProps, type OutfitWidgetProps } from './widgetProps';
 export const outfitWidgetLayout = (props: OutfitWidgetProps, environment: WidgetEnvironment) => {
   'widget';
   const colors = environment.colorScheme === 'dark' ? props.palettes.dark : props.palettes.light;
-  const frame = [fillMaxSize(), background(colors.surface), cornerRadius(20), paddingAll(12), openURL(props.url)];
+  const frame = [fillMaxSize(), background(colors.surface), cornerRadius(20), paddingAll(10), openURL(props.url)];
   if (props.kind === 'empty') {
     return (
       <Column modifiers={frame} verticalArrangement="center" horizontalAlignment="center">
@@ -35,13 +35,17 @@ export const outfitWidgetLayout = (props: OutfitWidgetProps, environment: Widget
       <Text color={colors.muted} maxLines={1} style={{ fontSize: props.sizes.line }}>
         {stale ? props.staleLine : props.line}
       </Text>
-      <Spacer modifiers={[height(8)]} />
+      <Spacer modifiers={[height(4)]} />
       <Row>
         {props.photos.flatMap((photo, index) => [
-          ...(index === 0 ? [] : [<Spacer key={`gap${String(index)}`} modifiers={[width(8)]} />]),
-          <Box key={`tile${String(index)}`} contentAlignment="center" modifiers={[size(56, 56), background(colors.tile), cornerRadius(12)]}>
+          ...(index === 0 ? [] : [<Spacer key={`gap${String(index)}`} modifiers={[width(6)]} />]),
+          <Box key={`tile${String(index)}`} contentAlignment="center" modifiers={[size(48, 48), background(colors.tile), cornerRadius(10)]}>
             {photo.uri === null
-              ? []
+              ? [
+                  <Text key="name" color={colors.tileText} maxLines={3} style={{ fontSize: props.sizes.tile, textAlign: 'center' }}>
+                    {photo.label}
+                  </Text>,
+                ]
               : [
                   <Image
                     key="photo"
@@ -49,7 +53,7 @@ export const outfitWidgetLayout = (props: OutfitWidgetProps, environment: Widget
                     contentScale="fit"
                     contentDescription={photo.label}
                     alpha={stale ? 0.4 : 1}
-                    modifiers={[size(48, 48)]}
+                    modifiers={[size(42, 42)]}
                   />,
                 ]}
           </Box>,

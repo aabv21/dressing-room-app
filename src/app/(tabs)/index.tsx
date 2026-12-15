@@ -68,15 +68,23 @@ export default function TodayScreen(): React.JSX.Element {
   // Keyed by outfit: a failed or queued wear's note stays with the outfit it was for.
   const wearLog = useWearLog(lucky.day);
 
-  // The home-screen widget shows the outfit worn from this list, else its first (docs/app.md#home-screen-widget-srcwidget).
-  const wornOutfit = lucky.outfits.find((candidate) => wearLog.isLogged(candidate.garmentIds));
-  useOutfitWidget({ day: lucky.day, outfit: wornOutfit ?? lucky.outfits[0], worn: wornOutfit !== undefined, weather: lucky.weather });
-
   // The stored plans show at once; each visit asks the server for the window again.
   const { userId } = useAuth();
   const focused = useIsFocused();
   const plans = usePlans(userId);
   const todayPlan = planFor(plans, lucky.day);
+
+  // The home-screen widget: the outfit worn from this list, else today's plan, else the list's first; once the list
+  // settles with none, the empty state (docs/app.md#home-screen-widget-srcwidget).
+  const wornOutfit = lucky.outfits.find((candidate) => wearLog.isLogged(candidate.garmentIds));
+  const listSettled = lucky.state === 'ready' || lucky.state === 'too_small';
+  useOutfitWidget({
+    day: lucky.day,
+    outfit: wornOutfit ?? todayPlan ?? lucky.outfits[0] ?? (listSettled ? null : undefined),
+    worn: wornOutfit !== undefined || (todayPlan !== null && wearLog.isLogged(todayPlan.garmentIds)),
+    weather: lucky.weather,
+  });
+
   useEffect(() => {
     if (focused && userId !== null) void refreshPlans(userId, lucky.day);
   }, [focused, userId, lucky.day]);

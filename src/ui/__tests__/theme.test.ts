@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { channels, contrast, luminance, over } from '../../test/contrast';
 import { NIGHT_TOKENS } from '../../test/nightTokens';
-import { fonts, fontSizes, layout, palettes, type Palette } from '../theme';
+import { fonts, fontSizes, layout, palettes, widgetPalettes, type Palette } from '../theme';
 
 const TEXT = 4.5;
 // WCAG 1.4.11: icons, spinners, switch tracks and a chosen chip's fill against what's around them.
@@ -184,4 +184,12 @@ test.each([
 ] as const)('a %s cut-out keeps 3:1 against both squares of the dark checkerboard', (_name, cutOut) => {
   expect(contrast(cutOut, palettes.dark.checkerBase)).toBeGreaterThanOrEqual(NON_TEXT);
   expect(contrast(cutOut, palettes.dark.checker)).toBeGreaterThanOrEqual(NON_TEXT);
+});
+
+test("the home-screen widget's text reads at 4.5:1 in both schemes, a piece's name on its light tile included", () => {
+  for (const c of Object.values(widgetPalettes)) {
+    expect(contrast(c.ink, c.surface)).toBeGreaterThanOrEqual(TEXT);
+    expect(contrast(c.muted, c.surface)).toBeGreaterThanOrEqual(TEXT);
+    expect(contrast(c.tileText, c.tile)).toBeGreaterThanOrEqual(TEXT);
+  }
 });

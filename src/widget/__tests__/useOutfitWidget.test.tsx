@@ -51,6 +51,7 @@ test("Today's outfit goes to the widget once, with what its copies and text need
 
   expect(mockPublish).toHaveBeenCalledTimes(1);
   expect(mockPublish).toHaveBeenCalledWith({
+    userId: 'user-1',
     day: '2026-12-14',
     locale: 'en',
     weather: SUNNY,
@@ -102,7 +103,16 @@ test('returning to the foreground writes the latest outfit again', async () => {
   expect(mockPublish).toHaveBeenCalledTimes(2);
 });
 
-test('nothing is written without an outfit or once signed out, not even on resume', async () => {
+test('a Today that settled with no outfit writes the empty state: no piece at all', async () => {
+  await renderHook((input: Input) => {
+    useOutfitWidget(input);
+  }, { initialProps: today({ outfit: null }) });
+
+  expect(mockPublish).toHaveBeenCalledTimes(1);
+  expect(mockPublish.mock.lastCall?.[0]).toMatchObject({ userId: 'user-1', pieces: [], worn: false });
+});
+
+test('nothing is written while Today is still loading or once signed out, not even on resume', async () => {
   const { rerender } = await renderHook((input: Input) => {
     useOutfitWidget(input);
   }, { initialProps: today({ outfit: undefined }) });

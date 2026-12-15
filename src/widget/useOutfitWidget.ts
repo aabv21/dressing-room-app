@@ -1,5 +1,5 @@
-// Keeps the home-screen widget on Today's outfit: written when Today has one, when it or the language changes,
-// and each time the app returns to the foreground (docs/app.md#home-screen-widget-srcwidget).
+// Keeps the home-screen widget on Today's outfit: written when Today settles, when the outfit or the language
+// changes, and each time the app returns to the foreground or the network comes back (docs/app.md#home-screen-widget-srcwidget).
 import { useEffect, useMemo, useRef } from 'react';
 
 import { useAuth } from '../auth/AuthProvider';
@@ -9,9 +9,10 @@ import { useOnResume } from '../lib/useOnResume';
 import type { WeatherSummary } from '../outfits/types';
 import { publishOutfitWidget, type PublishInput } from './outfitWidgetStore';
 
+/** `outfit`: null once Today settled with none (the empty state), undefined while it hasn't (nothing written). */
 export function useOutfitWidget(input: {
   day: string;
-  outfit: { garmentIds: readonly string[] } | undefined;
+  outfit: { garmentIds: readonly string[] } | null | undefined;
   worn: boolean;
   weather: WeatherSummary | null;
 }): void {
@@ -23,12 +24,12 @@ export function useOutfitWidget(input: {
   const snapshot = useMemo((): PublishInput | null => {
     if (userId === null || outfit === undefined) return null;
     const byId = new Map(garments.map((garment) => [garment.id, garment]));
-    const pieces = outfit.garmentIds.flatMap((id) => {
+    const pieces = (outfit?.garmentIds ?? []).flatMap((id) => {
       const piece = byId.get(id);
       if (piece === undefined) return [];
       return [{ id, category: piece.category, colors: piece.colors, photoVersion: piece.photo_version, thumbUrl: thumbUrls.get(id) }];
     });
-    return { day, locale, pieces, weather, worn };
+    return { userId, day, locale, pieces, weather, worn };
   }, [userId, outfit, garments, thumbUrls, day, locale, weather, worn]);
 
   // What the widget would show: a re-signed URL (every 50 minutes) changes nothing, a URL that arrives does.

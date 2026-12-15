@@ -188,13 +188,15 @@ const dark: Palette = {
 export const palettes: Readonly<Record<ColorScheme, Palette>> = { light, dark };
 
 /** The few tokens the home-screen widget draws with. */
-export type WidgetPalette = { surface: string; ink: string; muted: string; tile: string };
+export type WidgetPalette = { surface: string; ink: string; muted: string; tile: string; tileText: string };
 
 const widgetTokens = (palette: Palette): WidgetPalette => ({
   surface: palette.surface,
   ink: palette.ink,
   muted: palette.muted,
   tile: palette.thumbFill,
+  // A piece's name on its empty tile, which stays light in either scheme.
+  tileText: light.inkSoft,
 });
 
 /**

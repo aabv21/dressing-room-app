@@ -145,14 +145,26 @@ installed on the phone. On an iPhone in silent mode it makes no sound.
 - **Only the plugin's Android half.** `app.json` lists `expo-widgets/plugin/build/android/withAndroidWidgets`,
   not `expo-widgets`: the whole plugin, once `ios.bundleIdentifier` is set, always adds an iOS `ExpoWidgetsTarget`
   extension, an app group entitlement (`group.com.aabv21.dressingroom`) and an EAS app extension, even with no iOS
-  widget, and an iOS build would have to provision them. The iOS module is still linked, but nothing loads it
-  (`src/widget/outfitWidgetStore.ts` is the non-Android twin). `scripts/__tests__/widget-config.test.ts` fails if
-  that path stops resolving in an update, or if the whole plugin comes back.
+  widget, and an iOS build would have to provision them. `scripts/__tests__/widget-config.test.ts` fails if that
+  path stops resolving in an update or if the whole plugin comes back, and checks, through `expo config --type
+  introspect`, that the Android half still adds the receiver.
+- **Not linked on iOS.** `package.json`'s `expo.autolinking.ios.exclude` lists `expo-widgets` and `@expo/ui`, so
+  iOS gets neither pod, nor `ExpoWidgets.podspec`'s script phases, which run Metro on every iOS build. Nothing on
+  iOS loads them: `src/widget/outfitWidgetStore.ts` is the non-Android twin. `expo-modules-autolinking resolve
+  --platform apple` lists neither; `--platform android` lists both. The widget-config test pins the list.
+- **The receiver is exported**, as an app widget's must be, and takes `APPWIDGET_UPDATE` and the plugin's
+  interaction action from any app; the layout has no press target, so another app can only make it redraw
+  ([`red-team.md`](red-team.md#the-home-screen-widgets-receiver)).
 - **The widget entry**: `OutfitWidget` ("Today's outfit", the name `createWidget` registers), 4×2 cells on Android
-  12 and later (250×110 dp before), `resizeMode: "none"`, since its tiles have fixed sizes. Prebuild writes
+  12 and later, 250×110 dp before (and the least a launcher may grant), `resizeMode: "none"`, since its tiles have
+  fixed sizes. The layout keeps to 230×108 dp, and a test fails if it outgrows the minimum: a larger `minWidth`
+  would make launchers on Android 11 and earlier give it five cells, where (size + 30) / 70 rounds up. Prebuild writes
   `OutfitWidgetProvider.kt`, `res/xml/outfit_widget_info.xml` (`updatePeriodMillis="0"`: Android never asks for an
   update), its strings and the manifest's receiver. The picker's name and description are English only: the
   plugin writes one `values/` string each.
+- **Loaded on first use.** The app never imports `expo-widgets` or `@expo/ui` at launch: the store `require`s the
+  layout module inside a try the first time it writes, so a missing or mismatched native module (a dev client
+  built before the widget) costs the widget, not the launch.
 - **Its own JavaScript.** `initialLayout` (`src/widget/OutfitWidget.android.tsx`) is bundled at build time by
   `expo-widgets`' Gradle tasks: `generateExpoWidgetsLayoutRegistry` runs `expo export:embed` on that file (every
   bare import stubbed, relative ones followed, so it imports only `widgetProps.ts` and the theme) and records the
@@ -164,7 +176,8 @@ installed on the phone. On an iPhone in silent mode it makes no sound.
   APK 1.4.0, never an EAS Update to 1.3.0.
 - **Verify** with `EXPO_NO_DOTENV=1 pnpm expo prebuild -p android --clean` (the provider, the widget info XML and
   the receiver above) and `EXPO_NO_DOTENV=1 pnpm expo prebuild -p ios --clean --no-install` (no
-  `ExpoWidgetsTarget`, no `com.apple.security.application-groups` entitlement), then a debug build.
+  `ExpoWidgetsTarget`, no `com.apple.security.application-groups` entitlement), then a debug build with
+  `EXPO_NO_DOTENV=1`.
 
 ## Sign-in configuration
 

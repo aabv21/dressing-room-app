@@ -58,9 +58,15 @@ export default defineConfig(
     rules: { 'security/detect-non-literal-fs-filename': 'off' },
   },
   {
-    // Evaluates the widget layout's compiled string, the app's own code, as the widget runtime's `eval` does.
+    // Loads the widget's native side on first use, inside a try, so a module that fails to load can't stop the launch.
+    files: ['src/widget/outfitWidgetStore.android.ts'],
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  {
+    // Evaluates the widget layout's compiled string, the app's own code, as the widget runtime's `eval` does, and
+    // reads the repo's own `app.json`.
     files: ['src/widget/__tests__/OutfitWidget.test.ts'],
-    rules: { '@typescript-eslint/no-implied-eval': 'off' },
+    rules: { '@typescript-eslint/no-implied-eval': 'off', 'security/detect-non-literal-fs-filename': 'off' },
   },
   {
     // Reads its own fixture pages from `fixtures/pages/`, by a fixed name.

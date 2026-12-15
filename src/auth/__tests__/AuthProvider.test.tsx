@@ -54,7 +54,13 @@ jest.mock('../../quota/quotaStore', () => ({
 }));
 
 const mockClearOutfitWidget = jest.fn(() => Promise.resolve());
-jest.mock('../../widget/outfitWidgetStore', () => ({ clearOutfitWidget: () => mockClearOutfitWidget() }));
+const mockArmOutfitWidget = jest.fn<undefined, [string]>();
+jest.mock('../../widget/outfitWidgetStore', () => ({
+  clearOutfitWidget: () => mockClearOutfitWidget(),
+  armOutfitWidget: (userId: string) => {
+    mockArmOutfitWidget(userId);
+  },
+}));
 
 import * as Notifications from 'expo-notifications';
 
@@ -1001,6 +1007,25 @@ describe('the home-screen widget', () => {
       authStateCallback?.('SIGNED_OUT', null);
     });
     expect(mockClearOutfitWidget).toHaveBeenCalledTimes(2);
+  });
+
+  test("is armed for each account that signs in, and a switch with no sign-out clears the last account's first", async () => {
+    await renderHook(() => useAuth(), { wrapper });
+    await act(() => {
+      authStateCallback?.('SIGNED_IN', { user: { id: 'user-2' } });
+    });
+    expect(mockArmOutfitWidget).toHaveBeenLastCalledWith('user-2');
+    expect(mockClearOutfitWidget).not.toHaveBeenCalled();
+
+    await act(() => {
+      authStateCallback?.('SIGNED_IN', { user: { id: 'user-3' } });
+    });
+
+    expect(mockClearOutfitWidget).toHaveBeenCalledTimes(1);
+    expect(mockArmOutfitWidget).toHaveBeenLastCalledWith('user-3');
+    const clearOrder = mockClearOutfitWidget.mock.invocationCallOrder[0] ?? 0;
+    const armOrder = mockArmOutfitWidget.mock.invocationCallOrder.at(-1) ?? 0;
+    expect(clearOrder).toBeLessThan(armOrder);
   });
 });
 

@@ -397,6 +397,17 @@ obvious spam target ([`database.md`](database.md#crash-reports)). The rate limit
 | Poisoning the phone's queue with one report the server can't take (a NUL, a lone surrogate) so later reports are never sent | The app makes every field well-formed before queuing it, and a report the server refuses for good (400, 413, 422, `PGRST1xx`, `22xxx`) is dropped while the flush goes on | `errorReport.test.ts`: "a cut through an emoji drops its first half, lone surrogates become U+FFFD and NUL goes", "a report the server rejects as malformed is dropped, and the ones after it are still sent" |
 | Lowering the minimum version to keep an old build alive, or raising it to lock everyone out | `app_config` has no client privilege; `min_app_version()` only reads it | `supabase/tests/app_config.test.sql`: "a signed-in user cannot lower it", "clients have no table privilege on app_config"; `integration/appConfig.int.test.ts`: "no client can read or change app_config" |
 
+## The home-screen widget's receiver
+
+`expo-widgets`' plugin declares the widget's provider, `.OutfitWidgetProvider`, as an exported receiver with no
+permission, as Android requires of an app widget, and its intent filter takes `APPWIDGET_UPDATE` and
+`expo.modules.widgets.ACTION_WIDGET_INTERACTION` from any app ([`native-config.md`](native-config.md#home-screen-widget)).
+
+| Attack | Defense | Pinned by |
+| --- | --- | --- |
+| Another app broadcasting `APPWIDGET_UPDATE` or the interaction action at the provider | Either only redraws the widget from the props the app last wrote. The layout has no press target (no button, no `clickable`; its one action is `openURL`, which opens Today), so an interaction with a forged target finds nothing to run and changes no props. Ceiling: another app can make the widget redraw as often as it likes, which costs some battery and shows nothing new | `src/widget/__tests__/OutfitWidget.test.ts`: "the widget opens Today with one tap, whatever it shows" (the one action); `scripts/__tests__/widget-config.test.ts`: "the Android half adds the widget's receiver to the manifest prebuild writes" |
+| Reading the outfit from the widget's storage | The props live in the app's own `expo.modules.widgets` preferences and the copies in its files directory, both private to the app; the photos show on the home screen by design, as Profile and the privacy policies say | — |
+
 ## Cross-user access
 
 | Attack | Defense | Pinned by |

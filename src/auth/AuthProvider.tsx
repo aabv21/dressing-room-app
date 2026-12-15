@@ -13,7 +13,7 @@ import type { Profile, ProfilePatch } from '../profile/profileRepository';
 import { flushPendingUnregister, forgetPushTokenLater } from '../push/pushRegistration';
 import { forgetQuota } from '../quota/quotaStore';
 import { turnOffReminder } from '../reminder/dailyReminder';
-import { clearOutfitWidget } from '../widget/outfitWidgetStore';
+import { armOutfitWidget, clearOutfitWidget } from '../widget/outfitWidgetStore';
 import {
   cacheOnboarding,
   cachedOnboarding,
@@ -215,11 +215,15 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
       }
 
       unconfirmedSessionRef.current = restored !== null;
-      const userChanged = currentUserIdRef.current !== nextUserId;
+      const previousUserId = currentUserIdRef.current;
+      const userChanged = previousUserId !== nextUserId;
       currentUserIdRef.current = nextUserId;
       setUserId(nextUserId);
       setEmail(nextEmail);
       if (userChanged) {
+        // The widget shows only this account's outfit: another one's goes first, with no sign-out between them.
+        if (previousUserId !== null) void clearOutfitWidget();
+        armOutfitWidget(nextUserId);
         // A session proves the account still exists, so its kv writes are allowed again.
         allowUserKeys(nextUserId);
         forgetOtherAccounts(nextUserId);

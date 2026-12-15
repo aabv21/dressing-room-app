@@ -38,6 +38,7 @@ import { fetchQuotaStatus } from '../quota/quotaClient';
 import { forgetQuota } from '../quota/quotaStore';
 import { quotaStatus } from '../test/quotaFixture';
 import { publishOutfitWidget } from '../widget/outfitWidgetStore';
+import { outfitIdentity } from '../outfits/wornToday';
 
 const TOP = '00000000-0000-4000-8000-000000000001';
 const JEANS = '00000000-0000-4000-8000-000000000002';
@@ -739,12 +740,59 @@ describe('the home-screen widget', () => {
     expect(widgetCalls().at(-1)).toEqual({ ids: SECOND.garmentIds, worn: true });
   });
 
-  test('is left alone while Today has no outfit', async () => {
+  test('a closet too small for an outfit empties it: Today settled with none', async () => {
     mockedFetch.mockReturnValue(ok({ kind: 'too_small', weather: SUNNY, missing: ['shoes'] }));
     await render(<TodayScreen />);
     await screen.findByRole('button', { name: 'Go to your closet' });
 
+    expect(widgetCalls()).toEqual([{ ids: [], worn: false }]);
+  });
+
+  test('is left alone while the list is still loading', async () => {
+    mockedFetch.mockReturnValue(new Promise<never>(() => undefined));
+    await render(<TodayScreen />);
+    await screen.findByText('Today');
+
     expect(publishOutfitWidget).not.toHaveBeenCalled();
+  });
+
+  describe('with a plan for today', () => {
+    const PLAN: PlannedOutfit = { id: 'p-1', day: '2026-11-08', garmentIds: [TOP, SKIRT, SNEAKERS], occasion: null };
+
+    beforeEach(() => {
+      mockedListPlans.mockResolvedValue([PLAN]);
+    });
+
+    test('gets the plan over the list\'s first, and "Wearing today" once the plan is worn', async () => {
+      mockedFetch.mockReturnValue(ok(list()));
+      mockedLogWear.mockResolvedValue({ ok: true });
+      await render(<TodayScreen />);
+      const card = await screen.findByTestId('planned-today');
+
+      expect(widgetCalls().at(-1)).toEqual({ ids: PLAN.garmentIds, worn: false });
+
+      await fireEvent.press(within(card).getByRole('button', { name: "I'll wear it" }));
+
+      expect(await within(card).findByRole('button', { name: 'Logged ✓' })).toBeOnTheScreen();
+      expect(widgetCalls().at(-1)).toEqual({ ids: PLAN.garmentIds, worn: true });
+    });
+
+    test('an outfit worn from the list beats the plan', async () => {
+      kvSet('outfit.worn.user-1', JSON.stringify({ day: '2026-11-08', outfits: [outfitIdentity(FIRST.garmentIds)] }));
+      mockedFetch.mockReturnValue(ok(list()));
+      await render(<TodayScreen />);
+      await screen.findByTestId('planned-today');
+
+      expect(widgetCalls().at(-1)).toEqual({ ids: FIRST.garmentIds, worn: true });
+    });
+
+    test('with a closet too small for an outfit, it still gets the plan', async () => {
+      mockedFetch.mockReturnValue(ok({ kind: 'too_small', weather: SUNNY, missing: ['shoes'] }));
+      await render(<TodayScreen />);
+      await screen.findByTestId('planned-today');
+
+      expect(widgetCalls().at(-1)).toEqual({ ids: PLAN.garmentIds, worn: false });
+    });
   });
 });
 

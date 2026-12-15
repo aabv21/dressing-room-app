@@ -4,6 +4,9 @@ jest.mock('expo-widgets', () => ({ createWidget: jest.fn(() => ({ updateSnapshot
 jest.mock('@expo/ui/jetpack-compose', () => ({}));
 jest.mock('@expo/ui/jetpack-compose/modifiers', () => ({}));
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { createWidget } from 'expo-widgets';
 
 import { widgetPalettes } from '../../ui/theme';
@@ -87,7 +90,7 @@ test("the widget opens Today with one tap, whatever it shows", () => {
 test("today's snapshot shows its title, the day and weather, and one photo per piece with its label", () => {
   const root = render(outfit);
 
-  expect(texts(root)).toEqual(["Today's outfit", 'Mon, Dec 14 · 24 °C, sunny']);
+  expect(texts(root)).toEqual(["Today's outfit", 'Mon, Dec 14 · 24 °C, sunny', 'Jeans · Blue']);
   const images = all(root, 'Image');
   expect(images.map((image) => image.props.source)).toEqual([
     { uri: 'file:///data/ExpoWidgets/outfit/a-1.webp' },
@@ -97,23 +100,55 @@ test("today's snapshot shows its title, the day and weather, and one photo per p
   expect(images.every((image) => image.props.alpha === 1)).toBe(true);
 });
 
-test('a piece without a photo gets an empty tile, so the row keeps one tile per piece', () => {
+test('a piece without a photo gets a tile with its name instead, so TalkBack still reads every piece', () => {
   const tiles = all(render(outfit), 'Box');
 
   expect(tiles).toHaveLength(3);
   expect(all(tiles[1], 'Image')).toEqual([]);
+  const label = all(tiles[1], 'Text');
+  expect(label.map((text) => text.props.children)).toEqual(['Jeans · Blue']);
+  expect(label[0]?.props.color).toBe(widgetPalettes.light.tileText);
+  expect(all(tiles[0], 'Text')).toEqual([]);
+});
+
+/** A modifier's numbers on `node`, e.g. `size(48, 48)` → [48, 48]. */
+const numbers = (node: WidgetNode | undefined, type: string): number[] => (modifier(node ?? ({ props: {} } as WidgetNode), type)?.args ?? []) as number[];
+
+test("four pieces fit the smallest size app.json declares, which a launcher may grant (SizeMode.Exact clips the rest)", () => {
+  type Entry = string | [string, { widgets: { android: { minWidth: number; minHeight: number } }[] }];
+  const plugins = (JSON.parse(readFileSync(join(__dirname, '..', '..', '..', 'app.json'), 'utf8')) as { expo: { plugins: Entry[] } }).expo.plugins;
+  const entry = plugins.find((plugin): plugin is Exclude<Entry, string> => Array.isArray(plugin) && plugin[0].startsWith('expo-widgets'));
+  const { minWidth, minHeight } = entry?.[1].widgets[0]?.android ?? { minWidth: 0, minHeight: 0 };
+  const four = { ...outfit, photos: [...outfit.photos, { uri: null, label: 'Bag' }] };
+  const root = render(four);
+  const [padding = 0] = numbers(root, 'paddingAll');
+  const row = all(root, 'Row')[0];
+  const rowChildren = ((row?.props.children ?? []) as WidgetNode[]).flat();
+  const rowWidth = rowChildren.reduce((sum, child) => sum + (numbers(child, 'size')[0] ?? numbers(child, 'width')[0] ?? 0), 0);
+  const tile = numbers(all(root, 'Box')[0], 'size')[1] ?? 0;
+  const gap = all(root, 'Spacer').map((spacer) => numbers(spacer, 'height')[0] ?? 0).reduce((a, b) => a + b, 0);
+  // A line of text is about 1.35 times its size in sp, at the default font scale.
+  const text = (four.sizes.title + four.sizes.line) * 1.35;
+
+  expect(rowChildren.filter((child) => child.type === 'Box')).toHaveLength(4);
+  expect(2 * padding + rowWidth).toBeLessThanOrEqual(minWidth);
+  expect(2 * padding + text + gap + tile).toBeLessThanOrEqual(minHeight);
 });
 
 test("drawn on a later day, the snapshot shows its date and \"Open for today's\" over dimmed photos", () => {
   jest.setSystemTime(new Date('2026-12-15T07:30:00'));
   const root = render(outfit);
 
-  expect(texts(root)).toEqual(["Today's outfit", "Mon, Dec 14 · Open for today's"]);
+  expect(texts(root)).toEqual(["Today's outfit", "Mon, Dec 14 · Open for today's", 'Jeans · Blue']);
   expect(all(root, 'Image').every((image) => typeof image.props.alpha === 'number' && image.props.alpha < 1)).toBe(true);
 });
 
 test("the widget takes the phone's scheme when it's drawn", () => {
   expect(modifier(render(outfit, 'light'), 'background')?.args).toEqual([widgetPalettes.light.surface]);
   expect(modifier(render(outfit, 'dark'), 'background')?.args).toEqual([widgetPalettes.dark.surface]);
-  expect(all(render(outfit, 'dark'), 'Text').map((text) => text.props.color)).toEqual([widgetPalettes.dark.ink, widgetPalettes.dark.muted]);
+  expect(all(render(outfit, 'dark'), 'Text').map((text) => text.props.color)).toEqual([
+    widgetPalettes.dark.ink,
+    widgetPalettes.dark.muted,
+    widgetPalettes.dark.tileText,
+  ]);
 });

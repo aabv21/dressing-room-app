@@ -10,9 +10,21 @@ export type MemoryFs = {
   reads: [number, number][];
   /** Each file's `lastModified` (ms since the epoch); a file without one reads null. */
   modified: Map<string, number>;
+  /** A download of one of these URLs waits for its promise before it writes; `downloading` lists every one started. */
+  gates: Map<string, Promise<void>>;
+  downloading: string[];
 };
 
-export const mockFs: MemoryFs = { files: new Map(), dirs: new Set(), remote: new Map(), openHandles: 0, reads: [], modified: new Map() };
+export const mockFs: MemoryFs = {
+  files: new Map(),
+  dirs: new Set(),
+  remote: new Map(),
+  openHandles: 0,
+  reads: [],
+  modified: new Map(),
+  gates: new Map(),
+  downloading: [],
+};
 
 export function resetMemoryFs(): void {
   mockFs.files.clear();
@@ -21,6 +33,8 @@ export function resetMemoryFs(): void {
   mockFs.openHandles = 0;
   mockFs.reads.length = 0;
   mockFs.modified.clear();
+  mockFs.gates.clear();
+  mockFs.downloading.length = 0;
 }
 
 type Part = string | { uri: string };
@@ -138,12 +152,14 @@ class MemoryFile {
     mockFs.files.set(target, bytes);
     this.uri = target;
   }
-  static downloadFileAsync(url: string, destination: MemoryFile, options?: { idempotent?: boolean }): Promise<MemoryFile> {
+  static async downloadFileAsync(url: string, destination: MemoryFile, options?: { idempotent?: boolean }): Promise<MemoryFile> {
+    mockFs.downloading.push(url);
+    await mockFs.gates.get(url);
     const body = mockFs.remote.get(url);
-    if (body === undefined || body instanceof Error) return Promise.reject(body ?? new Error(`UnableToDownload 404 ${url}`));
-    if (destination.exists && options?.idempotent !== true) return Promise.reject(new Error('DestinationAlreadyExists'));
+    if (body === undefined || body instanceof Error) throw body ?? new Error(`UnableToDownload 404 ${url}`);
+    if (destination.exists && options?.idempotent !== true) throw new Error('DestinationAlreadyExists');
     mockFs.files.set(destination.uri, body.slice());
-    return Promise.resolve(destination);
+    return destination;
   }
 }
 

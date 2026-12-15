@@ -6,7 +6,7 @@ import { capitalize, formatConditions, orderPieces, pieceLabel } from '../outfit
 import type { WeatherSummary } from '../outfits/types';
 import { initialWidgetProps, type OutfitWidgetProps } from './widgetProps';
 
-/** The widget's row holds four 56 dp tiles at its 4×2 size. */
+/** The widget's row holds four 48 dp tiles within its smallest size, 250×110 dp. */
 export const MAX_WIDGET_PHOTOS = 4;
 
 /** A piece as the widget shows it: `photoUri` is its thumbnail's copy for the widget, null for an empty tile. */
