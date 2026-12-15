@@ -7,6 +7,8 @@
 // The closet providers wrap the signed-in navigator; this suite doesn't test the closet.
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('../closet/ClosetProvider', () => require('../test/closetProvidersMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../household/HouseholdProvider', () => require('../test/householdProviderMock'));
 // The push syncs would load the Supabase client.
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
 jest.mock('../push/pushRegistration', () => require('../test/pushClientsMock'));

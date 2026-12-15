@@ -1,5 +1,5 @@
 import { router, useIsFocused } from 'expo-router';
-import { Check, Download, Eye, LogOut, Trash2, Upload, Users } from 'lucide-react-native';
+import { Check, Download, Eye, LogOut, Trash2, Upload } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -10,6 +10,7 @@ import { clearLanguageSavePending, markLanguageSavePending } from '../../auth/de
 import { useSignOut } from '../../auth/useSignOut';
 import type { MessageKey } from '../../i18n';
 import { pluralKey, useI18n } from '../../i18n';
+import { HouseholdEntry } from '../../household/HouseholdEntry';
 import { useLocalePreference } from '../../i18n/I18nProvider';
 import { changedFields, draftFromProfile, draftToPatch } from '../../profile/profileDraft';
 import type { BodyErrors, ProfileDraft } from '../../profile/profileDraft';
@@ -238,30 +239,6 @@ function HiddenSuggestionsSection(): React.JSX.Element {
   );
 }
 
-/** A preview of a later feature: one row, not a control. */
-function HouseholdSection(): React.JSX.Element {
-  const c = useTheme();
-  const styles = useStyles();
-  const { t } = useI18n();
-  const title = t('profile.household.title');
-  const soon = t('profile.household.soon');
-  const body = t('profile.household.body');
-  return (
-    <View style={styles.card} accessible accessibilityLabel={`${title}, ${soon.toLocaleLowerCase()}. ${body}`}>
-      <View style={styles.household}>
-        <Users size={18} color={c.muted} />
-        <View style={styles.householdText}>
-          <View style={styles.householdHead}>
-            <Text style={styles.rowLabel}>{title}</Text>
-            <Text style={styles.soon}>{soon}</Text>
-          </View>
-          <Text style={styles.muted}>{body}</Text>
-        </View>
-      </View>
-    </View>
-  );
-}
-
 /** Account and Privacy share the Privacy actions' busy state. */
 function AccountAndPrivacy(): React.JSX.Element {
   const { t } = useI18n();
@@ -477,7 +454,7 @@ function ProfileEditor({ userId, initial }: { userId: string; initial: ProfilePa
         <SectionHeading>{t('profile.section.appearance')}</SectionHeading>
         <AppearanceSection />
         <SectionHeading>{t('profile.section.household')}</SectionHeading>
-        <HouseholdSection />
+        <HouseholdEntry />
         <AccountAndPrivacy />
         <SectionHeading>{t('profile.section.about')}</SectionHeading>
         <AboutSection />
@@ -591,32 +568,6 @@ const useStyles = makeStyles((c) =>
     hiddenCount: {
       textAlign: 'center',
       paddingBottom: 6,
-    },
-    household: {
-      flexDirection: 'row',
-      alignItems: 'flex-start',
-      gap: spacing.sm,
-      paddingVertical: spacing.sm + 2,
-    },
-    householdText: {
-      flex: 1,
-      gap: 2,
-    },
-    householdHead: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      alignItems: 'center',
-      gap: spacing.sm,
-    },
-    soon: {
-      overflow: 'hidden',
-      paddingHorizontal: spacing.sm,
-      paddingVertical: 2,
-      borderRadius: radii.pill,
-      backgroundColor: c.tint,
-      color: c.accentText,
-      fontSize: fontSizes.caption,
-      fontWeight: '700',
     },
     noticeRoom: {
       height: 56,

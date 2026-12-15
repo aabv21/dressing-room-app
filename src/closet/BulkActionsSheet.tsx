@@ -6,7 +6,9 @@ import {
   EyeOff,
   Gift,
   HandHelping,
+  Lock,
   Trash2,
+  Users,
   WashingMachine,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -26,18 +28,24 @@ const ACTIONS: readonly { action: BulkAction; label: MessageKey; icon: LucideIco
   { action: 'lent', label: 'closet.bulk.lent', icon: HandHelping },
   { action: 'exclude', label: 'closet.bulk.exclude', icon: EyeOff },
   { action: 'include', label: 'closet.bulk.include', icon: Eye },
+  { action: 'share', label: 'closet.bulk.share', icon: Users },
+  { action: 'private', label: 'closet.bulk.private', icon: Lock },
   { action: 'donate', label: 'closet.bulk.donate', icon: Gift },
   { action: 'delete', label: 'closet.bulk.delete', icon: Trash2 },
 ];
 
 type Question = 'donate' | 'delete';
+/** Offered only in a household: there's no one to share with outside one. */
+const HOUSEHOLD_ACTIONS: ReadonlySet<BulkAction> = new Set(['share', 'private']);
 
 export function BulkActionsSheet({
   count,
+  household,
   onChoose,
   onClose,
 }: {
   count: number;
+  household: boolean;
   onChoose: (action: BulkAction) => void;
   onClose: () => void;
 }): React.JSX.Element {
@@ -51,7 +59,7 @@ export function BulkActionsSheet({
   return (
     <BottomSheet visible title={title} onClose={onClose} testID="closet-bulk-sheet">
       {asking === null ? (
-        ACTIONS.map(({ action, label, icon: Icon }) => {
+        ACTIONS.filter(({ action }) => household || !HOUSEHOLD_ACTIONS.has(action)).map(({ action, label, icon: Icon }) => {
           const danger = action === 'delete';
           return (
             <Pressable

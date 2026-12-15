@@ -12,6 +12,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { signInWithEmail } from '../src/auth/emailAuth';
 import { listGarments } from '../src/closet/garmentRepository';
+import { fetchHousehold, listFamilyGarments } from '../src/household/householdRepository';
 import type { Database } from '../src/lib/database.types';
 import { anonClient, createUser, deleteUser, loadIntegrationEnv, serviceClient, uniqueEmail } from './helpers';
 
@@ -154,6 +155,16 @@ test('Bea reads Ana’s shared garment and its photo; not the private one; Cata 
 test('a member’s own closet read stays their own: the app’s list never carries a sibling’s shared piece', async () => {
   const listed = await listGarments(bea.id, bea.client);
   expect(listed.map((g) => g.id)).toEqual([beaShared]);
+});
+
+test('the app’s repository reads the household and the Family list: Ana’s shared piece, never the private one', async () => {
+  const household = await fetchHousehold(bea.client);
+  expect(household?.members.map((m) => m.displayName)).toEqual(['Ana', 'Bea']);
+  const family = await listFamilyGarments([ana.id], bea.client);
+  expect(family.map((g) => g.id)).toEqual([anaShared]);
+  expect(family[0]).not.toHaveProperty('notes');
+  // Asking for a stranger's pieces answers nothing: RLS is the gate, not the list of ids.
+  expect(await listFamilyGarments([cata.id], bea.client)).toEqual([]);
 });
 
 test('Bea can neither edit nor delete Ana’s shared garment', async () => {

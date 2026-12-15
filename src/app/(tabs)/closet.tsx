@@ -33,6 +33,9 @@ import { SavedSegment } from '../../closet/SavedSegment';
 import { SegmentTabs } from '../../closet/SegmentTabs';
 import { StatsSegment } from '../../closet/StatsSegment';
 import { GoalCard } from '../../closet/GoalCard';
+import { FamilySegment } from '../../household/FamilySegment';
+import { nameOf, peersOf } from '../../household/householdModel';
+import { useHousehold } from '../../household/HouseholdProvider';
 import { perfFixtureItems } from '../../closet/perfFixtureItems';
 import { useUploadQueue } from '../../closet/UploadQueueProvider';
 import { useBulkActions, type BulkAction } from '../../closet/useBulkActions';
@@ -168,13 +171,15 @@ function LaundryBanner({ count }: { count: number }): React.JSX.Element {
   );
 }
 
-type Segment = 'items' | 'stats' | 'diary' | 'saved';
+type Segment = 'items' | 'stats' | 'diary' | 'saved' | 'family';
 
 const SEGMENTS: readonly Segment[] = ['items', 'stats', 'diary', 'saved'];
+/** With someone else in the household (and the owner's flag on), their shared pieces get a fifth segment. */
+const WITH_FAMILY: readonly Segment[] = [...SEGMENTS, 'family'];
 
-function ClosetTabs({ value, onChange }: { value: Segment; onChange: (next: Segment) => void }): React.JSX.Element {
+function ClosetTabs({ segments, value, onChange }: { segments: readonly Segment[]; value: Segment; onChange: (next: Segment) => void }): React.JSX.Element {
   const { t } = useI18n();
-  const options = useMemo(() => SEGMENTS.map((segment) => ({ value: segment, label: t(`closet.segment.${segment}`) })), [t]);
+  const options = useMemo(() => segments.map((segment) => ({ value: segment, label: t(`closet.segment.${segment}`) })), [segments, t]);
   return <SegmentTabs options={options} value={value} onChange={onChange} accessibilityLabel={t('closet.segments')} />;
 }
 
@@ -315,10 +320,12 @@ function ItemsSegment({
     return GARMENT_CATEGORIES.filter((value) => present.has(value));
   }, [visible, activeFilter]);
   const activeCategory = category !== 'all' && !categories.includes(category) ? 'all' : category;
+  const { household } = useHousehold();
+  const borrowerName = useCallback((id: string) => nameOf(household, id), [household]);
   const items = useMemo(
     () =>
-      toGridItems(shown, thumbUrls, activeFilter, t, colorSet, activeCategory === 'all' ? undefined : activeCategory),
-    [shown, thumbUrls, activeFilter, t, colorSet, activeCategory],
+      toGridItems(shown, thumbUrls, activeFilter, t, colorSet, activeCategory === 'all' ? undefined : activeCategory, borrowerName),
+    [shown, thumbUrls, activeFilter, t, colorSet, activeCategory, borrowerName],
   );
   const categoryOptions = useMemo(
     () => [
@@ -600,6 +607,7 @@ function ItemsSegment({
       {actionsOpen ? (
         <BulkActionsSheet
           count={chosen.length}
+          household={household !== null}
           onChoose={(action) => {
             void act(action);
           }}
@@ -622,9 +630,14 @@ function RealCloset(): React.JSX.Element {
   const styles = useStyles();
   const { t } = useI18n();
   const focused = useIsFocused();
-  const [segment, setSegment] = useState<Segment>('items');
+  const { userId } = useAuth();
+  const { enabled: householdOn, household } = useHousehold();
+  const segments = householdOn && peersOf(household, userId).length > 0 ? WITH_FAMILY : SEGMENTS;
+  const [chosen, setSegment] = useState<Segment>('items');
+  // Family falls back to Items once there's no one left to share with.
+  const segment = segments.includes(chosen) ? chosen : 'items';
   const { segment: requested, slot, show, day } = useLocalSearchParams<{ segment?: string; slot?: string; show?: string; day?: string }>();
-  const opened = SEGMENTS.find((value) => value === requested);
+  const opened = segments.find((value) => value === requested);
   if (opened !== undefined && opened !== segment) {
     // Storing derived state during render (React's documented pattern); the effect clears the param.
     setSegment(opened);
@@ -688,8 +701,9 @@ function RealCloset(): React.JSX.Element {
     setExcludedOnly(false);
   }, []);
 
-  const tabs = <ClosetTabs value={segment} onChange={setSegment} />;
+  const tabs = <ClosetTabs segments={segments} value={segment} onChange={setSegment} />;
 
+  if (segment === 'family') return <FamilySegment tabs={tabs} />;
   if (segment === 'items') {
     return (
       <ItemsSegment

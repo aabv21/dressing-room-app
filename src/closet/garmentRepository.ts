@@ -9,7 +9,7 @@ import { PermanentUploadError } from './upload/permanentUploadError';
 
 export type Garment = Tables<'garments'>;
 
-/** The attribute, status, pin, suggest, price and own-text columns the closet UI edits (the column grants allow a few more). */
+/** The attribute, status, pin, suggest, price, own-text and sharing columns the closet UI edits (the column grants allow a few more). */
 export type GarmentPatch = Pick<
   TablesUpdate<'garments'>,
   | 'category'
@@ -30,6 +30,7 @@ export type GarmentPatch = Pick<
   | 'brand'
   | 'size'
   | 'notes'
+  | 'visibility'
 >;
 
 export type PhotoVariant = 'full' | 'thumb';

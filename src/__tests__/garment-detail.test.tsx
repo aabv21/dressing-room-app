@@ -18,6 +18,7 @@ import { kvRemove, kvSet } from '../lib/kv';
 import { listSavedOutfits } from '../outfits/savedOutfits';
 import { plansKey } from '../planner/planCache';
 import { garment } from '../test/garmentFixture';
+import { HOUSEHOLD_OFF, mockHousehold } from '../test/householdProviderMock';
 
 const mockParams: { id: string } = { id: 'g-1' };
 // The latest `usePreventRemove` pair; `attemptRemove()` plays a back press, gesture or swipe (camera.test's pattern).
@@ -87,6 +88,8 @@ jest.mock('../closet/upload/preparePhoto', () => ({ deletePhoto: jest.fn() }));
 jest.mock('../auth/AuthProvider', () => ({
   useAuth: () => ({ userId: 'user-1' }),
 }));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../household/HouseholdProvider', () => require('../test/householdProviderMock'));
 
 jest.mock('../lib/localDate', () => ({ localDate: () => '2026-12-10' }));
 jest.mock('../closet/garmentWears', () => ({ garmentWearSummary: jest.fn() }));
@@ -126,6 +129,7 @@ const NETWORK_ERROR = "Couldn't save. Check your internet and try again.";
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockHousehold.current = HOUSEHOLD_OFF;
   mockParams.id = 'g-1';
   mockCloset.garments = [jeans()];
   mockCloset.status = 'ready';
@@ -240,6 +244,65 @@ test('the "Use in suggestions" switch is on by default and saves suggest at once
     expect(mockReplaceLocal).toHaveBeenCalledWith({ ...jeans(), suggest: false });
   });
   expect(screen.getByRole('switch', { name: 'Use in suggestions' })).not.toBeChecked();
+});
+
+describe('in a household', () => {
+  const HOME = {
+    id: 'h-1',
+    name: 'Home',
+    role: 'owner' as const,
+    members: [
+      { userId: 'user-1', displayName: 'Ana', role: 'owner' as const, joinedAt: '2026-12-01T10:00:00Z' },
+      { userId: 'bea', displayName: 'Bea', role: 'member' as const, joinedAt: '2026-12-02T10:00:00Z' },
+    ],
+  };
+
+  beforeEach(() => {
+    mockHousehold.current = { ...HOUSEHOLD_OFF, enabled: true, household: HOME };
+  });
+
+  test('"Share with household" says what members see and saves the visibility at once', async () => {
+    mockedUpdateGarment.mockResolvedValue({ ok: true });
+    await renderDetail();
+
+    const toggle = screen.getByRole('switch', { name: 'Share with household' });
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByText('Your household sees this piece, its photo and details, notes and price included, and can borrow it.')).toBeOnTheScreen();
+    await fireEvent(toggle, 'valueChange', true);
+
+    expect(mockedUpdateGarment).toHaveBeenCalledWith('g-1', { visibility: 'household' });
+    await waitFor(() => {
+      expect(mockReplaceLocal).toHaveBeenCalledWith({ ...jeans(), visibility: 'household' });
+    });
+  });
+
+  test('a sharing switch that fails to save reverts', async () => {
+    mockCloset.garments = [jeans({ visibility: 'household' })];
+    mockedUpdateGarment.mockResolvedValue({ ok: false, error: 'network' });
+    await renderDetail();
+
+    await fireEvent(screen.getByRole('switch', { name: 'Share with household' }), 'valueChange', false);
+
+    expect(await screen.findByText(NETWORK_ERROR)).toBeOnTheScreen();
+    expect(screen.getByRole('switch', { name: 'Share with household' })).toBeChecked();
+  });
+
+  test('a piece a member borrowed says who has it, and Available is how it comes back', async () => {
+    mockCloset.garments = [jeans({ visibility: 'household', status: 'lent', lent_to: 'bea' })];
+    await renderDetail();
+    expect(screen.getByText('With Bea. Choose Available when it comes back.')).toBeOnTheScreen();
+  });
+
+  test('alone in the household the switch is there, so pieces are ready when someone joins', async () => {
+    mockHousehold.current = { ...mockHousehold.current, household: { ...HOME, members: HOME.members.slice(0, 1) } };
+    await renderDetail();
+    expect(screen.getByRole('switch', { name: 'Share with household' })).toBeOnTheScreen();
+  });
+});
+
+test('outside a household there is no sharing switch', async () => {
+  await renderDetail();
+  expect(screen.queryByRole('switch', { name: 'Share with household' })).toBeNull();
 });
 
 test('a row cached by an older build (no suggest field) shows the switch on', async () => {

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { HOUSEHOLD_OFF, mockHousehold } from '../../test/householdProviderMock';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { AccessibilityInfo, Alert } from 'react-native';
@@ -64,6 +65,8 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
 }));
 jest.mock('../garmentRepository', () => ({ updateGarment: jest.fn(), updateGarments: jest.fn(), deleteGarments: jest.fn() }));
 jest.mock('../photoEdit/nativeCrop', () => ({ canCropNatively: jest.fn(() => true) }));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/householdProviderMock.tsx
+jest.mock('../../household/HouseholdProvider', () => require('../../test/householdProviderMock'));
 
 type ClosetState = {
   garments: Garment[];
@@ -119,6 +122,16 @@ function closetOf(categories: readonly NonNullable<Garment['category']>[]): Garm
   );
 }
 
+const HOME = {
+  id: 'h-1',
+  name: 'Home',
+  role: 'owner' as const,
+  members: [
+    { userId: 'user-1', displayName: 'Ana', role: 'owner' as const, joinedAt: '2026-12-01T10:00:00Z' },
+    { userId: 'bea', displayName: 'Bea', role: 'member' as const, joinedAt: '2026-12-02T10:00:00Z' },
+  ],
+};
+
 const SEVEN: readonly NonNullable<Garment['category']>[] = [
   't_shirt',
   'blouse',
@@ -135,6 +148,7 @@ function setCloset(garments: Garment[], status: ClosetState['status'] = 'ready')
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockHousehold.current = HOUSEHOLD_OFF;
   setFixturesUrl(undefined);
   setCloset([]);
   mockQueue.current = { pending: 0, failed: 0 };
@@ -832,6 +846,43 @@ describe('real mode', () => {
       await waitFor(() => {
         expect(mockedUpdate).toHaveBeenCalledWith(['g-3'], patch);
       });
+    });
+
+    describe('in a household', () => {
+      beforeEach(() => {
+        mockHousehold.current = { ...HOUSEHOLD_OFF, enabled: true, household: HOME };
+      });
+
+      test.each([
+        ['Share with household', { visibility: 'household' }],
+        ['Stop sharing', { visibility: 'private' }],
+      ])('"%s" sends %j', async (label, patch) => {
+        setCloset(closetOf(SEVEN));
+        mockedUpdate.mockResolvedValue({ done: ['g-3'], failed: [], error: null });
+        await render(<ClosetScreen />);
+
+        await select('Jeans, never worn');
+        await chooseAction(label);
+
+        await waitFor(() => {
+          expect(mockedUpdate).toHaveBeenCalledWith(['g-3'], patch);
+        });
+      });
+
+      test('a piece a member borrowed says who has it', async () => {
+        setCloset([garment({ id: 'g-0', category: 'jeans', extraction_status: 'done', reviewed_at: reviewedAt, status: 'lent', lent_to: 'bea' })]);
+        await render(<ClosetScreen />);
+        expect(screen.getByRole('button', { name: 'Jeans, With Bea, never worn' })).toBeOnTheScreen();
+      });
+    });
+
+    test('outside a household the sharing actions aren’t offered', async () => {
+      setCloset(closetOf(SEVEN));
+      await render(<ClosetScreen />);
+      await select('Jeans, never worn');
+      await fireEvent.press(screen.getByRole('button', { name: 'Actions' }));
+      expect(screen.queryByRole('button', { name: 'Share with household' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Stop sharing' })).toBeNull();
     });
 
     test('a partial failure says how many failed and keeps those selected', async () => {

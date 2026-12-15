@@ -18,6 +18,8 @@ export type GridItem = {
   label: string;
   /** A short status shown on the cell (e.g. "In the laundry"). */
   badge?: string;
+  /** Shown in place of the wear count: a family member's piece says whose it is. */
+  caption?: string;
 };
 
 /** A status cell rendered before the garments (e.g. "Processing 3 photos…"). */
@@ -56,7 +58,7 @@ const GridCell = memo(function GridCell({
   // other items, and a `failed` flag would otherwise hide every later item's image in this cell.
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const showImage = item.thumbUri !== '' && failedUri !== item.thumbUri;
-  const wearCountText = formatWearCount(item.wearCount, locale);
+  const wearCountText = item.caption ?? formatWearCount(item.wearCount, locale);
   const source = useMemo(
     () => (item.cacheKey === undefined ? { uri: item.thumbUri } : { uri: item.thumbUri, cacheKey: item.cacheKey }),
     [item.thumbUri, item.cacheKey],

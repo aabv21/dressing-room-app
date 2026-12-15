@@ -21,6 +21,8 @@ import { costPerWear, currencyChoices, deviceCurrency, formatMoney, parsePrice, 
 import { deletePhoto } from '../../closet/upload/preparePhoto';
 import { useUploadQueue } from '../../closet/UploadQueueProvider';
 import { useNow } from '../../closet/useNow';
+import { nameOf } from '../../household/householdModel';
+import { useHousehold } from '../../household/HouseholdProvider';
 import { formatWearCount, useI18n } from '../../i18n';
 import { Constants } from '../../lib/database.types';
 import type { RequestError } from '../../lib/requestResult';
@@ -230,10 +232,39 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
     },
     [garment.id, replaceLocal, report],
   );
+  // "Share with household" saves on toggle too, reverting the same way.
+  const { household } = useHousehold();
+  const [shareSaving, setShareSaving] = useState<boolean | null>(null);
+  const storedShared = garment.visibility === 'household';
+  const [confirmedShared, setConfirmedShared] = useState({ stored: storedShared, value: storedShared });
+  if (confirmedShared.stored !== storedShared) {
+    setConfirmedShared({ stored: storedShared, value: storedShared });
+  }
+  const shared = shareSaving ?? confirmedShared.value;
+  const changeShared = useCallback(
+    async (next: boolean) => {
+      setShareSaving(next);
+      setFailure(null);
+      const visibility = next ? 'household' : 'private';
+      const result = await updateGarment(garment.id, { visibility });
+      if (!active.current) {
+        return;
+      }
+      setShareSaving(null);
+      if (result.ok) {
+        setConfirmedShared((current) => ({ ...current, value: next }));
+        replaceLocal({ ...latest.current, visibility });
+      } else {
+        report({ action: 'save', error: result.error });
+      }
+    },
+    [garment.id, replaceLocal, report],
+  );
+  const borrower = garment.status === 'lent' ? nameOf(household, garment.lent_to) : null;
   const [deleting, setDeleting] = useState(false);
-  // One write at a time (field save, status save, suggest save, delete), so no two `replaceLocal` calls
-  // race from different snapshots and a late save can't re-add a deleted garment.
-  const busy = saving || statusSaving !== null || suggestSaving !== null;
+  // One write at a time (field save, status save, suggest save, share save, delete), so no two `replaceLocal`
+  // calls race from different snapshots and a late save can't re-add a deleted garment.
+  const busy = saving || statusSaving !== null || suggestSaving !== null || shareSaving !== null;
   // While the AI reads the photo the status waits too: any write moves `updated_at`, and the
   // extraction's guarded write-back would then skip.
   const statusLocked = busy || deleting || reading;
@@ -423,7 +454,25 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
               }}
             />
           )}
+          {borrower === null ? null : <Text style={styles.suggestHint}>{t('garment.lentTo', { name: borrower })}</Text>}
         </View>
+        {household === null ? null : (
+          <View style={styles.suggestRow}>
+            <View style={styles.suggestText}>
+              <Text style={styles.label}>{t('garment.share')}</Text>
+              <Text style={styles.suggestHint}>{t('garment.share.hint')}</Text>
+            </View>
+            <ThemedSwitch
+              accessibilityLabel={t('garment.share')}
+              accessibilityHint={t('garment.share.hint')}
+              value={shared}
+              disabled={statusLocked}
+              onValueChange={(next) => {
+                void changeShared(next);
+              }}
+            />
+          </View>
+        )}
         <View style={styles.suggestRow}>
           <View style={styles.suggestText}>
             <Text style={styles.label}>{t('garment.suggest')}</Text>

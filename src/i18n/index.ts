@@ -132,7 +132,9 @@ export type PluralBase =
   | 'import.report.alreadyThere'
   | 'import.report.skipped'
   | 'findGarments.found'
-  | 'poll.votes';
+  | 'poll.votes'
+  | 'household.members'
+  | 'profile.household.members';
 
 /** `{base}.one` for exactly 1, otherwise `{base}.other` — the same en/es rule as `formatWearCount`. */
 export function pluralKey(base: PluralBase, count: number): MessageKey {
