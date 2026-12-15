@@ -46,6 +46,7 @@ import { useDictation } from '../../voice/dictation';
 import { MicButton } from '../../voice/MicButton';
 import { occasionFromSpeech } from '../../voice/occasionFromSpeech';
 import { todaySpeech } from '../../voice/speechText';
+import { useOutfitWidget } from '../../widget/useOutfitWidget';
 import { layout, spacing } from '../../ui/theme';
 
 // Room for a message shown above the buttons, so it never covers the card's last row.
@@ -72,6 +73,18 @@ export default function TodayScreen(): React.JSX.Element {
   const focused = useIsFocused();
   const plans = usePlans(userId);
   const todayPlan = planFor(plans, lucky.day);
+
+  // The home-screen widget: the outfit worn from this list, else today's plan, else the list's first; once the list
+  // settles with none, the empty state (docs/app.md#home-screen-widget-srcwidget).
+  const wornOutfit = lucky.outfits.find((candidate) => wearLog.isLogged(candidate.garmentIds));
+  const listSettled = lucky.state === 'ready' || lucky.state === 'too_small';
+  useOutfitWidget({
+    day: lucky.day,
+    outfit: wornOutfit ?? todayPlan ?? lucky.outfits[0] ?? (listSettled ? null : undefined),
+    worn: wornOutfit !== undefined || (todayPlan !== null && wearLog.isLogged(todayPlan.garmentIds)),
+    weather: lucky.weather,
+  });
+
   useEffect(() => {
     if (focused && userId !== null) void refreshPlans(userId, lucky.day);
   }, [focused, userId, lucky.day]);

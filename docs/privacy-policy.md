@@ -198,7 +198,10 @@ the polls you made on it, so you can share them again. A photo waiting to upload
 folder until it is uploaded. If you turn on the daily reminder, its time stays on your phone and
 the phone itself schedules the notification (on a day you planned, it names the planned pieces):
 nothing about it reaches a server or a push service. If you turn on "Use my calendar", that choice
-stays on your phone too, and your events are read there each time, never copied into the app. Crash
+stays on your phone too, and your events are read there each time, never copied into the app. On Android, if
+you add the Dressing Room widget to your home screen, it shows your outfit for the day with its photos, where
+anyone who sees your phone can see them; the photos it shows are copies in the app's own folder, and signing
+out or deleting your account clears the widget and deletes them. Crash
 reports that haven't been sent yet wait on your phone too. Someone who votes in a poll keeps that poll's
 random code in their own browser, until they clear the site's data.
 "Listen" reads the screen's text with your phone's own text-to-speech voices.

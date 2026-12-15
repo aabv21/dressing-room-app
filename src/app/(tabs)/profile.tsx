@@ -1,7 +1,7 @@
 import { router, useIsFocused } from 'expo-router';
 import { Check, Download, Eye, LogOut, Trash2, Upload } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { usePrivacyActions } from '../../account/usePrivacyActions';
 import { useAuth } from '../../auth/AuthProvider';
@@ -106,6 +106,8 @@ function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyAct
       <View style={styles.card}>
         <Text style={styles.privacyNote}>{t('profile.privacy.note')}</Text>
         <Text style={styles.privacyNote}>{t('profile.privacy.exportNote')}</Text>
+        {/* Only Android has the home-screen widget (docs/app.md#home-screen-widget-srcwidget). */}
+        {Platform.OS === 'android' ? <Text style={styles.privacyNote}>{t('profile.privacy.widgetNote')}</Text> : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('profile.privacy.export')}

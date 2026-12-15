@@ -54,13 +54,16 @@ export function formatWeekday(locale: Locale, now: Date = new Date()): string {
   return capitalize(new Intl.DateTimeFormat(locale, { weekday: 'long' }).format(now));
 }
 
+/** "{temp} °C, {condition}", e.g. "24 °C, soleado". */
+export function formatConditions(weather: WeatherSummary, locale: Locale): string {
+  const key: MessageKey = `weather.condition.${weather.condition}`;
+  return `${String(Math.round(weather.tempC))} °C, ${translate(locale, key)}`;
+}
+
 /** "{Weekday} · {temp} °C, {condition}", e.g. "Martes · 24 °C, soleado"; null when there's no weather. */
 export function formatWeather(weather: WeatherSummary | null, locale: Locale, now: Date = new Date()): string | null {
   if (weather === null) return null;
-  const weekday = formatWeekday(locale, now);
-  const key: MessageKey = `weather.condition.${weather.condition}`;
-  const condition = translate(locale, key);
-  return `${weekday} · ${String(Math.round(weather.tempC))} °C, ${condition}`;
+  return `${formatWeekday(locale, now)} · ${formatConditions(weather, locale)}`;
 }
 
 /** The first stored For you idea for the weakest slot, named after "Missing something?" (no model call). */

@@ -57,7 +57,8 @@ accessory so a long title wraps), `AnchoredCta`, `ChipGroup`, `GlassTabBar`, `Op
 anchored buttons), `a11y.ts` (iOS screen-reader announcements; Android hears the live regions) and
 `theme.ts`: `palettes.light` and `palettes.dark`, the two color palettes with the same tokens (no color literal
 lives anywhere else in `src/`; `OTHER_SWATCH` is Stats' "other" colors swatch, a data color like the garment palette's
-hex in `supabase/functions/_shared/catalog.ts`), the
+hex in `supabase/functions/_shared/catalog.ts`; `widgetPalettes` is both schemes' few tokens for the
+[home-screen widget](#home-screen-widget-srcwidget), which picks one when it's drawn), the
 `fontSizes` type scale (11 pt at the smallest, 15 pt body) and the `fonts` roles. The roles are the
 brand face, Plus Jakarta Sans, embedded by `expo-font` ([`native-config.md`](native-config.md#fonts)): `display`
 (ExtraBold 800) for screen titles and big numbers (the score ring, the KPI tiles, the recap and the share cards),
@@ -1296,6 +1297,65 @@ native side (the plugin, the strings, the blocked write permission): [`native-co
   calendar read can't swap the list (and the outfit just worn) from under them
   ([Outfits](#outfits-srcoutfits)).
 
+## Home-screen widget (`src/widget/`)
+
+Android only: a 4×2 home-screen widget with today's outfit, built on `expo-widgets` (Glance) and laid out with
+`@expo/ui`'s Jetpack Compose components. The app pushes what it shows: Android has no widget timeline and never
+asks the app for an update. The native side: [`native-config.md`](native-config.md#home-screen-widget).
+
+- `OutfitWidget.android.tsx`: the layout, a `'widget'` function that Babel turns into a string and the widget's
+  own Hermes runtime evaluates, so it may use nothing declared outside its body: colors, font sizes, copy and
+  photos all come in its props. It shows the title, a line with the short day and the weather, and a row of up
+  to four 48 dp tiles, 6 dp apart, with 10 dp of padding: 230×108 dp, inside the 250×110 dp minimum a launcher on
+  Android 11 or earlier may grant (`SizeMode.Exact` clips whatever doesn't fit). In a larger cell (a Pixel 9's 4×2
+  is about 360×223 dp) the block sits centered: `expo-widgets`' converter maps no `weight` or `aspectRatio`, so the
+  tiles can't grow into the space, only the frame fills it. Each tile has its copy on
+  `thumbFill`, or, for a piece without one, the piece's name, so TalkBack reads every piece. Drawn on a later
+  local day than its snapshot (Android redraws it without the app: a reboot, a launcher restart), the line reads
+  "Mon, Dec 14 · Open for today's" and the photos dim. The empty state is one line, "Open Dressing Room" /
+  "Abrir Dressing Room", or the app's name alone before the app first writes. A tap anywhere opens
+  `dressingroom://`, Today, through `@expo/ui`'s `openURL` modifier.
+- Its colors are `theme.ts`'s `widgetPalettes`, both schemes, picked by the phone's scheme each time it's drawn.
+  Android doesn't redraw a widget when the theme changes, so it keeps the old scheme until the app's next write
+  (the next return to the foreground) or the next redraw.
+- `widgetProps.ts`: the props' type, `WIDGET_URL` and the initial props. The build-time layout registry bundles
+  it with the layout, so it imports only the theme.
+- `widgetSnapshot.ts`: `outfitSnapshot` and `emptySnapshot` build the props in the app language: "Today's
+  outfit" / "Tu outfit de hoy", "Wearing today" / "Hoy te pones" once worn, the day in `Intl`'s short form
+  ("Mon, Dec 14" / "Lun, 14 dic") and the weather as Today writes it ("24 °C, sunny"); the first four pieces in
+  slot order, each named as Today names it, for a screen reader.
+- `outfitWidgetStore.android.ts` loads the widget's native side (the layout module and `expo-widgets`) on first
+  use, with a `require` inside a try, never at import: the root layout imports the store, so a native module that
+  fails to load (a dev client built before the widget, a broken build) leaves the store doing nothing instead of
+  stopping the launch.
+  - `armOutfitWidget(userId)`, at each sign-in, names the account whose outfit may show; a publish for any other
+    account is dropped, before it starts and again before it writes.
+  - `publishOutfitWidget` copies each shown piece's thumbnail to
+    `<widgetsDirectory>/outfit/<garment id>-<photo_version>.webp` (an existing copy is kept, so a write on each
+    foreground downloads nothing new; a download lands as `.part` and is renamed when whole), calls
+    `updateSnapshot`, and only if that worked deletes the copies the widget no longer shows (the stored props
+    still point at the old ones otherwise). A piece with no signed URL, or whose download fails, gets its name
+    instead; the next write, on a foreground or a reconnect, tries again. No piece at all writes the empty state.
+  - `clearOutfitWidget` disarms, writes the empty state in `appLocale()`'s language at once, without waiting for
+    a download in flight, and queues the folder's deletion. It bumps a counter, so a publish still downloading
+    writes nothing when its downloads land, and the queued deletion removes what it copied.
+  - Calls run one after another, and none throws. The `outfitWidgetStore.ts` twin, which every other platform
+    loads, does nothing and never loads `expo-widgets`.
+- `useOutfitWidget.ts`, called by Today while signed in: publishes the outfit worn from today's list
+  (`useWearLog`'s `isLogged`), else today's plan (worn once its own "I'll wear it" is logged), else the list's
+  first; again when that outfit, its worn state, a piece's photo version, a thumbnail's arrival, the weather, the
+  day or the app language changes (a re-signed URL changes nothing); and on every return to the foreground and
+  every reconnect (`useOnResume`). "Another" doesn't change it. A list that settled with no outfit (`ready` with
+  every outfit hidden, or `too_small`) and no plan writes the empty state, which also drops the copies of pieces
+  deleted, washed or sold since; while the list loads or fails, the last snapshot stays and goes stale.
+- Clearing: `AuthProvider` clears it whenever a session ends (Sign out, a session ended elsewhere, a deletion's
+  local sign-out, a signed-out launch) and when another account signs in with no sign-out between, then arms
+  the new account; `forgetDeviceFiles` clears it again after a confirmed deletion. Not `forgetAccountOnDevice`,
+  which also drops other, inactive accounts' data while someone else is signed in.
+- Privacy: on Android, Profile's Privacy card says the widget shows outfit photos on the home screen and that
+  signing out clears it. The widget picker's description says so too, in English only: the plugin writes one
+  string.
+
 ## Notifications from the app (`src/push/`)
 
 Two notices the server sends through Expo's push service, both off until turned on in Profile:
@@ -1797,7 +1857,8 @@ still there and removes the marker, and the user taps "Delete account" again.
 
 On a deletion the app clears the queue, signs out locally, clears every kv key under the user's id
 (the marker included) and refuses that user's later kv writes for the rest of the process; then it
-removes the data exports and clears expo-image's memory and disk caches. Either sign-out happens only
+removes the data exports, clears expo-image's memory and disk caches and empties the
+home-screen widget ([above](#home-screen-widget-srcwidget)). Either sign-out happens only
 while the stored session is still that user's (or there is none). Any other failure (network, a 500,
 a gateway 502/504) may come after the server already deleted the user, so the marker stays: the user
 stays signed in, is told the deletion couldn't be confirmed and that photo uploads are paused, and

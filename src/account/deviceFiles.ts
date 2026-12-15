@@ -2,6 +2,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 
 import { removePhotoCaches } from '../closet/photoCache';
+import { clearOutfitWidget } from '../widget/outfitWidgetStore';
 
 const EXPORT_FILE = /^dressing-room-export-.*\.(json|zip)$/;
 
@@ -33,8 +34,8 @@ export function removeImportCopies(): void {
 /**
  * After a confirmed deletion: drops the exports and imported copies (they hold the profile, body
  * measurements included), the picker's copies and the cut-out outputs (a mirror photo may show the person),
- * and expo-image's memory and disk caches (garment photos). Best effort, each step on its own: a failure
- * leaves that copy behind but never stops the rest of the cleanup.
+ * expo-image's memory and disk caches (garment photos), and the home-screen widget with its photo copies.
+ * Best effort, each step on its own: a failure leaves that copy behind but never stops the rest.
  */
 export async function forgetDeviceFiles(): Promise<void> {
   for (const remove of [removeExports, removeImportCopies, removePhotoCaches]) {
@@ -45,5 +46,7 @@ export async function forgetDeviceFiles(): Promise<void> {
     }
   }
   // Through async callbacks, so a call that throws instead of rejecting is settled as well.
-  await Promise.allSettled([() => Image.clearMemoryCache(), () => Image.clearDiskCache()].map(async (clear) => clear()));
+  await Promise.allSettled(
+    [() => Image.clearMemoryCache(), () => Image.clearDiskCache(), clearOutfitWidget].map(async (clear) => clear()),
+  );
 }

@@ -916,6 +916,8 @@ export const es: Record<MessageKey, string> = {
   'profile.privacy.exporting': 'Preparando tus datos…',
   'profile.privacy.exportNote':
     'El archivo es un ZIP con tu clóset, tus outfits, tu diario, tus planes, tus viajes y tu lista de deseos, sus fotos y tu perfil, con tus medidas. Guárdalo en un lugar privado.',
+  'profile.privacy.widgetNote':
+    'El widget de Dressing Room muestra las fotos de tu outfit en la pantalla de inicio, donde cualquiera que tenga tu teléfono puede verlas. Al cerrar sesión, se borra.',
   'profile.privacy.exportingPhotos': 'Guardando fotos ({done} de {total})…',
   'profile.privacy.exportNoPhotos': 'No se pudieron guardar tus fotos, así que este archivo tiene tus datos con enlaces a las fotos que funcionan durante una hora.',
   'profile.privacy.exportError': 'No se pudieron exportar tus datos. Revisa tu conexión e inténtalo de nuevo.',
@@ -1241,6 +1243,10 @@ export const es: Record<MessageKey, string> = {
   'today.weather.add': 'Agrega tu ciudad para el clima',
   'today.weather.unavailable': 'Clima no disponible para {city}',
   'today.weather.hint': 'Cambiar tu ciudad',
+  'widget.title': 'Tu outfit de hoy',
+  'widget.title.worn': 'Hoy te pones',
+  'widget.stale': 'Abre para ver el de hoy',
+  'widget.open': 'Abrir Dressing Room',
   'today.occasion': 'Ocasión',
   'today.occasion.fromCalendar': 'Según tu calendario. Toca otra para cambiarla.',
   'today.occasion.fromCalendar.announce': '{occasion}, según tu calendario',

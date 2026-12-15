@@ -620,6 +620,14 @@ init`, the OAuth clients and the store records.
 - **Pending (after merge).** Wave 13e ("Which one do I wear?", polls by link, shipped off behind `polls`): two
   migrations, `poll-create`, `poll-public`, `poll-sweep` and `export-data`, the sweep's secrets, GitHub Pages, the
   flag, the live checks and the vote check's secret, in the order of [Polls by link](#polls-by-link) below.
+- **Pending (after merge).** Wave 13b (the Android home-screen widget with today's outfit): nothing to deploy. No
+  migration, function, secret or flag: the app writes the widget on the phone from what Today already has.
+  1. No EAS Update: `expo-widgets`, `@expo/ui` and the widget's plugin entry are native, so the widget arrives with
+     APK 1.4.0 ([section 4](#4-eas-project-and-builds)). Check it on the phone then ([section 5](#5-live-checks-on-the-phone)).
+  2. The privacy policies gained a sentence (the widget shows outfit photos on the home screen; signing out clears it).
+     Publish both with the rest of the third pass ([section 8](#8-privacy-policy-and-store-forms)).
+
+  Incompatible combinations: none. APK 1.3.0 has no widget, and the server sees nothing new.
 - **Done.** Keep the free project awake: the repository variables `SUPABASE_URL` and
   `SUPABASE_ANON_KEY` (`gh variable set …`) feed the daily `.github/workflows/keepalive.yml`; a
   manual `gh workflow run keepalive.yml` answers the server time from `public.keep_alive()`. GitHub
@@ -1020,6 +1028,18 @@ project:
   In the phone's settings turn calendar access off, come back: Profile says "Calendar access is off for Dressing Room…"
   with Open settings, and Today shows no occasion and no note. Check the Spanish copy and TalkBack on the switch, and
   that `Settings → Apps → Dressing Room → Permissions` lists Calendar with no write access.
+- **Pending (after APK 1.4.0).** The home-screen widget, on an Android phone: long-press the home screen →
+  Widgets → Dressing Room → "Today's outfit", and place it (4×2). Signed in, open the app on Today: the widget shows
+  "Today's outfit", today's short date with the weather, and the outfit's photos (an empty tile only for a piece with
+  no photo). Tap "Another": the widget keeps the first outfit; tap "I'll wear it" on another: it shows that one under
+  "Wearing today". Plan an outfit for today: the widget shows the plan, and "Wearing today" once its own "I'll wear
+  it" is tapped. Send every piece of the shown outfit to the laundry with no other outfit left: the widget shows
+  "Open Dressing Room". Tap the widget anywhere with the app closed and with it open on Closet: Today opens. Switch the phone
+  to dark mode and reopen the app: the widget turns dark. The next morning, before opening the app, the widget still
+  shows yesterday's date; after a reboot it shows that date with "Open for today's" over dimmed photos; opening the app
+  brings today's. Sign out: the widget shows "Open Dressing Room" with no photo, and `run-as com.aabv21.dressingroom
+  ls files/ExpoWidgets/outfit` is empty. With the app in Spanish the widget reads in Spanish. TalkBack on the widget
+  reads each photo's piece name.
 - **Pending (after APK 1.4.0 and wave 12c's deploy).** The color palette, on an iPhone and an Android phone:
   Profile → "Color palette" → "Start from a selfie", facing a window in daylight with the head in the oval. Check
   that the suggested hair, undertone, eyes and contrast are plausible for a few people and lights (indoor warm light

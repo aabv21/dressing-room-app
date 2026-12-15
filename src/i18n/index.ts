@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 
 import { en } from './en';
 import { es } from './es';
-import { preferenceToLocale, useLocalePreference } from './I18nProvider';
+import { preferenceToLocale, readStoredPreference, useLocalePreference } from './I18nProvider';
 
 export type Locale = 'en' | 'es';
 export type MessageKey = keyof typeof en;
@@ -160,4 +160,9 @@ export function useI18n(): {
   );
 
   return { locale, t };
+}
+
+/** The app's language outside React (the widget's sign-out cleanup): Profile's choice, else the phone's. */
+export function appLocale(): Locale {
+  return preferenceToLocale(readStoredPreference(), resolveLocale(getLocales().map((entry) => entry.languageTag)));
 }

@@ -13,6 +13,7 @@ import type { Profile, ProfilePatch } from '../profile/profileRepository';
 import { flushPendingUnregister, forgetPushTokenLater } from '../push/pushRegistration';
 import { forgetQuota } from '../quota/quotaStore';
 import { turnOffReminder } from '../reminder/dailyReminder';
+import { armOutfitWidget, clearOutfitWidget } from '../widget/outfitWidgetStore';
 import {
   cacheOnboarding,
   cachedOnboarding,
@@ -182,6 +183,8 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
         } catch {
           // Retried at the next sign-out or sign-in.
         }
+        // The home-screen widget drops the outfit: every way a session ends passes here, a deletion's included.
+        void clearOutfitWidget();
         // Whoever uses the phone next mustn't get this account's reminder.
         if (currentUserIdRef.current !== null) {
           void turnOffReminder(currentUserIdRef.current);
@@ -212,11 +215,15 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
       }
 
       unconfirmedSessionRef.current = restored !== null;
-      const userChanged = currentUserIdRef.current !== nextUserId;
+      const previousUserId = currentUserIdRef.current;
+      const userChanged = previousUserId !== nextUserId;
       currentUserIdRef.current = nextUserId;
       setUserId(nextUserId);
       setEmail(nextEmail);
       if (userChanged) {
+        // The widget shows only this account's outfit: another one's goes first, with no sign-out between them.
+        if (previousUserId !== null) void clearOutfitWidget();
+        armOutfitWidget(nextUserId);
         // A session proves the account still exists, so its kv writes are allowed again.
         allowUserKeys(nextUserId);
         forgetOtherAccounts(nextUserId);
