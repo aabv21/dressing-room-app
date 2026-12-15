@@ -143,7 +143,7 @@ jest.mock('expo-location', () => ({
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { File } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import type { AlertButton } from 'react-native';
 import { renderRouter } from 'expo-router/testing-library';
 
@@ -282,6 +282,24 @@ test('says what the export file holds, body measurements included', async () => 
   await openProfile();
 
   expect(screen.getByText(/ZIP with your closet, outfits, diary, plans, trips and wishlist, their photos, and your profile, body measurements included/)).toBeTruthy();
+});
+
+test('on Android, says the home-screen widget shows outfit photos there, and that signing out clears it', async () => {
+  const os = Platform.OS;
+  Platform.OS = 'android';
+  try {
+    await openProfile();
+
+    expect(screen.getByText(/widget shows your outfit photos on your home screen.*Signing out clears it/)).toBeTruthy();
+  } finally {
+    Platform.OS = os;
+  }
+});
+
+test("on iPhone, which has no widget, the note isn't there", async () => {
+  await openProfile();
+
+  expect(screen.queryByText(/widget/)).toBeNull();
 });
 
 describe('Export my data', () => {

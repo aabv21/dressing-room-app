@@ -823,6 +823,8 @@ export const en = {
   'profile.privacy.exporting': 'Preparing your data…',
   'profile.privacy.exportNote':
     'The file is a ZIP with your closet, outfits, diary, plans, trips and wishlist, their photos, and your profile, body measurements included. Keep it somewhere private.',
+  'profile.privacy.widgetNote':
+    'The Dressing Room widget shows your outfit photos on your home screen, where anyone holding your phone can see them. Signing out clears it.',
   'profile.privacy.exportingPhotos': 'Saving photos ({done} of {total})…',
   'profile.privacy.exportNoPhotos': "Your photos couldn't be saved, so this file has your data with photo links that work for one hour.",
   'profile.privacy.exportError': "Couldn't export your data. Check your internet and try again.",
@@ -1147,6 +1149,10 @@ export const en = {
   'today.weather.add': 'Add your city for the weather',
   'today.weather.unavailable': 'Weather unavailable for {city}',
   'today.weather.hint': 'Change your city',
+  'widget.title': "Today's outfit",
+  'widget.title.worn': 'Wearing today',
+  'widget.stale': "Open for today's",
+  'widget.open': 'Open Dressing Room',
   'today.occasion': 'Occasion',
   'today.occasion.fromCalendar': 'From your calendar. Tap another to change it.',
   'today.occasion.fromCalendar.announce': '{occasion}, from your calendar',

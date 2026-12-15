@@ -46,6 +46,7 @@ import { useDictation } from '../../voice/dictation';
 import { MicButton } from '../../voice/MicButton';
 import { occasionFromSpeech } from '../../voice/occasionFromSpeech';
 import { todaySpeech } from '../../voice/speechText';
+import { useOutfitWidget } from '../../widget/useOutfitWidget';
 import { layout, spacing } from '../../ui/theme';
 
 // Room for a message shown above the buttons, so it never covers the card's last row.
@@ -66,6 +67,10 @@ export default function TodayScreen(): React.JSX.Element {
 
   // Keyed by outfit: a failed or queued wear's note stays with the outfit it was for.
   const wearLog = useWearLog(lucky.day);
+
+  // The home-screen widget shows the outfit worn from this list, else its first (docs/app.md#home-screen-widget-srcwidget).
+  const wornOutfit = lucky.outfits.find((candidate) => wearLog.isLogged(candidate.garmentIds));
+  useOutfitWidget({ day: lucky.day, outfit: wornOutfit ?? lucky.outfits[0], worn: wornOutfit !== undefined, weather: lucky.weather });
 
   // The stored plans show at once; each visit asks the server for the window again.
   const { userId } = useAuth();

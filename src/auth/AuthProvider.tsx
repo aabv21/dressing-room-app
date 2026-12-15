@@ -13,6 +13,7 @@ import type { Profile, ProfilePatch } from '../profile/profileRepository';
 import { flushPendingUnregister, forgetPushTokenLater } from '../push/pushRegistration';
 import { forgetQuota } from '../quota/quotaStore';
 import { turnOffReminder } from '../reminder/dailyReminder';
+import { clearOutfitWidget } from '../widget/outfitWidgetStore';
 import {
   cacheOnboarding,
   cachedOnboarding,
@@ -182,6 +183,8 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
         } catch {
           // Retried at the next sign-out or sign-in.
         }
+        // The home-screen widget drops the outfit: every way a session ends passes here, a deletion's included.
+        void clearOutfitWidget();
         // Whoever uses the phone next mustn't get this account's reminder.
         if (currentUserIdRef.current !== null) {
           void turnOffReminder(currentUserIdRef.current);

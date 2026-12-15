@@ -89,7 +89,7 @@ class MemoryHandle {
 }
 
 class MemoryFile {
-  readonly uri: string;
+  uri: string;
   constructor(...parts: Part[]) {
     this.uri = join(parts);
   }
@@ -127,6 +127,16 @@ class MemoryFile {
   open(): MemoryHandle {
     if (!this.exists) throw new Error(`no file ${this.uri}`);
     return new MemoryHandle(this.uri);
+  }
+  /** Moves the file to `newName` beside it, replacing nothing (expo-file-system refuses an existing target). */
+  rename(newName: string): void {
+    const bytes = mockFs.files.get(this.uri);
+    if (bytes === undefined) throw new Error(`no file ${this.uri}`);
+    const target = `${this.uri.slice(0, this.uri.lastIndexOf('/'))}/${newName}`;
+    if (mockFs.files.has(target)) throw new Error(`file exists ${target}`);
+    mockFs.files.delete(this.uri);
+    mockFs.files.set(target, bytes);
+    this.uri = target;
   }
   static downloadFileAsync(url: string, destination: MemoryFile, options?: { idempotent?: boolean }): Promise<MemoryFile> {
     const body = mockFs.remote.get(url);

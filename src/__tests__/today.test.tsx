@@ -37,6 +37,7 @@ import { garment } from '../test/garmentFixture';
 import { fetchQuotaStatus } from '../quota/quotaClient';
 import { forgetQuota } from '../quota/quotaStore';
 import { quotaStatus } from '../test/quotaFixture';
+import { publishOutfitWidget } from '../widget/outfitWidgetStore';
 
 const TOP = '00000000-0000-4000-8000-000000000001';
 const JEANS = '00000000-0000-4000-8000-000000000002';
@@ -101,6 +102,7 @@ jest.mock('../stats/wearsRepository', () => ({ deleteWear: jest.fn(() => Promise
 jest.mock('../closet/garmentRepository', () => require('../test/garmentRepositoryMock'));
 jest.mock('../profile/profileRepository', () => ({ getProfile: jest.fn() }));
 jest.mock('../planner/plannedOutfits', () => ({ listPlans: jest.fn(), planOutfit: jest.fn(), removePlan: jest.fn() }));
+jest.mock('../widget/outfitWidgetStore', () => ({ publishOutfitWidget: jest.fn(() => Promise.resolve()) }));
 
 const mockedFetch = jest.mocked(fetchLuckyList);
 const mockedLogWear = jest.mocked(logWear);
@@ -704,6 +706,45 @@ describe("I'll wear it", () => {
 
     await fireEvent.press(await screen.findByRole('button', { name: "I'll wear it" }));
     expect(mockedLogWear).toHaveBeenCalledWith(expect.objectContaining({ occasion: 'office' }));
+  });
+});
+
+describe('the home-screen widget', () => {
+  const widgetCalls = (): { ids: string[]; worn: boolean }[] =>
+    jest.mocked(publishOutfitWidget).mock.calls.map(([input]) => ({ ids: input.pieces.map((piece) => piece.id), worn: input.worn }));
+
+  beforeEach(() => {
+    jest.mocked(publishOutfitWidget).mockClear();
+  });
+
+  test("gets the list's first outfit when Today loads, and keeps it through \"Another\"", async () => {
+    mockedFetch.mockReturnValue(ok(list()));
+    await render(<TodayScreen />);
+    await screen.findByRole('button', { name: "I'll wear it" });
+    await fireEvent.press(screen.getByRole('button', { name: 'Another' }));
+
+    expect(widgetCalls()).toEqual([{ ids: FIRST.garmentIds, worn: false }]);
+    expect(jest.mocked(publishOutfitWidget).mock.calls[0]?.[0]).toMatchObject({ day: '2026-11-08', weather: SUNNY, locale: 'en' });
+  });
+
+  test("gets the outfit worn with \"I'll wear it\", even when it isn't the first", async () => {
+    mockedFetch.mockReturnValue(ok(list()));
+    mockedLogWear.mockResolvedValue({ ok: true });
+    await render(<TodayScreen />);
+    await screen.findByRole('button', { name: "I'll wear it" });
+    await fireEvent.press(screen.getByRole('button', { name: 'Another' }));
+    await fireEvent.press(screen.getByRole('button', { name: "I'll wear it" }));
+
+    expect(await screen.findByRole('button', { name: 'Logged ✓' })).toBeOnTheScreen();
+    expect(widgetCalls().at(-1)).toEqual({ ids: SECOND.garmentIds, worn: true });
+  });
+
+  test('is left alone while Today has no outfit', async () => {
+    mockedFetch.mockReturnValue(ok({ kind: 'too_small', weather: SUNNY, missing: ['shoes'] }));
+    await render(<TodayScreen />);
+    await screen.findByRole('button', { name: 'Go to your closet' });
+
+    expect(publishOutfitWidget).not.toHaveBeenCalled();
   });
 });
 

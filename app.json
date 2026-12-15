@@ -138,7 +138,27 @@
           "iosUrlScheme": "com.googleusercontent.apps.988226077161-2mj7u7trmakoadvm8dtu8d77tej74ko2"
         }
       ],
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-widgets/plugin/build/android/withAndroidWidgets",
+        {
+          "widgets": [
+            {
+              "name": "OutfitWidget",
+              "displayName": "Today's outfit",
+              "description": "Today's outfit and the weather. Shows your outfit photos on the home screen.",
+              "android": {
+                "minWidth": 250,
+                "minHeight": 110,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "resizeMode": "none",
+                "initialLayout": "./src/widget/OutfitWidget.android.tsx"
+              }
+            }
+          ]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

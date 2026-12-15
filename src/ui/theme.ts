@@ -187,6 +187,22 @@ const dark: Palette = {
 /** Each scheme's palette. Only `useTheme.ts` reads it: a read anywhere else would freeze one scheme (themeUsage.test.ts). */
 export const palettes: Readonly<Record<ColorScheme, Palette>> = { light, dark };
 
+/** The few tokens the home-screen widget draws with. */
+export type WidgetPalette = { surface: string; ink: string; muted: string; tile: string };
+
+const widgetTokens = (palette: Palette): WidgetPalette => ({
+  surface: palette.surface,
+  ink: palette.ink,
+  muted: palette.muted,
+  tile: palette.thumbFill,
+});
+
+/**
+ * Both schemes for the home-screen widget, which draws outside React from its props and picks the phone's
+ * scheme each time it's drawn (docs/app.md#home-screen-widget-srcwidget).
+ */
+export const widgetPalettes: Readonly<Record<ColorScheme, WidgetPalette>> = { light: widgetTokens(light), dark: widgetTokens(dark) };
+
 /** The swatch for garment colors grouped as "other": a data color like the garment palette, the same in every scheme. */
 export const OTHER_SWATCH = '#d4d0dc';
 

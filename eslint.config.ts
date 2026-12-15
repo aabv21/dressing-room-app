@@ -58,6 +58,11 @@ export default defineConfig(
     rules: { 'security/detect-non-literal-fs-filename': 'off' },
   },
   {
+    // Evaluates the widget layout's compiled string, the app's own code, as the widget runtime's `eval` does.
+    files: ['src/widget/__tests__/OutfitWidget.test.ts'],
+    rules: { '@typescript-eslint/no-implied-eval': 'off' },
+  },
+  {
     // Reads its own fixture pages from `fixtures/pages/`, by a fixed name.
     files: ['supabase/functions/_shared/__tests__/productPage.test.ts'],
     rules: { 'security/detect-non-literal-fs-filename': 'off' },

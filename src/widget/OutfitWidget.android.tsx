@@ -1,0 +1,58 @@
+// The home-screen widget's layout. expo-widgets runs it as a string in its own runtime, so it may use nothing
+// declared outside its body: everything comes from props (docs/app.md#home-screen-widget-srcwidget).
+import { Box, Column, Image, Row, Spacer, Text } from '@expo/ui/jetpack-compose';
+import { background, cornerRadius, fillMaxSize, height, openURL, paddingAll, size, width } from '@expo/ui/jetpack-compose/modifiers';
+import { createWidget, type WidgetEnvironment } from 'expo-widgets';
+
+import { initialWidgetProps, type OutfitWidgetProps } from './widgetProps';
+
+export const outfitWidgetLayout = (props: OutfitWidgetProps, environment: WidgetEnvironment) => {
+  'widget';
+  const colors = environment.colorScheme === 'dark' ? props.palettes.dark : props.palettes.light;
+  const frame = [fillMaxSize(), background(colors.surface), cornerRadius(20), paddingAll(12), openURL(props.url)];
+  if (props.kind === 'empty') {
+    return (
+      <Column modifiers={frame} verticalArrangement="center" horizontalAlignment="center">
+        <Text color={colors.ink} maxLines={2} style={{ fontSize: props.sizes.title, fontWeight: 'bold', textAlign: 'center' }}>
+          {props.message}
+        </Text>
+      </Column>
+    );
+  }
+  // The local day it's drawn on, written like `props.day`: Android redraws without the app, so this may be later.
+  const now = new Date();
+  const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+  const stale = props.day !== today;
+  return (
+    <Column modifiers={frame}>
+      <Text color={colors.ink} maxLines={1} style={{ fontSize: props.sizes.title, fontWeight: 'bold' }}>
+        {props.title}
+      </Text>
+      <Text color={colors.muted} maxLines={1} style={{ fontSize: props.sizes.line }}>
+        {stale ? props.staleLine : props.line}
+      </Text>
+      <Spacer modifiers={[height(8)]} />
+      <Row>
+        {props.photos.flatMap((photo, index) => [
+          ...(index === 0 ? [] : [<Spacer key={`gap${String(index)}`} modifiers={[width(8)]} />]),
+          <Box key={`tile${String(index)}`} contentAlignment="center" modifiers={[size(56, 56), background(colors.tile), cornerRadius(12)]}>
+            {photo.uri === null
+              ? []
+              : [
+                  <Image
+                    key="photo"
+                    source={{ uri: photo.uri }}
+                    contentScale="fit"
+                    contentDescription={photo.label}
+                    alpha={stale ? 0.4 : 1}
+                    modifiers={[size(48, 48)]}
+                  />,
+                ]}
+          </Box>,
+        ])}
+      </Row>
+    </Column>
+  );
+};
+
+export const outfitWidget = createWidget('OutfitWidget', outfitWidgetLayout, initialWidgetProps);

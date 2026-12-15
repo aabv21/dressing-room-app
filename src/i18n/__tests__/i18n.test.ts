@@ -2,7 +2,8 @@ import { RATING_DIMENSIONS, type RatingLabel } from '../../../supabase/functions
 
 import { en } from '../en';
 import { es } from '../es';
-import { formatWearCount, pluralKey, resolveLocale, translate } from '../index';
+import { kvRemove, kvSet } from '../../lib/kv';
+import { appLocale, formatWearCount, pluralKey, resolveLocale, translate } from '../index';
 
 test('es has exactly the en keys', () => {
   expect(Object.keys(es).sort()).toEqual(Object.keys(en).sort());
@@ -133,4 +134,14 @@ test('the queued note and the button name a logged wear with the same word', () 
   expect(en['outfit.logged'].startsWith('Logged')).toBe(true);
   expect(es['outfit.queued'].startsWith('Anotado')).toBe(true);
   expect(es['outfit.logged'].startsWith('Anotado')).toBe(true);
+});
+
+test("appLocale is Profile's language when one is chosen, else the phone's", () => {
+  kvRemove('locale-preference');
+  expect(appLocale()).toBe('en');
+  kvSet('locale-preference', 'es');
+  expect(appLocale()).toBe('es');
+  kvSet('locale-preference', 'system');
+  expect(appLocale()).toBe('en');
+  kvRemove('locale-preference');
 });
