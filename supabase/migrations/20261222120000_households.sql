@@ -57,12 +57,14 @@ create trigger garments_lending
 
 -- Tables ------------------------------------------------------------------------------------------
 
+-- Names (a household's, a member's) refuse control characters and the invisible format ones: bidi overrides and
+-- isolates, zero-width characters, the BOM. One member could otherwise display as another.
 create table public.households (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   created_by uuid references auth.users (id) on delete set null,
   created_at timestamptz not null default now(),
-  constraint households_name_check check (name = btrim(name) and char_length(name) between 1 and 40 and name !~ '[[:cntrl:]]')
+  constraint households_name_check check (name = btrim(name) and char_length(name) between 1 and 40 and name !~ '[[:cntrl:]\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB]')
 );
 
 comment on table public.households is 'A family sharing garments; reached only through the household RPCs.';
@@ -79,7 +81,7 @@ create table public.household_members (
   joined_at timestamptz not null default now(),
   constraint household_members_role_check check (role in ('owner', 'member')),
   constraint household_members_display_name_check
-    check (display_name = btrim(display_name) and char_length(display_name) between 1 and 30 and display_name !~ '[[:cntrl:]]')
+    check (display_name = btrim(display_name) and char_length(display_name) between 1 and 30 and display_name !~ '[[:cntrl:]\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB]')
 );
 
 comment on table public.household_members is 'One row per member; one owner per household; reached only through the household RPCs.';
@@ -297,8 +299,8 @@ begin
   if not coalesce((select household from public.app_config), false) then
     return 'disabled';
   end if;
-  if v_name is null or char_length(v_name) not between 1 and 40 or v_name ~ '[[:cntrl:]]'
-     or v_display is null or char_length(v_display) not between 1 and 30 or v_display ~ '[[:cntrl:]]' then
+  if v_name is null or char_length(v_name) not between 1 and 40 or v_name ~ '[[:cntrl:]\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB]'
+     or v_display is null or char_length(v_display) not between 1 and 30 or v_display ~ '[[:cntrl:]\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB]' then
     return 'invalid_name';
   end if;
   if exists (select 1 from public.household_members where user_id = v_uid) then
@@ -346,6 +348,14 @@ begin
     return jsonb_build_object('outcome', 'not_owner');
   end if;
   perform 1 from public.households where id = v_member.household_id for update;
+  select * into v_member from public.household_members where user_id = v_uid;
+  -- Read again under the lock: the caller may have been removed, or handed the household on, meanwhile.
+  if not found then
+    return jsonb_build_object('outcome', 'not_member');
+  end if;
+  if v_member.role <> 'owner' then
+    return jsonb_build_object('outcome', 'not_owner');
+  end if;
   delete from public.household_invites
   where household_id = v_member.household_id and (used_at is not null or expires_at <= now());
   -- Five live codes at most: the newest four stay beside the new one.
@@ -395,6 +405,7 @@ declare
   v_uid uuid := auth.uid();
   v_display text := btrim(p_display_name);
   v_code text;
+  v_household uuid;
   v_invite public.household_invites;
 begin
   if v_uid is null then
@@ -403,7 +414,7 @@ begin
   if not coalesce((select household from public.app_config), false) then
     return 'disabled';
   end if;
-  if v_display is null or char_length(v_display) not between 1 and 30 or v_display ~ '[[:cntrl:]]' then
+  if v_display is null or char_length(v_display) not between 1 and 30 or v_display ~ '[[:cntrl:]\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB]' then
     return 'invalid_name';
   end if;
   -- One try at a time per caller, so the limit can't be raced.
@@ -420,13 +431,19 @@ begin
   if v_code !~ '^[A-HJKMNP-Z2-9]{8}$' then
     return 'invalid_code';
   end if;
+  -- The household's lock comes before the invite's, the order invite creation and departures take them in.
+  select household_id into v_household from public.household_invites
+  where code_hash = extensions.digest(v_code, 'sha256') and used_at is null and expires_at > now();
+  if not found then
+    return 'invalid_code';
+  end if;
+  perform 1 from public.households where id = v_household for update;
   select * into v_invite from public.household_invites
-  where code_hash = extensions.digest(v_code, 'sha256') and used_at is null and expires_at > now()
+  where code_hash = extensions.digest(v_code, 'sha256') and household_id = v_household and used_at is null and expires_at > now()
   for update;
   if not found then
     return 'invalid_code';
   end if;
-  perform 1 from public.households where id = v_invite.household_id for update;
   if (select count(*) from public.household_members where household_id = v_invite.household_id) >= 10 then
     return 'full';
   end if;
@@ -443,8 +460,9 @@ $$;
 comment on function public.join_household(text, text) is
   'joined | invalid_code | rate_limited (10 tries an hour) | already_member | full (10 members) | invalid_name | disabled.';
 
--- Leaving, however it happens: what the person borrowed and what they lent out come back, their invites go,
--- and the membership row goes (household_after_leave hands the household on or dissolves it).
+-- Leaving, however it happens: what the person borrowed and what they lent out come back, their shared pieces go
+-- back to private, their invites go, and the membership row goes (household_after_leave hands the household on or
+-- dissolves it).
 create function public.household_depart(p_user_id uuid)
 returns boolean
 language plpgsql
@@ -464,6 +482,8 @@ begin
   end if;
   update public.garments set status = 'available', lent_to = null where lent_to = p_user_id;
   update public.garments set status = 'available', lent_to = null where user_id = p_user_id and lent_to is not null;
+  -- Sharing belongs to this household: the next one the person joins or starts sees nothing until they share again.
+  update public.garments set visibility = 'private' where user_id = p_user_id and visibility = 'household';
   delete from public.household_invites where created_by = p_user_id;
   delete from public.household_members where user_id = p_user_id;
   return true;
@@ -508,15 +528,24 @@ begin
   if not found or v_me.role <> 'owner' then
     return 'not_owner';
   end if;
+  perform 1 from public.households where id = v_me.household_id for update;
+  select * into v_me from public.household_members where user_id = v_uid;
+  -- Read again under the lock: the caller may have left or handed the household on meanwhile.
+  if not found or v_me.role <> 'owner' then
+    return 'not_owner';
+  end if;
   if not exists (select 1 from public.household_members where user_id = p_user_id and household_id = v_me.household_id) then
     return 'not_found';
   end if;
+  -- A code made before the removal could otherwise bring the removed person straight back.
+  delete from public.household_invites where household_id = v_me.household_id and used_at is null;
   perform public.household_depart(p_user_id);
   return 'removed';
 end;
 $$;
 
-comment on function public.remove_member(uuid) is 'removed | not_owner | not_found | self. Owner only.';
+comment on function public.remove_member(uuid) is
+  'removed | not_owner | not_found | self. Owner only; also deletes the household''s unused invites.';
 
 create function public.release_household(p_user_id uuid)
 returns text
@@ -540,17 +569,33 @@ set search_path = ''
 as $$
 declare
   v_uid uuid := auth.uid();
+  v_owner uuid;
+  v_household uuid;
   v_garment record;
 begin
   if v_uid is null then
     raise exception using errcode = '42501', message = 'lend_garment: no caller';
   end if;
-  select id, user_id, visibility, status into v_garment from public.garments where id = p_garment_id for update;
+  select user_id into v_owner from public.garments where id = p_garment_id;
   if not found then
     return 'not_found';
   end if;
-  if v_garment.user_id = v_uid then
+  if v_owner = v_uid then
     return 'own';
+  end if;
+  select household_id into v_household from public.household_members where user_id = v_uid;
+  if not found then
+    return 'not_found';
+  end if;
+  -- The household's lock first (a removal takes it too), then the membership again, then the garment's lock: a
+  -- borrow can't land for someone removed meanwhile, and the order matches a departure's.
+  perform 1 from public.households where id = v_household for update;
+  if not exists (select 1 from public.household_members where user_id = v_uid and household_id = v_household) then
+    return 'not_found';
+  end if;
+  select id, user_id, visibility, status into v_garment from public.garments where id = p_garment_id for update;
+  if not found then
+    return 'not_found';
   end if;
   -- A private piece or a stranger's reads as missing, so existence never leaks.
   if v_garment.visibility <> 'household' or not public.household_peer(v_garment.user_id) then

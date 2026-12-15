@@ -5,7 +5,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(103);
+select plan(122);
 
 -- A owns the household, B joins it, C stays outside, E tries codes; D and F come in for the deletion paths.
 insert into auth.users (id, instance_id, aud, role, email, encrypted_password, raw_app_meta_data, raw_user_meta_data)
@@ -28,6 +28,11 @@ create temp table answers (key text primary key, value text);
 grant select, insert, update on answers to authenticated;
 
 -- Shape -------------------------------------------------------------------------------------------
+
+select throws_ok(
+  $$ insert into public.households (name) values (E'Home\uFEFF') $$,
+  '23514', null, 'the table refuses a name with a format character too, whatever wrote it'
+);
 
 select has_table('public', 'households', 'public.households exists');
 select has_table('public', 'household_members', 'public.household_members exists');
@@ -107,6 +112,8 @@ select set_config('request.jwt.claims', json_build_object('sub', '11111111-1111-
 select is(public.create_household('   ', 'Ana'), 'invalid_name', 'a blank household name is refused');
 select is(public.create_household(repeat('x', 41), 'Ana'), 'invalid_name', 'a 41-character household name is refused');
 select is(public.create_household('Home', ' '), 'invalid_name', 'a blank member name is refused');
+select is(public.create_household('Home', E'Ana\u202Eolle'), 'invalid_name', 'a member name with a bidi override is refused, so nobody can pose as another member');
+select is(public.create_household(E'Ho\u200Bme', 'Ana'), 'invalid_name', 'a household name with a zero-width character is refused');
 select is(public.create_household(' Home ', 'Ana'), 'created', 'A creates a household (the name is trimmed)');
 select is(public.create_household('Other', 'Ana'), 'already_member', 'one household per person');
 select is(
@@ -144,6 +151,7 @@ select is(public.household_overview(), null, 'outside a household the overview i
 -- Join --------------------------------------------------------------------------------------------
 
 select is(public.join_household('ABCD2345', ' '), 'invalid_name', 'a blank member name is refused before any try counts');
+select is(public.join_household('ABCD2345', E'Be\u2066a'), 'invalid_name', 'so is a member name with an isolate control');
 select is(
   public.join_household(lower(left((select value from answers where key = 'code1'), 4) || '-' || right((select value from answers where key = 'code1'), 4)), 'Bea'),
   'joined',
@@ -380,18 +388,62 @@ select is(
   row('available', null::uuid)::text,
   'what B had borrowed is available again'
 );
+select is(
+  (select visibility::text from public.garments where id = 'b1b1b1b1-0000-4000-8000-000000000001'),
+  'private',
+  'B''s shared piece goes back to private when B leaves'
+);
+insert into storage.objects (bucket_id, name, owner) values
+  ('garments', '22222222-2222-2222-2222-222222222222/b1b1b1b1-0000-4000-8000-000000000001/thumb.webp', '22222222-2222-2222-2222-222222222222');
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', '11111111-1111-1111-1111-111111111111', 'role', 'authenticated')::text, true);
+select ok(not public.can_read_photo('22222222-2222-2222-2222-222222222222/b1b1b1b1-0000-4000-8000-000000000001/thumb.webp'), 'A can''t read B''s photo once B left');
+
+-- B joins another household (C's): nothing B shared in A's comes along.
+select set_config('request.jwt.claims', json_build_object('sub', '33333333-3333-3333-3333-333333333333', 'role', 'authenticated')::text, true);
+select public.create_household('Casa', 'Cata');
+update answers set value = (public.create_household_invite() ->> 'code') where key = 'code1';
+select set_config('request.jwt.claims', json_build_object('sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text, true);
+select public.join_household((select value from answers where key = 'code1'), 'Bea');
+select set_config('request.jwt.claims', json_build_object('sub', '33333333-3333-3333-3333-333333333333', 'role', 'authenticated')::text, true);
+select is((select count(*)::int from public.garments where user_id = '22222222-2222-2222-2222-222222222222'), 0, 'joining another household shares nothing B shared before');
+select ok(not public.can_read_photo('22222222-2222-2222-2222-222222222222/b1b1b1b1-0000-4000-8000-000000000001/thumb.webp'), 'nor its photo');
+select set_config('request.jwt.claims', json_build_object('sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text, true);
+select public.leave_household();
+select set_config('request.jwt.claims', json_build_object('sub', '33333333-3333-3333-3333-333333333333', 'role', 'authenticated')::text, true);
+select public.leave_household();
 
 set local role authenticated;
 select set_config('request.jwt.claims', json_build_object('sub', '11111111-1111-1111-1111-111111111111', 'role', 'authenticated')::text, true);
 update answers set value = (public.create_household_invite() ->> 'code') where key = 'code1';
 select set_config('request.jwt.claims', json_build_object('sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text, true);
 select public.join_household((select value from answers where key = 'code1'), 'Bea');
+update public.garments set visibility = 'household' where id = 'b1b1b1b1-0000-4000-8000-000000000001';
 select is(public.remove_member('11111111-1111-1111-1111-111111111111'), 'not_owner', 'a member can''t remove anyone');
 select set_config('request.jwt.claims', json_build_object('sub', '11111111-1111-1111-1111-111111111111', 'role', 'authenticated')::text, true);
+select ok(public.can_read_photo('22222222-2222-2222-2222-222222222222/b1b1b1b1-0000-4000-8000-000000000001/thumb.webp'), 'A reads B''s shared photo again');
+-- A code A made and nobody used yet.
+insert into answers select 'code4', (public.create_household_invite() ->> 'code');
 select is(public.remove_member('11111111-1111-1111-1111-111111111111'), 'self', 'the owner leaves rather than removing themself');
 select is(public.remove_member('33333333-3333-3333-3333-333333333333'), 'not_found', 'nobody outside the household is removed');
 select is(public.remove_member('22222222-2222-2222-2222-222222222222'), 'removed', 'the owner removes B');
 select is(jsonb_array_length(public.household_overview() -> 'members'), 1, 'and A is alone again');
+select ok(not public.can_read_photo('22222222-2222-2222-2222-222222222222/b1b1b1b1-0000-4000-8000-000000000001/thumb.webp'), 'A can''t read B''s photo once B is removed');
+reset role;
+select is(
+  (select visibility::text from public.garments where id = 'b1b1b1b1-0000-4000-8000-000000000001'),
+  'private',
+  'B''s shared piece goes back to private when B is removed'
+);
+select is(
+  (select count(*)::int from public.household_invites where used_at is null),
+  0,
+  'removing a member deletes the household''s unused codes'
+);
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text, true);
+select is(public.join_household((select value from answers where key = 'code4'), 'Bea'), 'invalid_code', 'so a removed member can''t come back with a code made before');
+select set_config('request.jwt.claims', json_build_object('sub', '11111111-1111-1111-1111-111111111111', 'role', 'authenticated')::text, true);
 
 -- The owner leaves: the oldest remaining member takes over, and the owner's invites die.
 update answers set value = (public.create_household_invite() ->> 'code') where key = 'code1';
@@ -409,6 +461,31 @@ select is(public.leave_household(), 'left', 'the last member leaves');
 reset role;
 select is((select count(*)::int from public.households), 0, 'and the household is dissolved');
 
+-- Lock order ----------------------------------------------------------------------------------------
+
+-- Two sessions can't run in one pgTAP file, so the order is read from the definitions: every function takes the
+-- household's lock before an invite's or a garment's (no 40P01 between them), and checks membership after it.
+select matches(
+  pg_get_functiondef('public.join_household(text, text)'::regprocedure),
+  'from public\.households where id = v_household for update.*from public\.household_invites.*for update',
+  'join_household locks the household before the invite, as invite creation and departures do'
+);
+select matches(
+  pg_get_functiondef('public.lend_garment(uuid)'::regprocedure),
+  'from public\.households where id = v_household for update.*household_members.*from public\.garments.*for update.*household_peer',
+  'lend_garment locks the borrower''s household, re-reads the membership, then the garment, before the peer check'
+);
+select matches(
+  pg_get_functiondef('public.create_household_invite()'::regprocedure),
+  'for update;\s+select \* into v_member from public\.household_members',
+  'create_household_invite reads the membership and role again under the household lock'
+);
+select matches(
+  pg_get_functiondef('public.remove_member(uuid)'::regprocedure),
+  'for update;\s+select \* into v_me from public\.household_members',
+  'remove_member reads the owner''s role again under the household lock'
+);
+
 -- Deletion ----------------------------------------------------------------------------------------
 
 -- release_household: what delete-account calls before the auth user goes.
@@ -416,9 +493,10 @@ set local role authenticated;
 select set_config('request.jwt.claims', json_build_object('sub', '11111111-1111-1111-1111-111111111111', 'role', 'authenticated')::text, true);
 select public.create_household('Home', 'Ana');
 update answers set value = (public.create_household_invite() ->> 'code') where key = 'code1';
+update public.garments set visibility = 'household' where id = 'a1a1a1a1-0000-4000-8000-000000000001';
 select set_config('request.jwt.claims', json_build_object('sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text, true);
 select public.join_household((select value from answers where key = 'code1'), 'Bea');
-select public.lend_garment('a1a1a1a1-0000-4000-8000-000000000001');
+select is(public.lend_garment('a1a1a1a1-0000-4000-8000-000000000001'), 'lent', 'B borrows A''s piece, shared again');
 select throws_ok($$ select public.release_household('11111111-1111-1111-1111-111111111111') $$, '42501', null, 'a client can''t release anyone');
 reset role;
 set local role service_role;
@@ -429,6 +507,11 @@ select is(
    from public.household_members m where m.user_id = '22222222-2222-2222-2222-222222222222'),
   row('owner', 'available')::text,
   'B owns the household, and A''s piece B had is back'
+);
+select is(
+  (select visibility::text from public.garments where id = 'a1a1a1a1-0000-4000-8000-000000000001'),
+  'private',
+  'and the released user''s pieces are private again'
 );
 
 -- Out of band: deleting the auth user cascades the membership and still hands off or dissolves.

@@ -485,6 +485,16 @@ describe('export-data', () => {
     expect(body.photos.map((photo) => photo.garmentId)).not.toContain(FOREIGN.garment.id);
   });
 
+  test('a garment lent to a household member leaves out who has it: their account id is theirs', async () => {
+    const lent = { ...GARMENTS[0], status: 'lent', visibility: 'household', lent_to: OTHER_ID };
+    const { fetch: fetchFn } = fakeFetch(world({ household: HOUSEHOLD, tables: { garments: [lent, ...GARMENTS.slice(1)] } }));
+
+    const body = (await (await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW })).json()) as Export;
+
+    expect(body.garments[0]).toEqual({ ...GARMENTS[0], status: 'lent', visibility: 'household' });
+    expect(JSON.stringify(body)).not.toContain(OTHER_ID);
+  });
+
   test('answers 500 when the household read fails', async () => {
     const { fetch: fetchFn } = fakeFetch(world({ failHousehold: true }));
 

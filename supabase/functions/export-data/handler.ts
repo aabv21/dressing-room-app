@@ -92,6 +92,11 @@ async function householdIdOf(env: SupabaseEnv, fetchFn: typeof fetch, auth: stri
   return isRecord(overview) && typeof overview.id === 'string' && UUID.test(overview.id) ? overview.id : null;
 }
 
+/** A garment row without `lent_to`: the household member who has it is someone else's account, not the user's data. */
+function withoutBorrower(row: Row): Row {
+  return Object.fromEntries(Object.entries(row).filter(([column]) => column !== 'lent_to'));
+}
+
 const uuidsOf = (rows: readonly Row[]): string[] =>
   rows.flatMap((row) => (typeof row.id === 'string' && UUID.test(row.id) ? [row.id] : []));
 
@@ -158,7 +163,7 @@ export async function handleExportData(request: Request, deps: ExportDataDeps): 
     const body: DataExport = {
       exportedAt: new Date(now()).toISOString(),
       profile: profiles[0] ?? null,
-      garments,
+      garments: garments.map(withoutBorrower),
       outfits,
       wears,
       dismissedOutfits,

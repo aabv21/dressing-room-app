@@ -67,6 +67,12 @@ async function invite(owner: Member): Promise<string> {
 
 const status = async (garmentId: string) =>
   (await serviceClient().from('garments').select('status, lent_to').eq('id', garmentId).single()).data;
+const visibility = async (garmentId: string) =>
+  (await serviceClient().from('garments').select('visibility').eq('id', garmentId).single()).data?.visibility;
+
+async function share(owner: Member, garmentId: string): Promise<void> {
+  expect((await owner.client.from('garments').update({ visibility: 'household' }).eq('id', garmentId).select('id')).data).toEqual([{ id: garmentId }]);
+}
 
 let ana: Member;
 let bea: Member;
@@ -189,23 +195,32 @@ test('borrowing: Bea borrows, Ana sees who has it, Bea gives it back; Ana’s Av
   expect(await status(anaShared)).toEqual({ status: 'available', lent_to: null });
 });
 
-test('leaving: what Bea borrowed comes back, and Ana’s pieces disappear from her view', async () => {
+test('leaving: what Bea borrowed comes back, Ana’s pieces disappear from her view, and Bea’s shared piece goes back to private', async () => {
   expect(await rpcText(bea.client, 'lend_garment', { p_garment_id: anaShared })).toBe('lent');
   expect(await rpcText(bea.client, 'leave_household', {})).toBe('left');
   expect(await status(anaShared)).toEqual({ status: 'available', lent_to: null });
   expect((await bea.client.from('garments').select('id').eq('user_id', ana.id)).data).toEqual([]);
   expect((await bea.client.storage.from('garments').download(`${ana.id}/${anaShared}/thumb.webp`)).error).not.toBeNull();
+  expect(await visibility(beaShared)).toBe('private');
+  expect((await ana.client.storage.from('garments').download(`${bea.id}/${beaShared}/thumb.webp`)).error).not.toBeNull();
 });
 
-test('only the owner removes a member', async () => {
+test('only the owner removes a member; the removed member’s pieces go private and a code made before no longer works', async () => {
   expect(await rpcText(bea.client, 'join_household', { p_code: await invite(ana), p_display_name: 'Bea' })).toBe('joined');
+  // Joining again shares nothing until Bea chooses to.
+  expect((await ana.client.from('garments').select('id').eq('user_id', bea.id)).data).toEqual([]);
+  await share(bea, beaShared);
+  const unused = await invite(ana);
   expect(await rpcText(bea.client, 'remove_member', { p_user_id: ana.id })).toBe('not_owner');
   expect(await rpcText(ana.client, 'remove_member', { p_user_id: bea.id })).toBe('removed');
   expect((await bea.client.rpc('household_overview')).data).toBeNull();
+  expect(await visibility(beaShared)).toBe('private');
+  expect(await rpcText(bea.client, 'join_household', { p_code: unused, p_display_name: 'Bea' })).toBe('invalid_code');
 }, FUNCTION_TIMEOUT_MS);
 
 test('delete-account hands the household to the oldest member and gives back what the deleted owner had borrowed', async () => {
   expect(await rpcText(bea.client, 'join_household', { p_code: await invite(ana), p_display_name: 'Bea' })).toBe('joined');
+  await share(bea, beaShared);
   expect(await rpcText(ana.client, 'lend_garment', { p_garment_id: beaShared })).toBe('lent');
 
   expect((await ana.client.functions.invoke<unknown>('delete-account', { body: {} })).response?.status).toBe(200);

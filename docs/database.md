@@ -383,13 +383,16 @@ client reads or writes these four tables: RLS is on with no policies and `revoke
 
 - `households`: `(id uuid primary key default gen_random_uuid(), name text not null, created_by uuid references
   auth.users on delete set null, created_at timestamptz not null default now())`. The name is 1–40 characters,
-  trimmed, with no control characters. `households_created_by_idx` serves the foreign key.
+  trimmed, with no control characters, line or paragraph separators, or invisible format characters (soft hyphen,
+  bidi marks and overrides, zero-width marks, word joiners, the byte-order mark), so one name can't display as
+  another. `households_created_by_idx` serves the foreign key.
 - `household_members`: `(household_id uuid not null references households on delete cascade, user_id uuid
   primary key references auth.users on delete cascade, role text not null, display_name text not null, joined_at
   timestamptz not null default now())`. The primary key holds one household per person. `role` is `owner` or
   `member`; the partial unique index `household_members_one_owner_key (household_id) where role = 'owner'` holds
   one owner. `display_name` is the name the household sees, typed when creating or joining (1–30 characters,
-  trimmed, no control characters): never the email, auth metadata or `profiles`, which stays own-only.
+  trimmed, the same characters refused as the household's name): never the email, auth metadata or `profiles`,
+  which stays own-only.
   `household_members_household_id_joined_at_idx` lists a household oldest first, which is also the hand-off order.
 - `household_invites`: `(id uuid primary key default gen_random_uuid(), household_id uuid not null references
   households on delete cascade, code_hash bytea not null unique, created_by uuid not null references auth.users on
@@ -844,8 +847,12 @@ security-definer RPCs in [Household mode](#household-mode). pgTAP: `households.t
 `supabase/tests/policy_inventory.test.sql` lists every table in `public` (`tables_are`) and each one's exact policy
 set (`policies_are`, an empty set where only RPCs or the service role reach it), plus the garments bucket's four
 on `storage.objects`; it also checks that RLS is on for every table, that every policy is `to authenticated`, and
-that every policy names `auth.uid()`. Household mode widened two reads (garments and their photos) and nothing
-else, so a table added later fails this file until its policies are reviewed and listed.
+that every policy names `auth.uid()`. Each policy's body is pinned too: an md5 of its command, roles, `using` and
+`with check` per `pg_policies` row, so a widened `using` fails as surely as a new policy. And it lists exactly the
+security-definer functions a signed-in user may execute, with their arguments, so a definer RPC added or granted
+later fails until it's reviewed. Household mode widened two reads (garments and their photos) and nothing else, so
+a table added later fails this file until its policies are reviewed and listed. When a change is intended,
+regenerate the two lists from the queries in the file and review the diff.
 
 ### `public.push_tokens`
 
@@ -1450,25 +1457,32 @@ Each answers one word (or `jsonb`), so a refused call still commits what it must
   'not_member' | 'disabled' }`. Only the owner invites. The code is 8 characters from
   `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no 0, O, 1, I or L), drawn from `gen_random_bytes` with bytes over 247 skipped
   so each character is equally likely, valid 48 hours. Each call deletes the household's expired and used invites
-  and keeps at most five live: a sixth replaces the oldest live one.
+  and keeps at most five live: a sixth replaces the oldest live one. It checks the caller's membership, locks the
+  household row, then reads the membership and role again, so an owner removed meanwhile can't mint a code.
 - **`join_household(p_code, p_display_name) → text`**: `joined` | `invalid_code` | `rate_limited` | `already_member`
   | `full` | `invalid_name` | `disabled`. In order: the flag; the name's shape (no try counted); a per-caller
   advisory lock; the caller's tries over an hour old deleted; 10 left answers `rate_limited` without counting
   another; the try recorded; already a member; the code normalized (upper case, anything but `A–Z0–9` dropped)
-  and its shape checked; the unused, unexpired invite with that hash locked `for update` (two joins racing on one
-  code: the second finds it used); 10 members answers `full`; the invite marked used and the member added.
+  and its shape checked; the household of the unused, unexpired invite with that hash looked up without a lock,
+  the household row locked, then the invite locked `for update` (two joins racing on one code: the second finds it
+  used); 10 members answers `full`; the invite marked used and the member added. The household before the invite
+  is the order every household RPC takes, so a join never deadlocks against an invite or a removal.
 - **`leave_household() → text`**: `left` | `not_member`. **`remove_member(p_user_id) → text`**: `removed` |
-  `not_owner` | `not_found` | `self`; owner only.
+  `not_owner` | `not_found` | `self`; owner only, checked again after the household row is locked. A removal also
+  deletes the household's unused invites, so a code shared before it can't bring the person straight back.
 - **`lend_garment(p_garment_id) → text`**: `lent` | `own` | `unavailable` | `not_found`. A member borrows a shared,
   available piece of another member's, at once (no approval step: there is no push this wave); a private piece or a
-  stranger's reads as `not_found`, so existence never leaks. The row is locked `for update`.
+  stranger's reads as `not_found`, so existence never leaks. It locks the caller's household row first, checks the
+  membership again, then locks the garment `for update` and checks the peer, so a removal can't land between the
+  check and the loan.
 - **`return_garment(p_garment_id) → text`**: `returned` | `not_lent` | `not_borrower` | `not_found`. The owner can
   always mark it returned (also through the Available status, by the trigger above); the borrower can give it back.
 - **`release_household(p_user_id) → text`** (`service_role` only): `released` | `not_member`; `delete-account`'s
   step before the auth user goes.
 - **`household_depart(p_user_id)`** (internal, no grant to anyone): what leave, remove and release share. It locks
   the household, puts back to `available` the pieces the person borrowed and their own pieces lent to members,
-  deletes the invites they created, and deletes the membership row. The `household_members_after_delete` trigger
+  sets every piece of theirs shared with the household back to `private` (so joining another household later
+  shares nothing until they choose again), deletes the invites they created, and deletes the membership row. The `household_members_after_delete` trigger
   (`household_after_leave()`, definer, no client execute) then makes the oldest remaining member the owner when
   the owner left, or deletes the household (invites cascade) when nobody is left. The trigger runs on every
   membership delete, so the auth user deleted outside `delete-account` (the owner's dashboard) hands off and
@@ -1658,10 +1672,11 @@ to the API until RLS and these revokes close it:
   redundant).
 - Tests: pgTAP for the policies and constraints, and supabase-js integration tests that user A
   can't select, update, delete or list user B's rows.
-- List the table and its exact policies in `supabase/tests/policy_inventory.test.sql`
+- List the table and its exact policies (and their bodies' hashes) in `supabase/tests/policy_inventory.test.sql`
   ([The policy inventory](#the-policy-inventory)); it fails until you do.
 - A security-definer function: `set search_path = ''`, fully qualified names, `execute` revoked from `public`,
-  `anon` and `authenticated` and granted back only to the role that calls it.
+  `anon` and `authenticated` and granted back only to the role that calls it; one granted to `authenticated` goes
+  in the policy inventory's list.
 - `pnpm db:types` and commit the generated types (CI fails on drift).
 
 ## How to add a migration
