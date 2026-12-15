@@ -135,6 +135,16 @@ test("four pieces fit the smallest size app.json declares, which a launcher may 
   expect(2 * padding + text + gap + tile).toBeLessThanOrEqual(minHeight);
 });
 
+test('the outfit fills the cell with its block centered, since the launcher may grant more than the minimum', () => {
+  const root = render(outfit);
+
+  expect(modifier(root, 'fillMaxSize')).toBeDefined();
+  expect(root.props).toMatchObject({ horizontalAlignment: 'center', verticalArrangement: 'center' });
+  const [title, line] = all(root, 'Text');
+  expect(title?.props.style).toMatchObject({ textAlign: 'center' });
+  expect(line?.props.style).toMatchObject({ textAlign: 'center' });
+});
+
 test("drawn on a later day, the snapshot shows its date and \"Open for today's\" over dimmed photos", () => {
   jest.setSystemTime(new Date('2026-12-15T07:30:00'));
   const root = render(outfit);

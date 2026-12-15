@@ -7,9 +7,9 @@ import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 import { initialWidgetProps, type OutfitWidgetProps } from './widgetProps';
 
 /**
- * `stale` compares `props.day` with the local day the widget is drawn on, written the same way: Android
- * redraws it without the app (a reboot, a launcher restart), so that may be a later day. Comments stay out of
- * the body, which ships as a string.
+ * `stale` compares `props.day` with the local day the widget is drawn on: Android redraws it without the app.
+ * The block is centered in whatever cell the launcher grants: the converter has no `weight`, so tiles can't grow.
+ * Comments stay out of the body, which ships as a string.
  */
 export const outfitWidgetLayout = (props: OutfitWidgetProps, environment: WidgetEnvironment) => {
   'widget';
@@ -28,11 +28,11 @@ export const outfitWidgetLayout = (props: OutfitWidgetProps, environment: Widget
   const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
   const stale = props.day !== today;
   return (
-    <Column modifiers={frame}>
-      <Text color={colors.ink} maxLines={1} style={{ fontSize: props.sizes.title, fontWeight: 'bold' }}>
+    <Column modifiers={frame} verticalArrangement="center" horizontalAlignment="center">
+      <Text color={colors.ink} maxLines={1} style={{ fontSize: props.sizes.title, fontWeight: 'bold', textAlign: 'center' }}>
         {props.title}
       </Text>
-      <Text color={colors.muted} maxLines={1} style={{ fontSize: props.sizes.line }}>
+      <Text color={colors.muted} maxLines={1} style={{ fontSize: props.sizes.line, textAlign: 'center' }}>
         {stale ? props.staleLine : props.line}
       </Text>
       <Spacer modifiers={[height(4)]} />

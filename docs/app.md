@@ -1302,7 +1302,9 @@ asks the app for an update. The native side: [`native-config.md`](native-config.
   own Hermes runtime evaluates, so it may use nothing declared outside its body: colors, font sizes, copy and
   photos all come in its props. It shows the title, a line with the short day and the weather, and a row of up
   to four 48 dp tiles, 6 dp apart, with 10 dp of padding: 230×108 dp, inside the 250×110 dp minimum a launcher on
-  Android 11 or earlier may grant (`SizeMode.Exact` clips whatever doesn't fit). Each tile has its copy on
+  Android 11 or earlier may grant (`SizeMode.Exact` clips whatever doesn't fit). In a larger cell (a Pixel 9's 4×2
+  is about 360×223 dp) the block sits centered: `expo-widgets`' converter maps no `weight` or `aspectRatio`, so the
+  tiles can't grow into the space, only the frame fills it. Each tile has its copy on
   `thumbFill`, or, for a piece without one, the piece's name, so TalkBack reads every piece. Drawn on a later
   local day than its snapshot (Android redraws it without the app: a reboot, a launcher restart), the line reads
   "Mon, Dec 14 · Open for today's" and the photos dim. The empty state is one line, "Open Dressing Room" /

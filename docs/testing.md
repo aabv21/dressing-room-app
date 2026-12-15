@@ -471,7 +471,8 @@ The Profile tab's Privacy section (data export and account deletion):
   `OutfitWidget`. The empty state shows only its message; every state opens `dressingroom://`; today's
   snapshot shows its title, its day and weather, and one photo per piece with its label; a piece without a copy
   gets a tile with its name in `tileText`; four pieces fit the smallest size `app.json` declares (padding, tiles,
-  gaps and two lines of text against `minWidth` and `minHeight`); drawn on a later day it shows "Open for
+  gaps and two lines of text against `minWidth` and `minHeight`); the frame fills the cell with the block centered
+  in it; drawn on a later day it shows "Open for
   today's" over dimmed photos; the dark palette under a dark scheme.
 - `src/widget/__tests__/widgetSnapshot.test.ts` — the props in English and Spanish ("Mon, Dec 14 · 24 °C,
   sunny", "Lun, 14 dic · 24 °C, soleado"), the worn title, the day alone without the weather, photos in slot
