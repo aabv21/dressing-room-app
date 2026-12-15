@@ -64,7 +64,7 @@ test('an uploaded and inserted garment is listed, newest first', async () => {
   // A retried commit inserts the same id again: still one row.
   await insertGarment(laterId, userId, null, client);
 
-  const garments = await listGarments(client);
+  const garments = await listGarments(userId, client);
 
   expect(garments.map((garment) => garment.id)).toEqual([laterId, garmentId]);
   expect(garments[1]).toMatchObject({ id: garmentId, user_id: userId, photo_version: 1 });

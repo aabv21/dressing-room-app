@@ -43,9 +43,12 @@ export function garmentPhotoPath(userId: string, garmentId: string, variant: Pho
   return `${userId}/${garmentId}/${variant}.webp`;
 }
 
-/** The signed-in user's garments (RLS limits it to their own), newest first. */
-export async function listGarments(client: Client = supabase): Promise<Garment[]> {
-  const { data, error } = await client.from('garments').select('*').order('created_at', { ascending: false });
+/**
+ * The user's own garments, newest first. Named in the query, since RLS also shows a household member's shared
+ * ones (docs/app.md#household-srchousehold).
+ */
+export async function listGarments(userId: string, client: Client = supabase): Promise<Garment[]> {
+  const { data, error } = await client.from('garments').select('*').eq('user_id', userId).order('created_at', { ascending: false });
   if (error !== null) {
     throw error;
   }

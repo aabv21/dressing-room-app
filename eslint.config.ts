@@ -63,6 +63,11 @@ export default defineConfig(
     rules: { 'security/detect-non-literal-fs-filename': 'off' },
   },
   {
+    // Scans the repo's own `supabase/functions/` sources, listed by `readdirSync`.
+    files: ['supabase/functions/_shared/__tests__/ownRows.test.ts'],
+    rules: { 'security/detect-non-literal-fs-filename': 'off' },
+  },
+  {
     // Writes the archive under test into its own `mkdtemp` folder for `unzip` to check.
     files: ['src/account/__tests__/zipWriter.test.ts'],
     rules: { 'security/detect-non-literal-fs-filename': 'off' },

@@ -109,6 +109,9 @@ type World = {
   objects: Set<string>;
   failTable?: keyof Tables;
   failSign?: boolean;
+  /** What `household_overview()` answers: the caller's household, or null. */
+  household?: Row | null;
+  failHousehold?: boolean;
   /** A server `max_rows` below the function's page size. */
   maxRows?: number;
 };
@@ -175,6 +178,10 @@ function fakeFetch(state: World): { fetch: typeof fetch; calls: Call[] } {
       const offset = Number(url.searchParams.get('offset') ?? 0);
       return json(200, project(rows.slice(offset, offset + limit), url.searchParams.get('select')));
     }
+    if (url.origin === ENV.supabaseUrl && url.pathname === '/rest/v1/rpc/household_overview' && method === 'POST') {
+      if (state.failHousehold === true) return json(500, { message: 'boom' });
+      return json(200, state.household ?? null);
+    }
     if (url.origin === ENV.supabaseUrl && url.pathname === '/storage/v1/object/sign/garments' && method === 'POST') {
       if (state.failSign === true) return json(500, { error: 'boom' });
       const { paths } = JSON.parse(body) as { expiresIn: number; paths: string[] };
@@ -228,6 +235,16 @@ type Export = {
   wishlistPhotos: { itemId: string; full: string | null; thumb: string | null }[];
   challenges: Row[];
   polls: Row[];
+  householdId: string | null;
+};
+
+const HOUSEHOLD_ID = '20000000-0000-4000-8000-000000000001';
+// The overview names the other members; the export keeps only the household's id.
+const HOUSEHOLD: Row = {
+  id: HOUSEHOLD_ID,
+  name: 'Home',
+  role: 'member',
+  members: [{ user_id: OTHER_ID, display_name: 'Ana', role: 'owner', joined_at: '2026-11-01T00:00:00Z' }],
 };
 
 describe('export-data', () => {
@@ -243,6 +260,7 @@ describe('export-data', () => {
       'dismissedOutfits',
       'exportedAt',
       'garments',
+      'householdId',
       'outfits',
       'photos',
       'plannedOutfits',
@@ -319,7 +337,7 @@ describe('export-data', () => {
 
     await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW });
 
-    const reads = calls.filter(({ url }) => url.pathname.startsWith('/rest/v1/'));
+    const reads = calls.filter(({ url }) => url.pathname.startsWith('/rest/v1/') && !url.pathname.startsWith('/rest/v1/rpc/'));
     // Each table: one page of rows, then the empty page that ends the read.
     expect(reads.map(({ url }) => url.pathname).sort()).toEqual(TABLES.flatMap((name) => [`/rest/v1/${name}`, `/rest/v1/${name}`]).sort());
     for (const read of reads) {
@@ -439,8 +457,38 @@ describe('export-data', () => {
       wishlistPhotos: [],
       challenges: [],
       polls: [],
+      householdId: null,
     });
     expect(calls.some(({ url }) => url.pathname.startsWith('/storage/'))).toBe(false);
+  });
+
+  test('carries the household’s id alone, read with the caller token, never the members', async () => {
+    const { fetch: fetchFn, calls } = fakeFetch(world({ household: HOUSEHOLD }));
+
+    const body = (await (await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW })).json()) as Export;
+
+    expect(body.householdId).toBe(HOUSEHOLD_ID);
+    expect(JSON.stringify(body)).not.toContain('Ana');
+    expect(JSON.stringify(body)).not.toContain('"Home"');
+    const overview = calls.find(({ url }) => url.pathname === '/rest/v1/rpc/household_overview');
+    expect(overview?.headers.get('authorization')).toBe(AUTH);
+    expect(overview?.headers.get('apikey')).toBe('anon-key-test');
+  });
+
+  test('a household member’s shared garment that RLS returned stays out of the file', async () => {
+    const shared = { ...FOREIGN.garment, visibility: 'household' };
+    const { fetch: fetchFn } = fakeFetch(world({ household: HOUSEHOLD, tables: { garments: [...GARMENTS, shared] } }));
+
+    const body = (await (await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW })).json()) as Export;
+
+    expect(body.garments).toEqual(GARMENTS);
+    expect(body.photos.map((photo) => photo.garmentId)).not.toContain(FOREIGN.garment.id);
+  });
+
+  test('answers 500 when the household read fails', async () => {
+    const { fetch: fetchFn } = fakeFetch(world({ failHousehold: true }));
+
+    expect((await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW })).status).toBe(500);
   });
 
   test.each([['garments'], ['wears'], ['dismissed_outfits'], ['planned_outfits'], ['saved_trips'], ['push_tokens'], ['wishlist_items'], ['challenges'], ['polls']] as const)('answers 500 when the %s read fails', async (table) => {

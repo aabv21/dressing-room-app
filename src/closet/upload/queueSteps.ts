@@ -35,6 +35,7 @@ export function createQueueSteps(client: Client = supabase): QueueSteps {
       .from('garments')
       .select('id, photo_version')
       .eq('id', item.garmentId)
+      .eq('user_id', item.userId)
       .maybeSingle();
     if (error !== null) {
       throw error;

@@ -1,4 +1,5 @@
-// The caller's profile, garments and dismissed outfits, read with the caller's token so RLS applies,
+// The caller's profile, garments and dismissed outfits, read with the caller's token so RLS applies, each
+// query naming the caller too (RLS also shows a household member's shared garments: docs/red-team.md#household-mode),
 // and checked field by field so only known enum values reach a model.
 
 import {
@@ -126,7 +127,7 @@ export function garmentFrom(row: unknown): RuleGarment {
   };
 }
 
-/** The caller's garments (only `ids` when given); RLS drops a foreign or deleted id silently. */
+/** The caller's own garments (only `ids` when given); a foreign, shared or deleted id drops out silently. */
 export async function loadGarments(
   env: SupabaseEnv,
   fetchFn: FetchFn,
@@ -134,10 +135,12 @@ export async function loadGarments(
   ids?: readonly string[],
 ): Promise<RuleGarment[]> {
   if (ids?.some((id) => !UUID.test(id))) throw new UpstreamError('garments: invalid id');
+  const userId = userIdFromJwt(auth);
+  if (userId === null) throw new UpstreamError('garments: no caller');
   const filter = ids === undefined ? '' : `&id=in.(${ids.join(',')})`;
   const rows = await restRows(
     fetchFn,
-    `${env.supabaseUrl}/rest/v1/garments?select=${GARMENT_COLUMNS}${filter}&order=id`,
+    `${env.supabaseUrl}/rest/v1/garments?select=${GARMENT_COLUMNS}${filter}&user_id=eq.${userId}&order=id`,
     userHeaders(env, auth),
   );
   return rows.map(garmentFrom);
@@ -151,8 +154,10 @@ export const DISMISSED_PAGE = 1000;
  * page until an empty one, as export-data reads its tables; a failed page throws.
  */
 export async function loadDismissed(env: SupabaseEnv, fetchFn: FetchFn, auth: string): Promise<Set<string>> {
+  const userId = userIdFromJwt(auth);
+  if (userId === null) throw new UpstreamError('dismissed: no caller');
   const keys = new Set<string>();
-  const base = `${env.supabaseUrl}/rest/v1/dismissed_outfits?select=outfit_key&order=outfit_key&limit=${String(DISMISSED_PAGE)}`;
+  const base = `${env.supabaseUrl}/rest/v1/dismissed_outfits?select=outfit_key&user_id=eq.${userId}&order=outfit_key&limit=${String(DISMISSED_PAGE)}`;
   for (let offset = 0; ; ) {
     const page = await restRows(fetchFn, `${base}&offset=${String(offset)}`, userHeaders(env, auth));
     if (page.length === 0) return keys;

@@ -190,6 +190,7 @@ const EXPORT: DataExport = {
   wishlistPhotos: [],
   challenges: [],
   polls: [],
+  householdId: null,
 };
 
 function profileRow(): Profile {

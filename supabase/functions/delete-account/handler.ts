@@ -6,7 +6,7 @@ import type { AppleEnv, SupabaseEnv } from '../_shared/env.ts';
 import { isRecord } from '../_shared/guards.ts';
 import { callerOf, fetchWithDeadline, reply } from '../_shared/http.ts';
 import { listUserObjects, removeObjects } from '../_shared/photoStore.ts';
-import { restRows, serviceHeaders, UpstreamError, userHeaders } from '../_shared/rest.ts';
+import { restJson, restRows, serviceHeaders, UpstreamError, userHeaders } from '../_shared/rest.ts';
 
 export type DeleteAccountDeps = { env: SupabaseEnv; apple: AppleEnv | null; fetch: typeof fetch; now?: () => number };
 
@@ -68,6 +68,19 @@ async function revokeApple(deps: DeleteAccountDeps, userId: string, now: number)
   return revoked > 0 ? 'revoked' : 'no_token';
 }
 
+/**
+ * Takes the user out of their household before the auth user goes: the oldest member takes over or the household
+ * dissolves, and borrowed pieces come back (docs/database.md#household-mode). Throws unless it answers.
+ */
+async function releaseHousehold(env: SupabaseEnv, fetchFn: typeof fetch, userId: string): Promise<void> {
+  const outcome = await restJson(fetchFn, `${env.supabaseUrl}/rest/v1/rpc/release_household`, {
+    method: 'POST',
+    headers: { ...serviceHeaders(env), 'content-type': 'application/json' },
+    body: JSON.stringify({ p_user_id: userId }),
+  });
+  if (outcome !== 'released' && outcome !== 'not_member') throw new UpstreamError('release_household: unexpected answer');
+}
+
 /** Deletes the auth user: true when this call deleted it, false on a 404 (an earlier attempt did). */
 async function deleteUser(env: SupabaseEnv, fetchFn: typeof fetch, userId: string): Promise<boolean> {
   const response = await fetchWithDeadline(
@@ -109,6 +122,7 @@ export async function handleDeleteAccount(request: Request, deps: DeleteAccountD
   }
   const revoke = await revokeApple(deps, userId, now());
   try {
+    await releaseHousehold(env, fetchFn, userId);
     if (!(await deleteUser(env, fetchFn, userId))) {
       await sweepStorage(env, fetchFn, userId);
       return reply('already_deleted', 200, { outcome: 'deleted' }, { revoke });

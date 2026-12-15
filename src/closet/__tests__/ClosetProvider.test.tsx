@@ -110,6 +110,7 @@ test('a successful refresh shows the garments with signed thumbnails and caches 
   await renderProvider();
 
   expect(await screen.findByText('ready')).toBeOnTheScreen();
+  expect(mockedList).toHaveBeenCalledWith('user-1');
   expect(screen.getByTestId('ids')).toHaveTextContent('a,b');
   expect(screen.getByTestId('thumbs')).toHaveTextContent(
     'a=https://signed/user-1/a/thumb.webp,b=https://signed/user-1/b/thumb.webp',

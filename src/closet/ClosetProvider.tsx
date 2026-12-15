@@ -122,8 +122,9 @@ export function ClosetProvider({ children }: { children: ReactNode }): React.JSX
   );
 
   const load = useCallback(async () => {
+    if (userId === null) return;
     try {
-      const listed = await listGarments();
+      const listed = await listGarments(userId);
       if (!isCurrent()) {
         return;
       }
@@ -151,7 +152,7 @@ export function ClosetProvider({ children }: { children: ReactNode }): React.JSX
       if (garmentsNext !== latest.current.garments || thumbsNext !== previous) {
         commit({ garments: garmentsNext, thumbs: thumbsNext });
       }
-      if (toSign.length > 0 && userId !== null) {
+      if (toSign.length > 0) {
         const signed = await signedPhotoUrls(toSign.map((g) => garmentPhotoPath(userId, g.id, 'thumb')));
         if (!isCurrent()) {
           return;
