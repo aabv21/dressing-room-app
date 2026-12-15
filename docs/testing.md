@@ -987,6 +987,31 @@ Outfits, Stats and Diary:
   Storage calls run against the stack in `polls.int.test.ts`) and `PollEntry.test.tsx` (nothing while polls are off;
   with them on, "Ask friends" opening the create screen and "Your polls" the list; asking disabled, with the
   reason, under 2 saved outfits).
+- `src/household/__tests__/` — household mode ([`app.md`](app.md#household-srchousehold)): `householdModel.test.ts`
+  (the overview mapped, null outside a household, a half-formed one thrown; codes normalized, checked against the
+  alphabet without 0, O, 1, I and L, shown in two halves; names trimmed, bounded, no line breaks; `peersOf` and
+  `nameOf`), `householdRepository.test.ts` (each RPC with its arguments, the trimmed names and the normalized code,
+  every word mapped, any other `unknown`, no answer `network`; the invite's code and expiry or its refusal; the
+  Family read's filters, columns without price or notes, and no read with no one to read from),
+  `HouseholdProvider.test.tsx` (the flag on and off, the household read either way so a member can leave, a failed
+  read `offline`, the family list signed at each owner's path, nothing read alone, a failed family read kept and
+  offline, everything off outside the provider), `HouseholdEntry.test.tsx` (the "coming soon" note with the flag off,
+  the row to `/household` with it on, the household's name and count, the way in kept for a member with the flag
+  off), `familyItems.test.ts` (whose each piece is, its cache key, who has a lent one, no owner for a stale row) and
+  `shareInvite.test.ts` (plain text through `Share`, never throwing).
+- `src/__tests__/household-screen.test.tsx`, `closet-family.test.tsx`, `family-detail.test.tsx` — the Household
+  screen (starting one with both names checked first; joining with a loose code, each refusal's line, a malformed
+  code caught before it costs a try; a failed read offering Try again; the owner's members with Owner and You,
+  remove after a confirm, the invite in two halves through the share sheet with its message, leaving's message
+  naming the next owner or closing the household; a member who can't invite or remove and is told who can;
+  Spanish), the Family segment (whose each piece is and who has it, a tap to `/family/<id>`, the empty line,
+  `?segment=family`, no segment with the flag off, alone or outside a household) and a member's piece (read-only
+  facts, Borrow and its refusal, Give it back, another member's or the laundry's note with no action, not shared
+  any more, a cold open reading the family first). `garment-detail.test.tsx` adds the sharing switch (saved,
+  reverted on failure, only in a household) and the lent-to note; `ClosetScreen.test.tsx` the bulk Share with
+  household and Stop sharing (only in a household) and the "With Bea" badge; `ClosetGrid.test.tsx` the caption in
+  place of the wear count. The suites that render the root layout or the Closet tab mock the provider with
+  `src/test/householdProviderMock.tsx`.
 - `src/polls/__tests__/pollPage.test.ts` — `web/poll/index.html`, the public poll page
   ([`red-team.md`](red-team.md#polls-by-link)): one inline script and one inline style, with no external script
   tag, inline handler, inline style or HTML-writing call; the CSP pinning each by its sha256 and allowing
@@ -1349,6 +1374,13 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   conditions, the forecast and geocoding parsers, and `getLocalWeather`: the cached weather with `failed` (a geocoder or forecast error or
   timeout, never an unknown or unset city); a typed city reuses the coordinates of its newest cached
   hour without calling the geocoder, and one without readable coordinates, or whose read fails, is geocoded.
+- `supabase/functions/_shared/__tests__/ownRows.test.ts` — the household guard: every PostgREST URL a function
+  builds on `garments`, `dismissed_outfits` or `wishlist_items` names `user_id=eq.` (extraction's service-role
+  read by id, which has no caller, is the one exemption), and the scan sees each of those tables
+  ([`red-team.md`](red-team.md#household-mode)). `closetData.test.ts`, the `resale-draft`, `buy-check` and
+  `extract-attributes` handler tests pin each call site's filter; `export-data`'s pins `householdId` (read with the
+  caller's token, never the members) and a shared row dropped; `delete-account`'s the release before the auth user
+  goes and a 500 that keeps the user.
 - `supabase/functions/_shared/__tests__/closetData.test.ts` — the profile and garments read with the user's token (enums checked, non-uuid
   ids refused before any request), `loadDismissed` reading every page (also under a smaller server
   cap; a failed page throws), the columns the AI's reads never ask for (brand, size, notes, the time zone),
@@ -1763,6 +1795,24 @@ Supabase stack:
   delete (`42501`); another user reading, ending or adding none. Through the app's repository: two phones starting at
   once (the second `taken`), a retried start of the same id succeeding, a stale second pause keeping the first stamp,
   resume, complete, and a lapsed challenge closed by the next start.
+- `household.int.test.ts` — household mode through supabase-js: create, invite and join with the code typed in lower
+  case with a dash, both sides reading both names, a used code refused; the four tables unreadable to a member
+  (`42501`); an expired code refused and the 11th try in an hour refused even with a valid code, which stays
+  unused; a member reading a shared piece and its photo (download and a signed link), never a private one, and an
+  outsider neither; the app's own closet list and the repository's Family read; no edit, unshare or delete of a
+  sibling's piece, nor its photo's removal; borrowing, the owner seeing who has it, giving back, the owner's
+  Available returning it; leaving (what was borrowed comes back, nothing shared stays visible); only the owner
+  removing; `delete-account` handing the household to the oldest member and returning what the deleted owner had
+  borrowed; the last member's deletion dissolving it.
+- `householdLeak.int.test.ts` — the function leak check: two members of one household, each sharing a complete
+  closet in categories the other lacks, one piece borrowed, with the mock Claude and Jev, weather and geocoding on
+  the host. As each member: lucky-list, rate-outfit (own pieces; the other's refused 404), for-you (whose ideas and
+  counts match a twin account with the same closet outside any household), the stylist (its closet summary holds
+  the caller's categories and none of the other's), trip-plan, buy-check (a photo of the other's only category finds
+  no duplicate), resale-draft (the other's piece 404 before any Claude call) and the export (own rows, the
+  household's id); no answer or Claude request carries the other member's garment ids. And
+  `weekly_summary_targets()` counting each member's own unworn pieces. Before the functions named the caller, 13 of
+  its 17 tests failed.
 - `polls.int.test.ts` — polls by link on the local stack, with the `polls` flag on for the run and off after.
   Creating: `poll-create` publishing uploaded images under a 22-character token, the owner reading the poll and its
   zeroed options but never `token_hash` (`42501`); 409 `images_missing` for an image that never arrived, 403 while
@@ -1928,9 +1978,10 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   client read or write; `email_change_enabled()` stable, `security definer`, readable as off by anon
   and a signed-in user, and on once the owner sets it.
 - `public_app_config.test.sql` — `app_config.captcha_site_key` null to start, an empty or malformed key
-  refused; the five flags boolean, never null, false by default; `public_app_config()` stable,
+  refused; the five flags boolean, never null, false by default but `household` (true since
+  `20261222120000_households.sql`); `public_app_config()` stable,
   `security definer`, `search_path = ''`, `jsonb`, executable by anon and authenticated only, answering
-  all off with no key (`polls` included, whose column `polls.test.sql` pins), then the owner's key and flags; no client read or write; all off without the row;
+  all off but `household` with no key (`polls` included, whose column `polls.test.sql` pins), then the owner's key and flags; no client read or write; all off without the row;
   `min_app_version()` and `email_change_enabled()` still answering for older builds.
 - `quota_status.test.sql` — `quota_limits`: one row per `quota_kind` with the seeded limits (`poll` = 5 too), a limit
   under 1 refused, unreadable to clients; the stored-limit `consume_quota`: five buy checks then a
@@ -2028,6 +2079,24 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   completed or ended challenge, the pause and completion stamped with the server's time whatever is sent, the end
   moving only on a resume, never earlier and by the days it rested at most; another user reading or ending none,
   anon nothing, and the cascade on user delete.
+- `households.test.sql` — household mode ([`database.md`](database.md#household-mode)), 103 assertions: the four
+  tables with RLS on and no client privilege; `visibility` updatable and `lent_to` server-only; every household
+  function `security definer` with an empty `search_path` and its grants (the member RPCs for `authenticated`,
+  `release_household` for the service role, the departure for nobody); the flag on. Create (names checked and
+  trimmed, one household per person, the flag); the invite (the code's alphabet and length, 48 hours, only its
+  sha256 stored, owners only, five live at most, expired and used ones pruned); join (a loose code, a used or
+  expired or malformed one refused, the 11th try in an hour refused with old tries pruned and a refused try
+  uncounted, full at 10, the flag checked first, already a member). Sharing: a member reads shared rows and not
+  private ones, an outsider nothing, no update or delete, nothing with the flag off; `can_read_photo` for a shared
+  photo, the own folder, and never a private piece, outfit photos, another file, a mismatched folder, an outsider
+  or the flag off; Storage's select listing only the shared photo. The outfit RPCs refusing a sibling's piece.
+  Borrowing and returning with every word, the owner's Available clearing the borrower, a lent piece made private
+  staying lent and hidden. Leaving, removal (owner only, not self), the owner's hand-off to the oldest, the last
+  member dissolving it, the invites going; `release_household` for the service role only; the auth user deleted
+  out of band (a borrower's pieces back, an owner's hand-off, the last member's dissolution, a lone creator-owner).
+- `policy_inventory.test.sql` — every table in `public` (`tables_are`) with its exact policies (`policies_are`), RLS on
+  for all, every policy `to authenticated` and naming `auth.uid()`, and the garments bucket's four policies: a table
+  added later fails until it's listed ([`database.md`](database.md#the-policy-inventory)).
 - `polls.test.sql` — polls by link ([`database.md`](database.md#publicpolls)), 71 assertions: the four tables with
   RLS on, the five questions in order and the four indexes (the per-poll one on `(poll_id, net_hash)`); five polls a
   day and the `polls` flag off to start. The

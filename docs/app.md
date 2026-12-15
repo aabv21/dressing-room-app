@@ -33,7 +33,9 @@ code (components, hooks, utils) stays outside `src/app/`.
   pushed from the closet's "Add from…" and by the share sheet, which hands it the shared text in memory;
   [below](#add-from-a-store-link-srclinkimport)), and `add-shared` (a photo shared from another app,
   shown before it's added; [below](#the-share-sheet-srcshare)), and `polls`, `new-poll` and `poll/[id]` (["Your
-  polls", a new poll and one poll](#polls-srcpolls), pushed from the Closet tab's Saved segment).
+  polls", a new poll and one poll](#polls-srcpolls), pushed from the Closet tab's Saved segment), and `household`
+  and `family/[id]` ([the household and a member's shared piece](#household-srchousehold), pushed from Profile and
+  from the Closet tab's Family segment).
 - The root `_layout.tsx` also exports the `ErrorBoundary` expo-router wraps it in ([Crash
   reports](#crash-reports-srcliberrorreportts)), mounts the update banner and checks the minimum version
   at launch ([Updates](#updates-and-the-minimum-version)).
@@ -120,7 +122,8 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
 
 ## The closet (`src/closet/`)
 
-- **`ClosetProvider`** (`useCloset`): the garments, signed thumbnail URLs, an offline copy in kv
+- **`ClosetProvider`** (`useCloset`): the user's own garments (`listGarments(userId)` names `user_id`, since RLS
+  also shows a household member's shared pieces), signed thumbnail URLs, an offline copy in kv
   `closet.v1.<userId>`, and `usePendingPolling`, a 5 s refresh while an extraction is pending. It
   also refreshes on foreground and reconnect.
 - **`UploadQueueProvider`** (`useUploadQueue`): enqueue, counts, retry/discard, and
@@ -209,7 +212,8 @@ user's own voice ("I'll wear it", "Export my data") say "I" or "my".
   long press on a cell, or the header's "Select" (the way in for a screen reader), starts selecting;
   a tap then toggles (`accessibilityState.selected`), the header shows "N selected" with "Select all"
   (the cells shown) and Cancel, and the anchored button becomes "Actions". The sheet offers in the
-  laundry, available, lent out, out of or back in suggestions, Donate and Delete; the last two ask in
+  laundry, available, lent out, out of or back in suggestions, Share with household and Stop sharing (only in a
+  household: `visibility`), Donate and Delete; the last two ask in
   the sheet itself (an alert raised while a modal closes can be lost on iOS), and the changed title is
   announced. Above the large-text scale the tools row, the selection bar and the laundry note's
   buttons stack; below it they wrap. Statuses and
@@ -1544,6 +1548,60 @@ the same year of wears Stats reads, so it costs no AI use. The row lives in `pub
   and a failed read offers a retry. testIDs `challenge-tile`, `challenge-kind-<kind>`, `challenge-card`,
   `challenge-pause` and `challenge-end` serve the Maestro flow. The copy never counts what was missed: a challenge past its end "wrapped up", and "each step
   counted".
+
+## Household (`src/household/`)
+
+Family members share the pieces they choose and borrow them; everything else stays personal
+([`architecture.md`](architecture.md#how-household-sharing-works), [`database.md`](database.md#household-mode)).
+
+- **`HouseholdProvider`** (`useHousehold`), mounted inside the per-user `ClosetProvider`: `enabled` (the owner's
+  `household` flag, from `public_app_config()`, off until it answers or when the read fails), `household` (from
+  `household_overview()`: its id, name, the caller's role and the members with their household names, oldest
+  first), `status` (`loading`, `ready`, `offline` when the last read failed), and `family`, the other members'
+  shared pieces with their signed thumbnails, read only by `refreshFamily()` (the Family segment and a member's
+  piece call it on focus). The flag and the household are read on mount and on foreground or reconnect; the
+  household is read even with the flag off, so a member can still see and leave theirs. Outside the provider
+  (tests that don't mount it) `useHousehold()` answers the feature off.
+- **`householdRepository.ts`**: one function per RPC (`fetchHousehold`, `createHousehold`, `createInvite`,
+  `joinHousehold`, `leaveHousehold`, `removeMember`, `borrowGarment`, `returnGarment`), each mapping the
+  server's word, `unknown` for any other and `network` for no answer; and `listFamilyGarments(memberIds)`, the
+  members' shared, non-donated pieces newest first with `FAMILY_COLUMNS` (photo version, kind, colors, pattern,
+  material, seasons, brand, size, status and who has it; never price or notes).
+- **`householdModel.ts`**: the types, `parseOverview`, the code helpers (`normalizeCode` upper-cases and drops
+  anything but letters and digits, `isCodeShape` checks 8 characters from the alphabet without 0, O, 1, I and L,
+  `formatCode` shows `ABCD-2345`), `isValidName` (trimmed, 1 to 30 for a member and 40 for a household, no
+  control characters), `peersOf` and `nameOf`.
+- **Profile's entry** (`HouseholdEntry.tsx`): with the flag off and no household, the "Coming soon" note it was
+  (not a control); otherwise a row, "Household" with the household's name and member count or "Share pieces with
+  your family", that pushes `/household`.
+- **The Household screen** (`src/app/household.tsx`, `useHouseholdSetup.ts`): outside a household, "Start one"
+  or "Join with a code" (a segmented control), "Your name in the household" and the household's name or the
+  code, with the anchored Create household or Join. The names and the code's shape are checked on the phone
+  first, so a typo never costs one of the hour's 10 tries; each refusal (`invalid_code`, `rate_limited`, `full`,
+  `already_member`, `disabled`, offline) has its own line above the button, and the form stays filled. Inside, the
+  household's name, the member count and the members (Owner and You tags; a screen reader hears "Ana, Owner,
+  You"); the owner's anchored "Invite someone" makes a code, shows it in two halves with "Works once, for 48
+  hours" and "Share again", and opens the share sheet with a plain-text message naming the steps
+  (`shareInvite.ts`, React Native's `Share`); the owner removes another member after a confirm. "Leave household"
+  confirms with what happens: the owner's names who takes over, or that the household closes when alone. The
+  screen reads the household again on focus. A failed read shows "Couldn't load your household." with Try
+  again, never the setup form.
+- **The Family segment** (`FamilySegment.tsx`, `familyItems.ts`): the Closet tab's fifth segment, there only while
+  the flag is on and the household has someone else (`?segment=family` opens it). A `ClosetGrid` of the other
+  members' shared pieces; each cell's caption, in place of the wear count, says whose it is ("Bea's"; es "De
+  Bea"), and its badge who has it ("With you", "With Cata", "Lent out" for someone outside the app, or the
+  status). Nothing here reaches the user's own closet, stats, challenges or suggestions. A tap pushes
+  `/family/<id>`.
+- **A member's piece** (`src/app/family/[id].tsx`): read-only: the photo (`GarmentPhoto` at the owner's path),
+  its kind, "Bea's · shared with your household", its colors, brand and size, and a note when it isn't available
+  (who has it, or its status). The anchored Borrow (available) or Give it back (lent to the user) calls the RPC,
+  says what happened ("Borrowed. Bea sees that you have it.") and reads the family again; a piece someone took
+  first says "It isn't available anymore.". Not in the list, it says the piece isn't shared any more, with the way
+  back; opened before the list was read, it reads it first.
+- **The user's own piece**: the garment detail's "Share with household" switch (only in a household, alone
+  included), saved on toggle and reverted on a failure like "Use in suggestions", with the hint that the household
+  sees its photo and details, notes and price included; a piece a member borrowed says "With Bea. Choose
+  Available when it comes back." under the status, and the closet's cell badge says "With Bea".
 
 ## Polls (`src/polls/`)
 

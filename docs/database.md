@@ -2,7 +2,7 @@
 
 The local backend is Supabase (Postgres 17) run via `pnpm db:*` scripts (see [`local-stack.md`](local-stack.md)). This
 document covers every table in `public` (profiles, garments, outfits and wears, the planner, challenges,
-polls, push tokens, the server-only caches and counters, crash reports and the app config), their enums,
+polls, households, push tokens, the server-only caches and counters, crash reports and the app config), their enums,
 triggers and RPCs, row level security, the `garments` storage bucket, and what account deletion and
 data export do to them. See
 `docs/testing.md` for how these are exercised by pgTAP and the integration Jest project.
@@ -97,6 +97,8 @@ desc)` backs the closet grid's per-user, newest-first query.
 | `sold`                        | `boolean`                  | `not null default false`; client-writable; CHECK `not sold or status = 'donated'`; the user marked it sold ([below](#a-sold-garment)) |
 | `left_at`                     | `timestamptz`              | nullable; server-only; when the garment left the closet: stamped with `now()` by `garments_track_left_at` when the status moves to `donated` (or a garment is inserted donated, an import's), cleared when it leaves `donated`; a sale or any other update keeps it ([below](#when-a-piece-left-the-closet)) |
 | `source_id`                   | `uuid`                     | nullable; the garment's id in the export it was imported from, unique per user, no foreign key ([Importing a closet](#importing-a-closet)) |
+| `visibility`                  | `garment_visibility`       | `not null default 'private'`; client-updatable, never insertable; `household` lets the owner's household members read the row and its photos ([Household mode](#household-mode)) |
+| `lent_to`                     | `uuid`                     | nullable; server-only; FK to `auth.users` `on delete set null`; the household member who borrowed it, while `status` is `lent` (CHECK `lent_to is null or (status = 'lent' and lent_to <> user_id)`); `garments_lent_to_idx` (partial, `where lent_to is not null`) serves a departure's lookup |
 | `created_at`, `updated_at`   | `timestamptz`              | `not null default now()`; kept/set by the same triggers as `profiles` |
 
 Enums added here (exact values):
@@ -123,6 +125,13 @@ Enums added here (exact values):
 - `extraction_status`: `pending`, `done`, `failed`, `over_quota`.
 - `garment_field`: `category`, `colors`, `pattern`, `material`, `formality`, `seasons`, `warmth`,
   `fit`, `occasions` — the subset of fields extraction can mark `uncertain_fields` for review.
+- `garment_visibility`: `private`, `household` (`20261222120000_households.sql`).
+
+`garments_lending` (before an update of `status` or `lent_to`, `garments_keep_lending()`, security invoker, no
+client execute) keeps the two together: any status but `lent` clears `lent_to`, so the owner's Available is a
+return, and `lent_to` cleared while the status still says `lent` (a return, or the borrower's account deleted
+through `on delete set null`) makes the piece `available`. An owner's own "Lent out" with nobody in the app
+keeps `lent_to` null.
 
 #### When a piece left the closet
 
@@ -365,6 +374,33 @@ app and the functions share (the questions, 2 to 4 options, 72 hours, the token'
 The trigger, the service role's RPCs and the daily cleanup are in [Polls by link](#polls-by-link), and the
 grants in [RLS and storage rules](#rls-and-storage-rules).
 
+### `public.households`, `public.household_members`, `public.household_invites`, `public.household_join_attempts`
+
+Household mode (`20261222120000_households.sql`): family members share the garments they choose and borrow them;
+outfits, suggestions, quotas, challenges, polls and push stay personal ([Household mode](#household-mode)). No
+client reads or writes these four tables: RLS is on with no policies and `revoke all` from `anon` and
+`authenticated`, and everything goes through the security-definer RPCs below.
+
+- `households`: `(id uuid primary key default gen_random_uuid(), name text not null, created_by uuid references
+  auth.users on delete set null, created_at timestamptz not null default now())`. The name is 1–40 characters,
+  trimmed, with no control characters. `households_created_by_idx` serves the foreign key.
+- `household_members`: `(household_id uuid not null references households on delete cascade, user_id uuid
+  primary key references auth.users on delete cascade, role text not null, display_name text not null, joined_at
+  timestamptz not null default now())`. The primary key holds one household per person. `role` is `owner` or
+  `member`; the partial unique index `household_members_one_owner_key (household_id) where role = 'owner'` holds
+  one owner. `display_name` is the name the household sees, typed when creating or joining (1–30 characters,
+  trimmed, no control characters): never the email, auth metadata or `profiles`, which stays own-only.
+  `household_members_household_id_joined_at_idx` lists a household oldest first, which is also the hand-off order.
+- `household_invites`: `(id uuid primary key default gen_random_uuid(), household_id uuid not null references
+  households on delete cascade, code_hash bytea not null unique, created_by uuid not null references auth.users on
+  delete cascade, expires_at timestamptz not null, used_at timestamptz, created_at timestamptz not null default
+  now())`. `code_hash` is the SHA-256 of the 8-character code, exactly 32 bytes; the code itself is shown once to
+  the owner and never stored. Indexes on `(household_id, created_at)` and `(created_by)`.
+- `household_join_attempts`: `(id bigint generated always as identity primary key, user_id uuid not null references
+  auth.users on delete cascade, attempted_at timestamptz not null default now())`, indexed on `(user_id,
+  attempted_at)`: `join_household()`'s tries in the last hour. Each try deletes the caller's rows over an hour old;
+  the sequence's usage is revoked from the client roles too.
+
 ### `public.push_tokens`
 
 One opted-in phone per row for the server's two notices (`20261125120000_push_notifications.sql`):
@@ -601,10 +637,15 @@ signed out), and neither client role has `truncate`, `trigger` or `references`.
 
 ### `public.garments`
 
-RLS is enabled with four policies for `authenticated`, all comparing `user_id = (select
-auth.uid())` (`insert` and `update` are also narrowed by column grants — see below):
+RLS is enabled with four policies for `authenticated` (`insert` and `update` are also narrowed by column grants
+— see below). The three writes compare `user_id = (select auth.uid())`; the read also lets a household member
+see a shared piece:
 
-- `garments_select_own` — `select`
+- `garments_select_own_or_household` — `select`: `user_id = (select auth.uid()) or (visibility = 'household' and
+  user_id = any ((select public.household_peer_ids())::uuid[]))`. `household_peer_ids()` runs once per statement
+  (an initPlan), not once per row ([Household mode](#household-mode) has the cost). Every function and every
+  app read of the user's own closet names `user_id` in the query too, so this read never widens what they build
+  on ([`red-team.md`](red-team.md#household-mode)).
 - `garments_insert_own` — `insert`, with `with check`
 - `garments_update_own` — `update`, with the check in both `using` and `with check`
 - `garments_delete_own` — `delete`
@@ -650,6 +691,9 @@ privileges), the client gets back only:
 - `grant update (suggest)` (`20261121120000_suggestion_feedback.sql`) — Today's "Don't suggest
   this piece" sets it to false, and the garment detail's "Use in suggestions" switch sets it either
   way. `lucky-list` and `for-you` build no outfit with a garment whose `suggest` is false.
+- `grant update (visibility)` (`20261222120000_households.sql`) — the garment detail's "Share with household"
+  switch and the closet's bulk Share with household and Stop sharing. `lent_to` has no grant: only
+  `lend_garment()`, `return_garment()` and a departure write it.
 - `grant update (brand, size, notes)` (`20261211120000_diary_build_detail.sql`) — the garment
   detail's own-words fields: trimmed, null once cleared (the length CHECKs reject an empty string).
   The closet search matches brand and notes; the Edge Functions' garment read (`GARMENT_COLUMNS`)
@@ -788,6 +832,21 @@ or moving its `closed_at`, for anyone; a client's close (`auth.uid()` set) is st
 time it sent. pgTAP: `polls.test.sql`; integration: `integration/polls.int.test.ts` (user B reads, closes and
 deletes none of A's polls).
 
+### `public.households`, `public.household_members`, `public.household_invites`, `public.household_join_attempts`
+
+RLS is enabled with **zero policies** on all four, and `revoke all` from `anon` and `authenticated` (and the
+attempts' identity sequence): no client reads or writes them, and every read and write goes through the
+security-definer RPCs in [Household mode](#household-mode). pgTAP: `households.test.sql`; integration:
+`integration/household.int.test.ts` (a member's select of each answers `42501`).
+
+### The policy inventory
+
+`supabase/tests/policy_inventory.test.sql` lists every table in `public` (`tables_are`) and each one's exact policy
+set (`policies_are`, an empty set where only RPCs or the service role reach it), plus the garments bucket's four
+on `storage.objects`; it also checks that RLS is on for every table, that every policy is `to authenticated`, and
+that every policy names `auth.uid()`. Household mode widened two reads (garments and their photos) and nothing
+else, so a table added later fails this file until its policies are reviewed and listed.
+
 ### `public.push_tokens`
 
 `push_tokens_select_own` and `push_tokens_delete_own`, comparing `user_id = (select auth.uid())`.
@@ -836,16 +895,27 @@ Object paths are namespaced per user: `<user_id>/<anything>`: a garment's photos
 full image up to 1280 px), a wishlist item's at `{uid}/wishlist/{itemId}/{full,thumb}.webp`, and a poll
 option's card at `{uid}/polls/{pollId}/{n}.webp` (`n` 1–4, at most 600 px a side). The app
 deletes an outfit, wishlist or poll image before its row, so a failure
-part-way leaves the row to retry, never an image nobody can see. Four policies on `storage.objects`
-(select, insert, update, delete) all require:
+part-way leaves the row to retry, never an image nobody can see. Three policies on `storage.objects`
+(insert, update, delete) require:
 
 ```sql
 bucket_id = 'garments'
 and (storage.foldername(name))[1] = (select auth.uid())::text
 ```
 
-A user can never read, write, or delete another user's objects, even with a guessed path — the
-folder-name check runs server-side on every request.
+The fourth, `garments_select_readable` (`20261222120000_households.sql`), reads through `public.can_read_photo(name)`:
+
+```sql
+bucket_id = 'garments' and public.can_read_photo(name)
+```
+
+`can_read_photo` (security definer, `search_path = ''`, `authenticated` only) answers true for anything in the
+caller's own folder, and otherwise only for a path shaped exactly `<uuid>/<uuid>/(full|thumb).webp` whose garment
+has the folder's owner as `user_id`, `visibility = 'household'`, an owner in the caller's household and the
+household flag on, checked in one query per object. So a household member reads a shared piece's two photos and
+nothing else of the owner's folder (outfit photos, wishlist, poll cards, any other file); nobody else reads
+anything. A user can never write or delete another user's objects, even with a guessed path — the folder-name
+check runs server-side on every request.
 
 The Edge Functions reach the bucket only through `supabase/functions/_shared/photoStore.ts`, always
 with the service role (which bypasses these policies, so every caller passes a uid it has verified):
@@ -1355,6 +1425,81 @@ select vault.create_secret('<the POLL_SWEEP_SECRET function secret>', 'poll_swee
 
 pgTAP: `polls.test.sql`; integration: `integration/polls.int.test.ts`.
 
+### Household mode
+
+The tables are in [`public.households` and its neighbors](#publichouseholds-publichousehold_members-publichousehold_invites-publichousehold_join_attempts),
+the columns in [`public.garments`](#publicgarments) (`visibility`, `lent_to`), and the two widened reads in [RLS and
+storage rules](#publicgarments-1). Every function below is `security definer` with `search_path = ''` and
+fully qualified names; `execute` is revoked from `public`, `anon` and `authenticated` and granted back as noted.
+Each answers one word (or `jsonb`), so a refused call still commits what it must, such as a join try.
+
+- **The flag.** `app_config.household` defaults to true and the migration set the seeded row true; a missing row
+  reads off. Off, `household_peer()`, `household_peer_ids()` and `can_read_photo()` share nothing (a member reads no
+  sibling's garment or photo), and create, invite, join and borrow answer `disabled` or `not_found`; overview,
+  leave and remove keep working, so a member can still leave. It is `public_app_config()`'s `household`.
+- **`household_peer(p_owner uuid) → boolean`** (`stable`, `authenticated`): the caller and `p_owner` are two members
+  of one household, with the flag on. Used by `lend_garment` and `return_garment`.
+- **`household_peer_ids() → uuid[]`** (`stable`, `authenticated`): the same peers as a list, for the garments read
+  policy, evaluated once per statement.
+- **`can_read_photo(p_name text) → boolean`** (`stable`, `authenticated`): the bucket's read rule, above.
+- **`household_overview() → jsonb`** (`stable`, `authenticated`): null outside a household, else `{ id, name, role,
+  members: [{ user_id, display_name, role, joined_at }] }`, oldest first. The one place a member's name is read.
+- **`create_household(p_name, p_display_name) → text`**: `created` | `already_member` | `invalid_name` | `disabled`.
+  The caller becomes the owner.
+- **`create_household_invite() → jsonb`**: `{ outcome: 'created', code, expires_at }` | `{ outcome: 'not_owner' |
+  'not_member' | 'disabled' }`. Only the owner invites. The code is 8 characters from
+  `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no 0, O, 1, I or L), drawn from `gen_random_bytes` with bytes over 247 skipped
+  so each character is equally likely, valid 48 hours. Each call deletes the household's expired and used invites
+  and keeps at most five live: a sixth replaces the oldest live one.
+- **`join_household(p_code, p_display_name) → text`**: `joined` | `invalid_code` | `rate_limited` | `already_member`
+  | `full` | `invalid_name` | `disabled`. In order: the flag; the name's shape (no try counted); a per-caller
+  advisory lock; the caller's tries over an hour old deleted; 10 left answers `rate_limited` without counting
+  another; the try recorded; already a member; the code normalized (upper case, anything but `A–Z0–9` dropped)
+  and its shape checked; the unused, unexpired invite with that hash locked `for update` (two joins racing on one
+  code: the second finds it used); 10 members answers `full`; the invite marked used and the member added.
+- **`leave_household() → text`**: `left` | `not_member`. **`remove_member(p_user_id) → text`**: `removed` |
+  `not_owner` | `not_found` | `self`; owner only.
+- **`lend_garment(p_garment_id) → text`**: `lent` | `own` | `unavailable` | `not_found`. A member borrows a shared,
+  available piece of another member's, at once (no approval step: there is no push this wave); a private piece or a
+  stranger's reads as `not_found`, so existence never leaks. The row is locked `for update`.
+- **`return_garment(p_garment_id) → text`**: `returned` | `not_lent` | `not_borrower` | `not_found`. The owner can
+  always mark it returned (also through the Available status, by the trigger above); the borrower can give it back.
+- **`release_household(p_user_id) → text`** (`service_role` only): `released` | `not_member`; `delete-account`'s
+  step before the auth user goes.
+- **`household_depart(p_user_id)`** (internal, no grant to anyone): what leave, remove and release share. It locks
+  the household, puts back to `available` the pieces the person borrowed and their own pieces lent to members,
+  deletes the invites they created, and deletes the membership row. The `household_members_after_delete` trigger
+  (`household_after_leave()`, definer, no client execute) then makes the oldest remaining member the owner when
+  the owner left, or deletes the household (invites cascade) when nobody is left. The trigger runs on every
+  membership delete, so the auth user deleted outside `delete-account` (the owner's dashboard) hands off and
+  dissolves the same way, and `lent_to`'s `on delete set null` returns what that person had borrowed.
+
+**What a member sees.** RLS is per row, so a member can read every column of a shared piece, its notes and price
+included; the app's Family view asks only for its photo, kind, colors, pattern, material, seasons, brand, size and
+status, and the share switch's hint says the rest is readable. A piece made private while lent stays lent: the
+borrower stops seeing it until the owner marks it returned.
+
+**The outfit RPCs.** `log_wear`, `save_outfit`, `update_saved_outfit` and `plan_outfit` count the garments they're
+given under RLS; the migration re-created them (same bodies) to count only `user_id = (select auth.uid())`, so a
+sibling's shared piece answers `42501` as before. `planned_outfit_allowed` and `outfit_items_insert_own` already named
+the caller.
+
+**The cost of the widened reads**, measured with `EXPLAIN ANALYZE` on the local stack (Postgres 17, 3,000 garments:
+500 for the caller, 500 shared by a household member, 2,000 for 20 other users; 6,000 `storage.objects` rows), as
+the member, three runs each:
+
+| Read | Before (own-only policies) | `household_peer(user_id)` per row | Shipped (`household_peer_ids()` once, one-query `can_read_photo`) |
+| --- | --- | --- | --- |
+| Own closet, `user_id = me` (500 rows) | 0.31–0.38 ms | 0.20–0.29 ms | 0.21–0.49 ms |
+| No `user_id` filter (an old build) | 0.12–0.18 ms (500 rows) | 11.2–11.6 ms (1,000 rows) | 0.66–0.88 ms (1,000 rows) |
+| Family view, the member's shared pieces | n/a | 2.4–2.8 ms | 0.25–0.34 ms |
+| Storage, 100 own thumbnails | 0.28–0.30 ms | 0.37–0.51 ms | 0.41–0.44 ms |
+| Storage, 100 of the member's thumbnails | 0.21–0.22 ms (none readable) | 5.4–5.6 ms | 1.89–1.96 ms |
+
+The first design, `household_peer(user_id)` per row, cost about ten times the own read; the shipped policy calls
+`household_peer_ids()` once per statement, and `can_read_photo` checks membership in its own single query instead
+of calling `household_peer()` for each object. A signed thumbnail costs about 20 µs of database time per object.
+
 ### Account deletion and data export (Plan 5)
 
 Three Edge Functions, all `verify_jwt = true` and called by the signed-in user
@@ -1396,12 +1541,17 @@ inside them, never in `src/`.
      `client_kind` names (the bundle id, or the Services ID for `web`; anything else reads as native) —
      a failed revoke, a failed read of the rows, or a `web` row without `APPLE_SERVICES_ID` makes the logged
      outcome `revoke_failed`, stops neither the other rows' revokes nor the deletion;
+  2a. with the service role, `rpc/release_household(p_user_id)`: the user leaves their household, which passes to
+     the oldest remaining member or dissolves, and the pieces they borrowed come back ([Household
+     mode](#household-mode)); any answer but `released` or `not_member` answers 500 with the user kept;
   3. with the service role, `DELETE /auth/v1/admin/users/{uid}`, after which every public table cascades away:
      `profiles`, `garments` (and through them `outfit_items`), `outfits`, `wears`,
      `dismissed_outfits`, `planned_outfits`, `saved_trips`, `wishlist_items`, `challenges`, `polls` (and through
      them `poll_options` and `poll_votes`), `push_tokens`, `push_claims`, `push_claim_starts`, `client_errors`, `usage_counters`, `rating_cache`,
-     `lucky_cache`, `for_you_cache`, `trip_cache` and `apple_tokens` all
-     reference `auth.users` with `on delete cascade` (pinned by `insights_account.test.sql`).
+     `lucky_cache`, `for_you_cache`, `trip_cache`, `apple_tokens`, `household_members`, `household_join_attempts`
+     and `household_invites` (by `created_by`) all
+     reference `auth.users` with `on delete cascade` (pinned by `insights_account.test.sql`); `households.created_by`
+     and another member's `garments.lent_to` are set null.
   4. once this call has deleted the user, sweeps `garments/{uid}/` one last time, best effort:
      another device (or a token that is still valid) can upload between steps 1 and 3, because the
      storage insert policy only checks the folder's uid. A failed final sweep still answers
@@ -1431,7 +1581,9 @@ into its export file at once: [Importing a closet](#importing-a-closet)), only f
   `{uid}/wears/{wearId}/{full,thumb}.webp` paths of the caller's own wears whose `photo_updated_at` is
   set, and `{uid}/wishlist/{itemId}/{full,thumb}.webp` of the caller's own wishlist items (a missing variant is
   `null`, and a garment, wear or item with no photo at all is left out of `photos`, `wearPhotos` and
-  `wishlistPhotos`). A poll's images aren't exported, only its row and counts. The answer's
+  `wishlistPhotos`). A poll's images aren't exported, only its row and counts. `householdId` is the user's
+  household's id from `household_overview()` (read with the caller's token), or null: never the other members'
+  names or pieces; a garment row carries its `visibility` and, while lent, `lent_to`. The answer's
   shape is in [`api.md`](api.md#export-data). It leaves out `client_errors`: crash reports are kept
   only to fix errors, are scrubbed on the phone and go after 30 days, as the privacy policies say,
   though a message may quote what the user typed and the route can carry a garment id.
@@ -1480,6 +1632,10 @@ rebuilds a closet from that file in the signed-in account ([`app.md`](app.md#acc
 - **Polls aren't imported either.** The export carries them, but no client may insert a poll (only
   `poll-create` does, with its images and a new link's hash), and the file holds neither the images nor the
   hash. The import reads no `polls` section, so the format stays version 2.
+- **Household data isn't imported.** The file's `householdId` names a household of the source account's, which
+  the importing account can only join with a code, and a garment's `visibility` and `lent_to` are left out of the
+  insert, so every imported piece arrives private and with nobody. The lookup of existing rows also names the
+  account (`user_id`), so a household member's shared piece never counts as "already there".
 
 ## New table checklist
 
@@ -1502,6 +1658,10 @@ to the API until RLS and these revokes close it:
   redundant).
 - Tests: pgTAP for the policies and constraints, and supabase-js integration tests that user A
   can't select, update, delete or list user B's rows.
+- List the table and its exact policies in `supabase/tests/policy_inventory.test.sql`
+  ([The policy inventory](#the-policy-inventory)); it fails until you do.
+- A security-definer function: `set search_path = ''`, fully qualified names, `execute` revoked from `public`,
+  `anon` and `authenticated` and granted back only to the role that calls it.
 - `pnpm db:types` and commit the generated types (CI fails on drift).
 
 ## How to add a migration
