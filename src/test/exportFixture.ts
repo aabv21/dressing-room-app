@@ -7,6 +7,10 @@ export const SOURCE_USER = '8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
 
 const url = (path: string): string => `https://example.test/storage/v1/object/sign/garments/${SOURCE_USER}/${path}?token=t`;
 
+/** The source account's household and the member who had garment 1: neither reaches an import. */
+export const HOUSEHOLD_ID = '30000000-0000-4000-8000-000000000001';
+export const LENT_TO = '30000000-0000-4000-8000-000000000002';
+
 /** A garment row as `export-data` answers it (`select *`). */
 export function garmentRow(n: number, overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -58,7 +62,8 @@ export function exportFixture(): DataExport {
     exportedAt: '2026-12-11T10:00:00.000Z',
     profile: { user_id: SOURCE_USER, clothing_type: 'feminine', height_cm: 164, waist_cm: 71 },
     garments: [
-      garmentRow(1),
+      // Shared with its household and lent to a member there: the import leaves both out.
+      garmentRow(1, { visibility: 'household', lent_to: LENT_TO }),
       garmentRow(2, { category: 'jeans', colors: ['navy', 'blue'], price: 129900, currency: 'COP', brand: 'Acme', size: 'M', notes: 'Wide leg' }),
       garmentRow(3, {
         category: null,
@@ -154,5 +159,6 @@ export function exportFixture(): DataExport {
         options: [{ position: 1, votes: 2 }, { position: 2, votes: 4 }],
       },
     ],
+    householdId: HOUSEHOLD_ID,
   };
 }

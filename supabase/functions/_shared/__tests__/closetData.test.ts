@@ -11,7 +11,7 @@ import {
   profileIdentity,
   type ProfileRow,
 } from '../closetData.ts';
-import { AUTH, ENV, fakeFetch, json, USER_ID } from './fakeRest.ts';
+import { AUTH, ENV, fakeFetch, json, token, USER_ID } from './fakeRest.ts';
 
 const GARMENT_A = '11111111-1111-4111-8111-111111111111';
 const GARMENT_B = '22222222-2222-4222-8222-222222222222';
@@ -134,6 +134,20 @@ describe('loadProfile and loadGarments', () => {
     expect(calls[0]?.url.searchParams.get('select')).toContain('wear_count');
   });
 
+  test('loadGarments reads only the caller’s own rows, by the token’s sub, with or without ids', async () => {
+    // RLS also shows a household member's shared garments; no function may build on them (docs/red-team.md#household-mode).
+    const { fetch, calls } = fakeFetch(() => json(200, []));
+    await loadGarments(ENV, fetch, AUTH);
+    await loadGarments(ENV, fetch, AUTH, [GARMENT_A]);
+    expect(calls.map((call) => call.url.searchParams.get('user_id'))).toEqual([`eq.${USER_ID}`, `eq.${USER_ID}`]);
+  });
+
+  test('loadGarments refuses a token without a sub before any request', async () => {
+    const { fetch, calls } = fakeFetch(() => json(200, []));
+    await expect(loadGarments(ENV, fetch, `Bearer ${token({ role: 'authenticated' })}`)).rejects.toThrow();
+    expect(calls).toHaveLength(0);
+  });
+
   test('loadGarments throws on a database error', async () => {
     const { fetch } = fakeFetch(() => json(503, { message: 'unavailable' }));
     await expect(loadGarments(ENV, fetch, AUTH)).rejects.toThrow();
@@ -231,7 +245,14 @@ describe('loadDismissed', () => {
       expect(url.searchParams.get('order')).toBe('outfit_key');
       expect(url.searchParams.get('limit')).toBe(String(DISMISSED_PAGE));
       expect(headers.get('authorization')).toBe(AUTH);
+      expect(url.searchParams.get('user_id')).toBe(`eq.${USER_ID}`);
     }
+  });
+
+  test('refuses a token without a sub before any request', async () => {
+    const { fetch, calls } = dismissedTable(0);
+    await expect(loadDismissed(ENV, fetch, `Bearer ${token({ role: 'authenticated' })}`)).rejects.toThrow();
+    expect(calls).toHaveLength(0);
   });
 
   test('a smaller server cap still reads everything, paging by the rows received', async () => {

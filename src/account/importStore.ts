@@ -142,7 +142,8 @@ export function supabaseImportStore(client: Client, userId: string): ImportStore
     const found: { id: string; source_id: string | null }[] = [];
     for (let at = 0; at < ids.length; at += LOOKUP) {
       const list = ids.slice(at, at + LOOKUP).join(',');
-      const { data } = await run(() => client.from(table).select('id, source_id').or(`id.in.(${list}),source_id.in.(${list})`));
+      // The account's own rows only: a household member's shared garment may carry one of the file's ids.
+      const { data } = await run(() => client.from(table).select('id, source_id').eq('user_id', userId).or(`id.in.(${list}),source_id.in.(${list})`));
       found.push(...(data ?? []));
     }
     return found;

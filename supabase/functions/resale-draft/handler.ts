@@ -64,8 +64,9 @@ export async function handleResaleDraft(request: Request, deps: ResaleDraftDeps)
 
   const { env, fetch: fetchFn } = deps;
   try {
-    // With the caller's token, so RLS answers another user's garment as missing; read before the quota is spent.
-    const url = `${env.supabaseUrl}/rest/v1/garments?id=eq.${input.garmentId}&select=${COLUMNS}`;
+    // Only the caller's own garment, read before the quota is spent: RLS alone would also show a household
+    // member's shared one (docs/red-team.md#household-mode).
+    const url = `${env.supabaseUrl}/rest/v1/garments?id=eq.${input.garmentId}&user_id=eq.${caller.userId}&select=${COLUMNS}`;
     const [row] = await restRows(fetchFn, url, userHeaders(env, caller.auth));
     if (!isRecord(row)) return reply('not_found', 404, { error: 'not_found' });
     const piece = pieceFrom(row);

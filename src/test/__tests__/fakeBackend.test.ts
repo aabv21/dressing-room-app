@@ -10,11 +10,11 @@ test('reset seeds the store and clears what a test wrote', async () => {
   fakeBackend.reset({ garments: [garment({ id: 'g-1' })] });
   await feedback.dismissOutfit(['g-1', 'g-2']);
 
-  expect(await garments.listGarments()).toEqual([garment({ id: 'g-1' })]);
+  expect(await garments.listGarments('user-1')).toEqual([garment({ id: 'g-1' })]);
   expect(fakeBackend.state.dismissed.size).toBe(1);
 
   fakeBackend.reset();
-  expect(await garments.listGarments()).toEqual([]);
+  expect(await garments.listGarments('user-1')).toEqual([]);
   expect(fakeBackend.state.dismissed.size).toBe(0);
 });
 
@@ -44,7 +44,7 @@ test('garment writes patch the stored row; deleteGarments removes it', async () 
   await garments.updateGarments(['g-1', 'g-2'], { brand: 'Zara' });
   await garments.deleteGarments('user-1', ['g-2']);
 
-  expect(await garments.listGarments()).toEqual([garment({ id: 'g-1', status: 'laundry', brand: 'Zara' })]);
+  expect(await garments.listGarments('user-1')).toEqual([garment({ id: 'g-1', status: 'laundry', brand: 'Zara' })]);
 });
 
 test('stopSuggesting and resumeSuggesting flip suggest', async () => {

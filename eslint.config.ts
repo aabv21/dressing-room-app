@@ -44,7 +44,7 @@ export default defineConfig(
   },
   {
     // Scans the repo's own `src/` files, listed by `readdirSync`.
-    files: ['src/ui/__tests__/themeUsage.test.ts'],
+    files: ['src/ui/__tests__/themeUsage.test.ts', 'src/closet/__tests__/ownGarmentReads.test.ts'],
     rules: { 'security/detect-non-literal-fs-filename': 'off' },
   },
   {
@@ -71,6 +71,11 @@ export default defineConfig(
   {
     // Reads its own fixture pages from `fixtures/pages/`, by a fixed name.
     files: ['supabase/functions/_shared/__tests__/productPage.test.ts'],
+    rules: { 'security/detect-non-literal-fs-filename': 'off' },
+  },
+  {
+    // Scans the repo's own `supabase/functions/` sources, listed by `readdirSync`.
+    files: ['supabase/functions/_shared/__tests__/ownRows.test.ts'],
     rules: { 'security/detect-non-literal-fs-filename': 'off' },
   },
   {

@@ -16,7 +16,7 @@ server starts by itself, and the providers the functions call. Algorithms, promp
 
 | Mode | Header | Who uses it |
 | --- | --- | --- |
-| User JWT | `apikey: <anon key>`, `Authorization: Bearer <session token>` | The app, for every table, RPC, Storage and function call; the user-called functions re-use it to read the caller's rows under RLS |
+| User JWT | `apikey: <anon key>`, `Authorization: Bearer <session token>` | The app, for every table, RPC, Storage and function call; the user-called functions re-use it to read the caller's rows under RLS, each read of `garments`, `dismissed_outfits` and `wishlist_items` naming `user_id=eq.<caller>` too, since RLS also shows a household member's shared garments (`_shared/__tests__/ownRows.test.ts` fails on a URL without it; [`red-team.md`](red-team.md#household-mode)) |
 | Webhook secret | `x-webhook-secret: <EXTRACT_WEBHOOK_SECRET>`, `<WEEKLY_SUMMARY_SECRET>` or `<POLL_SWEEP_SECRET>` | The garments insert trigger calling `extract-attributes`, and the `weekly-summary` and `poll-cleanup` cron jobs calling `weekly-summary` and `poll-sweep` (all `verify_jwt = false`) |
 | A poll link's token | No `apikey` or `Authorization`; the token in the JSON body, from the page's `Origin` | The public poll page (`web/poll/index.html`) calling `poll-public` (`verify_jwt = false`) |
 | Anon key | `apikey` and `Authorization: Bearer <anon key>` | `.github/workflows/keepalive.yml` calling `rpc/keep_alive`; the app before sign-in (Auth, `rpc/report_client_error` and `rpc/min_app_version`); the app's pending-list flush calling `push-unregister` (`verify_jwt = false`) |
@@ -523,9 +523,11 @@ user and client id ([`database.md`](database.md#account-deletion-and-data-export
 - Request: `POST {}` with the session's token set explicitly in `Authorization`.
 - Response: 200 `{ outcome: 'deleted' }`, also for a retry after the user is already gone. Every stored Apple
   token is revoked first, each with its own client id; the log's `revoke` word is `revoked`, `no_token`,
-  `skipped` or, when any one failed, `revoke_failed`.
-- 405 and 401 as above; 500 `{ error: 'internal' }` when the caller check, the listing, the removal,
-  the user deletion or a sweep fails, with the user still there (or already gone, swept again next
+  `skipped` or, when any one failed, `revoke_failed`. Then `rpc/release_household` with the service role takes the
+  user out of their household before the auth user goes (the oldest member takes over, or it dissolves, and what
+  they borrowed comes back).
+- 405 and 401 as above; 500 `{ error: 'internal' }` when the caller check, the listing, the removal, the household
+  release, the user deletion or a sweep fails, with the user still there (or already gone, swept again next
   time). Steps and retries: [`database.md`](database.md#account-deletion-and-data-export-plan-5).
 - The app counts a 401 as deleted only when Auth's `GET /user` with that same token answers
   `user_not_found` ([`app.md`](app.md#account-deletion-on-the-device)).
@@ -533,14 +535,16 @@ user and client id ([`database.md`](database.md#account-deletion-and-data-export
 ### `export-data`
 
 - Request: `POST {}`.
-- Response: `DataExport` (`export-data/handler.ts`): `{ exportedAt, profile, garments (every column, `price`, `currency`, `brand`, `size` and `notes` included), outfits (each
+- Response: `DataExport` (`export-data/handler.ts`): `{ exportedAt, profile, garments (every column but `lent_to`, `price`, `currency`, `brand`, `size` and `notes` included; who has a lent piece is another account's id, so it stays out), outfits (each
   with items: [{ garment_id }]), wears (with `photo_updated_at`), dismissedOutfits, plannedOutfits, savedTrips (each with its
   `result` snapshot), pushPreferences (each phone's `platform`, `review_ready`, `weekly`,
   `last_review_push_at` and `updated_at`, never the token), photos: [{ garmentId, full, thumb }],
   wearPhotos: [{ wearId, full, thumb }], wishlistItems (every column), wishlistPhotos: [{ itemId, full,
   thumb }], challenges (every column, open and closed), polls (every column but `token_hash`, each with
-  options: [{ position, votes }]) }` (`wearPhotos` are the diary's outfit photos; a poll's images aren't
-  exported). The app refuses a document without `dismissedOutfits`, `plannedOutfits`, `savedTrips`, `pushPreferences`, `wearPhotos`, `challenges` or `polls`
+  options: [{ position, votes }]), householdId (the user's household's id from `rpc/household_overview`, read with
+  the caller's token, or null) }` (`wearPhotos` are the diary's outfit photos; a poll's images aren't
+  exported). Every table read names `user_id=eq.<caller>` and drops any other row, so a household member's shared
+  garment, which RLS lets the caller read, never reaches the file. The app refuses a document without `dismissedOutfits`, `plannedOutfits`, `savedTrips`, `pushPreferences`, `wearPhotos`, `challenges`, `polls` or `householdId`
   (`isDataExport`), so the function ships before or with an app that reads it. Rows are read with
   the caller's token in pages of 1000 (`PAGE`); photo URLs are signed for one hour
   (`SIGNED_URL_TTL_S`), since the app downloads them into its ZIP right away
@@ -686,18 +690,27 @@ app. `verify_jwt = false`.
 | `poll_view` | `(p_token_hash text, p_voter_id uuid) returns jsonb` | `service_role` | `security definer`, `stable`. The poll a hash names with that voter's vote, and the counts only when they voted; null for none ([`poll-public`](#poll-public)) |
 | `cast_poll_vote` | `(p_token_hash text, p_voter_id uuid, p_ip_hash text, p_net_hash text, p_position smallint) returns text` | `service_role` | `security definer`. `voted`, `already_voted`, `not_found`, `closed`, `invalid`, `full`, `network_limit` (3 with this `p_net_hash` in the poll) or `rate_limited` (30 with this `p_ip_hash` in the last hour), under an advisory lock on the IP hash and the poll's row lock ([`database.md`](database.md#polls-by-link)) |
 | `polls_to_sweep` | `(p_limit integer) returns table (id uuid, user_id uuid, option_count smallint)` | `service_role` | `security definer`, `stable`. Polls over 7 days past their expiry, oldest first, at most `p_limit` (1–1000) ([`poll-sweep`](#poll-sweep)) |
+| `household_overview` | `() returns jsonb` | `authenticated` | `security definer`, `stable`. Null outside a household, else `{ id, name, role, members: [{ user_id, display_name, role, joined_at }] }`, oldest first: the one place a member's household name is read ([`database.md`](database.md#household-mode)) |
+| `create_household` | `(p_name text, p_display_name text) returns text` | `authenticated` | `security definer`. `created`, `already_member`, `invalid_name` (household 1–40, member 1–30 characters, no control characters) or `disabled`; the caller becomes the owner |
+| `create_household_invite` | `() returns jsonb` | `authenticated` | `security definer`. `{ outcome: 'created', code, expires_at }` (8 characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`, 48 hours, single use, stored only as its SHA-256; at most five live, a sixth replacing the oldest) or `{ outcome: 'not_owner' \| 'not_member' \| 'disabled' }` |
+| `join_household` | `(p_code text, p_display_name text) returns text` | `authenticated` | `security definer`. `joined`, `invalid_code`, `rate_limited` (10 tries in a rolling hour per caller), `already_member`, `full` (10 members), `invalid_name` (also a name with an invisible format character: bidi controls, zero-width marks, the byte-order mark) or `disabled`. The code is read upper-cased with anything but letters and digits dropped (the app sends only the code, even from a pasted invite message) |
+| `leave_household`, `remove_member` | `() returns text`, `(p_user_id uuid) returns text` | `authenticated` | `security definer`. `left` or `not_member`; `removed`, `not_owner`, `not_found` or `self` (owner only). Either way the person's borrowed pieces and their own lent ones come back, their shared pieces go back to private, their invites go (a removal deletes all the household's unused ones), and an owner's household passes to the oldest member or dissolves |
+| `lend_garment`, `return_garment` | `(p_garment_id uuid) returns text` | `authenticated` | `security definer`. Borrow a member's shared, available piece: `lent`, `own`, `unavailable` or `not_found` (private, a stranger's, or the flag off). Give it back, or the owner marks it returned: `returned`, `not_lent`, `not_borrower` or `not_found` |
+| `household_peer`, `household_peer_ids`, `can_read_photo` | `(p_owner uuid) returns boolean`, `() returns uuid[]`, `(p_name text) returns boolean` | `authenticated` | `security definer`, `stable`. What the garments read policy and the bucket's read policy call; callable, but they answer only what the caller may already read |
+| `release_household` | `(p_user_id uuid) returns text` | `service_role` | `security definer`. `released` or `not_member`: [`delete-account`](#delete-account)'s step before the auth user goes |
 
 `prune_expired_caches()`, `request_weekly_summary()` and `poll_cleanup()` are not callable from the API
 (execute revoked from `anon` and `authenticated`); only their cron jobs run them. Details: [`database.md`](database.md#logging-a-wear).
 
 ## Tables the app reads and writes
 
-All through PostgREST with the user's JWT; RLS limits every row to the caller's own.
+All through PostgREST with the user's JWT; RLS limits every row to the caller's own, except that `garments` also
+shows a household member's shared pieces to read, so every read of the user's own closet names `user_id`.
 
 | Table | App calls | Client grants beyond RLS | Module |
 | --- | --- | --- | --- |
 | `profiles` | select own; update changed columns only (never upsert); `completeOnboarding` sends `'now'`; the color palette updates `color_season` alone (one of 12 or null) | No insert or delete policy; `created_at` kept and `onboarding_completed_at` stamped by triggers | `src/profile/profileRepository.ts`, `src/app/palette.tsx` |
-| `garments` | select all own, newest first; upsert `{ id, user_id }` ignoring duplicates (with `price`, `currency`, `brand` and `notes` when a store link found them, and the attributes too for a bought wishlist item); update attributes, status, `sold`, `pinned_on`, `suggest`, `price` with `currency`, `brand`, `size`, `notes`, `photo_version`, `reviewed_at`; the closet's bulk actions and Laundry day update `status` or `suggest` with `id=in.(…)`, at most 100 ids a request (`updateGarments`); delete | Insert only `id`, `user_id`, `price`, `currency`, `brand`, `notes` and the attribute columns; update only the attribute columns, `status`, `sold`, `photo_version`, `reviewed_at`, `pinned_on`, `suggest`, `price`, `currency`, `brand`, `size`, `notes` (the laundry columns and `left_at` are server-only) | `src/closet/garmentRepository.ts`, `src/closet/upload/queueSteps.ts` |
+| `garments` | select all own (`user_id=eq.<me>`), newest first; the Family view selects `id, user_id, category, colors, pattern, material, seasons, status, lent_to, photo_version, brand, size, created_at` with `user_id=in.(<the other members>)`, `visibility=eq.household`, `status=neq.donated` (`listFamilyGarments`); update `visibility` (the share switch, and the bulk Share with household and Stop sharing); upsert `{ id, user_id }` ignoring duplicates (with `price`, `currency`, `brand` and `notes` when a store link found them, and the attributes too for a bought wishlist item); update attributes, status, `sold`, `pinned_on`, `suggest`, `price` with `currency`, `brand`, `size`, `notes`, `photo_version`, `reviewed_at`; the closet's bulk actions and Laundry day update `status` or `suggest` with `id=in.(…)`, at most 100 ids a request (`updateGarments`); delete | Insert only `id`, `user_id`, `price`, `currency`, `brand`, `notes` and the attribute columns; update only the attribute columns, `status`, `sold`, `photo_version`, `reviewed_at`, `pinned_on`, `suggest`, `price`, `currency`, `brand`, `size`, `notes`, `visibility` (the laundry columns, `left_at` and `lent_to` are server-only); writes stay the owner's alone | `src/closet/garmentRepository.ts`, `src/closet/upload/queueSteps.ts`, `src/household/householdRepository.ts` |
 | `wears` | select by `worn_on` range with `outfits(outfit_items(garment_id))`, pages of 1000, at most 20; a garment's history ([below](#garment-wear-history)); update `photo_updated_at` (`'now'` once an outfit photo is uploaded, null once removed); delete own, its photo first | Update only `photo_updated_at`; insert only through `log_wear` in practice | `src/stats/wearsRepository.ts`, `src/closet/garmentWears.ts` |
 | `outfits`, `outfit_items` | select saved outfits with `name`, `occasion` and `outfit_items(garment_id)`, newest first, at most 200; update a saved one's `name` and `occasion` (Rename); delete a saved one (its items cascade); otherwise through the RPCs and inside `wears` selects | Update only `name` and `occasion` of a saved outfit; delete only on `outfits`, and only a saved outfit no wear points at | `src/outfits/savedOutfits.ts` |
 | `planned_outfits` | select own by `planned_on` range (today to today + 13); delete one by id; writes through `plan_outfit` | Select, insert, update, delete own; insert and update only for the caller's own distinct garments on a day in the window | `src/planner/plannedOutfits.ts` |
@@ -709,7 +722,7 @@ All through PostgREST with the user's JWT; RLS limits every row to the caller's 
 | `polls`, `poll_options` | select own `id, question, option_count, expires_at, closed_at, created_at, options:poll_options(position, votes)`, newest first (at most 20), or one by id; update one's `closed_at` while it is null (Close poll; the server stamps the time); delete one by id, after its images (its options and votes cascade); created only by `poll-create` | `polls`: select every column but `token_hash`, update only `closed_at` (held by `polls_guard`: no reopening, a server-clock stamp), delete own; no insert. `poll_options`: select own; no write | `src/polls/pollRepository.ts` |
 
 **"Import a closet"** (`src/account/importStore.ts`, through the user's own client): selects `id, source_id`
-of `garments` and `outfits` with `or=(id.in.(…),source_id.in.(…))`, 50 ids a request; selects `saved_trips`'
+of `garments` and `outfits` with `user_id=eq.<me>` and `or=(id.in.(…),source_id.in.(…))`, 50 ids a request; selects `saved_trips`'
 `city, start_on, end_on` and `wishlist_items`' attributes to skip one already there; then upserts ignoring
 duplicates, every column stated: `garments` (`onConflict: id`, 100 rows a request, with `source_id`, `status`,
 `sold`, `suggest`, `size`, `reviewed_at` and `created_at` under their insert grant), `outfits` (with
@@ -734,8 +747,8 @@ the same filter from the first of the month. The inner join runs on indexes that
 garment_id)` primary keys (or, from the garment, `outfit_items_garment_id_idx` and
 `wears_outfit_id_idx`), so no new index.
 
-The caches, `usage_counters`, `quota_limits`, `apple_tokens`, `poll_votes` and `poll_salts` have no client
-grants at all.
+The caches, `usage_counters`, `quota_limits`, `apple_tokens`, `poll_votes`, `poll_salts` and the four household
+tables have no client grants at all; the household is read and changed only through its RPCs.
 
 ## Storage
 
@@ -748,7 +761,7 @@ Bucket `garments`: private, 2 MiB per object, `image/webp`, `image/png` or `imag
 | Operation | Caller | Auth | Notes |
 | --- | --- | --- | --- |
 | Upload (upsert) | Upload queue, `uploadGarmentPhotoBytes` (an imported garment's photos too, queued already prepared); the Diary, `attachWearPhoto` (not queued: offline it fails); "Import a closet", a wear's and a wishlist item's photos under their new ids, before their rows; a new poll's option images, `uploadPollImages`, before `poll-create` (not queued) | User JWT | Folder policy: the first path segment must be the caller's id. 60 s app timeout. A 4xx other than 401, 403, 408 and 429 is a `PermanentUploadError`, which retrying can't fix; for a poll's images any 4xx is `refused` (the create screen's `upload_refused`) |
-| Sign (`createSignedUrls`) | `signedPhotoUrls` (used by `ClosetProvider`, `GarmentPhoto.tsx`, `useWearPhotos` and `WearPhotoSheet`, and by `garmentPhotoFile.ts`, which downloads a garment's `full.webp` for the photo editor and a wishlist item's for the queue); `signPollImages` for the poll screen | User JWT | 1 hour |
+| Sign (`createSignedUrls`) | `signedPhotoUrls` (used by `ClosetProvider`, `GarmentPhoto.tsx`, `useWearPhotos` and `WearPhotoSheet`, and by `garmentPhotoFile.ts`, which downloads a garment's `full.webp` for the photo editor and a wishlist item's for the queue; `HouseholdProvider` signs the Family view's thumbnails at each owner's path); `signPollImages` for the poll screen | User JWT | 1 hour. Reads go through `can_read_photo`: the caller's own folder, or a household member's shared garment's `full.webp` and `thumb.webp` ([`database.md`](database.md#storagebuckets--storageobjects-garments-bucket)) |
 | Remove | `deleteGarment` and `deleteWear` (photos before the row), `removeWearPhoto`; `queueSteps.ts` for a replacement (or an imported garment's photos) whose garment was deleted meanwhile; an imported wishlist item the full list refused; `deletePoll` (images before the row), and `removePollImages` after a failed upload or a refusal from `poll-create`, and before a retry reuses a poll id that made no poll (all four paths) (best effort) | User JWT | A missing object isn't an error |
 | List, remove, sign, download | Functions, only through `_shared/photoStore.ts` | Service role | Download for extraction; 1-hour signing for the export; list and remove for deletion; a poll folder's listing for `poll-create`; 15-minute signing for `poll-public`; a due poll's folder listing and remove for `poll-sweep` |
 | List and download | `scripts/backup.ts` | Service role | Every object, into the nightly backup |

@@ -121,6 +121,24 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   imágenes de los outfits; los votos solo los ve quien ya votó, y cuando la encuesta termina, solo quienes
   votaron siguen viendo el resultado. La página pide a los buscadores que no la incluyan. Nada de una encuesta
   se envía a los servicios de IA.
+- **Tu hogar, solo si creas uno o te unes a uno.** Perfil → Hogar permite que las personas que viven juntas
+  compartan ropa. El servidor guarda el nombre del hogar, el nombre de cada integrante tal como lo escribió para el
+  hogar (nunca tu correo), quién es la persona titular, cuándo se unió cada integrante y, de cada invitación, solo
+  una forma de su código que no permite reconstruirlo (un hash), cuándo vence y si ya se usó; también cuenta tus
+  intentos de unirte durante una hora, para evitar que alguien adivine códigos. **Las demás personas de tu hogar
+  ven** ese nombre, los nombres de los integrantes y cada prenda que decidas compartir: sus fotos y todos sus datos,
+  incluidos tus notas y el precio, y quién la tiene cuando está prestada. No pueden cambiar ni eliminar tus prendas.
+  Las prendas que no compartes, tus outfits, tu diario, tus planes, viajes, lista de deseos, retos, encuestas, avisos
+  y sugerencias de IA siguen siendo solo tuyos, y una prenda que tomas prestada nunca se usa en tus sugerencias.
+  Cuando tomas prestada una prenda, su dueño y el hogar ven que la tienes. Nada del hogar se envía a los servicios de
+  IA. Las fotos de la prenda de otra persona del hogar llegan a la app como enlaces que funcionan 10 minutos. **Si
+  sales del hogar, o la persona titular te quita,** las demás personas dejan de ver tus prendas compartidas, y tú
+  las suyas: la app deja de mostrarlas en el momento, y un enlace de foto ya abierto funciona hasta 10 minutos más.
+  Tus prendas compartidas vuelven a ser privadas, así que unirte después a otro hogar no comparte nada hasta que lo
+  vuelvas a elegir. Las prendas que tenías prestadas, y las tuyas que les prestaste, vuelven a quedar disponibles, y
+  tus invitaciones dejan de funcionar; cuando la persona titular quita a alguien, también dejan de funcionar todas
+  las invitaciones sin usar del hogar. Si sale la persona titular, pasa a serlo quien se unió primero; cuando sale
+  la última persona, el hogar se elimina.
 - **Votos en una encuesta.** Quienes votan no necesitan una cuenta ni dan su nombre. La página de la encuesta
   guarda en el navegador de cada persona un código aleatorio para esa encuesta, para que cada navegador vote
   una sola vez. Para evitar que una misma red vote una y otra vez, el servidor de la app convierte la red de
@@ -183,7 +201,8 @@ servicio de inicio de sesión y un espacio privado para las fotos. Supabase tamb
 la confirmación de registro y los códigos para restablecer la contraseña, a través del servicio de
 correo configurado para el proyecto. Cada fila y cada foto pertenecen a tu cuenta, y las reglas de
 seguridad de la base de datos solo permiten que tu cuenta, con tu sesión iniciada, las lea o las
-cambie. La app se comunica con Supabase por conexiones cifradas y no guarda ninguna otra clave.
+cambie, con una excepción que tú eliges: una prenda que compartes con tu hogar, que sus integrantes pueden ver
+(con sus fotos) pero no cambiar. La app se comunica con Supabase por conexiones cifradas y no guarda ninguna otra clave.
 
 Tu teléfono guarda además una copia de tu clóset, los outfits que registraste, las sugerencias de outfit del día, tus outfits
 guardados, tus outfits planeados, las prendas que marcaste como empacadas en cada viaje, las
@@ -237,7 +256,9 @@ privacidad.
 ## Cuánto tiempo se guardan
 
 Tus datos se guardan hasta que los eliminas o eliminas tu cuenta, salvo los planes, que se borran
-30 días después de su día, las encuestas (cada una dura como máximo 3 días; unos 7 días después de que
+30 días después de su día, tu lugar en un hogar (hasta que sales, te quitan o eliminas tu cuenta; un hogar se borra
+con su última persona, y sus invitaciones cuando se usan, vencen o se reemplazan; tus intentos de unirte, después de
+una hora), las encuestas (cada una dura como máximo 3 días; unos 7 días después de que
 termina, una limpieza diaria borra sus votos, sus imágenes y la encuesta misma; la clave de cada día para
 los códigos de quienes votan se borra al día siguiente, y la de cada encuesta cuando esta termina), los reportes de errores y los conteos por hora de reportes rechazados, que
 se borran solos después de 30 días (y un reporte se borra junto con tu cuenta), y el token push de tu
@@ -259,8 +280,8 @@ Cada proveedor de arriba aplica sus propias reglas de conservación a lo que rec
 - **Exportar.** Perfil → Privacidad → "Exportar mis datos" te da un archivo ZIP con tu perfil (incluidas tu zona
   horaria, tus medidas y la temporada de tu paleta de colores), tus prendas (con los precios, marcas, tallas y notas que hayas escrito), tus outfits, tus usos,
   tus outfits planeados, tus viajes guardados, tu lista de deseos, tus retos, tus encuestas (la pregunta, las fechas y los
-  votos de cada una, sin su enlace ni sus imágenes), las combinaciones que marcaste con "No es para mí" y tus
-  preferencias de avisos (sin el token push), más las fotos de tus prendas, outfits y lista de deseos como archivos de
+  votos de cada una, sin su enlace ni sus imágenes), las combinaciones que marcaste con "No es para mí", tus
+  preferencias de avisos (sin el token push) y el id de tu hogar (no sus integrantes, sus nombres, sus prendas ni quién tiene una prenda que prestaste), más las fotos de tus prendas, outfits y lista de deseos como archivos de
   imagen. El teléfono arma el archivo y lo pasa al menú de compartir; la app guarda solo el más reciente, en su caché, y
   lo borra con tu cuenta. Si una foto no se puede descargar, recibes solo los datos, con enlaces a tus fotos que funcionan
   durante una hora. Guarda el archivo en un lugar privado. Los reportes de errores no van en el archivo: se guardan solo
@@ -268,13 +289,15 @@ Cada proveedor de arriba aplica sus propias reglas de conservación a lo que rec
   pantalla puede llevar el id de una prenda; para pedir los tuyos, escribe a la dirección de abajo.
 - **Importar.** Perfil → Privacidad → "Importar un clóset" agrega a la cuenta con la que iniciaste sesión las prendas,
   outfits, usos, planes, viajes guardados, lista de deseos, combinaciones y fotos de un archivo así, como filas nuevas
-  tuyas. Tu perfil y tus preferencias de avisos no cambian. El archivo se lee en tu teléfono; solo se envía lo que agrega,
+  tuyas, cada prenda privada. Tu perfil, tus preferencias de avisos y tu hogar no cambian. El archivo se lee en tu teléfono; solo se envía lo que agrega,
   al mismo servidor que todo lo demás que guardas, y ninguna parte va a un proveedor de IA. La app borra su copia del
   archivo cuando la importación termina o falla; en un iPhone el sistema también guarda una copia temporal, que
   iOS borra por su cuenta.
 - **Eliminar tu cuenta.** Perfil → Privacidad → "Eliminar cuenta", confirmado dos veces, borra tus
-  fotos y las imágenes de tus encuestas, revoca Iniciar sesión con Apple si lo usaste, y elimina tu cuenta y
-  cada fila que le pertenece, incluidas tus encuestas y sus votos. Después la app borra su copia de tus datos en ese teléfono y cierra tu sesión.
+  fotos y las imágenes de tus encuestas, revoca Iniciar sesión con Apple si lo usaste, te saca de tu hogar
+  (como al salir, arriba: tus prendas compartidas desaparecen para las demás personas, lo prestado entre tú y ellas
+  vuelve a quedar disponible, y pasa a ser titular quien se unió primero, o el hogar se elimina si eras su única
+  persona), y elimina tu cuenta y cada fila que le pertenece, incluidas tus encuestas y sus votos. Después la app borra su copia de tus datos en ese teléfono y cierra tu sesión.
 
 También puedes cambiar o borrar cualquier dato de tu perfil cuando quieras en la pestaña Perfil, y
 elegir no dar tu ciudad ni tus datos corporales.

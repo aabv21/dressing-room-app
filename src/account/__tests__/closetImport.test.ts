@@ -191,6 +191,9 @@ describe('runImport', () => {
       expect([id(1), id(2), id(3)]).not.toContain(row.id);
       expect(row.user_id).toBe(USER);
       expect(row).not.toHaveProperty('extraction_status');
+      // An imported piece arrives private and with nobody, whatever its household did with it.
+      expect(row).not.toHaveProperty('visibility');
+      expect(row).not.toHaveProperty('lent_to');
     }
     expect(rows[1]).toMatchObject({ category: 'jeans', price: 129900, currency: 'COP', brand: 'Acme', size: 'M', notes: 'Wide leg', created_at: '2026-11-01T09:00:00+00:00' });
     expect(rows[2]).toMatchObject({ category: null, status: 'donated', sold: true, reviewed_at: null });

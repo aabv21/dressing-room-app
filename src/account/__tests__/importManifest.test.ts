@@ -1,4 +1,4 @@
-import { exportFixture, garmentRow, id } from '../../test/exportFixture';
+import { exportFixture, garmentRow, HOUSEHOLD_ID, id, LENT_TO } from '../../test/exportFixture';
 import { buildManifest, MANIFEST_NAME } from '../archiveManifest';
 import { parseManifest, previewCounts, type ImportPlan } from '../importManifest';
 
@@ -109,6 +109,18 @@ describe('parseManifest', () => {
     expect(Object.keys(plan).sort()).toEqual(['dismissed', 'exportedAt', 'garments', 'invalid', 'outfits', 'plans', 'trips', 'wears', 'wishlist']);
     expect(JSON.stringify(plan)).not.toContain(id(601));
     expect(previewCounts(plan)).toEqual({ garments: 3, outfits: 1, wears: 2, plans: 1, trips: 1, wishlist: 1, photos: 4 });
+  });
+
+  test("a file's household is left out: neither its id nor a garment's sharing or lending reaches the plan", () => {
+    const { manifest, entries } = valid();
+    expect(manifest.householdId).toBe(HOUSEHOLD_ID);
+
+    const plan = parsed(manifest, entries);
+
+    expect(plan.invalid).toBe(0);
+    expect(JSON.stringify(plan)).not.toContain(HOUSEHOLD_ID);
+    expect(JSON.stringify(plan)).not.toContain(LENT_TO);
+    expect(JSON.stringify(plan)).not.toContain('visibility');
   });
 
   test('a newer format asks for an update, and anything else is not an export', () => {

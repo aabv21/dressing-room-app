@@ -8,6 +8,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { AuthProvider, useAuth } from '../auth/AuthProvider';
 import { ClosetProvider } from '../closet/ClosetProvider';
+import { HouseholdProvider } from '../household/HouseholdProvider';
 import { UploadQueueProvider } from '../closet/UploadQueueProvider';
 import { WearQueueFlusher } from '../outfits/WearQueueFlusher';
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -171,6 +172,9 @@ function Guards() {
         <Stack.Screen name="buy-check" />
         <Stack.Screen name="wishlist" />
         <Stack.Screen name="stylist" />
+        {/* The household, pushed from Profile; a member's shared piece, pushed from the Closet tab's Family segment. */}
+        <Stack.Screen name="household" />
+        <Stack.Screen name="family/[id]" />
         {/* "Import a closet", pushed from Profile's Privacy section. */}
         <Stack.Screen name="import" />
         <Stack.Screen name="change-password" />
@@ -189,10 +193,12 @@ function Guards() {
         {active.status === 'signedIn' && active.userId !== null ? (
           // Keyed by user: another account never sees the previous one's closet or upload queue.
           <ClosetProvider key={active.userId}>
-            <UploadQueueProvider>
-              {stack}
-              {active.onboardingComplete ? <ShareIntentSync /> : null}
-            </UploadQueueProvider>
+            <HouseholdProvider>
+              <UploadQueueProvider>
+                {stack}
+                {active.onboardingComplete ? <ShareIntentSync /> : null}
+              </UploadQueueProvider>
+            </HouseholdProvider>
             <WearQueueFlusher />
             {active.onboardingComplete ? <DailyReminderSync /> : null}
             {active.onboardingComplete ? <PushTapSync /> : null}

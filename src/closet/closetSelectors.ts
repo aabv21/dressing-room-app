@@ -161,6 +161,8 @@ export function toGridItems(
   t: Translate,
   colors?: ReadonlySet<GarmentColor>,
   category?: GarmentCategory,
+  /** A household member's name, for a piece they borrowed ("With Bea"). */
+  borrowerName?: (userId: string) => string | null,
 ): GridItem[] {
   const items: GridItem[] = [];
   for (const g of garments) {
@@ -180,7 +182,10 @@ export function toGridItems(
       wearCount: g.wear_count,
       label: g.category === null ? t('garment.unnamed') : t(`garment.category.${g.category}`),
     };
-    if (g.status !== 'available') {
+    const borrower = g.status === 'lent' && g.lent_to !== null && borrowerName !== undefined ? borrowerName(g.lent_to) : null;
+    if (borrower !== null) {
+      item.badge = t('family.lentTo', { name: borrower });
+    } else if (g.status !== 'available') {
       item.badge = t(`garment.status.${g.status}`);
     }
     items.push(item);

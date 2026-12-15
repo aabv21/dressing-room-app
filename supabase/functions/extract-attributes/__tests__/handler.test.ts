@@ -201,6 +201,8 @@ describe('extraction', () => {
     expect(claudeBody.output_config.format.schema.properties.category.enum).not.toContain('skirt');
 
     expect(patch?.url).toContain(`id=eq.${GARMENT_ID}`);
+    // The owner the row named: the write can't land on another user's garment whatever the id.
+    expect(new URL(patch?.url ?? '').searchParams.get('user_id')).toBe(`eq.${USER_ID}`);
     expect(patch?.url).toContain('extraction_status=eq.pending');
     // A review saved while the extraction ran (a device clock ahead, or a slow model) is never overwritten.
     expect(patch?.url).toContain('reviewed_at=is.null');

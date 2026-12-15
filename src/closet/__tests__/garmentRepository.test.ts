@@ -18,6 +18,7 @@ import {
   confirmReview,
   deleteGarment,
   deleteGarments,
+  FAMILY_PHOTO_EXPIRY_S,
   garmentPhotoPath,
   insertGarment,
   listGarments,
@@ -27,7 +28,7 @@ import {
   uploadGarmentPhoto,
 } from '../garmentRepository';
 
-type Client = NonNullable<Parameters<typeof listGarments>[0]>;
+type Client = NonNullable<Parameters<typeof listGarments>[1]>;
 
 /** Records every call in order, so tests can assert what ran before what. */
 const calls: string[] = [];
@@ -90,15 +91,17 @@ test('garmentPhotoPath puts each variant under the user and garment', () => {
   expect(garmentPhotoPath('user-1', 'g-1', 'thumb')).toBe('user-1/g-1/thumb.webp');
 });
 
-test('listGarments reads newest first and throws on error', async () => {
+test('listGarments reads the user’s own garments newest first and throws on error', async () => {
   const { client, from, builder } = fakeClient({ rows: { data: [{ id: 'g-2' }, { id: 'g-1' }], error: null } });
 
-  expect(await listGarments(client)).toEqual([{ id: 'g-2' }, { id: 'g-1' }]);
+  expect(await listGarments('user-1', client)).toEqual([{ id: 'g-2' }, { id: 'g-1' }]);
   expect(from).toHaveBeenCalledWith('garments');
+  // RLS also shows a household member's shared garments; the closet holds only the user's own.
+  expect(builder['eq']).toHaveBeenCalledWith('user_id', 'user-1');
   expect(builder['order']).toHaveBeenCalledWith('created_at', { ascending: false });
 
   const failing = fakeClient({ rows: { data: null, error: new Error('boom') } });
-  await expect(listGarments(failing.client)).rejects.toThrow('boom');
+  await expect(listGarments('user-1', failing.client)).rejects.toThrow('boom');
 });
 
 test('signedPhotoUrls signs for an hour and skips entries with an error or no path', async () => {
@@ -118,6 +121,13 @@ test('signedPhotoUrls signs for an hour and skips entries with an error or no pa
   expect(storageFrom).toHaveBeenCalledWith('garments');
   expect(createSignedUrls).toHaveBeenCalledWith(['u/a/thumb.webp', 'u/b/thumb.webp'], 3600);
   expect(urls).toEqual(new Map([['u/a/thumb.webp', 'http://x/a']]));
+});
+
+test('signedPhotoUrls signs for as long as asked, e.g. a household member’s 10 minutes', async () => {
+  const { client, createSignedUrls } = fakeClient({ signed: { data: [], error: null } });
+  await signedPhotoUrls(['bea/a/thumb.webp'], client, FAMILY_PHOTO_EXPIRY_S);
+  expect(FAMILY_PHOTO_EXPIRY_S).toBe(600);
+  expect(createSignedUrls).toHaveBeenCalledWith(['bea/a/thumb.webp'], 600);
 });
 
 test('signedPhotoUrls makes no request for no paths', async () => {
