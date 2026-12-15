@@ -8,7 +8,7 @@ import { useCloset } from './ClosetProvider';
 import { donatedLocally } from './closetSelectors';
 import { deleteGarments, updateGarments, type BulkResult, type Garment, type GarmentPatch } from './garmentRepository';
 
-export type BulkAction = 'laundry' | 'available' | 'lent' | 'donate' | 'exclude' | 'include' | 'delete';
+export type BulkAction = 'laundry' | 'available' | 'lent' | 'donate' | 'exclude' | 'include' | 'share' | 'private' | 'delete';
 
 type GarmentStatus = Garment['status'];
 
@@ -26,6 +26,10 @@ function patchFor(action: Exclude<BulkAction, 'delete'>): GarmentPatch {
       return { suggest: false };
     case 'include':
       return { suggest: true };
+    case 'share':
+      return { visibility: 'household' };
+    case 'private':
+      return { visibility: 'private' };
   }
 }
 

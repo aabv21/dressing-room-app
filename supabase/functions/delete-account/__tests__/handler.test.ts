@@ -54,6 +54,7 @@ type Step =
   | { kind: 'remove'; paths: string[] }
   | { kind: 'token'; select: string | null }
   | { kind: 'revoke'; token: string | null; clientId: string | null }
+  | { kind: 'release'; userId: unknown }
   | { kind: 'deleteUser'; id: string };
 
 type TokenRow = { refresh_token: string; client_kind: string };
@@ -75,6 +76,8 @@ type World = {
   revoke?: () => Response | Promise<Response>;
   tokenRead?: () => Response | Promise<Response>;
   deleteUser?: () => Response | Promise<Response>;
+  /** Overrides `rpc/release_household`; by default it answers `released`. */
+  release?: () => Response | Promise<Response>;
   /** Overrides `GET /auth/v1/user`; by default it answers the token's user while it exists, else GoTrue's 403 user_not_found. */
   whoami?: () => Response | Promise<Response>;
 };
@@ -157,6 +160,10 @@ function fakeFetch(world: World): { fetch: typeof fetch; steps: Step[] } {
       steps.push({ kind: 'revoke', token: form.get('token'), clientId: form.get('client_id') });
       return (world.revoke ?? (() => new Response(null, { status: 200 })))();
     }
+    if (url.origin === ENV.supabaseUrl && url.pathname === '/rest/v1/rpc/release_household' && method === 'POST') {
+      steps.push({ kind: 'release', userId: (JSON.parse(body) as { p_user_id?: unknown }).p_user_id });
+      return (world.release ?? (() => json(200, 'released')))();
+    }
     if (url.origin === ENV.supabaseUrl && url.pathname.startsWith('/auth/v1/admin/users/') && method === 'DELETE') {
       const id = url.pathname.slice('/auth/v1/admin/users/'.length);
       steps.push({ kind: 'deleteUser', id });
@@ -219,7 +226,9 @@ describe('delete-account', () => {
     expect([...state.objects].sort()).toEqual(photoPaths(OTHER_ID, 2).sort());
 
     const order = kinds(steps).filter((kind) => kind !== 'list');
-    expect(order).toEqual(['whoami', 'remove', 'token', 'revoke', 'deleteUser']);
+    expect(order).toEqual(['whoami', 'remove', 'token', 'revoke', 'release', 'deleteUser']);
+    // The household is handed on (or dissolved) and borrowed pieces come back before the auth user goes.
+    expect(steps.find((step) => step.kind === 'release')).toEqual({ kind: 'release', userId: USER_ID });
     expect(steps[0]).toEqual({ kind: 'whoami' });
     const sweep = untilDeletion(steps);
     expect(sweep.findLastIndex((step) => step.kind === 'list')).toBeLessThan(sweep.findIndex((step) => step.kind === 'remove'));
@@ -585,7 +594,7 @@ describe('delete-account', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ outcome: 'deleted' });
     expect(removed(retry.steps)).toHaveLength(200);
-    expect(kinds(retry.steps).filter((kind) => kind !== 'list')).toEqual(['whoami', 'remove', 'token', 'revoke', 'deleteUser']);
+    expect(kinds(retry.steps).filter((kind) => kind !== 'list')).toEqual(['whoami', 'remove', 'token', 'revoke', 'release', 'deleteUser']);
     expect(state.users.has(USER_ID)).toBe(false);
   });
 
@@ -623,6 +632,25 @@ describe('delete-account', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  test('a failed household release answers 500 and keeps the user, so the app can retry', async () => {
+    const state = world({ release: () => json(500, { message: 'boom' }) });
+    const { fetch: fetchFn, steps } = fakeFetch(state);
+
+    const response = await handleDeleteAccount(request(), { env: ENV, apple, fetch: fetchFn, now: () => NOW });
+
+    expect(response.status).toBe(500);
+    expect(kinds(steps)).not.toContain('deleteUser');
+    expect(state.users.has(USER_ID)).toBe(true);
+  });
+
+  test('a user outside any household is released as not_member and deleted', async () => {
+    const state = world({ release: () => json(200, 'not_member') });
+    const { fetch: fetchFn } = fakeFetch(state);
+
+    expect((await handleDeleteAccount(request(), { env: ENV, apple, fetch: fetchFn, now: () => NOW })).status).toBe(200);
+    expect(state.users.has(USER_ID)).toBe(false);
   });
 
   test('a failed user deletion answers 500, so the app can retry', async () => {

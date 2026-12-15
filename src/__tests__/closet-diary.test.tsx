@@ -60,6 +60,8 @@ jest.mock('../outfits/savedOutfits', () => require('../test/savedClientsMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/outfitClientsMock.ts
 jest.mock('../outfits/outfitRepository', () => require('../test/outfitClientsMock'));
 jest.mock('../closet/garmentRepository', () => ({ updateGarment: jest.fn(), signedPhotoUrls: jest.fn() }));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/householdProviderMock.tsx
+jest.mock('../household/HouseholdProvider', () => require('../test/householdProviderMock'));
 jest.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ userId: 'user-1' }) }));
 
 const mockRefresh = jest.fn(() => Promise.resolve());

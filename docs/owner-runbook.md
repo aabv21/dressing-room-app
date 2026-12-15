@@ -733,6 +733,53 @@ Incompatible combinations:
 - A site key with no `TURNSTILE_SECRET_KEY` (wave 11a's step 5.5 without step 5 here): the page shows Turnstile's
   widget, but nothing checks it, and each vote logs `captcha: "off"`. Hence the secret in the same sitting.
 
+### Household mode
+
+**Status (2026-12-14): Pending (after merge).** Wave 15 (family members share the pieces they choose and borrow them;
+everyone keeps their own outfits, suggestions, quotas, challenges, polls and notices;
+[`architecture.md`](architecture.md#how-household-sharing-works)). One migration and ten functions; no secret, no
+account and no flag step: `app_config.household` is on by default and the migration sets it on, so the family uses
+it with APK 1.4.0.
+
+1. After the merge to `develop`, from a checkout of wave 15's merge commit:
+   1. `pnpm exec supabase db push --remote --dry-run`, which must list `20261222120000_households.sql` alone (push
+      earlier waves first, each from its own merge commit), then `pnpm exec supabase db push --remote`: the four
+      household tables, `garments.visibility` (every piece private) and `lent_to`, the household RPCs, the widened
+      garments and photo read policies, the re-created outfit RPCs, and the flag on.
+   2. Then, right after, `pnpm exec supabase functions deploy lucky-list for-you stylist rate-outfit trip-plan buy-check resale-draft extract-attributes export-data delete-account --remote`
+      (each keeps its `verify_jwt` from `config.toml`). Until they're deployed, a function still reads with the old
+      query; nothing is shared yet (every piece starts private and no household exists before APK 1.4.0), so the
+      gap has nothing to leak, but don't let it last.
+2. No EAS Update: this JavaScript sits on `develop` after earlier waves' native modules, so it arrives with APK 1.4.0.
+   Raise `min_app_version` to `1.4.0` the same day APK 1.4.0 is handed out
+   ([Raising the minimum version](#raising-the-minimum-version)), and so before the family forms a household: an older
+   build reads the closet without naming the user, so a member still on 1.3.0 would see the others' shared pieces
+   mixed into their own closet (read-only; their edits fail).
+3. The live check, on two family phones with 1.4.0: one starts a household (Profile → Household) and invites; the
+   share sheet sends the code over WhatsApp; the other joins with it. The second shares a piece (its page, "Share
+   with household"); the first sees it in the Closet tab's Family segment with its photo, borrows it, and the owner's
+   piece then says "With …" on their phone. Then check that the borrowed piece doesn't appear in the borrower's
+   Today, For you or Stats, and that leaving takes the shared pieces out of view.
+
+To turn household mode off at any time: `update public.app_config set household = false;`. Nothing is shared from
+that moment (no garment, no photo). The app hides the Family segment and, for anyone outside a household, the
+Household row (back to "Coming soon"); a member can still open their household and leave, and still sees a piece's
+"Share with household" switch and the closet's bulk sharing actions, so they can take pieces out of sharing before
+it comes back. Setting it back to true restores every household as it was.
+
+The privacy policies changed: what household members see (shared pieces with their photos and details, each
+member's household name, who borrowed what), what leaving, removal and deletion do, and the household's id in the
+export. Publish both with the rest of the third pass ([section 8](#8-privacy-policy-and-store-forms)).
+
+Incompatible combinations:
+- APK 1.3.0 on the new schema and functions: unchanged until someone forms a household (it shows "Coming soon" and
+  never shares anything), and then, for a member still on it, the shared pieces mixed into its closet. Hence step 2's
+  minimum version.
+- The new functions before the migration (`functions deploy` first): `delete-account` answers 500 (no
+  `release_household`) and `export-data` 500 (no `household_overview`). Hence `db push` first.
+- The new app with the old `export-data`: "Export my data" fails (the app refuses an export without `householdId`).
+  Hence step 1.2 right after 1.1, long before the APK.
+
 ## 3. Secrets, keys and spend caps
 
 **Status (2026-12-12): Blocked on Apple (iOS, revocation, and Android's web sign-in); Pending: the TypeSafe rate-limit check and the sign-up hardening (the CAPTCHA's and the sign-up code's steps); the rest Done.**
@@ -905,6 +952,8 @@ project:
   in that doc's results and the README's status line.
 - **Pending.** The Spanish category and color names in the app (Closet chips, review, garment
   detail); fix any that read oddly in `src/i18n/es.ts`.
+- **Pending (after APK 1.4.0).** Household mode on two family phones: create, invite over WhatsApp, join, share a
+  piece, see it in Family, borrow and give back, leave ([Household mode](#household-mode), step 3).
 - **Pending (after the wave 8a APK).** The share sheet on Android: share a product link from a
   browser and a photo from the gallery to Dressing Room, each with the app open and with it closed
   (the link fills "Add from a store link" and waits for "Find it"; the photo opens its preview and

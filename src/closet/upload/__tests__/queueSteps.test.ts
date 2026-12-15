@@ -44,7 +44,8 @@ function fakeClient(
     Promise.resolve({ data: { session: sessionUserId === null ? null : { user: { id: sessionUserId } } }, error: null }),
   );
   const maybeSingle = jest.fn(() => Promise.resolve(row));
-  const eq = jest.fn(() => ({ maybeSingle }));
+  const filters: { eq: jest.Mock; maybeSingle: jest.Mock } = { eq: jest.fn(() => filters), maybeSingle };
+  const { eq } = filters;
   const select = jest.fn(() => ({ eq }));
   const remove = jest.fn(() => Promise.resolve({ data: [], error: removeError }));
   const client = {
@@ -126,6 +127,8 @@ test("commit for a replacement bumps the current row's photo version", async () 
 
   expect(select).toHaveBeenCalledWith('id, photo_version');
   expect(eq).toHaveBeenCalledWith('id', 'g-1');
+  // Only the user's own row: RLS also shows a household member's shared garments.
+  expect(eq).toHaveBeenCalledWith('user_id', 'user-1');
   expect(bumpPhotoVersion).toHaveBeenCalledWith({ id: 'g-1', photo_version: 2 }, client);
   expect(insertGarment).not.toHaveBeenCalled();
 });

@@ -29,6 +29,13 @@ test('cells spell out wear counts', async () => {
   expect(screen.getByLabelText('Blouse, never worn')).toBeOnTheScreen();
 });
 
+test('a caption (a family member’s piece: whose it is) stands in for the wear count, and is read out', async () => {
+  await render(<ClosetGrid items={[{ id: 'g-1', thumbUri: '', wearCount: 4, label: 'Blouse', caption: "Bea's", badge: 'With you' }]} />);
+  expect(screen.getByText("Bea's")).toBeTruthy();
+  expect(screen.queryByText('4 wears')).toBeNull();
+  expect(screen.getByLabelText("Blouse, With you, Bea's")).toBeTruthy();
+});
+
 test('a cell keeps its placeholder and label when the image fails', async () => {
   await render(
     <ClosetGrid

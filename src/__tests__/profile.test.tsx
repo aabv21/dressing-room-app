@@ -6,6 +6,8 @@
 jest.mock('../auth/accountSecurity', () => require('../test/accountSecurityMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('../closet/ClosetProvider', () => require('../test/closetProvidersMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../household/HouseholdProvider', () => require('../test/householdProviderMock'));
 // Profile's notices and sign-out would load the Supabase client.
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
 jest.mock('../push/pushRegistration', () => require('../test/pushClientsMock'));
@@ -71,6 +73,7 @@ jest.mock('expo-location', () => ({
   reverseGeocodeAsync: jest.fn(),
 }));
 
+import { HOUSEHOLD_OFF, mockHousehold } from '../test/householdProviderMock';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { AccessibilityInfo, Alert, type AlertButton } from 'react-native';
 import { renderRouter } from 'expo-router/testing-library';
@@ -460,14 +463,24 @@ test('"Use my calendar" sits under Calendar, right after the daily reminder, off
   expect(screen.getByRole('switch', { name: 'Use my calendar' })).not.toBeChecked();
 });
 
-test('household mode is listed as coming soon, with what it will do, and is not a control', async () => {
+test('with the household flag off, household mode is listed as coming soon, with what it will do, and is not a control', async () => {
   await openProfile();
 
   expect(screen.getByText('Household mode')).toBeTruthy();
   expect(screen.getByText('Coming soon')).toBeTruthy();
-  expect(screen.getByText("A parent manages the kids' closets from one account.")).toBeTruthy();
+  expect(screen.getByText('Share pieces with your family and borrow theirs.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Household/ })).toBeNull();
-  expect(screen.getByLabelText("Household mode, coming soon. A parent manages the kids' closets from one account.")).toBeTruthy();
+  expect(screen.getByLabelText('Household mode, coming soon. Share pieces with your family and borrow theirs.')).toBeTruthy();
+});
+
+test('with the household flag on, Profile opens the Household screen', async () => {
+  mockHousehold.current = { ...HOUSEHOLD_OFF, enabled: true };
+  try {
+    await openProfile();
+    expect(screen.getByRole('button', { name: 'Household, Share pieces with your family' })).toBeTruthy();
+  } finally {
+    mockHousehold.current = HOUSEHOLD_OFF;
+  }
 });
 
 test('"Saved" goes away after a moment, leaving no button for an unchanged form', async () => {

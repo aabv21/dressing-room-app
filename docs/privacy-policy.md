@@ -114,6 +114,23 @@ where it is kept, who processes it and how you can export or delete it. Question
   poll's page in a browser while it's open and see the question and the outfit images; the vote counts show
   only to someone who has voted, and after the poll ends, only people who voted still see the result. The
   page asks search engines not to list it. Nothing about a poll is sent to the AI services.
+- **Your household, only if you start or join one.** Profile → Household lets people who live together share
+  clothes. The server keeps the household's name, each member's name as they typed it for the household (never
+  your email address), who the owner is, when each member joined, and, for an invite, only a form of its code
+  that can't be turned back into it (a hash), when it expires and whether it was used; it also counts your tries
+  to join for an hour, to stop guessing. **The other members of your household see** that name, the members'
+  names, and every piece you choose to share: its photos and all its details, your notes and price included, and
+  who has it when it's borrowed. They can't change or delete your pieces. Pieces you don't share, your outfits,
+  diary, plans, trips, wishlist, challenges, polls, notices and AI suggestions stay yours alone, and a piece you
+  borrow is never used in your suggestions. When you borrow a piece, its owner and the household see that you
+  have it. Nothing about the household is sent to the AI services. Photos of a member's piece reach the app as
+  links that work for 10 minutes. **If you leave, or the owner removes you,** the others stop seeing your shared
+  pieces, and you theirs: the app stops showing them at once, and a photo link already opened works for up to 10
+  minutes more. Your shared pieces go back to private, so joining another household later shares nothing until
+  you choose again. Pieces you had borrowed, and yours lent to them, are marked available again, and your invites
+  stop working; when the owner removes someone, every unused invite of the household stops working too. If the
+  owner leaves, the member who joined earliest becomes the owner; when the last member leaves, the household is
+  deleted.
 - **Votes in a poll.** People who vote need no account and give no name. The poll's page keeps a random
   code for that poll in the voter's browser, so each browser votes once. To stop one network from voting
   over and over, the app's server turns the voter's network (their IP address, or the block of addresses
@@ -170,7 +187,8 @@ Everything above is stored in one [Supabase](https://supabase.com) project: the 
 sign-in service and a private storage area for the photos. Supabase also sends your sign-up
 confirmation and password-reset codes to your email address, through the email service set up for
 the project. Each row and each photo belongs to your account, and the database's security rules
-let only your signed-in account read or change it. The app talks to Supabase over encrypted
+let only your signed-in account read or change it, with one exception you choose: a piece you share with your
+household, which its members can read (with its photos) but not change. The app talks to Supabase over encrypted
 connections and holds no other key.
 
 Your phone also keeps a copy of your closet, the outfits you logged, today's outfit suggestions, your saved outfits, your
@@ -219,7 +237,8 @@ browser opens that site's page with nothing about you or the piece; its own priv
 ## How long it is kept
 
 Your data stays until you delete it or delete your account, except plans, which go 30 days after
-their day, polls (each lasts at most 3 days; about 7 days after it ends, a daily cleanup deletes its votes,
+their day, your household membership (until you leave, are removed, or delete your account; a household goes
+with its last member, and its invites when used, expired or replaced; your join tries after an hour), polls (each lasts at most 3 days; about 7 days after it ends, a daily cleanup deletes its votes,
 its images and the poll itself; each day's key for the voters' codes is deleted the next day, and each poll's
 key once the poll ends), crash reports and the hourly counts of turned-away reports, which are deleted
 automatically after 30 days (and a report goes with your account), and your phone's push token, which is deleted when you turn both notices off, when you
@@ -238,20 +257,22 @@ Each processor above applies its own retention rules to what it receives from th
 - **Export.** Profile → Privacy → "Export my data" gives you a ZIP file with your profile (your time zone,
   body measurements and color palette's season included), garments (with any prices, brands, sizes and notes you entered), outfits, wears, planned
   outfits, saved trips, wishlist, challenges, polls (each one's question, dates and vote counts, not its link or
-  images), the combinations you marked "Not for me" and your notification choices (not the push
-  token itself), plus your garment, outfit and wishlist photos as image files. The phone builds the file and hands it to
+  images), the combinations you marked "Not for me", your notification choices (not the push
+  token itself) and your household's id (not its members, their names, their pieces, or who has a piece you lent), plus your garment, outfit and wishlist photos as image files. The phone builds the file and hands it to
   the share sheet; the app keeps only the newest one, in its cache, and deletes it with your account. If a photo can't
   be downloaded, you get the data alone, with links to your photos that work for one hour. Keep the file somewhere
   private. Crash reports aren't in it: they're kept only to fix errors and go after 30 days, though a message may quote
   something you typed and the screen's address can carry a garment's id; to ask for yours, write to the address below.
 - **Import.** Profile → Privacy → "Import a closet" adds the garments, outfits, wears, plans, saved trips, wishlist,
-  combinations and photos from such a file to the account you're signed in to, as your own new rows. Your profile and
-  notification choices aren't changed. The file is read on your phone; only what it adds is sent, to the same server as
+  combinations and photos from such a file to the account you're signed in to, as your own new rows, each piece
+  private. Your profile, notification choices and household aren't changed. The file is read on your phone; only what it adds is sent, to the same server as
   anything else you save, and no part of it goes to an AI provider. The app deletes its copy of the file when the
   import ends or fails; on an iPhone the system also keeps a temporary copy, which iOS clears by itself.
 - **Delete your account.** Profile → Privacy → "Delete account", confirmed twice, removes your
-  photos and poll images, revokes Sign in with Apple if you used it, and deletes your account and every row
-  that belongs to it, your polls and their votes included. The app then clears its copy of your data on that phone and signs you out.
+  photos and poll images, revokes Sign in with Apple if you used it, takes you out of your household (as leaving
+  does, above: your shared pieces disappear from the others' view, pieces lent between you and them are marked available,
+  and the member who joined earliest becomes the owner, or the household is deleted if you were its only member),
+  and deletes your account and every row that belongs to it, your polls and their votes included. The app then clears its copy of your data on that phone and signs you out.
 
 You can also change or clear any profile field at any time in the Profile tab, and choose not to
 give your city or body details at all.

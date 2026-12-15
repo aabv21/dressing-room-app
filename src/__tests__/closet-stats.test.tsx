@@ -46,6 +46,8 @@ jest.mock('../outfits/savedOutfits', () => require('../test/savedClientsMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/outfitClientsMock.ts
 jest.mock('../outfits/outfitRepository', () => require('../test/outfitClientsMock'));
 // The Diary segment reads the signed-in user (its deletes clear Today's worn record).
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/householdProviderMock.tsx
+jest.mock('../household/HouseholdProvider', () => require('../test/householdProviderMock'));
 jest.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ userId: 'user-1' }) }));
 jest.mock('../closet/garmentRepository', () => ({ updateGarment: jest.fn(), deleteGarment: jest.fn() }));
 jest.mock('../challenges/challengeRepository', () => ({ fetchLatestChallenge: jest.fn(), completeChallenge: jest.fn() }));

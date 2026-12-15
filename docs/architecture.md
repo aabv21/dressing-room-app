@@ -384,20 +384,63 @@ before today, drops the own salt of every poll that ended, then calls `poll-swee
 polls' images (and any other file in their folders) through Storage and then their rows. So a poll lives at most 72 hours, and its images and votes about a week longer; deleting the
 account removes them at once.
 
+## How household sharing works
+
+A family shares the pieces each one chooses, and borrows them; each person keeps their own closet, outfits,
+suggestions, quotas, challenges, polls and notices ([`app.md`](app.md#household-srchousehold),
+[`database.md`](database.md#household-mode)). It's on behind `app_config.household` (default on), which is also
+the feature's kill switch.
+
+**Joining.** In Profile → Household, one person starts a household (its name and their own name in it) and, as
+its owner, makes an invite: an 8-character code, valid 48 hours and once, that the app shares as plain text
+through the system share sheet (WhatsApp, a message, read aloud). The other person chooses "Join with a code",
+types their name and the code. The server stores only the code's SHA-256, allows 10 join tries an hour per
+account and 10 members per household, and names the members only to each other, through `household_overview()`;
+`profiles` stays own-only. Nobody but the owner invites or removes; anyone can leave.
+
+**Sharing.** A garment is private until its owner turns on "Share with household" (its page) or chooses Share with
+household for several (the closet's Select). Two read rules then let the other members see it: the garments read
+policy (`user_id = me`, or shared and owned by someone in my household) and the photo bucket's read rule
+(`can_read_photo`: my folder, or a shared piece's `full.webp` and `thumb.webp`). Writes stay the owner's. The
+Closet tab's Family segment lists the other members' shared pieces, each labelled with whose it is and who has
+it, their photos signed for 10 minutes (the user's own get an hour); a tap opens it read-only with Borrow, which
+marks it lent to the borrower at once (`lend_garment`). The borrower gives it back, or the owner marks it
+returned with Available. Every household RPC locks the household row before an invite or a garment, so a loan,
+an invite or a join never races a removal, and two of them never deadlock.
+
+**What stays personal, and how.** Every function reads with the caller's token, so the wider read policy would
+have reached them; each read of `garments` (and the dismissed outfits and wishlist) names `user_id=eq.<caller>`
+in the query, and a source guard fails on one that doesn't. The app's own closet list, an import's lookup and a
+photo replacement do the same, and the outfit RPCs count only the caller's own pieces. So a borrowed piece never
+enters the borrower's suggestions, stats, challenges or export; sharing pieces in suggestions would be a
+separate, later opt-in. An integration suite with two members, each sharing a whole closet, checks every
+function's answer and every request to the model for the other's pieces.
+
+**Leaving and deletion.** Leaving or being removed takes the person's shared pieces out of the others' view at
+once (the read rules check membership on every read; the app drops the family list and its photo links as soon as
+it reads the change, and a link already opened works for 10 minutes at most), sets those pieces back to private,
+so joining another household later shares nothing until the person chooses again, puts back to available what
+they borrowed and their own pieces lent out, and deletes their invites; a removal also deletes the household's
+unused invites. When the owner goes, the oldest remaining member owns the household;
+when the last one goes, it's dissolved. `delete-account` releases the household this way right before the auth
+user goes, and a trigger does the same if the user is deleted any other way. The export carries the household's
+id alone, never who has a piece the user lent; the import skips household data, so imported pieces arrive private.
+
 ## What gets stored where
 
-![Data model: auth.users owns every row through on-delete-cascade user_id keys; outfit_items and wears cascade from their outfit and garment, and poll votes from their poll; profiles, garments, outfits, outfit_items, wears, dismissed outfits, plans, saved trips, the wishlist, challenges, push tokens, polls with their options and the photos are client tables under RLS, and the quota counters, result caches (trip plans included), Apple tokens, push claims, weather cache, poll votes and poll salts are service-role only](diagrams/data-model.svg)
+![Data model: auth.users owns every row through on-delete-cascade user_id keys; outfit_items and wears cascade from their outfit and garment, and poll votes from their poll; profiles, garments, outfits, outfit_items, wears, dismissed outfits, plans, saved trips, the wishlist, challenges, push tokens, polls with their options and the photos are client tables under RLS, garments and their photos also readable by a household member when shared; households, their members, invites and join tries are reached only through security-definer RPCs; and the quota counters, result caches (trip plans included), Apple tokens, push claims, weather cache, poll votes and poll salts are service-role only](diagrams/data-model.svg)
 
 Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/data-model.json)
 
 | Store | What it holds | How long |
 |---|---|---|
 | `public.profiles` | One row per user: clothing type, body type, height, optional chest, waist, hips and sizes, age group, styles, occasions, city and its coordinates, language, time zone, the color palette's season | Until the account is deleted |
-| `public.garments` | One row per garment: enum attributes, doubted fields, extraction status, status (available, laundry, lent, donated), whether a donated one was sold and when it left, photo version, wear count, last worn, a "Suggest tomorrow" pin, and the user's own price, brand, size and notes | Until the user deletes it or the account |
+| `public.garments` | One row per garment: enum attributes, doubted fields, extraction status, status (available, laundry, lent, donated), whether a donated one was sold and when it left, photo version, wear count, last worn, a "Suggest tomorrow" pin, the user's own price, brand, size and notes, whether it's shared with the household, and who in it has it | Until the user deletes it or the account |
 | `public.outfits`, `outfit_items`, `public.wears` | Saved and worn outfits, their pieces, a saved outfit's name and occasion, and each wear's day, occasion, score and photo time | Until deleted (a wear from the diary) or the account |
 | `garments` bucket | `full.webp` (784 px) and `thumb.webp` (256 px) per garment; `full.webp` (1280 px) and `thumb.webp` per diary entry with an outfit photo; both sizes per wishlist item; one card of at most 600 px per poll option | Until the garment, the photo, its diary entry, the wishlist item or the account is deleted; a poll's until it is deleted or the daily cleanup, about a week after it ends |
 | `public.planned_outfits`, `public.saved_trips` | One planned outfit per day (garment ids and occasion); trips the user saved with their plan's snapshot | Until the user removes them or the account |
 | `public.wishlist_items` | Checked pieces the user saved: attributes, price, brand, note and the check's last result | Until removed, bought or the account is deleted |
+| `public.households`, `household_members`, `household_invites`, `household_join_attempts` | A household's name and creator; each member's household-only name, role and join time; each invite's code hash, expiry and use; the last hour's join tries. No client grant: only the household RPCs | Members until they leave, are removed or delete their account; a household until its last member goes; invites until used or expired and the owner's next invite, or their creator leaves; join tries for an hour |
 | `public.challenges` | Each challenge the user started: its kind, goal, window, and when it was paused, completed or ended; never its progress | Until the account is deleted |
 | `public.polls`, `poll_options` | Each poll the user shared: its question, number of options, expiry and early close, each option's vote count, and the SHA-256 of the link's token and the poll's own random salt for its votes, neither of which a client can read | Until the user deletes it, the daily cleanup about a week after it ends, or the account's deletion; the poll's salt until the first daily cleanup after it ends |
 | `public.poll_votes`, `poll_salts` | Per vote: the voter's random id, their option and two HMACs of their network, one under that UTC day's salt and one under the poll's own salt; one random salt per UTC day. No client grant | Votes until the poll's cleanup or deletion; each day's salt until the next day's cleanup |
@@ -452,6 +495,10 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | `poll-sweep` fails, or its Vault secrets are missing | The cleanup still deletes the votes and old salts in SQL; the due polls' images and rows stay, images removed before rows, so no image is left without its row. The app hides a poll past its removal date. | The next day's run takes them. |
 | Hosted requests carry no usable `cf-connecting-ip` | Every vote counts in the one shared `unknown` bucket: 3 votes a poll and 30 an hour for everyone together. The log says `ip: "none"`. | The owner keeps `polls` off ([`red-team.md`](red-team.md#polls-by-link)). |
 | `captcha_site_key` is set but `TURNSTILE_SECRET_KEY` isn't | The poll page shows Turnstile's widget, but `poll-public` checks nothing, so scripted votes meet only the network caps. Each vote's log line says `captcha: "off"`. | The owner sets the secret ([`owner-runbook.md`](owner-runbook.md#polls-by-link)); the next votes log `captcha: "checked"`. |
+| The household can't be read (offline, a server error) | The Household screen says "Couldn't load your household." with Try again, never the setup form; the Family segment keeps the last list with an offline note, or only the note when nothing loaded; a member's piece opened cold says "Couldn't load your family's pieces." with Try again. Profile's entry shows the last state it read, and a failed flag read keeps the last answer. | Try again, or the next foreground. |
+| A join is refused (a wrong, used or expired code, the hour's 10 tries, a full household, already in one) | The join form stays filled and says which, without saying whether a code exists elsewhere. | A new code from the owner, or an hour later. |
+| A piece is borrowed by someone else first, or stops being shared, while its page is open | Borrow answers "It isn't available anymore." or "It's no longer shared with you." and the Family list is read again. | Automatic. |
+| The owner turns `household` off | Nothing is shared any more (no garment, no photo) and the entry points hide; a member can still open their household and leave. Turning it on again restores every household as it was. | The owner's flag. |
 | A sign-up code doesn't arrive (spam, a typo in the address, the hourly email cap, Brevo down) | The code screen waits with no session; it says to check the spam folder and offers "Send a new code" after a minute (past the cap, "Too many emails sent. Try again in a while."). Back returns to the filled form to fix the address. | A new code, or sign-up again; an unconfirmed account stays harmless until a code confirms it. |
 
 ## Security and privacy
@@ -460,7 +507,10 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
   Google OAuth client ids), never a secret. Model keys and the service-role key live only in the
   Edge Functions' secrets and in owner scripts.
 - **Isolation.** Every client table has RLS policies on the caller's own rows
-  (`(select auth.uid())`), and Storage's folder policies do the same for photos. Column grants stop
+  (`(select auth.uid())`), and Storage's folder policies do the same for photos. The one exception is a garment
+  its owner shared with their household, readable (with its two photos) by the other members and never writable
+  by them ([How household sharing works](#how-household-sharing-works)); `policy_inventory.test.sql` lists every
+  table's policies so no other read widens unnoticed. Column grants stop
   the client from writing `extraction_status`, `wear_count` or `user_id`. The app creates outfits
   and wears only through `log_wear` and `save_outfit`; a client can still insert into `outfits`,
   `outfit_items` and `wears`, or delete a wear, directly, but RLS limits that to its own rows, so
@@ -468,7 +518,8 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
   ([`database.md`](database.md) has the details). The server-only tables have no policies and no
   client grants. pgTAP and integration tests try user A against user B's rows and objects.
 - **Functions act as the caller.** The user-called functions read the caller's rows with the
-  caller's token, so RLS applies to them too. The service role is used for the quota, the caches,
+  caller's token, so RLS applies to them too, and each read of garments, dismissed outfits and the wishlist names
+  `user_id=eq.<caller>`, so a household member's shared pieces never reach a function's answer or a model. The service role is used for the quota, the caches,
   the Apple tokens, the caller's own photo folder and, in `delete-account`, the auth user; the
   `extract-attributes` webhook, which has no user token, uses it for the one garment it was sent.
 - **What reaches the models.** Claude sees a garment photo (cut out where possible, 784 px) and the
@@ -568,6 +619,23 @@ target, so the owner sets spend caps or alerts with Anthropic and TypeSafe
 
 ## Design decisions and their trade-offs
 
+- **Household mode as shared visibility, over a household-owned closet or managed profiles.** Each garment keeps
+  one owner and gains `visibility`; members read shared pieces and borrow them, and nothing else is shared. A
+  closet owned by the household would break the per-person AI context (body type, clothing type) and make
+  deletion ambiguous; several people in one account would change every per-user query. The cost is that every
+  read of the user's own rows must now name `user_id`, which a source guard and a two-member integration suite
+  hold.
+- **The read policy calls a peer list once per statement, not a peer check per row.** `household_peer(user_id)`
+  per row measured about ten times the own read (2.4 ms for 500 shared pieces, 11 ms for an unfiltered read of
+  3,000); `user_id = any((select household_peer_ids())::uuid[])` runs once (0.3 ms and 0.7 ms), and the photo rule
+  checks membership in one query per object ([`database.md`](database.md#household-mode)).
+- **Names live in the household, not the profile.** Each member types the name the household sees; the email and
+  `profiles` stay private, and leaving removes the name with the membership.
+- **Borrowing is immediate, without the owner's approval.** A family in one home, and no push this wave; the
+  owner sees who has each piece and marks it returned with one tap. A request-and-approve flow can follow if a
+  family asks.
+- **The household flag on by default, and a full kill switch.** The family uses it with the next build without
+  an owner step; off, the read rules share nothing and the entry points hide, while a member can still leave.
 - **Expo and React Native, over native SwiftUI and Jetpack Compose.** One TypeScript codebase for
   iOS and Android, with one small native module where it matters (background removal). The closet
   grid's scroll performance is the go/no-go check ([`performance-gate.md`](performance-gate.md)).

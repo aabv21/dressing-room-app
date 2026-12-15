@@ -222,6 +222,7 @@ describe('exportData', () => {
     wishlistPhotos: [],
     challenges: [],
     polls: [],
+    householdId: null,
   };
 
   test("returns the function's document", async () => {
@@ -248,6 +249,8 @@ describe('exportData', () => {
     ['challenges that are not rows', { data: { ...EXPORT, challenges: ['x'] }, error: null }, 'unknown'],
     ['a document without its polls (an older function)', { data: { ...EXPORT, polls: undefined }, error: null }, 'unknown'],
     ['polls that are not rows', { data: { ...EXPORT, polls: [7] }, error: null }, 'unknown'],
+    ['a document without its household id (an older function)', { data: { ...EXPORT, householdId: undefined }, error: null }, 'unknown'],
+    ['a household id that is not a string', { data: { ...EXPORT, householdId: 7 }, error: null }, 'unknown'],
     ['a wear photo of another shape', { data: { ...EXPORT, wearPhotos: [{ wearId: 1, full: null, thumb: null }] }, error: null }, 'unknown'],
     ['a wishlist photo of another shape', { data: { ...EXPORT, wishlistPhotos: [{ itemId: 'a', full: 3, thumb: null }] }, error: null }, 'unknown'],
   ] as const)('%s is a failure', async (_label, answer, expected) => {

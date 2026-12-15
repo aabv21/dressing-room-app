@@ -110,7 +110,7 @@ async function writeBack(deps: ExtractDeps, garment: Garment, patch: Record<stri
     `updated_at=eq.${encodeURIComponent(garment.updatedAt)}`,
     'select=id',
   ].join('&');
-  const rows = await restJson(deps.fetch, `${deps.env.supabaseUrl}/rest/v1/garments?${filter}`, {
+  const rows = await restJson(deps.fetch, `${deps.env.supabaseUrl}/rest/v1/garments?user_id=eq.${garment.userId}&${filter}`, {
     method: 'PATCH',
     headers: { ...serviceHeaders(deps.env), 'content-type': 'application/json', prefer: 'return=representation' },
     body: JSON.stringify(patch),

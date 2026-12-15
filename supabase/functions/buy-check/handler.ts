@@ -52,24 +52,27 @@ async function readInput(request: Request): Promise<Input | 'too_large' | null> 
   return { ...photo, date };
 }
 
-const itemUrl = (env: SupabaseEnv, id: string): string => `${env.supabaseUrl}/rest/v1/wishlist_items?id=eq.${id}`;
+/** The caller's own item, named in the query as well as by RLS (docs/red-team.md#household-mode). */
+const itemUrl = (env: SupabaseEnv, caller: Caller, id: string): string => `${env.supabaseUrl}/rest/v1/wishlist_items?id=eq.${id}&user_id=eq.${caller.userId}`;
+
+type Caller = { auth: string; userId: string };
 
 /** Read with the caller's token, so another user's item is missing (null); throws when the row can't be read. */
-async function loadSavedItem(deps: BuyCheckDeps, auth: string, id: string): Promise<SavedAttributes | null> {
-  const [row] = await restRows(deps.fetch, `${itemUrl(deps.env, id)}&select=${ATTRIBUTE_COLUMNS}`, userHeaders(deps.env, auth));
+async function loadSavedItem(deps: BuyCheckDeps, caller: Caller, id: string): Promise<SavedAttributes | null> {
+  const [row] = await restRows(deps.fetch, `${itemUrl(deps.env, caller, id)}&select=${ATTRIBUTE_COLUMNS}`, userHeaders(deps.env, caller.auth));
   if (row === undefined) return null;
   const item = savedAttributesFrom(row);
   if (item === null) throw new UpstreamError('wishlist_items: unexpected row');
   return item;
 }
 
-async function storeResult(deps: BuyCheckDeps, auth: string, id: string, result: Comparison): Promise<void> {
+async function storeResult(deps: BuyCheckDeps, caller: Caller, id: string, result: Comparison): Promise<void> {
   const response = await fetchWithDeadline(
     deps.fetch,
-    itemUrl(deps.env, id),
+    itemUrl(deps.env, caller, id),
     {
       method: 'PATCH',
-      headers: { ...userHeaders(deps.env, auth), 'content-type': 'application/json', prefer: 'return=minimal' },
+      headers: { ...userHeaders(deps.env, caller.auth), 'content-type': 'application/json', prefer: 'return=minimal' },
       body: JSON.stringify({
         verdict: result.verdict,
         duplicate_ids: result.duplicates.map((duplicate) => duplicate.id),
@@ -84,15 +87,15 @@ async function storeResult(deps: BuyCheckDeps, auth: string, id: string, result:
 }
 
 /** The stored attributes against today's closet: no photo and no Claude call, but one `buy_check` use like any check. */
-async function checkAgain(deps: BuyCheckDeps, caller: { auth: string; userId: string }, input: SavedInput): Promise<Response> {
+async function checkAgain(deps: BuyCheckDeps, caller: Caller, input: SavedInput): Promise<Response> {
   const { env, fetch: fetchFn } = deps;
-  const [item, garments] = await Promise.all([loadSavedItem(deps, caller.auth, input.wishlistItemId), loadGarments(env, fetchFn, caller.auth)]);
+  const [item, garments] = await Promise.all([loadSavedItem(deps, caller, input.wishlistItemId), loadGarments(env, fetchFn, caller.auth)]);
   if (item === null) return reply('not_found', 404, { error: 'not_found' });
   if (!(await consumeQuota(env, fetchFn, caller.userId, 'buy_check', input.date))) {
     return reply('over_quota', 429, { error: 'over_quota' });
   }
   const comparison = compareWithCloset(item, garments);
-  await storeResult(deps, caller.auth, input.wishlistItemId, comparison);
+  await storeResult(deps, caller, input.wishlistItemId, comparison);
   return reply('checked_again', 200, { kind: 'ok', item, ...comparison } satisfies BuyCheckResponse, { verdict: comparison.verdict });
 }
 

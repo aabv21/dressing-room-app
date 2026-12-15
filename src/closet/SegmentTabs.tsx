@@ -33,7 +33,8 @@ export function SegmentTabs<T extends string>(props: {
             accessibilityRole="tab"
             accessibilityLabel={option.label}
             accessibilityState={{ selected }}
-            // The label's size is capped to fit its third of the pill; a long press shows it enlarged (iOS).
+            // The label's size is capped and shrinks to fit its share of the pill (es "Estadísticas" among five
+            // segments, or a large font); a long press shows it enlarged (iOS).
             accessibilityShowsLargeContentViewer
             accessibilityLargeContentTitle={option.label}
             hitSlop={{ top: VERTICAL_SLOP, bottom: VERTICAL_SLOP, left: 0, right: 0 }}
@@ -49,6 +50,8 @@ export function SegmentTabs<T extends string>(props: {
             <Text
               style={[styles.label, dark ? styles.labelDark : null, selected ? styles.labelOn : null]}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
               maxFontSizeMultiplier={textScale.compact}
             >
               {option.label}
@@ -78,6 +81,7 @@ const useStyles = makeStyles((c) =>
     segment: {
       flex: 1,
       minHeight: SEGMENT_HEIGHT,
+      paddingHorizontal: 4,
       alignItems: 'center',
       justifyContent: 'center',
       borderRadius: radii.pill,
