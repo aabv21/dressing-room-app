@@ -1,5 +1,6 @@
 -- public_app_config(): the captcha site key and the third-pass flags in one public read. Everything starts
--- off, only the owner changes it, anyone may read it, and the older one-flag functions still answer.
+-- off but household mode, only the owner changes it, anyone may read it, and the older one-flag functions
+-- still answer.
 begin;
 
 create extension if not exists pgtap with schema extensions;
@@ -16,9 +17,10 @@ select is(
    from information_schema.columns c
    where c.table_schema = 'public' and c.table_name = 'app_config'
      and c.column_name in ('apple_web_sign_in', 'studio_photo', 'try_on', 'connector', 'household')
-     and c.data_type = 'boolean' and c.is_nullable = 'NO' and c.column_default = 'false'),
+     and c.data_type = 'boolean' and c.is_nullable = 'NO'
+     and c.column_default = case c.column_name when 'household' then 'true' else 'false' end),
   array['apple_web_sign_in', 'connector', 'household', 'studio_photo', 'try_on'],
-  'the five flags are booleans, never null, false by default'
+  'the five flags are booleans, never null, false by default but household (20261222120000_households.sql)'
 );
 select throws_ok(
   $$ update public.app_config set captcha_site_key = '' $$,
@@ -53,8 +55,8 @@ set local role anon;
 select set_config('request.jwt.claims', json_build_object('role', 'anon')::text, true);
 select is(
   public.public_app_config(),
-  '{"captcha_site_key": null, "apple_web_sign_in": false, "studio_photo": false, "try_on": false, "connector": false, "household": false, "polls": false}'::jsonb,
-  'anon reads every flag off and no site key'
+  '{"captcha_site_key": null, "apple_web_sign_in": false, "studio_photo": false, "try_on": false, "connector": false, "household": true, "polls": false}'::jsonb,
+  'anon reads every flag off but household, and no site key'
 );
 
 set local role authenticated;
@@ -82,7 +84,7 @@ select is(
   'once the owner sets it, the app reads the site key'
 );
 select is(public.public_app_config() -> 'try_on', 'true'::jsonb, 'and each flag the owner turns on');
-select is(public.public_app_config() -> 'household', 'false'::jsonb, 'while the others stay off');
+select is(public.public_app_config() -> 'polls', 'false'::jsonb, 'while the others stay as they were');
 
 reset role;
 select is(public.min_app_version(), '1.0.0', 'min_app_version() still answers for older builds');
