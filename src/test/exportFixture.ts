@@ -7,11 +7,11 @@ export const SOURCE_USER = '8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
 
 const url = (path: string): string => `https://example.test/storage/v1/object/sign/garments/${SOURCE_USER}/${path}?token=t`;
 
-/** A garment row as `export-data` answers it (`select *`). */
 /** The source account's household and the member who had garment 1: neither reaches an import. */
 export const HOUSEHOLD_ID = '30000000-0000-4000-8000-000000000001';
 export const LENT_TO = '30000000-0000-4000-8000-000000000002';
 
+/** A garment row as `export-data` answers it (`select *`). */
 export function garmentRow(n: number, overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id: id(n),

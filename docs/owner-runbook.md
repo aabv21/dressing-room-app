@@ -751,9 +751,10 @@ it with APK 1.4.0.
       query; nothing is shared yet (every piece starts private and no household exists before APK 1.4.0), so the
       gap has nothing to leak, but don't let it last.
 2. No EAS Update: this JavaScript sits on `develop` after earlier waves' native modules, so it arrives with APK 1.4.0.
-   Raise `min_app_version` to `1.4.0` with the rest of the third pass ([Raising the minimum version](#raising-the-minimum-version))
-   before the family forms a household: an older build reads the closet without naming the user, so a member still on
-   1.3.0 would see the others' shared pieces mixed into their own closet (read-only; their edits fail).
+   Raise `min_app_version` to `1.4.0` the same day APK 1.4.0 is handed out
+   ([Raising the minimum version](#raising-the-minimum-version)), and so before the family forms a household: an older
+   build reads the closet without naming the user, so a member still on 1.3.0 would see the others' shared pieces
+   mixed into their own closet (read-only; their edits fail).
 3. The live check, on two family phones with 1.4.0: one starts a household (Profile → Household) and invites; the
    share sheet sends the code over WhatsApp; the other joins with it. The second shares a piece (its page, "Share
    with household"); the first sees it in the Closet tab's Family segment with its photo, borrows it, and the owner's
@@ -761,8 +762,10 @@ it with APK 1.4.0.
    Today, For you or Stats, and that leaving takes the shared pieces out of view.
 
 To turn household mode off at any time: `update public.app_config set household = false;`. Nothing is shared from
-that moment (no garment, no photo), and the app hides its entry points; a member can still open their household and
-leave. Setting it back to true restores every household as it was.
+that moment (no garment, no photo). The app hides the Family segment and, for anyone outside a household, the
+Household row (back to "Coming soon"); a member can still open their household and leave, and still sees a piece's
+"Share with household" switch and the closet's bulk sharing actions, so they can take pieces out of sharing before
+it comes back. Setting it back to true restores every household as it was.
 
 The privacy policies changed: what household members see (shared pieces with their photos and details, each
 member's household name, who borrowed what), what leaving, removal and deletion do, and the household's id in the

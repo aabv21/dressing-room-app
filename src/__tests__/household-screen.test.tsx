@@ -14,11 +14,12 @@ jest.mock('../household/householdRepository', () => ({
 }));
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { Alert, Share, type AlertButton } from 'react-native';
+import { AccessibilityInfo, Alert, Share, type AlertButton } from 'react-native';
 
 import HouseholdScreen from '../app/household';
 import type { Household } from '../household/householdModel';
 import { createHousehold, createInvite, joinHousehold, leaveHousehold, removeMember } from '../household/householdRepository';
+import { translate } from '../i18n';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { kvRemove, kvSet } from '../lib/kv';
 import { HOUSEHOLD_OFF, mockHousehold } from '../test/householdProviderMock';
@@ -36,6 +37,7 @@ const refresh = jest.fn(() => Promise.resolve());
 
 let alertSpy: jest.SpiedFunction<typeof Alert.alert>;
 let shareSpy: jest.SpiedFunction<typeof Share.share>;
+let announceSpy: jest.SpiedFunction<typeof AccessibilityInfo.announceForAccessibility>;
 
 /** Presses the alert's button named `text`. */
 function pressAlert(text: string): void {
@@ -49,6 +51,7 @@ beforeEach(() => {
   mockHousehold.current = { ...HOUSEHOLD_OFF, enabled: true, refresh };
   alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
   shareSpy = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
+  announceSpy = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
 });
 
 describe('outside a household', () => {
@@ -70,6 +73,7 @@ describe('outside a household', () => {
       expect(refresh).toHaveBeenCalled();
     });
     expect(mockedCreate).toHaveBeenCalledWith('Home', ' Ana ');
+    expect(announceSpy).toHaveBeenCalledWith('Household created.');
   });
 
   test('joins with a code typed loosely, and says why a code didn’t work', async () => {
@@ -83,6 +87,7 @@ describe('outside a household', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Join' }));
     expect(await screen.findByText("That code doesn't work: it may be used, expired or mistyped. Ask for a new one.")).toBeTruthy();
     expect(mockedJoin).toHaveBeenCalledWith('abcd-2345', 'Bea');
+    expect(announceSpy).toHaveBeenLastCalledWith("That code doesn't work: it may be used, expired or mistyped. Ask for a new one.");
 
     await fireEvent.press(screen.getByRole('button', { name: 'Join' }));
     expect(await screen.findByText('Too many tries. Wait an hour, then try again.')).toBeTruthy();
@@ -91,6 +96,25 @@ describe('outside a household', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Join' }));
     await waitFor(() => {
       expect(refresh).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(announceSpy).toHaveBeenLastCalledWith('You joined the household.');
+    });
+  });
+
+  test.each(['en', 'es'] as const)('the whole invite message pasted from a chat (%s) joins, not cut short', async (locale) => {
+    mockedJoin.mockResolvedValue('joined');
+    const message = translate(locale, 'household.invite.message', { name: 'Strength', code: 'PJ56-XYX7' });
+    await render(<HouseholdScreen />);
+    await fireEvent.press(screen.getByRole('tab', { name: 'Join with a code' }));
+    await fireEvent.changeText(screen.getByLabelText('Your name in the household'), 'Bea');
+    const field = screen.getByLabelText('Invite code');
+    expect(field.props.maxLength).toBeGreaterThanOrEqual(message.length);
+    await fireEvent.changeText(field, message);
+    await fireEvent.press(screen.getByRole('button', { name: 'Join' }));
+    expect(screen.queryByText('A code has 8 letters and numbers.')).toBeNull();
+    await waitFor(() => {
+      expect(mockedJoin).toHaveBeenCalledWith(message, 'Bea');
     });
   });
 
@@ -102,6 +126,12 @@ describe('outside a household', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Join' }));
     expect(screen.getByText('A code has 8 letters and numbers.')).toBeTruthy();
     expect(mockedJoin).not.toHaveBeenCalled();
+  });
+
+  test('while the household loads, the spinner says what it waits for', async () => {
+    mockHousehold.current = { ...mockHousehold.current, status: 'loading' };
+    await render(<HouseholdScreen />);
+    expect(screen.getByLabelText('Loading your household')).toBeTruthy();
   });
 
   test('a household that couldn’t be read offers a retry, not the setup form', async () => {
@@ -130,7 +160,10 @@ describe('the owner', () => {
     expect(screen.queryByRole('button', { name: 'Remove Ana' })).toBeNull();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Remove Bea' }));
-    expect(alertSpy.mock.calls.at(-1)?.[0]).toBe('Remove Bea?');
+    expect(alertSpy.mock.calls.at(-1)?.slice(0, 2)).toEqual([
+      'Remove Bea?',
+      "Bea stops seeing what's shared here, and their shared pieces go back to private. Anything lent between them and the household is marked available again.",
+    ]);
     pressAlert('Remove');
     await waitFor(() => {
       expect(mockedRemove).toHaveBeenCalledWith('bea');
@@ -161,7 +194,7 @@ describe('the owner', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Leave household' }));
     expect(alertSpy.mock.calls.at(-1)?.slice(0, 2)).toEqual([
       'Leave Home?',
-      "Bea becomes the owner. You'll stop seeing your family's shared pieces, and they'll stop seeing yours. Anything you borrowed is marked available again.",
+      "Bea becomes the owner. You'll stop seeing your family's shared pieces. Yours go back to private, and anything lent between you and them is marked available again.",
     ]);
     pressAlert('Leave');
     await waitFor(() => {
@@ -199,7 +232,7 @@ describe('a member', () => {
     await render(<HouseholdScreen />);
     await fireEvent.press(screen.getByRole('button', { name: 'Leave household' }));
     expect(alertSpy.mock.calls.at(-1)?.[1]).toBe(
-      "You'll stop seeing your family's shared pieces, and they'll stop seeing yours. Anything you borrowed is marked available again.",
+      "You'll stop seeing your family's shared pieces. Yours go back to private, and anything lent between you and them is marked available again.",
     );
   });
 });

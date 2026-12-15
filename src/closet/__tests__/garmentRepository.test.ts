@@ -18,6 +18,7 @@ import {
   confirmReview,
   deleteGarment,
   deleteGarments,
+  FAMILY_PHOTO_EXPIRY_S,
   garmentPhotoPath,
   insertGarment,
   listGarments,
@@ -120,6 +121,13 @@ test('signedPhotoUrls signs for an hour and skips entries with an error or no pa
   expect(storageFrom).toHaveBeenCalledWith('garments');
   expect(createSignedUrls).toHaveBeenCalledWith(['u/a/thumb.webp', 'u/b/thumb.webp'], 3600);
   expect(urls).toEqual(new Map([['u/a/thumb.webp', 'http://x/a']]));
+});
+
+test('signedPhotoUrls signs for as long as asked, e.g. a household member’s 10 minutes', async () => {
+  const { client, createSignedUrls } = fakeClient({ signed: { data: [], error: null } });
+  await signedPhotoUrls(['bea/a/thumb.webp'], client, FAMILY_PHOTO_EXPIRY_S);
+  expect(FAMILY_PHOTO_EXPIRY_S).toBe(600);
+  expect(createSignedUrls).toHaveBeenCalledWith(['bea/a/thumb.webp'], 600);
 });
 
 test('signedPhotoUrls makes no request for no paths', async () => {

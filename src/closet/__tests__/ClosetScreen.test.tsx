@@ -853,19 +853,35 @@ describe('real mode', () => {
         mockHousehold.current = { ...HOUSEHOLD_OFF, enabled: true, household: HOME };
       });
 
-      test.each([
-        ['Share with household', { visibility: 'household' }],
-        ['Stop sharing', { visibility: 'private' }],
-      ])('"%s" sends %j', async (label, patch) => {
+      test('"Stop sharing" sends {"visibility":"private"}', async () => {
         setCloset(closetOf(SEVEN));
         mockedUpdate.mockResolvedValue({ done: ['g-3'], failed: [], error: null });
         await render(<ClosetScreen />);
 
         await select('Jeans, never worn');
-        await chooseAction(label);
+        await chooseAction('Stop sharing');
 
         await waitFor(() => {
-          expect(mockedUpdate).toHaveBeenCalledWith(['g-3'], patch);
+          expect(mockedUpdate).toHaveBeenCalledWith(['g-3'], { visibility: 'private' });
+        });
+      });
+
+      test('"Share with household" first says members see notes and price, then sends {"visibility":"household"}', async () => {
+        setCloset(closetOf(SEVEN));
+        mockedUpdate.mockResolvedValue({ done: ['g-3'], failed: [], error: null });
+        await render(<ClosetScreen />);
+
+        await select('Jeans, never worn');
+        await chooseAction('Share with household');
+        expect(screen.getByText('Share with your household?')).toBeOnTheScreen();
+        expect(
+          screen.getByText('Your household sees these pieces, their photos and details, notes and price included, and can borrow them.'),
+        ).toBeOnTheScreen();
+        expect(mockedUpdate).not.toHaveBeenCalled();
+
+        await fireEvent.press(screen.getByRole('button', { name: 'Share with household' }));
+        await waitFor(() => {
+          expect(mockedUpdate).toHaveBeenCalledWith(['g-3'], { visibility: 'household' });
         });
       });
 

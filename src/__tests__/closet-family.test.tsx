@@ -76,14 +76,24 @@ const piece = (id: string, overrides: Partial<FamilyGarment> = {}): FamilyGarmen
   created_at: '2026-12-10T10:00:00Z',
   ...overrides,
 });
-const refreshFamily = jest.fn(() => Promise.resolve());
+const calls: string[] = [];
+const refresh = jest.fn(() => {
+  calls.push('household');
+  return Promise.resolve();
+});
+const refreshFamily = jest.fn(() => {
+  calls.push('family');
+  return Promise.resolve();
+});
 
 beforeEach(() => {
   jest.clearAllMocks();
+  calls.length = 0;
   mockHousehold.current = {
     ...HOUSEHOLD_OFF,
     enabled: true,
     household: HOME,
+    refresh,
     refreshFamily,
     family: { garments: [piece('g-1'), piece('g-2', { category: 'skirt', status: 'lent', lent_to: 'ana' })], thumbUrls: new Map(), status: 'ready' },
   };
@@ -100,6 +110,42 @@ test('the Family segment shows each shared piece with whose it is and who has it
   expect(screen.getByLabelText("Skirt, With you, Bea's")).toBeTruthy();
   await fireEvent.press(screen.getByLabelText("Blouse, Bea's"));
   expect(router.push).toHaveBeenCalledWith('/family/g-1');
+});
+
+test('showing the segment reads the household first, then the family list', async () => {
+  await render(<ClosetScreen />);
+  await fireEvent.press(screen.getByRole('tab', { name: 'Family' }));
+  await waitFor(() => {
+    expect(calls).toEqual(['household', 'family']);
+  });
+});
+
+test('a member who was removed sees the segment go, not "Nothing shared yet"', async () => {
+  const view = await render(<ClosetScreen />);
+  await fireEvent.press(screen.getByRole('tab', { name: 'Family' }));
+  // The household read on focus finds the user removed; the provider drops the list with it.
+  mockHousehold.current = { ...mockHousehold.current, household: null, family: { garments: [], thumbUrls: new Map(), status: 'idle' } };
+  await view.rerender(<ClosetScreen />);
+  expect(screen.queryByRole('tab', { name: 'Family' })).toBeNull();
+  expect(screen.getByRole('tab', { name: 'Items' })).toBeSelected();
+  expect(screen.queryByText('Nothing shared yet. Pieces your family shares show up here.')).toBeNull();
+});
+
+test('offline with nothing loaded shows only the error', async () => {
+  mockHousehold.current = { ...mockHousehold.current, family: { garments: [], thumbUrls: new Map(), status: 'offline' } };
+  await render(<ClosetScreen />);
+  await fireEvent.press(screen.getByRole('tab', { name: 'Family' }));
+  expect(screen.getByText("Couldn't load your family's pieces.")).toBeTruthy();
+  expect(screen.queryByText('Nothing shared yet. Pieces your family shares show up here.')).toBeNull();
+});
+
+test('while loading, a labeled spinner and no empty text, not even a blank one', async () => {
+  mockHousehold.current = { ...mockHousehold.current, family: { garments: [], thumbUrls: new Map(), status: 'idle' } };
+  await render(<ClosetScreen />);
+  await fireEvent.press(screen.getByRole('tab', { name: 'Family' }));
+  expect(screen.getByLabelText("Loading your family's pieces")).toBeTruthy();
+  expect(screen.queryByText(' ')).toBeNull();
+  expect(screen.queryByText('Nothing shared yet. Pieces your family shares show up here.')).toBeNull();
 });
 
 test('nothing shared yet says so', async () => {

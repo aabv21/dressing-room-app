@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 
 import { useAuth } from '../auth/AuthProvider';
-import { garmentPhotoPath, signedPhotoUrls } from '../closet/garmentRepository';
+import { FAMILY_PHOTO_EXPIRY_S, garmentPhotoPath, signedPhotoUrls } from '../closet/garmentRepository';
 import { fetchPublicAppConfig, type PublicAppConfig } from '../lib/publicAppConfig';
 import { useOnResume } from '../lib/useOnResume';
 import { peersOf, type Household } from './householdModel';
@@ -26,6 +26,14 @@ export interface HouseholdContextValue {
 }
 
 const EMPTY_FAMILY: Family = { garments: [], thumbUrls: new Map(), status: 'idle' };
+
+/**
+ * Which household and members a family list was read for. A list read for another key is never shown: leaving,
+ * a removal or a member leaving drops it (and its photo links) at once, and the next read starts from idle.
+ */
+function familyKey(household: Household | null, me: string | null): string | null {
+  return household === null ? null : `${household.id}:${peersOf(household, me).map((member) => member.userId).join(',')}`;
+}
 const resolved = (): Promise<void> => Promise.resolve();
 
 /** What a screen sees outside the provider (and in tests that don't mount it): the feature off. */
@@ -51,14 +59,18 @@ export function HouseholdProvider({
   const [enabled, setEnabled] = useState(false);
   const [household, setHousehold] = useState<Household | null>(null);
   const [status, setStatus] = useState<HouseholdStatus>('loading');
-  const [family, setFamily] = useState<Family>(EMPTY_FAMILY);
-  const latest = useRef<Household | null>(null);
+  const [familyRead, setFamily] = useState<Family & { key: string | null }>({ ...EMPTY_FAMILY, key: null });
+  /** Undefined until the household was read once: no family list is read (or called empty) before that. */
+  const latest = useRef<Household | null | undefined>(undefined);
+  /** Whether anything asked for the family list yet, so a resume reads it again only then. */
+  const familyWanted = useRef(false);
   const mounted = useRef(true);
 
   const read = useCallback(() => Promise.allSettled([readConfig(), fetchHousehold()]), [readConfig]);
   const apply = useCallback(([config, next]: Awaited<ReturnType<typeof read>>) => {
     if (!mounted.current) return;
-    setEnabled(config.status === 'fulfilled' && config.value.household);
+    // An unreadable config keeps the last answer: one failed read doesn't hide the feature mid-use.
+    if (config.status === 'fulfilled') setEnabled(config.value.household);
     if (next.status === 'fulfilled') {
       latest.current = next.value;
       setHousehold(next.value);
@@ -72,24 +84,30 @@ export function HouseholdProvider({
   }, [read, apply]);
 
   const refreshFamily = useCallback(async () => {
-    const peers = peersOf(latest.current, userId).map((member) => member.userId);
+    familyWanted.current = true;
+    const current = latest.current;
+    if (current === undefined) return;
+    const key = familyKey(current, userId);
+    const peers = peersOf(current, userId).map((member) => member.userId);
+    const fresh = (status: FamilyStatus) => ({ garments: [], thumbUrls: new Map<string, string>(), status, key });
     if (peers.length === 0) {
-      setFamily({ garments: [], thumbUrls: new Map(), status: 'ready' });
+      setFamily(fresh('ready'));
       return;
     }
-    setFamily((current) => (current.status === 'ready' ? current : { ...current, status: 'loading' }));
+    setFamily((shown) => (shown.key !== key ? fresh('loading') : shown.status === 'ready' ? shown : { ...shown, status: 'loading' }));
     try {
       const garments = await listFamilyGarments(peers);
       const path = (g: FamilyGarment): string => garmentPhotoPath(g.user_id, g.id, 'thumb');
+      // Short-lived links: a member who leaves stops reaching these photos within minutes, even from a saved link.
       // Unsigned thumbnails leave the pieces listed; the grid shows their names until the next refresh.
-      const signed = await signedPhotoUrls(garments.map(path)).catch(() => new Map<string, string>());
+      const signed = await signedPhotoUrls(garments.map(path), undefined, FAMILY_PHOTO_EXPIRY_S).catch(() => new Map<string, string>());
       const thumbUrls = new Map(garments.flatMap((g) => {
         const url = signed.get(path(g));
         return url === undefined ? [] : [[g.id, url] as const];
       }));
-      if (mounted.current) setFamily({ garments, thumbUrls, status: 'ready' });
+      if (mounted.current) setFamily({ garments, thumbUrls, status: 'ready', key });
     } catch {
-      if (mounted.current) setFamily((current) => ({ ...current, status: 'offline' }));
+      if (mounted.current) setFamily((shown) => (shown.key === key ? { ...shown, status: 'offline' } : fresh('offline')));
     }
   }, [userId]);
 
@@ -101,9 +119,14 @@ export function HouseholdProvider({
     };
   }, [read, apply]);
   useOnResume(() => {
-    void refresh();
+    void (async () => {
+      await refresh();
+      if (familyWanted.current) await refreshFamily();
+    })();
   });
 
+  const shownKey = familyKey(household, userId);
+  const family: Family = familyRead.key === shownKey ? familyRead : EMPTY_FAMILY;
   const value = useMemo(
     () => ({ enabled, household, status, refresh, family, refreshFamily }),
     [enabled, household, status, refresh, family, refreshFamily],

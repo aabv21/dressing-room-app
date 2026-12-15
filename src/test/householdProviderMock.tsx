@@ -4,6 +4,8 @@
 //   jest.mock('../household/HouseholdProvider', () => require('../test/householdProviderMock'));
 //
 // `mockHousehold.current` is what `useHousehold()` answers: the feature off by default.
+import { useEffect } from 'react';
+
 import type { HouseholdContextValue } from '../household/HouseholdProvider';
 
 const resolved = (): Promise<void> => Promise.resolve();
@@ -19,7 +21,13 @@ export const HOUSEHOLD_OFF: HouseholdContextValue = {
 
 export const mockHousehold: { current: HouseholdContextValue } = { current: HOUSEHOLD_OFF };
 
+/** How many times a provider mounted: a new account must get a new one, never the last account's state. */
+export const householdMounts = { count: 0 };
+
 export function HouseholdProvider({ children }: { children?: React.ReactNode }): React.ReactNode {
+  useEffect(() => {
+    householdMounts.count += 1;
+  }, []);
   return children;
 }
 

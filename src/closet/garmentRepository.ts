@@ -39,6 +39,8 @@ type Client = SupabaseClient<Database>;
 
 const BUCKET = 'garments';
 const SIGNED_URL_EXPIRY_S = 3600;
+/** A household member's photos: a link outlives leaving the household by 10 minutes at most. */
+export const FAMILY_PHOTO_EXPIRY_S = 600;
 
 export function garmentPhotoPath(userId: string, garmentId: string, variant: PhotoVariant): string {
   return `${userId}/${garmentId}/${variant}.webp`;
@@ -56,13 +58,17 @@ export async function listGarments(userId: string, client: Client = supabase): P
   return data;
 }
 
-/** Signed URLs (valid an hour) keyed by path; a path that can't be signed is simply absent. */
-export async function signedPhotoUrls(paths: readonly string[], client: Client = supabase): Promise<Map<string, string>> {
+/** Signed URLs (valid an hour unless `expiresIn` says otherwise) keyed by path; a path that can't be signed is simply absent. */
+export async function signedPhotoUrls(
+  paths: readonly string[],
+  client: Client = supabase,
+  expiresIn: number = SIGNED_URL_EXPIRY_S,
+): Promise<Map<string, string>> {
   const urls = new Map<string, string>();
   if (paths.length === 0) {
     return urls;
   }
-  const { data, error } = await client.storage.from(BUCKET).createSignedUrls([...paths], SIGNED_URL_EXPIRY_S);
+  const { data, error } = await client.storage.from(BUCKET).createSignedUrls([...paths], expiresIn);
   if (error !== null) {
     throw error;
   }

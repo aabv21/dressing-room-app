@@ -44,7 +44,7 @@ export default defineConfig(
   },
   {
     // Scans the repo's own `src/` files, listed by `readdirSync`.
-    files: ['src/ui/__tests__/themeUsage.test.ts'],
+    files: ['src/ui/__tests__/themeUsage.test.ts', 'src/closet/__tests__/ownGarmentReads.test.ts'],
     rules: { 'security/detect-non-literal-fs-filename': 'off' },
   },
   {

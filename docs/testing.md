@@ -125,7 +125,8 @@ and profile seams mocked by `jest.mock`, and build garment rows with `src/test/g
   `GoalCard.test.tsx` (the progress wraps under the title at a large text size) and
   `ShotStrip.test.tsx` (the shot tiles are hidden from screen readers; the camera announces the
   count; "Crop or fix the last photo" only with a shot), `SegmentTabs.test.tsx` (the unselected tab's ink
-  on a light screen, and on the dark tone a dark pill with light ink), and `garmentPhotoFile.test.ts` (a garment's
+  on a light screen, and on the dark tone a dark pill with light ink; a long label, es "Estadísticas" among five,
+  shrinking to fit on one line with a 44 pt target), and `garmentPhotoFile.test.ts` (a garment's
   stored photo signed and downloaded into the cache, a cut-off copy replaced, null with nothing to sign).
 - `src/closet/__tests__/photoCache.test.ts` — which URIs are the app's cache copies (never a gallery original,
   the documents folder or a `content://` URI); the first sweep of a JavaScript runtime (a fresh module through
@@ -989,29 +990,43 @@ Outfits, Stats and Diary:
   reason, under 2 saved outfits).
 - `src/household/__tests__/` — household mode ([`app.md`](app.md#household-srchousehold)): `householdModel.test.ts`
   (the overview mapped, null outside a household, a half-formed one thrown; codes normalized, checked against the
-  alphabet without 0, O, 1, I and L, shown in two halves; names trimmed, bounded, no line breaks; `peersOf` and
+  alphabet without 0, O, 1, I and L, shown in two halves, found in the whole en and es invite message (a household
+  named "Strength" included); names trimmed, bounded, no line breaks or invisible format characters; `peersOf` and
   `nameOf`), `householdRepository.test.ts` (each RPC with its arguments, the trimmed names and the normalized code,
+  a pasted message's code,
   every word mapped, any other `unknown`, no answer `network`; the invite's code and expiry or its refusal; the
   Family read's filters, columns without price or notes, and no read with no one to read from),
   `HouseholdProvider.test.tsx` (the flag on and off, the household read either way so a member can leave, a failed
-  read `offline`, the family list signed at each owner's path, nothing read alone, a failed family read kept and
-  offline, everything off outside the provider), `HouseholdEntry.test.tsx` (the "coming soon" note with the flag off,
+  read `offline` and a failed flag read keeping the last answer, the family list signed at each owner's path for 10
+  minutes, nothing read alone or before the household was read, the list and its links dropped when the user
+  leaves or moves or the other member leaves, a list arriving after such a change never shown, a resume reading the
+  household and then the list once asked for, a failed family read kept and offline, a cold link to a family piece
+  through the real provider waiting for the household, everything off outside the provider), `HouseholdEntry.test.tsx` (the "coming soon" note with the flag off,
   the row to `/household` with it on, the household's name and count, the way in kept for a member with the flag
   off), `familyItems.test.ts` (whose each piece is, its cache key, who has a lent one, no owner for a stale row) and
   `shareInvite.test.ts` (plain text through `Share`, never throwing).
 - `src/__tests__/household-screen.test.tsx`, `closet-family.test.tsx`, `family-detail.test.tsx` — the Household
-  screen (starting one with both names checked first; joining with a loose code, each refusal's line, a malformed
-  code caught before it costs a try; a failed read offering Try again; the owner's members with Owner and You,
-  remove after a confirm, the invite in two halves through the share sheet with its message, leaving's message
-  naming the next owner or closing the household; a member who can't invite or remove and is told who can;
-  Spanish), the Family segment (whose each piece is and who has it, a tap to `/family/<id>`, the empty line,
+  screen (starting one with both names checked first; joining with a loose code, each refusal's line announced, a
+  malformed code caught before it costs a try, the whole en and es invite message pasted and not cut short; created
+  and joined announced; the labeled spinner; a failed read offering Try again; the owner's members with Owner and
+  You, remove after a confirm that says shared pieces go private, the invite in two halves through the share sheet
+  with its message, leaving's message naming the next owner or closing the household; a member who can't invite or
+  remove and is told who can; Spanish), the Family segment (whose each piece is and who has it, a tap to
+  `/family/<id>`, the household read before the list on focus, a removed member's segment going, only the error
+  offline with nothing loaded, a labeled spinner and no empty text while loading, the empty line,
   `?segment=family`, no segment with the flag off, alone or outside a household) and a member's piece (read-only
-  facts, Borrow and its refusal, Give it back, another member's or the laundry's note with no action, not shared
-  any more, a cold open reading the family first). `garment-detail.test.tsx` adds the sharing switch (saved,
+  facts, a 10-minute photo link, Borrow showing and announcing its outcome only after the list is read again, a
+  second tap meanwhile ignored, a refusal announced, an error cleared by a success, Give it back, another member's
+  or the laundry's note with no action, not shared any more, a cold open reading the family first, waiting while
+  the household loads, and a household that couldn't be read offering Try again). `garment-detail.test.tsx` adds the sharing switch (saved,
   reverted on failure, only in a household) and the lent-to note; `ClosetScreen.test.tsx` the bulk Share with
-  household and Stop sharing (only in a household) and the "With Bea" badge; `ClosetGrid.test.tsx` the caption in
-  place of the wear count. The suites that render the root layout or the Closet tab mock the provider with
-  `src/test/householdProviderMock.tsx`.
+  household (asking first with the disclosure) and Stop sharing (only in a household) and the "With Bea" badge;
+  `ClosetGrid.test.tsx` the caption in place of the wear count; `GarmentPhoto.test.tsx` the short-lived link a
+  member's piece asks for; `root-layout-loading.test.tsx` a new household provider for another account. The suites
+  that render the root layout or the Closet tab mock the provider with `src/test/householdProviderMock.tsx`.
+- `src/closet/__tests__/ownGarmentReads.test.ts` — the app's household guard: it parses every `.from('garments')`
+  query chain in `src/` (not Storage's bucket) and fails on a read without `.eq('user_id', …)`, `listFamilyGarments`
+  alone exempt, and checks the scan sees the reads it guards ([`red-team.md`](red-team.md#household-mode)).
 - `src/polls/__tests__/pollPage.test.ts` — `web/poll/index.html`, the public poll page
   ([`red-team.md`](red-team.md#polls-by-link)): one inline script and one inline style, with no external script
   tag, inline handler, inline style or HTML-writing call; the CSP pinning each by its sha256 and allowing
@@ -1379,7 +1394,7 @@ failure. Jest needs the flag for the ES modules and dynamic `import()` these pro
   read by id, which has no caller, is the one exemption), and the scan sees each of those tables
   ([`red-team.md`](red-team.md#household-mode)). `closetData.test.ts`, the `resale-draft`, `buy-check` and
   `extract-attributes` handler tests pin each call site's filter; `export-data`'s pins `householdId` (read with the
-  caller's token, never the members) and a shared row dropped; `delete-account`'s the release before the auth user
+  caller's token, never the members), a shared row dropped and `lent_to` left out of every garment; `delete-account`'s the release before the auth user
   goes and a 500 that keeps the user.
 - `supabase/functions/_shared/__tests__/closetData.test.ts` — the profile and garments read with the user's token (enums checked, non-uuid
   ids refused before any request), `loadDismissed` reading every page (also under a smaller server
@@ -1801,8 +1816,9 @@ Supabase stack:
   unused; a member reading a shared piece and its photo (download and a signed link), never a private one, and an
   outsider neither; the app's own closet list and the repository's Family read; no edit, unshare or delete of a
   sibling's piece, nor its photo's removal; borrowing, the owner seeing who has it, giving back, the owner's
-  Available returning it; leaving (what was borrowed comes back, nothing shared stays visible); only the owner
-  removing; `delete-account` handing the household to the oldest member and returning what the deleted owner had
+  Available returning it; leaving (what was borrowed comes back, nothing shared stays visible, the leaver's shared
+  piece private and its photo unreadable); only the owner removing (rejoining shares nothing until the member
+  shares again, the removed member's piece private, a code made before the removal refused); `delete-account` handing the household to the oldest member and returning what the deleted owner had
   borrowed; the last member's deletion dissolving it.
 - `householdLeak.int.test.ts` — the function leak check: two members of one household, each sharing a complete
   closet in categories the other lacks, one piece borrowed, with the mock Claude and Jev, weather and geocoding on
@@ -2079,11 +2095,12 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   completed or ended challenge, the pause and completion stamped with the server's time whatever is sent, the end
   moving only on a resume, never earlier and by the days it rested at most; another user reading or ending none,
   anon nothing, and the cascade on user delete.
-- `households.test.sql` — household mode ([`database.md`](database.md#household-mode)), 103 assertions: the four
+- `households.test.sql` — household mode ([`database.md`](database.md#household-mode)), 122 assertions: the four
   tables with RLS on and no client privilege; `visibility` updatable and `lent_to` server-only; every household
   function `security definer` with an empty `search_path` and its grants (the member RPCs for `authenticated`,
   `release_household` for the service role, the departure for nobody); the flag on. Create (names checked and
-  trimmed, one household per person, the flag); the invite (the code's alphabet and length, 48 hours, only its
+  trimmed, a bidi override, an isolate or a zero-width character refused by the RPCs and the table, one household
+  per person, the flag); the invite (the code's alphabet and length, 48 hours, only its
   sha256 stored, owners only, five live at most, expired and used ones pruned); join (a loose code, a used or
   expired or malformed one refused, the 11th try in an hour refused with old tries pruned and a refused try
   uncounted, full at 10, the flag checked first, already a member). Sharing: a member reads shared rows and not
@@ -2092,11 +2109,18 @@ Run via `pnpm db:test` (`supabase test db`). Each file wraps its assertions in
   or the flag off; Storage's select listing only the shared photo. The outfit RPCs refusing a sibling's piece.
   Borrowing and returning with every word, the owner's Available clearing the borrower, a lent piece made private
   staying lent and hidden. Leaving, removal (owner only, not self), the owner's hand-off to the oldest, the last
-  member dissolving it, the invites going; `release_household` for the service role only; the auth user deleted
-  out of band (a borrower's pieces back, an owner's hand-off, the last member's dissolution, a lone creator-owner).
+  member dissolving it, the invites going; after a leave or a removal the person's shared pieces private and their
+  photos unreadable, a later household sharing nothing, a removal deleting the household's unused codes so the
+  person can't come back with one; `release_household` for the service role only, the released user's pieces
+  private; the auth user deleted out of band (a borrower's pieces back, an owner's hand-off, the last member's
+  dissolution, a lone creator-owner). The lock order, pinned on the functions' source (one session can't race two
+  transactions): join locks the household before the invite; `lend_garment` the household, the membership again,
+  then the garment, before the peer check; invite creation and removal read the role again under the lock.
 - `policy_inventory.test.sql` — every table in `public` (`tables_are`) with its exact policies (`policies_are`), RLS on
-  for all, every policy `to authenticated` and naming `auth.uid()`, and the garments bucket's four policies: a table
-  added later fails until it's listed ([`database.md`](database.md#the-policy-inventory)).
+  for all, every policy `to authenticated` and naming `auth.uid()`, and the garments bucket's four policies; each
+  policy's body pinned by an md5 per `pg_policies` row; and the exact list of security-definer functions
+  `authenticated` may execute: a table, a policy change or a definer RPC added later fails until it's reviewed and
+  listed ([`database.md`](database.md#the-policy-inventory)).
 - `polls.test.sql` — polls by link ([`database.md`](database.md#publicpolls)), 71 assertions: the four tables with
   RLS on, the five questions in order and the four indexes (the per-poll one on `(poll_id, net_hash)`); five polls a
   day and the `polls` flag off to start. The

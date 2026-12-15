@@ -403,8 +403,10 @@ household for several (the closet's Select). Two read rules then let the other m
 policy (`user_id = me`, or shared and owned by someone in my household) and the photo bucket's read rule
 (`can_read_photo`: my folder, or a shared piece's `full.webp` and `thumb.webp`). Writes stay the owner's. The
 Closet tab's Family segment lists the other members' shared pieces, each labelled with whose it is and who has
-it; a tap opens it read-only with Borrow, which marks it lent to the borrower at once (`lend_garment`). The
-borrower gives it back, or the owner marks it returned with Available.
+it, their photos signed for 10 minutes (the user's own get an hour); a tap opens it read-only with Borrow, which
+marks it lent to the borrower at once (`lend_garment`). The borrower gives it back, or the owner marks it
+returned with Available. Every household RPC locks the household row before an invite or a garment, so a loan,
+an invite or a join never races a removal, and two of them never deadlock.
 
 **What stays personal, and how.** Every function reads with the caller's token, so the wider read policy would
 have reached them; each read of `garments` (and the dismissed outfits and wishlist) names `user_id=eq.<caller>`
@@ -415,11 +417,14 @@ separate, later opt-in. An integration suite with two members, each sharing a wh
 function's answer and every request to the model for the other's pieces.
 
 **Leaving and deletion.** Leaving or being removed takes the person's shared pieces out of the others' view at
-once (the read rules check membership on every read), puts back to available what they borrowed and their own
-pieces lent out, and deletes their invites. When the owner goes, the oldest remaining member owns the household;
+once (the read rules check membership on every read; the app drops the family list and its photo links as soon as
+it reads the change, and a link already opened works for 10 minutes at most), sets those pieces back to private,
+so joining another household later shares nothing until the person chooses again, puts back to available what
+they borrowed and their own pieces lent out, and deletes their invites; a removal also deletes the household's
+unused invites. When the owner goes, the oldest remaining member owns the household;
 when the last one goes, it's dissolved. `delete-account` releases the household this way right before the auth
 user goes, and a trigger does the same if the user is deleted any other way. The export carries the household's
-id alone; the import skips household data, so imported pieces arrive private.
+id alone, never who has a piece the user lent; the import skips household data, so imported pieces arrive private.
 
 ## What gets stored where
 
@@ -490,7 +495,7 @@ Data model: [interactive page](diagrams/data-model.html) · [source](diagrams/da
 | `poll-sweep` fails, or its Vault secrets are missing | The cleanup still deletes the votes and old salts in SQL; the due polls' images and rows stay, images removed before rows, so no image is left without its row. The app hides a poll past its removal date. | The next day's run takes them. |
 | Hosted requests carry no usable `cf-connecting-ip` | Every vote counts in the one shared `unknown` bucket: 3 votes a poll and 30 an hour for everyone together. The log says `ip: "none"`. | The owner keeps `polls` off ([`red-team.md`](red-team.md#polls-by-link)). |
 | `captcha_site_key` is set but `TURNSTILE_SECRET_KEY` isn't | The poll page shows Turnstile's widget, but `poll-public` checks nothing, so scripted votes meet only the network caps. Each vote's log line says `captcha: "off"`. | The owner sets the secret ([`owner-runbook.md`](owner-runbook.md#polls-by-link)); the next votes log `captcha: "checked"`. |
-| The household can't be read (offline, a server error) | The Household screen says "Couldn't load your household." with Try again, never the setup form; the Family segment keeps the last list with an offline note. Profile's entry shows the last state it read. | Try again, or the next foreground. |
+| The household can't be read (offline, a server error) | The Household screen says "Couldn't load your household." with Try again, never the setup form; the Family segment keeps the last list with an offline note, or only the note when nothing loaded; a member's piece opened cold says "Couldn't load your family's pieces." with Try again. Profile's entry shows the last state it read, and a failed flag read keeps the last answer. | Try again, or the next foreground. |
 | A join is refused (a wrong, used or expired code, the hour's 10 tries, a full household, already in one) | The join form stays filled and says which, without saying whether a code exists elsewhere. | A new code from the owner, or an hour later. |
 | A piece is borrowed by someone else first, or stops being shared, while its page is open | Borrow answers "It isn't available anymore." or "It's no longer shared with you." and the Family list is read again. | Automatic. |
 | The owner turns `household` off | Nothing is shared any more (no garment, no photo) and the entry points hide; a member can still open their household and leave. Turning it on again restores every household as it was. | The owner's flag. |

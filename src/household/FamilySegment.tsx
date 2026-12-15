@@ -11,7 +11,6 @@ import { Screen, ScreenTitle, useScreenContentInsets } from '../ui/Screen';
 import { fontSizes, spacing } from '../ui/theme';
 import { makeStyles, useTheme } from '../ui/useTheme';
 import { familyGridItems } from './familyItems';
-import { peersOf } from './householdModel';
 import { useHousehold } from './HouseholdProvider';
 
 export function FamilySegment({ tabs }: { tabs: React.ReactNode }): React.JSX.Element {
@@ -20,16 +19,14 @@ export function FamilySegment({ tabs }: { tabs: React.ReactNode }): React.JSX.El
   const { t } = useI18n();
   const insets = useScreenContentInsets();
   const { userId } = useAuth();
-  const { household, family, refreshFamily } = useHousehold();
+  const { household, refresh, family, refreshFamily } = useHousehold();
   const focused = useIsFocused();
-  const peers = peersOf(household, userId)
-    .map((member) => member.userId)
-    .join(',');
 
-  // Read again whenever the segment shows, and when someone joins or leaves.
+  // Whenever the segment shows, the household first: a member who was removed sees the segment go, not an
+  // empty list. Leaving, a removal or a member leaving resets the list in the provider.
   useEffect(() => {
-    if (focused) void refreshFamily();
-  }, [focused, refreshFamily, peers]);
+    if (focused) void refresh().then(refreshFamily);
+  }, [focused, refresh, refreshFamily]);
 
   const items = useMemo(() => familyGridItems(family.garments, family.thumbUrls, household, userId, t), [family, household, userId, t]);
   const onPressItem = useCallback((id: string) => {
@@ -37,6 +34,8 @@ export function FamilySegment({ tabs }: { tabs: React.ReactNode }): React.JSX.El
   }, []);
 
   const loading = family.status === 'idle' || (family.status === 'loading' && family.garments.length === 0);
+  // Offline with nothing loaded: only the error, not "Nothing shared yet".
+  const offlineEmpty = family.status === 'offline' && family.garments.length === 0;
   const header = (
     <View style={styles.header}>
       <ScreenTitle title={t('screen.closet')} />
@@ -53,7 +52,7 @@ export function FamilySegment({ tabs }: { tabs: React.ReactNode }): React.JSX.El
         header={header}
         contentInset={insets}
         onPressItem={onPressItem}
-        emptyText={loading ? ' ' : t('family.empty')}
+        emptyText={loading || offlineEmpty ? null : t('family.empty')}
       />
     </Screen>
   );

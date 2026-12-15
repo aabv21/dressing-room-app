@@ -1,5 +1,7 @@
+import { translate } from '../../i18n';
 import {
   DISPLAY_NAME_MAX,
+  extractCode,
   formatCode,
   HOUSEHOLD_NAME_MAX,
   isCodeShape,
@@ -62,6 +64,23 @@ describe('codes', () => {
     for (const ambiguous of ['ABCD234O', 'ABCD2340', 'ABCD234I', 'ABCD2341', 'ABCD234L']) expect(isCodeShape(ambiguous)).toBe(false);
   });
 
+  test('extractCode finds the code in the whole invite message, pasted from WhatsApp, in English and Spanish', () => {
+    for (const locale of ['en', 'es'] as const) {
+      for (const name of ['Home', 'Strength', 'Casa García']) {
+        const message = translate(locale, 'household.invite.message', { name, code: formatCode('PJ56XYX7') });
+        expect(extractCode(message)).toBe('PJ56XYX7');
+      }
+    }
+  });
+
+  test('extractCode reads a code typed loosely, and finds none in anything else', () => {
+    expect(extractCode('pj56-xyx7')).toBe('PJ56XYX7');
+    expect(extractCode(' PJ56 XYX7 ')).toBe('PJ56XYX7');
+    expect(extractCode('PJ56XYX7')).toBe('PJ56XYX7');
+    expect(extractCode('ABC10')).toBeNull();
+    expect(extractCode('Join the hou')).toBeNull();
+  });
+
   test('formatCode splits it in two for reading aloud', () => {
     expect(formatCode('ABCD2345')).toBe('ABCD-2345');
   });
@@ -74,6 +93,10 @@ describe('names', () => {
     expect(isValidName('x'.repeat(DISPLAY_NAME_MAX + 1), DISPLAY_NAME_MAX)).toBe(false);
     expect(isValidName('x'.repeat(HOUSEHOLD_NAME_MAX), HOUSEHOLD_NAME_MAX)).toBe(true);
     expect(isValidName('Ana\nBea', DISPLAY_NAME_MAX)).toBe(false);
+  });
+
+  test('a name with an invisible format character is refused, so one member can’t display as another', () => {
+    for (const name of ['Ana\u202Eolle', 'Be\u200Ba', 'A\uFEFFna', 'Bea\u2066', 'Ana\u2028Bea']) expect(isValidName(name, DISPLAY_NAME_MAX)).toBe(false);
   });
 
   test('peersOf is everyone but me; nameOf finds a member', () => {

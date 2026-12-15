@@ -152,7 +152,8 @@ export function ClosetGrid(props: {
   /** Cells to show as chosen (an accent ring and `accessibilityState.selected`); unset, cells have no selection state. */
   selectedIds?: ReadonlySet<string>;
   /** The text shown when there are no cells; defaults to the closet's "add your favorites". */
-  emptyText?: string;
+  /** What an empty grid says; null says nothing (a loading or error state above already does). */
+  emptyText?: string | null;
 }): React.JSX.Element {
   const styles = useStyles();
   const { items, header, contentInset, onPressItem, onLongPressItem, onScrollActiveChange, leadingTile, selectedIds, emptyText } =
@@ -209,11 +210,12 @@ export function ClosetGrid(props: {
   }, [onScrollActiveChange]);
 
   const empty = useMemo(
-    () => (
-      <View style={styles.empty}>
-        <Text style={styles.emptyText}>{emptyText ?? t('grid.empty')}</Text>
-      </View>
-    ),
+    () =>
+      emptyText === null ? null : (
+        <View style={styles.empty}>
+          <Text style={styles.emptyText}>{emptyText ?? t('grid.empty')}</Text>
+        </View>
+      ),
     [emptyText, t, styles],
   );
 

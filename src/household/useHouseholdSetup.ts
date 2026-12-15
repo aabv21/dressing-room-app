@@ -1,8 +1,11 @@
 // The Household screen's form before there is a household: start one, or join with a code. The names and the
 // code's shape are checked here first, so a typo never costs one of the hour's 10 tries.
 import { useCallback, useState } from 'react';
+import { AccessibilityInfo } from 'react-native';
 
-import { DISPLAY_NAME_MAX, HOUSEHOLD_NAME_MAX, isCodeShape, isValidName, normalizeCode } from './householdModel';
+import { useI18n } from '../i18n';
+import { announceForAccessibility } from '../ui/a11y';
+import { DISPLAY_NAME_MAX, extractCode, HOUSEHOLD_NAME_MAX, isValidName } from './householdModel';
 import { createHousehold, joinHousehold, type CreateOutcome, type JoinOutcome } from './householdRepository';
 
 export type SetupMode = 'start' | 'join';
@@ -25,11 +28,12 @@ export function useHouseholdSetup(onDone: () => Promise<void>): {
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<SetupError | null>(null);
+  const { t } = useI18n();
 
   const failing = new Set<SetupField>();
   if (!isValidName(values.displayName, DISPLAY_NAME_MAX)) failing.add('displayName');
   if (mode === 'start' && !isValidName(values.householdName, HOUSEHOLD_NAME_MAX)) failing.add('householdName');
-  if (mode === 'join' && !isCodeShape(normalizeCode(values.code))) failing.add('code');
+  if (mode === 'join' && extractCode(values.code) === null) failing.add('code');
   const invalid: ReadonlySet<SetupField> = tried ? failing : new Set();
   const ready = failing.size === 0;
 
@@ -52,11 +56,14 @@ export function useHouseholdSetup(onDone: () => Promise<void>): {
       mode === 'start' ? await createHousehold(values.householdName, values.displayName) : await joinHousehold(values.code, values.displayName);
     if (outcome === 'created' || outcome === 'joined') {
       await onDone();
+      // The form gives way to the members list: no live region says so, so it's announced on both platforms.
+      AccessibilityInfo.announceForAccessibility(t(outcome === 'created' ? 'household.created' : 'household.joined'));
     } else {
       setError(outcome);
+      announceForAccessibility(t(`household.error.${outcome}`));
     }
     setBusy(false);
-  }, [ready, busy, mode, values, onDone]);
+  }, [ready, busy, mode, values, onDone, t]);
 
   return { mode, setMode, values, setValue, invalid, busy, error, submit };
 }

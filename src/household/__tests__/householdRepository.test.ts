@@ -66,6 +66,9 @@ test('joinHousehold sends the code as typed, normalized, and maps every word', a
   const { client, calls } = fakeClient({ data: 'joined', error: null });
   expect(await joinHousehold('abcd-2345', 'Bea', client)).toBe('joined');
   expect(calls).toContainEqual(['rpc', 'join_household', { p_code: 'ABCD2345', p_display_name: 'Bea' }]);
+  const pasted = fakeClient({ data: 'joined', error: null });
+  await joinHousehold('Join the household "Strength" on Dressing Room: … enter PJ56-XYX7. The code works once, for 48 hours.', 'Bea', pasted.client);
+  expect(pasted.calls).toContainEqual(['rpc', 'join_household', { p_code: 'PJ56XYX7', p_display_name: 'Bea' }]);
   for (const word of ['invalid_code', 'rate_limited', 'already_member', 'full', 'invalid_name', 'disabled'] as const) {
     expect(await joinHousehold('ABCD2345', 'Bea', fakeClient({ data: word, error: null }).client)).toBe(word);
   }

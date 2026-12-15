@@ -129,12 +129,16 @@ preguntas van a [hello.aabv21@gmail.com](mailto:hello.aabv21@gmail.com).
   ven** ese nombre, los nombres de los integrantes y cada prenda que decidas compartir: sus fotos y todos sus datos,
   incluidos tus notas y el precio, y quién la tiene cuando está prestada. No pueden cambiar ni eliminar tus prendas.
   Las prendas que no compartes, tus outfits, tu diario, tus planes, viajes, lista de deseos, retos, encuestas, avisos
-  y sugerencias de IA siguen siendo solo tuyos, y una prenda que pides prestada nunca se usa en tus sugerencias.
-  Cuando pides prestada una prenda, su dueño y el hogar ven que la tienes. Nada del hogar se envía a los servicios de
-  IA. **Si sales del hogar, o la persona titular te quita,** las demás personas dejan de ver tus prendas compartidas
-  en el momento, y tú las suyas; las prendas que tenías prestadas, y las tuyas que les prestaste, vuelven a quedar
-  disponibles; tus invitaciones dejan de funcionar. Si sale la persona titular, pasa a serlo quien se unió primero;
-  cuando sale la última persona, el hogar se elimina.
+  y sugerencias de IA siguen siendo solo tuyos, y una prenda que tomas prestada nunca se usa en tus sugerencias.
+  Cuando tomas prestada una prenda, su dueño y el hogar ven que la tienes. Nada del hogar se envía a los servicios de
+  IA. Las fotos de la prenda de otra persona del hogar llegan a la app como enlaces que funcionan 10 minutos. **Si
+  sales del hogar, o la persona titular te quita,** las demás personas dejan de ver tus prendas compartidas, y tú
+  las suyas: la app deja de mostrarlas en el momento, y un enlace de foto ya abierto funciona hasta 10 minutos más.
+  Tus prendas compartidas vuelven a ser privadas, así que unirte después a otro hogar no comparte nada hasta que lo
+  vuelvas a elegir. Las prendas que tenías prestadas, y las tuyas que les prestaste, vuelven a quedar disponibles, y
+  tus invitaciones dejan de funcionar; cuando la persona titular quita a alguien, también dejan de funcionar todas
+  las invitaciones sin usar del hogar. Si sale la persona titular, pasa a serlo quien se unió primero; cuando sale
+  la última persona, el hogar se elimina.
 - **Votos en una encuesta.** Quienes votan no necesitan una cuenta ni dan su nombre. La página de la encuesta
   guarda en el navegador de cada persona un código aleatorio para esa encuesta, para que cada navegador vote
   una sola vez. Para evitar que una misma red vote una y otra vez, el servidor de la app convierte la red de
@@ -274,7 +278,7 @@ Cada proveedor de arriba aplica sus propias reglas de conservación a lo que rec
   horaria, tus medidas y la temporada de tu paleta de colores), tus prendas (con los precios, marcas, tallas y notas que hayas escrito), tus outfits, tus usos,
   tus outfits planeados, tus viajes guardados, tu lista de deseos, tus retos, tus encuestas (la pregunta, las fechas y los
   votos de cada una, sin su enlace ni sus imágenes), las combinaciones que marcaste con "No es para mí", tus
-  preferencias de avisos (sin el token push) y el id de tu hogar (no sus integrantes, sus nombres ni sus prendas), más las fotos de tus prendas, outfits y lista de deseos como archivos de
+  preferencias de avisos (sin el token push) y el id de tu hogar (no sus integrantes, sus nombres, sus prendas ni quién tiene una prenda que prestaste), más las fotos de tus prendas, outfits y lista de deseos como archivos de
   imagen. El teléfono arma el archivo y lo pasa al menú de compartir; la app guarda solo el más reciente, en su caché, y
   lo borra con tu cuenta. Si una foto no se puede descargar, recibes solo los datos, con enlaces a tus fotos que funcionan
   durante una hora. Guarda el archivo en un lugar privado. Los reportes de errores no van en el archivo: se guardan solo
@@ -288,8 +292,8 @@ Cada proveedor de arriba aplica sus propias reglas de conservación a lo que rec
   iOS borra por su cuenta.
 - **Eliminar tu cuenta.** Perfil → Privacidad → "Eliminar cuenta", confirmado dos veces, borra tus
   fotos y las imágenes de tus encuestas, revoca Iniciar sesión con Apple si lo usaste, te saca de tu hogar
-  (como al salir, arriba: tus prendas compartidas desaparecen para las demás personas, las que tenías prestadas
-  vuelven a quedar disponibles, y pasa a ser titular quien se unió primero, o el hogar se elimina si eras su única
+  (como al salir, arriba: tus prendas compartidas desaparecen para las demás personas, lo prestado entre tú y ellas
+  vuelve a quedar disponible, y pasa a ser titular quien se unió primero, o el hogar se elimina si eras su única
   persona), y elimina tu cuenta y cada fila que le pertenece, incluidas tus encuestas y sus votos. Después la app borra su copia de tus datos en ese teléfono y cierra tu sesión.
 
 También puedes cambiar o borrar cualquier dato de tu perfil cuando quieras en la pestaña Perfil, y

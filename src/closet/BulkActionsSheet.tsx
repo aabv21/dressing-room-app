@@ -1,5 +1,5 @@
-// The actions for the selected garments; Donate and Delete ask in the sheet itself, since an alert
-// raised while a modal closes can be lost on iOS.
+// The actions for the selected garments; Donate, Delete and Share with household ask in the sheet itself, since
+// an alert raised while a modal closes can be lost on iOS.
 import {
   CircleCheck,
   Eye,
@@ -34,7 +34,9 @@ const ACTIONS: readonly { action: BulkAction; label: MessageKey; icon: LucideIco
   { action: 'delete', label: 'closet.bulk.delete', icon: Trash2 },
 ];
 
-type Question = 'donate' | 'delete';
+type Question = 'donate' | 'delete' | 'share';
+const QUESTIONS: ReadonlySet<BulkAction> = new Set<Question>(['donate', 'delete', 'share']);
+const isQuestion = (action: BulkAction): action is Question => QUESTIONS.has(action);
 /** Offered only in a household: there's no one to share with outside one. */
 const HOUSEHOLD_ACTIONS: ReadonlySet<BulkAction> = new Set(['share', 'private']);
 
@@ -54,7 +56,14 @@ export function BulkActionsSheet({
   const { t } = useI18n();
   const [asking, setAsking] = useState<Question | null>(null);
   const questionTitle = (question: Question): string =>
-    t(pluralKey(question === 'delete' ? 'closet.bulk.deleteTitle' : 'closet.bulk.donateTitle', count), { count });
+    question === 'share'
+      ? t('closet.bulk.shareTitle')
+      : t(pluralKey(question === 'delete' ? 'closet.bulk.deleteTitle' : 'closet.bulk.donateTitle', count), { count });
+  const questionMessage = (question: Question): string => {
+    if (question === 'delete') return t(pluralKey('closet.bulk.deleteMessage', count));
+    // The same disclosure as a piece's own Share switch: members see more than the photo.
+    return t(question === 'share' ? 'closet.bulk.shareMessage' : 'closet.bulk.donateMessage');
+  };
   const title = asking === null ? t(pluralKey('closet.select.count', count), { count }) : questionTitle(asking);
   return (
     <BottomSheet visible title={title} onClose={onClose} testID="closet-bulk-sheet">
@@ -67,7 +76,7 @@ export function BulkActionsSheet({
               accessibilityRole="button"
               accessibilityLabel={t(label)}
               onPress={() => {
-                if (action === 'delete' || action === 'donate') {
+                if (isQuestion(action)) {
                   setAsking(action);
                   // The title changes in place; iOS wouldn't say so (Android hears the message's live region).
                   announceForAccessibility(questionTitle(action));
@@ -85,7 +94,7 @@ export function BulkActionsSheet({
       ) : (
         <View style={styles.question}>
           <Text style={styles.message} accessibilityLiveRegion="polite">
-            {asking === 'delete' ? t(pluralKey('closet.bulk.deleteMessage', count)) : t('closet.bulk.donateMessage')}
+            {questionMessage(asking)}
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -94,7 +103,7 @@ export function BulkActionsSheet({
             }}
             style={[styles.confirm, asking === 'delete' ? styles.confirmDanger : null]}
           >
-            <Text style={[styles.confirmText, asking === 'delete' ? styles.confirmDangerText : null]}>{t(asking === 'delete' ? 'closet.bulk.delete' : 'closet.bulk.donate')}</Text>
+            <Text style={[styles.confirmText, asking === 'delete' ? styles.confirmDangerText : null]}>{t(`closet.bulk.${asking}`)}</Text>
           </Pressable>
         </View>
       )}

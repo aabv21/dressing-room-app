@@ -63,6 +63,7 @@ import { render, screen } from '@testing-library/react-native';
 
 import { useAuth } from '../auth/AuthProvider';
 import RootLayout from '../app/_layout';
+import { householdMounts } from '../test/householdProviderMock';
 
 const mockedUseAuth = jest.mocked(useAuth);
 
@@ -102,6 +103,30 @@ test('a loading transition after the first settle keeps (auth) mounted instead o
 
   expect(screen.getByText('(auth)')).toBeTruthy();
   expect(screen.getByTestId('auth-busy-overlay')).toBeTruthy();
+});
+
+test('another account gets a new household provider, so it never sees the last account’s household', async () => {
+  const signedIn = (userId: string) => ({
+    status: 'signedIn' as const,
+    userId,
+    onboardingComplete: true,
+    email: null,
+    refreshProfile: jest.fn(() => Promise.resolve(true)),
+    profile: null,
+    profileStatus: 'loading' as const,
+    replaceProfileLocal: jest.fn(),
+  });
+  householdMounts.count = 0;
+  mockedUseAuth.mockReturnValue(signedIn('ana'));
+  const view = await render(<RootLayout />);
+  expect(householdMounts.count).toBe(1);
+
+  await view.rerender(<RootLayout />);
+  expect(householdMounts.count).toBe(1);
+
+  mockedUseAuth.mockReturnValue(signedIn('bea'));
+  await view.rerender(<RootLayout />);
+  expect(householdMounts.count).toBe(2);
 });
 
 test('the first-ever render (never settled) renders no screen name', async () => {

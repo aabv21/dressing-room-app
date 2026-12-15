@@ -91,7 +91,7 @@ function SetupView({ onDone }: { onDone: () => Promise<void> }): React.JSX.Eleme
             onChangeText={(text) => {
               setValue('code', text);
             }}
-            maxLength={12}
+            maxLength={400}
             autoCapitalize="characters"
             autoComplete="off"
             hint={t('household.code.hint')}
@@ -332,7 +332,7 @@ export default function HouseholdScreen(): React.JSX.Element {
   return (
     <Screen title={t('household.title')} chrome="none" headerAccessory={<Back />}>
       {status === 'loading' ? (
-        <ActivityIndicator color={c.accent} style={styles.loading} />
+        <ActivityIndicator color={c.accent} style={styles.loading} accessibilityLabel={t('household.loading')} />
       ) : (
         <View style={styles.failed}>
           <Text style={styles.error}>{t('household.error.load')}</Text>

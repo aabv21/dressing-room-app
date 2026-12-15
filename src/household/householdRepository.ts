@@ -6,7 +6,7 @@ import { isRecord } from '../../supabase/functions/_shared/guards.ts';
 import type { Garment } from '../closet/garmentRepository';
 import type { Database } from '../lib/database.types';
 import { supabase } from '../lib/supabase';
-import { normalizeCode, parseOverview, type Household } from './householdModel';
+import { extractCode, normalizeCode, parseOverview, type Household } from './householdModel';
 
 type Client = SupabaseClient<Database>;
 type Failure = 'network' | 'unknown';
@@ -74,7 +74,7 @@ export async function createInvite(client: Client = supabase): Promise<InviteOut
 }
 
 export function joinHousehold(code: string, displayName: string, client: Client = supabase): Promise<JoinOutcome> {
-  return word(() => client.rpc('join_household', { p_code: normalizeCode(code), p_display_name: displayName.trim() }), [
+  return word(() => client.rpc('join_household', { p_code: extractCode(code) ?? normalizeCode(code), p_display_name: displayName.trim() }), [
     'joined',
     'invalid_code',
     'rate_limited',

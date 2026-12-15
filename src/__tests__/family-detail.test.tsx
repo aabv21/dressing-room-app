@@ -8,12 +8,16 @@ jest.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ userId: 'ana' }) })
 jest.mock('../household/HouseholdProvider', () => require('../test/householdProviderMock'));
 jest.mock('../household/householdRepository', () => ({ borrowGarment: jest.fn(), returnGarment: jest.fn() }));
 jest.mock('../closet/garmentRepository', () => ({
+  FAMILY_PHOTO_EXPIRY_S: 600,
   garmentPhotoPath: (userId: string, garmentId: string, variant: string) => `${userId}/${garmentId}/${variant}.webp`,
   signedPhotoUrls: jest.fn(() => Promise.resolve(new Map())),
 }));
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { AccessibilityInfo } from 'react-native';
+
+import { signedPhotoUrls } from '../closet/garmentRepository';
 
 import FamilyGarmentScreen from '../app/family/[id]';
 import type { Household } from '../household/householdModel';
@@ -54,8 +58,12 @@ function withPiece(overrides: Partial<FamilyGarment>): void {
   mockHousehold.current = { ...mockHousehold.current, family: { garments: [{ ...BLOUSE, ...overrides }], thumbUrls: new Map(), status: 'ready' } };
 }
 
+let announceSpy: jest.SpiedFunction<typeof AccessibilityInfo.announceForAccessibility>;
+
 beforeEach(() => {
   jest.clearAllMocks();
+  refreshFamily.mockImplementation(() => Promise.resolve());
+  announceSpy = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
   mockHousehold.current = { ...HOUSEHOLD_OFF, enabled: true, household: HOME, refreshFamily };
   withPiece({});
 });
@@ -71,32 +79,75 @@ test('a member’s shared piece reads as theirs, with its colors, brand and size
   expect(screen.queryByRole('button', { name: /Delete/ })).toBeNull();
 });
 
-test('Borrow lends it to the user, says so and reads the family again', async () => {
+test('its photo link is short-lived, like the grid’s', async () => {
+  await render(<FamilyGarmentScreen />);
+  await waitFor(() => {
+    expect(signedPhotoUrls).toHaveBeenCalledWith(['bea/g-1/full.webp'], undefined, 600);
+  });
+});
+
+test('Borrow lends it to the user, reads the family again, then shows and says it worked', async () => {
   mockedBorrow.mockResolvedValue('lent');
   await render(<FamilyGarmentScreen />);
   refreshFamily.mockClear();
   await fireEvent.press(screen.getByRole('button', { name: 'Borrow' }));
   expect(mockedBorrow).toHaveBeenCalledWith('g-1');
+  expect(await screen.findByText('Borrowed. Bea sees that you have it.')).toBeTruthy();
+  expect(refreshFamily).toHaveBeenCalled();
+  expect(announceSpy).toHaveBeenCalledWith('Borrowed. Bea sees that you have it.');
+});
+
+test('a second tap while the list is read again doesn’t borrow twice', async () => {
+  mockedBorrow.mockResolvedValue('lent');
+  let finish: () => void = () => undefined;
+  refreshFamily.mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  await render(<FamilyGarmentScreen />);
+  refreshFamily.mockClear();
+  await fireEvent.press(screen.getByRole('button', { name: 'Borrow' }));
   await waitFor(() => {
     expect(refreshFamily).toHaveBeenCalled();
   });
+  expect(screen.getByRole('button', { name: 'Borrow' })).toBeDisabled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Borrow' }));
+  expect(mockedBorrow).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('Borrowed. Bea sees that you have it.')).toBeNull();
+
+  finish();
+  expect(await screen.findByText('Borrowed. Bea sees that you have it.')).toBeTruthy();
 });
 
-test('a piece someone took first says it isn’t available anymore', async () => {
+test('a piece someone took first says it isn’t available anymore, also out loud on iOS', async () => {
   mockedBorrow.mockResolvedValue('unavailable');
   await render(<FamilyGarmentScreen />);
   await fireEvent.press(screen.getByRole('button', { name: 'Borrow' }));
   expect(await screen.findByText("It isn't available anymore.")).toBeTruthy();
+  expect(announceSpy).toHaveBeenCalledWith("It isn't available anymore.");
+});
+
+test('an error clears on a success', async () => {
+  mockedBorrow.mockResolvedValueOnce('network').mockResolvedValueOnce('lent');
+  await render(<FamilyGarmentScreen />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Borrow' }));
+  expect(await screen.findByText("You're offline. Try again when you're connected.")).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Borrow' }));
+  expect(await screen.findByText('Borrowed. Bea sees that you have it.')).toBeTruthy();
+  expect(screen.queryByText("You're offline. Try again when you're connected.")).toBeNull();
 });
 
 test('lent to the user: Give it back', async () => {
   withPiece({ status: 'lent', lent_to: 'ana' });
   mockedReturn.mockResolvedValue('returned');
   await render(<FamilyGarmentScreen />);
-  expect(screen.getByText('You have it. Give it back when you return it.')).toBeTruthy();
+  expect(screen.getByText('You have it right now. Tap Give it back once it’s back with its owner.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Borrow' })).toBeNull();
   await fireEvent.press(screen.getByRole('button', { name: 'Give it back' }));
   expect(mockedReturn).toHaveBeenCalledWith('g-1');
+  expect(await screen.findByText('Given back.')).toBeTruthy();
 });
 
 test('lent to another member: who has it, and no action', async () => {
@@ -127,4 +178,31 @@ test('opened before the family list loaded, it reads it', async () => {
   await render(<FamilyGarmentScreen />);
   expect(refreshFamily).toHaveBeenCalled();
   expect(screen.queryByText("This piece isn't shared with you")).toBeNull();
+});
+
+test('opened while the household itself loads, it waits for it before reading the list', async () => {
+  mockHousehold.current = { ...mockHousehold.current, status: 'loading', household: null, family: { garments: [], thumbUrls: new Map(), status: 'idle' } };
+  await render(<FamilyGarmentScreen />);
+  expect(refreshFamily).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Loading your family's pieces")).toBeTruthy();
+  expect(screen.queryByText("This piece isn't shared with you")).toBeNull();
+});
+
+test('a household that couldn’t be read says so with a retry, not "isn’t shared with you"', async () => {
+  const refresh = jest.fn(() => Promise.resolve());
+  mockHousehold.current = {
+    ...mockHousehold.current,
+    status: 'offline',
+    household: null,
+    refresh,
+    family: { garments: [], thumbUrls: new Map(), status: 'idle' },
+  };
+  await render(<FamilyGarmentScreen />);
+  expect(screen.getByText("Couldn't load your family's pieces.")).toBeTruthy();
+  expect(screen.queryByText("This piece isn't shared with you")).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+  expect(refresh).toHaveBeenCalled();
+  await waitFor(() => {
+    expect(refreshFamily).toHaveBeenCalled();
+  });
 });

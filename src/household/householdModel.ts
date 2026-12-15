@@ -42,15 +42,31 @@ export function isCodeShape(code: string): boolean {
   return /^[A-HJKMNP-Z2-9]{8}$/.test(code);
 }
 
+const CODE_IN_TEXT = /(?<![A-Z0-9])[A-HJKMNP-Z2-9]{4}-?[A-HJKMNP-Z2-9]{4}(?![A-Z0-9])/g;
+
+/**
+ * The code in what was typed or pasted: a code typed loosely, or the whole invite message pasted from a chat.
+ * The message names the household before the code, so the last match wins over a name like "Strength".
+ */
+export function extractCode(input: string): string | null {
+  const typed = normalizeCode(input);
+  if (isCodeShape(typed)) return typed;
+  const last = input.toUpperCase().match(CODE_IN_TEXT)?.at(-1);
+  return last === undefined ? null : normalizeCode(last);
+}
+
 /** `ABCD-2345`: two halves, easier to read out or copy by hand. */
 export function formatCode(code: string): string {
   return `${code.slice(0, 4)}-${code.slice(4)}`;
 }
 
-/** Trimmed, 1 to `max` characters, no line breaks or other control characters. */
+/**
+ * Trimmed, 1 to `max` characters, no control characters, line or paragraph separators, or invisible format
+ * characters (bidi overrides, zero-width marks), so one member can't display as another. The database checks the same.
+ */
 export function isValidName(input: string, max: number): boolean {
   const name = input.trim();
-  return name.length >= 1 && name.length <= max && !/\p{Cc}/u.test(name);
+  return name.length >= 1 && name.length <= max && !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(name);
 }
 
 /** Everyone in the household but `me`. */
