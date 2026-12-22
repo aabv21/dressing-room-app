@@ -50,7 +50,10 @@ export type LuckyList = {
   day: string;
 };
 
-/** The device's local day, re-read whenever the app returns to the foreground. */
+// Past midnight by a second, so the clock has turned when the timer fires.
+const MIDNIGHT_MARGIN_MS = 1000;
+
+/** The device's local day, re-read whenever the app returns to the foreground and at local midnight. */
 export function useLocalDay(): string {
   const [day, setDay] = useState(() => localDate());
   useEffect(() => {
@@ -61,6 +64,20 @@ export function useLocalDay(): string {
       subscription.remove();
     };
   }, []);
+  // An app left open overnight moves to the new day; each new day arms the next midnight.
+  useEffect(() => {
+    const now = new Date();
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const timer = setTimeout(
+      () => {
+        setDay(localDate());
+      },
+      midnight.getTime() - now.getTime() + MIDNIGHT_MARGIN_MS,
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [day]);
   return day;
 }
 

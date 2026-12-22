@@ -851,7 +851,9 @@ and the review screen's extraction note says the time from `resets_at`.
   shown over its stored copy until this session has one (`offline` when the fetch couldn't
   connect); Today's list and For you are built on it.
 - `useLuckyList.ts` and `storedLucky.ts`: Today's list with debounced closet-driven refetches, the
-  last good list per occasion for the day in kv `today.lucky.<userId>`, and `useTodayOccasion`.
+  last good list per occasion for the day in kv `today.lucky.<userId>`, and `useTodayOccasion`. Its day
+  (`useLocalDay`) is re-read on returning to the foreground and at local midnight, so Today left open
+  overnight moves to the new day.
   Today's occasion is the user's own choice, kept for the day in kv `today.occasion.<userId>.<date>` (a
   tap or dictation; `none` for chips cleared while the calendar is on, so its occasion doesn't come back
   that day; cleared with the calendar off, the key goes; the calendar's own occasion once the user wears,
@@ -1314,7 +1316,8 @@ asks the app for an update. The native side: [`native-config.md`](native-config.
   local day than its snapshot (Android redraws it without the app: a reboot, a launcher restart), the line reads
   "Mon, Dec 14 · Open for today's" and the photos dim. The empty state is one line, "Open Dressing Room" /
   "Abrir Dressing Room", or the app's name alone before the app first writes. A tap anywhere opens
-  `dressingroom://`, Today, through `@expo/ui`'s `openURL` modifier.
+  `dressingroom://`, Today, through `@expo/ui`'s `openURL` modifier. Right after a force stop (Settings → Force
+  stop) the first tap only restarts the app's process, inside Glance, and the second opens Today.
 - Its colors are `theme.ts`'s `widgetPalettes`, both schemes, picked by the phone's scheme each time it's drawn.
   Android doesn't redraw a widget when the theme changes, so it keeps the old scheme until the app's next write
   (the next return to the foreground) or the next redraw.
@@ -1342,8 +1345,9 @@ asks the app for an update. The native side: [`native-config.md`](native-config.
   - Calls run one after another, and none throws. The `outfitWidgetStore.ts` twin, which every other platform
     loads, does nothing and never loads `expo-widgets`.
 - `useOutfitWidget.ts`, called by Today while signed in: publishes the outfit worn from today's list
-  (`useWearLog`'s `isLogged`), else today's plan (worn once its own "I'll wear it" is logged), else the list's
-  first; again when that outfit, its worn state, a piece's photo version, a thumbnail's arrival, the weather, the
+  (`useWearLog`'s `isLogged`), else the day's last wear when the list doesn't hold it (`lastWorn`: another
+  occasion's list, a wear from the rating), else today's plan (worn once its own "I'll wear it" is logged), else
+  the list's first; again when that outfit, its worn state, a piece's photo version, a thumbnail's arrival, the weather, the
   day or the app language changes (a re-signed URL changes nothing); and on every return to the foreground and
   every reconnect (`useOnResume`). "Another" doesn't change it. A list that settled with no outfit (`ready` with
   every outfit hidden, or `too_small`) and no plan writes the empty state, which also drops the copies of pieces

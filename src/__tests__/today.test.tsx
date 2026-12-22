@@ -498,6 +498,19 @@ describe('the lucky list', () => {
       dates.localDate = original;
     }
   });
+
+  test('left open past midnight, it moves to the new day on its own', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 10, 8, 23, 59, 30));
+    mockedFetch.mockReturnValue(ok(list()));
+    await render(<TodayScreen />);
+    await screen.findByText('Jeans · Blue');
+
+    mockDay.today = '2026-11-09';
+    await advance(32_000);
+
+    expect(mockedFetch).toHaveBeenLastCalledWith({ occasion: null, date: '2026-11-09' });
+  });
 });
 
 describe("I'll wear it", () => {
@@ -746,6 +759,24 @@ describe('the home-screen widget', () => {
     await screen.findByRole('button', { name: 'Go to your closet' });
 
     expect(widgetCalls()).toEqual([{ ids: [], worn: false }]);
+  });
+
+  test("keeps the outfit worn today when the list no longer holds it (another occasion's list, or a wear from the rating)", async () => {
+    kvSet('outfit.worn.user-1', JSON.stringify({ day: '2026-11-08', outfits: [outfitIdentity(SECOND.garmentIds)] }));
+    mockedFetch.mockReturnValue(ok(list([FIRST])));
+    await render(<TodayScreen />);
+    await screen.findByRole('button', { name: "I'll wear it" });
+
+    expect(widgetCalls().at(-1)).toEqual({ ids: [TOP, SNEAKERS, SKIRT], worn: true });
+  });
+
+  test('keeps the outfit worn today when nothing fits the occasion any more', async () => {
+    kvSet('outfit.worn.user-1', JSON.stringify({ day: '2026-11-08', outfits: [outfitIdentity(SECOND.garmentIds)] }));
+    mockedFetch.mockReturnValue(ok({ kind: 'too_small', weather: SUNNY, missing: ['shoes'] }));
+    await render(<TodayScreen />);
+    await screen.findByRole('button', { name: 'Go to your closet' });
+
+    expect(widgetCalls().at(-1)).toEqual({ ids: [TOP, SNEAKERS, SKIRT], worn: true });
   });
 
   test('is left alone while the list is still loading', async () => {
