@@ -74,14 +74,19 @@ export default function TodayScreen(): React.JSX.Element {
   const plans = usePlans(userId);
   const todayPlan = planFor(plans, lucky.day);
 
-  // The home-screen widget: the outfit worn from this list, else today's plan, else the list's first; once the list
-  // settles with none, the empty state (docs/app.md#home-screen-widget-srcwidget).
-  const wornOutfit = lucky.outfits.find((candidate) => wearLog.isLogged(candidate.garmentIds));
+  // The home-screen widget: the outfit worn from this list, else the day's last wear when it's off the list (another
+  // occasion's list, a wear from the rating), else today's plan, else the list's first; once the list settles with
+  // none, the empty state (docs/app.md#home-screen-widget-srcwidget).
+  const { lastWorn } = wearLog;
+  const planWorn = todayPlan !== null && wearLog.isLogged(todayPlan.garmentIds);
+  const wornOutfit =
+    lucky.outfits.find((candidate) => wearLog.isLogged(candidate.garmentIds)) ??
+    (lastWorn !== null && !planWorn ? { garmentIds: lastWorn } : undefined);
   const listSettled = lucky.state === 'ready' || lucky.state === 'too_small';
   useOutfitWidget({
     day: lucky.day,
     outfit: wornOutfit ?? todayPlan ?? lucky.outfits[0] ?? (listSettled ? null : undefined),
-    worn: wornOutfit !== undefined || (todayPlan !== null && wearLog.isLogged(todayPlan.garmentIds)),
+    worn: wornOutfit !== undefined || planWorn,
     weather: lucky.weather,
   });
 

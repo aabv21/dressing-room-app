@@ -85,6 +85,8 @@ export function useWornToday(day: string): {
   markWorn: (garmentIds: readonly string[]) => void;
   /** The pieces of today's worn outfits. */
   wornPieces: ReadonlySet<string>;
+  /** The pieces of the outfit worn last today, null before the day's first wear. */
+  lastWorn: readonly string[] | null;
 } {
   const { userId } = useAuth();
   // The raw string is the snapshot, so nothing re-renders until the record really changes.
@@ -100,5 +102,6 @@ export function useWornToday(day: string): {
     },
     [userId, day],
   );
-  return { isWorn, markWorn, wornPieces };
+  const lastWorn = useMemo(() => [...worn].at(-1)?.split(',') ?? null, [worn]);
+  return { isWorn, markWorn, wornPieces, lastWorn };
 }
