@@ -228,7 +228,8 @@ init`, the OAuth clients and the store records.
      - **Secure password change** on (recommended): a session over 24 hours old then gets the
        6-digit reauthentication step before a new password. A change signs the account's other
        phones out at their next refresh either way.
-     - Email OTP length still 6 (the code screens take 6 digits).
+     - **Email OTP length** 6, the last field of the Email panel (the code screens take 6 digits; the dashboard's
+       default is 8, and it was sending 8 until 2026-12-22: wave 11b's "What happened" below).
      - Templates: paste **Change Email Address** (subject `Your Dressing Room code to change your
        email`, body `supabase/templates/email_change.html`) and **Reauthentication** (subject `Your
        Dressing Room confirmation code`, body `supabase/templates/reauthentication.html`). Without
@@ -454,7 +455,7 @@ init`, the OAuth clients and the store records.
   - A 1.4.0 app with the key set before the page is published: the sheet says "The check didn't load" (a 404) with Try
     again. Hence step 5.3 before 5.5.
   - A 1.4.0 app on the old schema (before step 1): `public_app_config()` is missing, which reads as no key, so no check.
-- **Done (by 2026-12-21): steps 4.1 and 4.2; Pending: step 4.3's checks and step 4.4.** Wave 11b (a new email account confirms its address with a 6-digit code, then "Change
+- **Done: steps 4.1 and 4.2 (by 2026-12-21) and step 4.3's throwaway sign-up (2026-12-22); Pending: step 4.3's password sign-in on a real phone and step 4.4.** Wave 11b (a new email account confirms its address with a 6-digit code, then "Change
   email" can open): JavaScript only, plus the local `config.toml` (confirmations on), a new email template
   (`supabase/templates/confirmation.html`) and the Maestro flows. Nothing changes for anyone until step 4.1. The order
   matters: with "Confirm email" on, sign-up answers no session, and APK 1.3.0 has no code screen.
@@ -468,7 +469,8 @@ init`, the OAuth clients and the store records.
   4. The owner-only steps, strictly in this order, once APK 1.4.0 is on every phone and `min_app_version` is `1.4.0`
      (wave 11a's steps 5.1 and 5.2 above; once covers both waves):
      1. Supabase dashboard → Authentication → Sign In / Providers → Email: **Confirm email** on. Leave "Minimum
-        interval between emails" at 60 s (the app's "Send a new code" waits that long).
+        interval between emails" at 60 s (the app's "Send a new code" waits that long), and check that **Email OTP
+        length**, the panel's last field, says 6.
      2. Right after it, Authentication → Emails → Templates → **Confirm signup**: subject `Your Dressing Room sign-up
         code`, body `supabase/templates/confirmation.html`. Between 4.1 and 4.2 a sign-up gets Supabase's default
         email, a link the app can't open: the link still confirms the address and a password sign-in then works, but
@@ -488,9 +490,18 @@ init`, the OAuth clients and the store records.
 
   **What happened (2026-12-21):** **Confirm email** was found on while the **Confirm signup** template was still
   Supabase's default link, the gap step 4.2 describes: a new sign-up waited at the code screen for a code that never
-  came. The owner pasted the code template that day. The personal access token can't read the Auth config (403), so
-  the template is proven only by step 4.3's throwaway sign-up, which is still pending. Accounts made in the
-  dashboard with "Auto Confirm User" sign in with their password on APK 1.4.0.
+  came. The owner pasted the code template that day. Accounts made in the dashboard with "Auto Confirm User" sign in
+  with their password on APK 1.4.0.
+
+  **What happened (2026-12-22):** the personal access token can't read the Auth config (403), so the settings were
+  proven by real sign-ups with a disposable inbox. The first email had the right subject and text (English and
+  Spanish, no link) but an 8-digit code: **Email OTP length** wasn't 6 yet (the dashboard's default is 8), and the code
+  field takes 6, so no sign-up could finish in the app. The owner set it to 6. After that the email carried 6 digits, and
+  step 4.3's throwaway sign-up passed on an emulator with APK 1.4.0 against the hosted project: the code screen, a
+  wrong code ("That code is wrong or expired."), the real code, onboarding, then Profile → Delete account, after
+  which a password sign-in is refused and no user or profile row is left. Not checked: "Send a new code", and the Spanish screens. All
+  three existing accounts have `email_confirmed_at` set, so step 4.3's stop condition holds for none; its password
+  sign-in on a real phone is still the owner's.
 
   **Warning:** the sender is `hello.aabv21@gmail.com` through Brevo, which can't pass DMARC alignment
   ([section 3](#3-secrets-keys-and-spend-caps)), so some codes land in spam, and a sign-up code in spam blocks the
@@ -643,7 +654,8 @@ init`, the OAuth clients and the store records.
   stops scheduled workflows after 60 days without repository activity (it emails first).
 - **Done.** Mirror `config.toml`'s Auth settings in the dashboard: `minimum_password_length` 8;
   "No required characters" (the app checks only the length); email OTP length 6 (the dashboard's
-  default is 8, and the reset screen takes exactly 6 digits); Site URL `dressingroom://`; and
+  default is 8, and the code screens take exactly 6 digits; set on 2026-12-22, when a real sign-up email
+  showed 8); Site URL `dressingroom://`; and
   `skip_nonce_check` on the Google provider.
 
 ### Polls by link
@@ -859,7 +871,7 @@ Incompatible combinations:
   messages land in spam; upgrade path: an owned domain authenticated in Brevo (DKIM, DMARC) or moved
   to Resend, changing only the four SMTP fields and the sender.
 - **Pending (owner).** Hosted sign-up hardening. Each new account gets its own daily AI quotas. The sign-up code
-  ("Confirm email") is on (seen 2026-12-21), with wave 11b's steps 4.3 and 4.4 still to do; the CAPTCHA (Cloudflare
+  ("Confirm email") is on and a sign-up finishes with it (2026-12-22, once the email OTP length was set to 6), with the rest of wave 11b's step 4.3 and step 4.4 still to do; the CAPTCHA (Cloudflare
   Turnstile) is built and off. Their steps are waves 11a's and 11b's entries in [section 2](#2-hosted-project); owner questions 6 (a free Cloudflare account) and 5 (an owned sender
   domain, since a code in spam blocks sign-up) are open. Closing sign-ups once the household's accounts exist is the
   other lever ([`red-team.md`](red-team.md#sign-up-and-sign-in-captcha)).
