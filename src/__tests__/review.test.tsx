@@ -232,8 +232,8 @@ test('a network error shows the message by the buttons, announces it and keeps t
   const message = await screen.findByText("Couldn't save. Check your internet and try again.");
   expect(message).toBeOnTheScreen();
   // In the anchored CTA zone (always visible), not at the end of the scrolling form.
-  expect(insideScrollView(message as unknown as HostNode)).toBe(false);
-  expect(insideScrollView(screen.getByRole('radio', { name: 'Both' }) as unknown as HostNode)).toBe(true);
+  expect(insideScrollView(message)).toBe(false);
+  expect(insideScrollView(screen.getByRole('radio', { name: 'Both' }))).toBe(true);
   expect(announce).toHaveBeenCalledWith("Couldn't save. Check your internet and try again.");
   expect(screen.getByRole('radio', { name: 'Both' })).toBeChecked();
   expect(screen.getByText('1 of 3')).toBeOnTheScreen();
