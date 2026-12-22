@@ -15,3 +15,9 @@ engineStrict: true # a dependency whose engines range excludes this Node fails t
 allowBuilds:
   '@parcel/watcher': true # jest-haste-map's file watcher; prebuild script links the platform-specific native binary
   unrs-resolver: true # jest-resolve's native module resolver; postinstall links the platform-specific prebuilt binary
+
+# Audit fixes the parents' ranges don't reach yet (GHSA-rwwr-mcmf-whxp, GHSA-wp8c-jm64-5g84): simple-plist pins plist 3,
+# jsdom 26 pins parse5 7. Drop each once its parent asks for the fixed major itself.
+overrides:
+  plist: 5.2.2
+  parse5: 8.1.1
