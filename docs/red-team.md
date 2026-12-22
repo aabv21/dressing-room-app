@@ -229,8 +229,8 @@ Ceilings, accepted:
 
 With "Confirm email" on, an account exists for use only once its address has proved it receives mail:
 `signUp` answers no session until the emailed 6-digit code is entered
-([`app.md`](app.md#the-sign-up-code)). It ships off on the hosted project until the owner's steps
-([`owner-runbook.md`](owner-runbook.md#2-hosted-project)); locally it's on, so every suite runs it.
+([`app.md`](app.md#the-sign-up-code)). The hosted project has it on since the owner's steps
+([`owner-runbook.md`](owner-runbook.md#2-hosted-project)); locally it's on too, so every suite runs it.
 
 | Attack | Defense | Pinned by |
 | --- | --- | --- |

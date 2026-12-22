@@ -68,7 +68,7 @@ init`, the OAuth clients and the store records.
 
 ## 2. Hosted project
 
-**Status (2026-12-14): Done through wave 9 and wave 10c (2026-12-11); Pending: waves 10a, 11a, 11b, 11c, 12a, 12c, 13c and 13e; waves 10b and 12b have nothing to deploy. The live checks in section 5 are pending.**
+**Status (2026-12-22): every wave's migrations and functions are Done through wave 15 (2026-12-15), and APK 1.4.0 is out ([section 4](#4-eas-project-and-builds)); Pending: wave 11a's steps 4 and 5 (the sign-in check), wave 11b's steps 4.3 and 4.4, and wave 13e's GitHub Pages site and flag; Blocked on Apple enrollment: wave 11c's Apple steps. The live checks in section 5 are pending.**
 
 - **Done.** Create the project, then `pnpm exec supabase login`,
   `pnpm exec supabase link --project-ref lkmolwiywnnmzmsarjmb`, `pnpm exec supabase db push` and
@@ -237,7 +237,7 @@ init`, the OAuth clients and the store records.
      - **Blocking gate for "Change email".** `app_config.email_change_enabled` stays `false`, and the
        app shows no "Change email" row, until all three hold:
        1. **Confirm email** is ON. The app's sign-up code (wave 11b, below) must be on every phone first,
-          with APK 1.4.0; wave 11b's step 4 turns it on and then comes back here.
+          with APK 1.4.0; wave 11b's step 4 turns it on and then comes back here. It is on (seen 2026-12-21).
        2. **Secure email change** is ON.
        3. A test on the hosted project refuses the new address's code alone: change a test
           account's email, enter only the code sent to the new address, and see "One confirmed…"
@@ -362,7 +362,7 @@ init`, the OAuth clients and the store records.
 - **Nothing to deploy.** The brand font (Plus Jakarta Sans on titles, big numbers and the main buttons): no migration,
   function or secret. The `expo-font` plugin in `app.json` is native, so it ships with APK 1.4.0, never an EAS Update to
   1.3.0 ([`native-config.md`](native-config.md#fonts)); check it on the phone then ([section 5](#5-live-checks-on-the-phone)).
-- **Pending (after merge).** Wave 10a (the export as a ZIP with its photos, and "Import a closet"): a migration,
+- **Done (2026-12-15); Pending: step 3's check on the phone.** Wave 10a (the export as a ZIP with its photos, and "Import a closet"): a migration,
   `export-data` and a native module. **From this merge on, no EAS Update reaches the 1.3.0 APK:** `expo-document-picker`
   changes the native fingerprint on purpose, so 10a's app side, and every JavaScript change merged after it, ships in APK
   1.4.0 at the end of the third pass. The database goes out after the merge; the function waits for the APK.
@@ -375,6 +375,9 @@ init`, the OAuth clients and the store records.
      7 days) goes out the same day as the APK 1.4.0 rollout and the policy republish (step 4). Before that, the 1.3.0
      app's JSON export would get one-hour links while the published policy still says 7 days. The 1.4.0 app works with
      the old function too: it downloads the photos at once. No new secret.
+     **What happened:** the function went out early, on 2026-12-14 with wave 13c's deploy, a day before the APK and
+     the policy republish (2026-12-15). For that day a 1.3.0 app's JSON export got one-hour links while the published
+     policy still said 7 days.
   3. No EAS Update for 10a: the ZIP export and the import arrive with APK 1.4.0 ([section 4](#4-eas-project-and-builds)).
      Check on the phone then: export a closet with photos, import it into a test account (the counts, the photos, the
      diary's wear counts, and Review only for pieces the original never had read), and import it again (nothing added).
@@ -391,7 +394,7 @@ init`, the OAuth clients and the store records.
   - A 1.4.0 app on the old schema: the import's first garment insert fails (no `source_id`, no grant) and the import
     says it couldn't finish; the export works. Hence the database first.
   - An older app on the new schema works as before: the new columns are null for everything it writes.
-- **Pending (after merge).** Wave 11a (the sign-in check: Cloudflare Turnstile before a password sign-in, a sign-up and
+- **Done (2026-12-12): step 1; Pending: steps 4 and 5.** Wave 11a (the sign-in check: Cloudflare Turnstile before a password sign-in, a sign-up and
   each reset code, shipped off): a migration, a native module (`react-native-webview`) and a new workflow, `pages.yml`,
   which publishes `web/` to GitHub Pages. Nothing changes for anyone until step 5.5. The order matters: with Auth's
   CAPTCHA on, every password sign-in, sign-up and reset code without a token is refused, and APK 1.3.0 sends none.
@@ -451,7 +454,7 @@ init`, the OAuth clients and the store records.
   - A 1.4.0 app with the key set before the page is published: the sheet says "The check didn't load" (a 404) with Try
     again. Hence step 5.3 before 5.5.
   - A 1.4.0 app on the old schema (before step 1): `public_app_config()` is missing, which reads as no key, so no check.
-- **Pending (after merge).** Wave 11b (a new email account confirms its address with a 6-digit code, then "Change
+- **Done (by 2026-12-21): steps 4.1 and 4.2; Pending: step 4.3's checks and step 4.4.** Wave 11b (a new email account confirms its address with a 6-digit code, then "Change
   email" can open): JavaScript only, plus the local `config.toml` (confirmations on), a new email template
   (`supabase/templates/confirmation.html`) and the Maestro flows. Nothing changes for anyone until step 4.1. The order
   matters: with "Confirm email" on, sign-up answers no session, and APK 1.3.0 has no code screen.
@@ -483,6 +486,12 @@ init`, the OAuth clients and the store records.
         now holds; turn on **Secure email change** and run its hosted test. Only then, in the SQL editor:
         `update app_config set email_change_enabled = true;`
 
+  **What happened (2026-12-21):** **Confirm email** was found on while the **Confirm signup** template was still
+  Supabase's default link, the gap step 4.2 describes: a new sign-up waited at the code screen for a code that never
+  came. The owner pasted the code template that day. The personal access token can't read the Auth config (403), so
+  the template is proven only by step 4.3's throwaway sign-up, which is still pending. Accounts made in the
+  dashboard with "Auto Confirm User" sign in with their password on APK 1.4.0.
+
   **Warning:** the sender is `hello.aabv21@gmail.com` through Brevo, which can't pass DMARC alignment
   ([section 3](#3-secrets-keys-and-spend-caps)), so some codes land in spam, and a sign-up code in spam blocks the
   sign-up entirely (the code screen says to check the spam folder). Owner question 5, an owned sender domain, is still
@@ -499,7 +508,7 @@ init`, the OAuth clients and the store records.
   - **Confirm email** on with Supabase's default template: a link, not a code (4.2's note).
   - `email_change_enabled = true` before **Confirm email** and **Secure email change** are both on: the new address's
     code alone finishes a change ([`red-team.md`](red-team.md#parked)). Hence the gate last.
-- **Pending (after merge); its Apple steps Blocked on Apple enrollment.** Wave 11c (Sign in with Apple on Android
+- **Done (2026-12-12): steps 1 and 2; its Apple steps Blocked on Apple enrollment.** Wave 11c (Sign in with Apple on Android
   through Supabase's web flow in a browser tab, shipped off): a migration, two changed functions, a native module
   (`expo-web-browser`) and the app's Auth flow type, now PKCE. Nothing changes for anyone until the last step of
   [Sign in with Apple on Android](#sign-in-with-apple-on-android).
@@ -529,7 +538,7 @@ init`, the OAuth clients and the store records.
   and `adjust` are native, so the bounded crop and the color fix arrive with APK 1.4.0 ([section 4](#4-eas-project-and-builds)), and the
   rest of the editor rides the same APK, since no EAS Update reaches 1.3.0. No privacy-policy change: the photo is edited on the phone
   and only the edited one is uploaded, as before. Check it on the phone then ([section 5](#5-live-checks-on-the-phone)).
-- **Pending (after merge).** Wave 12a ("Several from one photo": Claude finds the pieces in one mirror or outfit
+- **Done (2026-12-13).** Wave 12a ("Several from one photo": Claude finds the pieces in one mirror or outfit
   photo, the user confirms the boxes, and each crop is queued): two migrations, a new function and `buy-check` again; no new secret
   (the existing `ANTHROPIC_API_KEY` and its spend cap) and no flag.
   1. From a checkout of 12a's merge commit, `pnpm exec supabase db push --remote --dry-run`, which must list
@@ -552,7 +561,7 @@ init`, the OAuth clients and the store records.
   - The function deployed before the migration: every scan answers 500 and the app lets the user draw the boxes.
     Hence step 1 first.
   - APK 1.3.0 never shows the screen, whatever is deployed.
-- **Pending (after merge).** Wave 12c (the color palette: a five-question quiz, optionally prefilled by a selfie
+- **Done (2026-12-14).** Wave 12c (the color palette: a five-question quiz, optionally prefilled by a selfie
   read on the phone, saved as `profiles.color_season` and sent to Claude as text): one migration and three
   functions; no new secret (the existing `ANTHROPIC_API_KEY`) and no flag.
   1. From a checkout of 12c's merge commit, `pnpm exec supabase db push --remote --dry-run`, which must list
@@ -575,7 +584,7 @@ init`, the OAuth clients and the store records.
     `color_season` column, the profile read fails and that function answers 500 for everyone. Hence step 1 first.
   - APK 1.3.0 has no Profile row for the palette, whatever is deployed; the functions treat its users as having no
     season, so their requests and For you cache keys stay as they were.
-- **Pending (after merge).** Wave 13c (personal challenges in place of Stats' streak: one at a time, a kind, a goal and
+- **Done (2026-12-14).** Wave 13c (personal challenges in place of Stats' streak: one at a time, a kind, a goal and
   a window, computed on the phone, stored in `public.challenges`; and `garments.left_at`, when a piece left the closet):
   two migrations and one function; no new secret and no flag.
   1. From a checkout of 13c's merge commit, `pnpm exec supabase db push --remote --dry-run`, which must list
@@ -605,8 +614,8 @@ init`, the OAuth clients and the store records.
     section, and reads a donated piece's leaving day from `updated_at` as it always did.
   - `export-data` before step 1: its `select *` has no `challenges` table to read, so every export answers 500. Hence
     the order.
-- **Pending (after merge).** Wave 13d (the occasion from the phone's calendar, opt-in from Profile's "Use my
-  calendar"): nothing to deploy. No migration, function, secret or flag: the app reads today's events on the phone and
+- **Nothing to deploy.** Wave 13d (the occasion from the phone's calendar, opt-in from Profile's "Use my
+  calendar"): no migration, function, secret or flag: the app reads today's events on the phone and
   sends only the occasion, in the requests a tapped chip already sends.
   1. No EAS Update: `expo-calendar`, its plugin and the blocked `WRITE_CALENDAR` are native, so the switch arrives with
      APK 1.4.0 ([section 4](#4-eas-project-and-builds)). Check it on the phone then ([section 5](#5-live-checks-on-the-phone)).
@@ -617,10 +626,10 @@ init`, the OAuth clients and the store records.
      reason: [section 8](#8-privacy-policy-and-store-forms).
 
   Incompatible combinations: none. APK 1.3.0 never had the switch, and the server sees the same occasion values.
-- **Pending (after merge).** Wave 13e ("Which one do I wear?", polls by link, shipped off behind `polls`): two
+- **Done (2026-12-14): the migrations, the functions and the sweep's secrets; Pending: GitHub Pages, the flag, the live checks and the vote check's secret.** Wave 13e ("Which one do I wear?", polls by link, shipped off behind `polls`): two
   migrations, `poll-create`, `poll-public`, `poll-sweep` and `export-data`, the sweep's secrets, GitHub Pages, the
   flag, the live checks and the vote check's secret, in the order of [Polls by link](#polls-by-link) below.
-- **Pending (after merge).** Wave 13b (the Android home-screen widget with today's outfit): nothing to deploy. No
+- **Nothing to deploy.** Wave 13b (the Android home-screen widget with today's outfit): no
   migration, function, secret or flag: the app writes the widget on the phone from what Today already has.
   1. No EAS Update: `expo-widgets`, `@expo/ui` and the widget's plugin entry are native, so the widget arrives with
      APK 1.4.0 ([section 4](#4-eas-project-and-builds)). Check it on the phone then ([section 5](#5-live-checks-on-the-phone)).
@@ -639,7 +648,7 @@ init`, the OAuth clients and the store records.
 
 ### Polls by link
 
-**Status (2026-12-14): Pending (after merge).** Wave 13e ("Which one do I wear?": friends vote on 2 to 4 saved outfits
+**Status (2026-12-22): step 1 Done (2026-12-14; `select public.poll_cleanup();` answered 200 with `{"swept":0}`); steps 2 to 5 Pending, and `polls` is still `false`.** Wave 13e ("Which one do I wear?": friends vote on 2 to 4 saved outfits
 through a link, on a public page with no account; [`architecture.md`](architecture.md#how-a-poll-by-link-works)) ships
 off behind `app_config.polls`, which is also its kill switch. Two migrations, three new functions and `export-data`, two
 Vault secrets and one function secret, the GitHub Pages site, and the Turnstile secret for votes. Nothing changes for
@@ -743,7 +752,7 @@ Incompatible combinations:
 
 ### Household mode
 
-**Status (2026-12-14): Pending (after merge).** Wave 15 (family members share the pieces they choose and borrow them;
+**Status (2026-12-22): steps 1 and 2 Done (2026-12-15: the migration, the ten functions and `min_app_version` at `1.4.0`); Pending: step 3's check on two family phones. On 2026-12-22 two throwaway accounts on an emulator, against the hosted project, passed create, invite, join, share, borrow, give back and leave.** Wave 15 (family members share the pieces they choose and borrow them;
 everyone keeps their own outfits, suggestions, quotas, challenges, polls and notices;
 [`architecture.md`](architecture.md#how-household-sharing-works)). One migration and ten functions; no secret, no
 account and no flag step: `app_config.household` is on by default and the migration sets it on, so the family uses
@@ -790,7 +799,7 @@ Incompatible combinations:
 
 ## 3. Secrets, keys and spend caps
 
-**Status (2026-12-12): Blocked on Apple (iOS, revocation, and Android's web sign-in); Pending: the TypeSafe rate-limit check and the sign-up hardening (the CAPTCHA's and the sign-up code's steps); the rest Done.**
+**Status (2026-12-22): Blocked on Apple (iOS, revocation, and Android's web sign-in); Pending: the TypeSafe rate-limit check and the sign-up hardening (the CAPTCHA's steps and the sign-up code's last checks); the rest Done.**
 
 - **Done.** Hosted secrets: the Vault secrets `extract_attributes_url` (the deployed
   `extract-attributes` URL) and `extract_webhook_secret` (a random secret), and the function secrets
@@ -849,9 +858,9 @@ Incompatible combinations:
   email rate limit at 30 an hour. NOTE: a `@gmail.com` sender can't pass DMARC alignment, so some
   messages land in spam; upgrade path: an owned domain authenticated in Brevo (DKIM, DMARC) or moved
   to Resend, changing only the four SMTP fields and the sender.
-- **Pending (owner).** Hosted sign-up hardening. Each new account gets its own daily AI quotas. The CAPTCHA
-  (Cloudflare Turnstile) and the sign-up code ("Confirm email") are built and off: their steps are waves 11a's and
-  11b's entries in [section 2](#2-hosted-project); owner questions 6 (a free Cloudflare account) and 5 (an owned sender
+- **Pending (owner).** Hosted sign-up hardening. Each new account gets its own daily AI quotas. The sign-up code
+  ("Confirm email") is on (seen 2026-12-21), with wave 11b's steps 4.3 and 4.4 still to do; the CAPTCHA (Cloudflare
+  Turnstile) is built and off. Their steps are waves 11a's and 11b's entries in [section 2](#2-hosted-project); owner questions 6 (a free Cloudflare account) and 5 (an owned sender
   domain, since a code in spam blocks sign-up) are open. Closing sign-ups once the household's accounts exist is the
   other lever ([`red-team.md`](red-team.md#sign-up-and-sign-in-captcha)).
 
@@ -898,7 +907,7 @@ Welcome. An account that only ever signed in with Apple then has no way in on An
 
 ## 4. EAS project and builds
 
-**Status (2026-12-10): Done through the 1.3.0 APK (`c67fbe93`); Pending: Android push (Firebase,
+**Status (2026-12-22): Done through the 1.4.0 APK (`3adc2881`) and its EAS Update `37531394`; Pending: Android push (Firebase,
 parked by the owner); Blocked: iOS push (Apple).**
 
 - **Done.** `eas init` wrote `app.json`'s `extra.eas.projectId` and `owner`. NOTE: it also writes
@@ -926,10 +935,17 @@ parked by the owner); Blocked: iOS push (Apple).**
 - **Done (2026-12-10).** The 1.3.0 APK for the share sheet, EAS build `c67fbe93` from `a2b3960`: `app.json`'s `SEND` intent filters
   and the local `modules/share-intent` module are native, so no EAS Update can deliver them (step 3
   of wave 8a in [section 2](#2-hosted-project)).
-- **Pending (after merge).** The 1.4.0 APK for the third pass (waves 10a to 15; every native change since 1.3.0), built
-  from the merged `develop`. The same day: both policies republished ([section 8](#8-privacy-policy-and-store-forms)),
-  the APK on every phone, then `min_app_version` raised to `1.4.0` ([Raising the minimum
-  version](#raising-the-minimum-version)), then the checks in [section 5](#5-live-checks-on-the-phone).
+- **Done (2026-12-15).** The 1.4.0 APK for the third pass (waves 10a to 15; every native change since 1.3.0): EAS build
+  `3adc2881` from `fb3b6f2`. The same day both policies were republished ([section 8](#8-privacy-policy-and-store-forms))
+  and `min_app_version` was raised to `1.4.0` ([Raising the minimum version](#raising-the-minimum-version)), so a
+  1.3.0 phone shows "Update Dressing Room". On 2026-12-22 the APK ran on an emulator against the hosted project:
+  the update gate on 1.3.0, the install over it, sign-in, onboarding, adding garments, Today, the widget, the photo
+  editor, the palette quiz, a challenge, the calendar's occasion, appearance, the household, Spanish and account
+  deletion passed; the export to a file and the import couldn't run there. The checks on real phones stay pending
+  ([section 5](#5-live-checks-on-the-phone)).
+- **Done (2026-12-22).** EAS Update `37531394` from `1609277` to the 1.4.0 APK
+  ([Shipping a JS-only fix](#shipping-a-js-only-fix)): the widget keeps the outfit worn today when the list no longer
+  holds it, and Today moves to the new day at midnight.
 - **Pending (owner).** Push notifications on Android need FCM V1 credentials. Until they're in place,
   turning a notice on in Profile says "Notifications aren't available on this phone yet" and
   nothing else changes.
@@ -1372,7 +1388,8 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
 - **Done (2026-12-10).** Republished both files for waves 8b and 8c: the wishlist, resale listings (which
   attributes go to Anthropic, and that the photo, brand, size, notes and price don't), the resale sites, and
   the outfits you logged in the list of what the phone keeps.
-- **Pending (near the end of the third pass).** Republish both files once for the third pass's policy changes, starting
+- **Done (2026-12-15).** Republished both files once for the third pass's policy changes (`aabv21/dressing-room-privacy`
+  `e65db48`, dated December 14, 2026), starting
   with wave 10a: the export as a ZIP with photo files (one-hour links when photos can't be saved) and "Import a closet".
   Deploy `export-data` (wave 10a, [section 2](#2-hosted-project)) the same day. Wave 11a adds Cloudflare (Turnstile)
   and GitHub (Pages) as processors while the sign-in check is on; the republish comes before its step 5.5. Wave 11b
