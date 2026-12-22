@@ -16,8 +16,11 @@ allowBuilds:
   '@parcel/watcher': true # jest-haste-map's file watcher; prebuild script links the platform-specific native binary
   unrs-resolver: true # jest-resolve's native module resolver; postinstall links the platform-specific prebuilt binary
 
-# Audit fixes the parents' ranges don't reach yet (GHSA-rwwr-mcmf-whxp, GHSA-wp8c-jm64-5g84): simple-plist pins plist 3,
-# jsdom 26 pins parse5 7. Drop each once its parent asks for the fixed major itself.
+# Audit fixes the parents' ranges don't reach yet (GHSA-rwwr-mcmf-whxp, GHSA-wp8c-jm64-5g84, GHSA-42h4-gpjh-8xhf):
+# simple-plist pins plist 3, jsdom 26 pins parse5 7, and react-native-svg's css-select 5 pins domutils 3.
+# Drop each once its parent asks for the fixed major itself. domutils 4 has no `isTag`, which css-select 5's default
+# adapter calls: `react-native-svg/css` brings its own adapter and the app doesn't load it; nothing else uses css-select.
 overrides:
   plist: 5.2.2
   parse5: 8.1.1
+  domutils: 4.1.2
