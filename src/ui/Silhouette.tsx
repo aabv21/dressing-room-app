@@ -1,7 +1,7 @@
 import Svg, { Circle, Polygon } from 'react-native-svg';
 
 import type { BodyType } from '../profile/bodyType';
-import { colors } from './theme';
+import { useTheme } from './useTheme';
 
 /** Body outlines on a 60×100 grid: a head circle plus one polygon (shoulders → waist → hips → hem). */
 function polygonFor(type: BodyType): string {
@@ -28,10 +28,9 @@ function polygonFor(type: BodyType): string {
   }
 }
 
-const FILL_OFF = colors.silhouetteOff;
-
 export function Silhouette({ type, selected }: { type: BodyType; selected: boolean }): React.JSX.Element {
-  const fill = selected ? colors.accent : FILL_OFF;
+  const c = useTheme();
+  const fill = selected ? c.accent : c.silhouetteOff;
   return (
     <Svg width={34} height={56} viewBox="0 0 60 100" testID={`silhouette-${type}`}>
       <Circle cx={30} cy={9} r={7} fill={fill} />

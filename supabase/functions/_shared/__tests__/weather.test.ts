@@ -7,12 +7,14 @@ import {
   FORECAST_DAYS,
   forecastUrl,
   geocodeUrl,
+  getLocalWeather,
   locationKey,
   parseDailyForecast,
   parseForecast,
   parseGeocode,
   parsePlace,
 } from '../weather.ts';
+import { type Call, ENV, fakeFetch, json } from './fakeRest.ts';
 
 describe('forecastUrl', () => {
   test('builds the Open-Meteo forecast query', () => {
@@ -245,5 +247,210 @@ describe('parsePlace', () => {
     expect(parsePlace({ results: [{ name: 'X', latitude: 1, longitude: 2 }] })).toEqual({ lat: 1, lon: 2, name: 'X', country: null });
     expect(parsePlace({ results: [] })).toBeNull();
     expect(parsePlace({})).toBeNull();
+  });
+});
+
+const FORECAST = {
+  current: { temperature_2m: 9.5, weather_code: 61 },
+  daily: { temperature_2m_max: [12], temperature_2m_min: [6], precipitation_probability_max: [80] },
+};
+const RAINY_COLD = { tempC: 9.5, condition: 'rain', band: 'cold', rain: true };
+const NOW = new Date('2026-11-08T10:37:12.345Z');
+const HOUR = '2026-11-08T10:00:00.000Z';
+
+const isOpenMeteo = (call: Call): boolean =>
+  call.url.origin === ENV.openMeteoUrl || call.url.origin === ENV.geocodingUrl;
+describe('getLocalWeather', () => {
+  const MADRID = { city_name: 'Madrid', city_lat: 40.4168, city_lon: -3.7038 };
+
+  test('a cache hit for the current UTC hour makes no Open-Meteo call', async () => {
+    const { fetch, calls } = fakeFetch((call) => {
+      if (call.url.pathname === '/rest/v1/weather_cache') {
+        return json(200, [{ payload: { weather: RAINY_COLD, lat: 40.42, lon: -3.7 } }]);
+      }
+      throw new Error(`unexpected ${call.url.href}`);
+    });
+    expect((await getLocalWeather(ENV, fetch, MADRID, NOW)).weather).toEqual(RAINY_COLD);
+    expect(calls.some(isOpenMeteo)).toBe(false);
+    const [read] = calls;
+    expect(read?.url.searchParams.get('location_key')).toBe('eq.40.42,-3.70');
+    expect(read?.url.searchParams.get('hour')).toBe(`eq.${HOUR}`);
+    expect(read?.headers.get('apikey')).toBe(ENV.serviceRoleKey);
+    expect(read?.headers.get('authorization')).toBe(`Bearer ${ENV.serviceRoleKey}`);
+  });
+
+  test('a miss fetches the forecast and upserts the cache for the hour', async () => {
+    const { fetch, calls } = fakeFetch((call) => {
+      if (call.url.pathname === '/rest/v1/weather_cache' && call.method === 'GET') return json(200, []);
+      if (call.url.pathname === '/rest/v1/weather_cache' && call.method === 'POST') return new Response(null, { status: 201 });
+      if (call.url.origin === ENV.openMeteoUrl && call.url.pathname === '/v1/forecast') return json(200, FORECAST);
+      throw new Error(`unexpected ${call.url.href}`);
+    });
+    expect((await getLocalWeather(ENV, fetch, MADRID, NOW)).weather).toEqual(RAINY_COLD);
+    const forecast = calls.find((call) => call.url.pathname === '/v1/forecast');
+    expect(forecast?.url.searchParams.get('latitude')).toBe('40.4168');
+    const upsert = calls.find((call) => call.method === 'POST');
+    expect(upsert?.headers.get('prefer')).toContain('resolution=merge-duplicates');
+    expect(upsert?.headers.get('apikey')).toBe(ENV.serviceRoleKey);
+    expect(JSON.parse(upsert?.body ?? '')).toEqual({
+      location_key: '40.42,-3.70',
+      hour: HOUR,
+      payload: { weather: RAINY_COLD, lat: 40.4168, lon: -3.7038 },
+    });
+  });
+
+  test('a city without coordinates is geocoded first, and its latitude is returned for the season', async () => {
+    const { fetch, calls } = fakeFetch((call) => {
+      if (call.url.pathname === '/rest/v1/weather_cache') return call.method === 'GET' ? json(200, []) : new Response(null, { status: 201 });
+      if (call.url.origin === ENV.geocodingUrl && call.url.pathname === '/v1/search') {
+        return json(200, { results: [{ latitude: -34.6, longitude: -58.38 }] });
+      }
+      if (call.url.pathname === '/v1/forecast') return json(200, FORECAST);
+      throw new Error(`unexpected ${call.url.href}`);
+    });
+    const located = await getLocalWeather(ENV, fetch, { city_name: 'Buenos Aires', city_lat: null, city_lon: null }, NOW);
+    expect(located).toEqual({ weather: RAINY_COLD, lat: -34.6, failed: false });
+    expect(calls.find((call) => call.url.pathname === '/v1/search')?.url.searchParams.get('name')).toBe('Buenos Aires');
+    expect(calls.find((call) => call.url.pathname === '/v1/forecast')?.url.searchParams.get('latitude')).toBe('-34.6');
+    expect(calls.find((call) => call.url.pathname === '/rest/v1/weather_cache')?.url.searchParams.get('location_key')).toBe(
+      'eq.city:buenos aires',
+    );
+  });
+
+  test('a typed city resolved in an earlier hour reuses its coordinates and never calls the geocoder', async () => {
+    const { fetch, calls } = fakeFetch((call) => {
+      if (call.url.pathname === '/rest/v1/weather_cache' && call.method === 'GET') {
+        // The current hour's entry is missing; the newest earlier one holds the city's coordinates.
+        return json(200, call.url.searchParams.has('hour') ? [] : [{ payload: { weather: RAINY_COLD, lat: -12.05, lon: -77.04 } }]);
+      }
+      if (call.url.pathname === '/rest/v1/weather_cache') return new Response(null, { status: 201 });
+      if (call.url.pathname === '/v1/search') return Promise.reject(new TypeError('timed out'));
+      if (call.url.pathname === '/v1/forecast') return json(200, FORECAST);
+      throw new Error(`unexpected ${call.url.href}`);
+    });
+    const located = await getLocalWeather(ENV, fetch, { city_name: 'Lima', city_lat: null, city_lon: null }, NOW);
+    expect(located).toEqual({ weather: RAINY_COLD, lat: -12.05, failed: false });
+    expect(calls.some((call) => call.url.pathname === '/v1/search')).toBe(false);
+    const forecast = calls.find((call) => call.url.pathname === '/v1/forecast');
+    expect(forecast?.url.searchParams.get('latitude')).toBe('-12.05');
+    expect(forecast?.url.searchParams.get('longitude')).toBe('-77.04');
+    const earlier = calls.find((call) => call.method === 'GET' && !call.url.searchParams.has('hour'));
+    expect(earlier?.url.searchParams.get('location_key')).toBe('eq.city:lima');
+    expect(earlier?.url.searchParams.get('order')).toBe('hour.desc');
+    expect(earlier?.url.searchParams.get('limit')).toBe('1');
+    expect(earlier?.headers.get('authorization')).toBe(`Bearer ${ENV.serviceRoleKey}`);
+  });
+
+  test('an earlier entry without readable coordinates falls back to the geocoder', async () => {
+    const { fetch, calls } = fakeFetch((call) => {
+      if (call.url.pathname === '/rest/v1/weather_cache' && call.method === 'GET') {
+        return json(200, call.url.searchParams.has('hour') ? [] : [{ payload: { weather: RAINY_COLD, lat: 'x', lon: -77.04 } }]);
+      }
+      if (call.url.pathname === '/rest/v1/weather_cache') return new Response(null, { status: 201 });
+      if (call.url.pathname === '/v1/search') return json(200, { results: [{ latitude: -12.04, longitude: -77.03 }] });
+      if (call.url.pathname === '/v1/forecast') return json(200, FORECAST);
+      throw new Error(`unexpected ${call.url.href}`);
+    });
+    const located = await getLocalWeather(ENV, fetch, { city_name: 'Lima', city_lat: null, city_lon: null }, NOW);
+    expect(located).toEqual({ weather: RAINY_COLD, lat: -12.04, failed: false });
+    expect(calls.some((call) => call.url.pathname === '/v1/search')).toBe(true);
+  });
+
+  test.each([
+    ['answers 500', () => json(500, { message: 'boom' })],
+    ['is unreachable', () => Promise.reject(new TypeError('fetch failed'))],
+    ['answers something other than rows', () => json(200, {})],
+  ])('a typed city whose earlier-hour read %s is geocoded as before', async (_label, earlier) => {
+    const { fetch, calls } = fakeFetch((call) => {
+      if (call.url.pathname === '/rest/v1/weather_cache' && call.method === 'GET') {
+        return call.url.searchParams.has('hour') ? json(200, []) : earlier();
+      }
+      if (call.url.pathname === '/rest/v1/weather_cache') return new Response(null, { status: 201 });
+      if (call.url.pathname === '/v1/search') return json(200, { results: [{ latitude: -12.04, longitude: -77.03 }] });
+      if (call.url.pathname === '/v1/forecast') return json(200, FORECAST);
+      throw new Error(`unexpected ${call.url.href}`);
+    });
+    const located = await getLocalWeather(ENV, fetch, { city_name: 'Lima', city_lat: null, city_lon: null }, NOW);
+    expect(located).toEqual({ weather: RAINY_COLD, lat: -12.04, failed: false });
+    expect(calls.filter((call) => call.url.pathname === '/v1/search')).toHaveLength(1);
+  });
+
+  test('a geocode miss gives null without throwing and fetches no forecast', async () => {
+    const { fetch, calls } = fakeFetch((call) => {
+      if (call.url.pathname === '/rest/v1/weather_cache') return json(200, []);
+      if (call.url.pathname === '/v1/search') return json(200, { results: [] });
+      throw new Error(`unexpected ${call.url.href}`);
+    });
+    const answer = await getLocalWeather(ENV, fetch, { city_name: 'Nowhere', city_lat: null, city_lon: null }, NOW);
+    expect(answer.weather).toBeNull();
+    // A city the geocoder doesn't know won't be found an hour later either.
+    expect(answer.failed).toBe(false);
+    expect(calls.some((call) => call.url.pathname === '/v1/forecast')).toBe(false);
+  });
+
+  test.each([
+    ['answers 504', () => json(504, {})],
+    ['is unreachable or times out', () => Promise.reject(new TypeError('fetch failed'))],
+  ])('a geocoder that %s gives null marked failed, with no forecast call', async (_label, geocode) => {
+    const { fetch, calls } = fakeFetch((call) => {
+      if (call.url.pathname === '/rest/v1/weather_cache') return json(200, []);
+      if (call.url.pathname === '/v1/search') return geocode();
+      throw new Error(`unexpected ${call.url.href}`);
+    });
+    const answer = await getLocalWeather(ENV, fetch, { city_name: 'Lima', city_lat: null, city_lon: null }, NOW);
+    expect(answer).toEqual({ weather: null, lat: null, failed: true });
+    expect(calls.some((call) => call.url.pathname === '/v1/forecast')).toBe(false);
+  });
+
+  test('a cache hit is not failed', async () => {
+    const { fetch } = fakeFetch(() => json(200, [{ payload: { weather: RAINY_COLD, lat: 40.42, lon: -3.7 } }]));
+    expect((await getLocalWeather(ENV, fetch, MADRID, NOW)).failed).toBe(false);
+  });
+
+  test('no city gives null with no call at all', async () => {
+    const { fetch, calls } = fakeFetch(() => {
+      throw new Error('unexpected call');
+    });
+    expect(await getLocalWeather(ENV, fetch, { city_name: null, city_lat: null, city_lon: null }, NOW)).toEqual({
+      weather: null,
+      lat: null,
+      failed: false,
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  test.each([
+    ['the forecast answers 500', () => json(500, {})],
+    ['the forecast is unreachable', () => Promise.reject(new TypeError('fetch failed'))],
+    ['the forecast is malformed', () => json(200, { current: {} })],
+  ])('%s → null', async (_label, forecast) => {
+    const { fetch, calls } = fakeFetch((call) => {
+      if (call.url.pathname === '/rest/v1/weather_cache') return json(200, []);
+      if (call.url.pathname === '/v1/forecast') return forecast();
+      throw new Error(`unexpected ${call.url.href}`);
+    });
+    expect(await getLocalWeather(ENV, fetch, MADRID, NOW)).toEqual({ weather: null, lat: 40.4168, failed: true });
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+  });
+
+  test('a failing cache read or write still returns the fetched weather', async () => {
+    const { fetch } = fakeFetch((call) => {
+      if (call.url.pathname === '/rest/v1/weather_cache') return json(500, { message: 'boom' });
+      if (call.url.pathname === '/v1/forecast') return json(200, FORECAST);
+      throw new Error(`unexpected ${call.url.href}`);
+    });
+    expect((await getLocalWeather(ENV, fetch, MADRID, NOW)).weather).toEqual(RAINY_COLD);
+  });
+
+  test('a malformed cached payload counts as a miss', async () => {
+    const { fetch, calls } = fakeFetch((call) => {
+      if (call.url.pathname === '/rest/v1/weather_cache') {
+        return call.method === 'GET' ? json(200, [{ payload: { weather: { band: 'tropical' } } }]) : new Response(null, { status: 201 });
+      }
+      if (call.url.pathname === '/v1/forecast') return json(200, FORECAST);
+      throw new Error(`unexpected ${call.url.href}`);
+    });
+    expect((await getLocalWeather(ENV, fetch, MADRID, NOW)).weather).toEqual(RAINY_COLD);
+    expect(calls.some((call) => call.url.pathname === '/v1/forecast')).toBe(true);
   });
 });

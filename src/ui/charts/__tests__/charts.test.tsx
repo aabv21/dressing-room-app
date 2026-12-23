@@ -1,8 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
+import { fonts } from '../../theme';
 import { HorizontalBars } from '../HorizontalBars';
 import { KpiTile } from '../KpiTile';
 import { ProportionBar } from '../ProportionBar';
+import { SchemeOverride } from '../../useTheme';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import; see src/test/reanimatedMock.ts's module doc
 jest.mock('react-native-reanimated', () => require('../../../test/reanimatedMock'));
@@ -180,6 +183,19 @@ describe('ProportionBar', () => {
     expect(blackStyle.borderWidth === undefined || blackStyle.borderWidth === 0).toBe(true);
   });
 
+  // On a dark card the edge goes to the fills that would vanish there instead.
+  test('in dark, a dark segment such as black gets the hairline and white does not', async () => {
+    await render(
+      <SchemeOverride scheme="dark">
+        <ProportionBar segments={segments} onSelect={jest.fn()} />
+      </SchemeOverride>,
+    );
+    const whiteStyle = flattenStyle(screen.getByTestId('proportion-segment-white', { includeHiddenElements: true }).props.style);
+    const blackStyle = flattenStyle(screen.getByTestId('proportion-segment-black', { includeHiddenElements: true }).props.style);
+    expect(blackStyle.borderWidth).toBeGreaterThan(0);
+    expect(whiteStyle.borderWidth === undefined || whiteStyle.borderWidth === 0).toBe(true);
+  });
+
   test('the legend lists each segment as "Label pct%" with a swatch', async () => {
     await render(<ProportionBar segments={segments} onSelect={jest.fn()} />);
     expect(screen.getByText('Black 24%')).toBeOnTheScreen();
@@ -233,6 +249,12 @@ describe('KpiTile', () => {
     expect(screen.getByText('of your closet worn this month')).toBeOnTheScreen();
   });
 
+  test('the value is a big number in the brand display face; the label stays in the system face', async () => {
+    await render(<KpiTile value="62%" label="outfits logged" />);
+    expect(StyleSheet.flatten(screen.getByText('62%').props.style)).toMatchObject(fonts.display);
+    expect(StyleSheet.flatten(screen.getByText('outfits logged').props.style)).not.toHaveProperty('fontFamily');
+  });
+
   test('beside another tile at the default text size, a full row at a large one', async () => {
     await render(<KpiTile value="62%" label="outfits logged" />);
     expect(screen.getByLabelText('62% outfits logged')).toHaveStyle({ flexBasis: '48%' });
@@ -247,5 +269,22 @@ describe('KpiTile', () => {
   test('a screen reader reads the value and its label as one element', async () => {
     await render(<KpiTile value="62%" label="of your closet worn this month" />);
     expect(screen.getByLabelText('62% of your closet worn this month')).toHaveProp('accessible', true);
+  });
+
+  test('with onPress it is one link, 44 pt tall at least, read by its own label when given', async () => {
+    const onPress = jest.fn();
+    await render(<KpiTile value="4/5" label="challenge · 2 days left" accessibilityLabel="4 of 5, challenge · 2 days left" onPress={onPress} />);
+
+    const link = screen.getByRole('link', { name: '4 of 5, challenge · 2 days left' });
+    expect(link).toHaveStyle({ minHeight: 44 });
+    await fireEvent.press(link);
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('4/5')).toBeOnTheScreen();
+  });
+
+  test('a live label is a polite live region, for TalkBack', async () => {
+    await render(<KpiTile value="5/5" label="challenge done" liveLabel onPress={jest.fn()} testID="tile" />);
+    expect(screen.getByText('challenge done')).toHaveProp('accessibilityLiveRegion', 'polite');
+    expect(screen.getByTestId('tile')).toBeOnTheScreen();
   });
 });

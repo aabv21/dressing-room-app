@@ -4,6 +4,10 @@ import type { Config } from 'jest';
 
 const require = createRequire(import.meta.url);
 
+// One zone west of UTC for every suite, inherited by the workers: a test about local days
+// means the same on any machine, CI's UTC included (docs/testing.md).
+process.env.TZ = 'America/Bogota';
+
 // Four projects (docs/testing.md): `app` under jest-expo's React Native environment, and
 // `scripts`, `functions` and `integration` under plain Node. The Node ones stay out of jest-expo
 // because its preset's lazy globals (`fetch`, `structuredClone`, ...) break a file's own
@@ -14,6 +18,7 @@ const config: Config = {
       displayName: 'app',
       preset: 'jest-expo',
       setupFiles: ['<rootDir>/jest.setup.ts'],
+      setupFilesAfterEnv: ['<rootDir>/jest.setupAfterEnv.ts'],
       testMatch: ['<rootDir>/src/**/*.test.[jt]s?(x)'],
       transformIgnorePatterns: [
         'node_modules/(?!(.pnpm|(jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg))',

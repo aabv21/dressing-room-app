@@ -1,13 +1,16 @@
-// Profile's "Daily AI uses": what's left of each kind today and when they reset.
+// Profile's "Daily uses": what's left of each kind today and when they reset.
 import { RotateCw } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { pluralKey, useI18n } from '../i18n';
-import { colors, fontSizes, layout, spacing } from '../ui/theme';
+import { fontSizes, layout, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { formatResetTime, QUOTA_KINDS, quotaLeft } from './quotaRules';
 import { useQuotaStatus } from './quotaStore';
 
 export function QuotaSection(): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const { status, failed, retry } = useQuotaStatus();
 
@@ -20,7 +23,7 @@ export function QuotaSection(): React.JSX.Element {
               {t('quota.error')}
             </Text>
             <Pressable accessibilityRole="button" accessibilityLabel={t('quota.retry')} onPress={retry} style={styles.retry}>
-              <RotateCw size={14} color={colors.accentText} />
+              <RotateCw size={14} color={c.accentText} />
               <Text style={styles.retryLabel}>{t('quota.retry')}</Text>
             </Pressable>
           </View>
@@ -61,61 +64,63 @@ export function QuotaSection(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-  },
-  // Wraps the value under the label when a large text size leaves no room for both.
-  row: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    columnGap: spacing.sm,
-    minHeight: layout.minHitTarget,
-    paddingVertical: spacing.xs,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.hairline,
-  },
-  label: {
-    flexShrink: 1,
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  value: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  muted: {
-    color: colors.muted,
-    fontSize: fontSizes.caption,
-  },
-  note: {
-    paddingTop: spacing.sm,
-  },
-  pending: {
-    paddingVertical: spacing.sm,
-  },
-  failed: {
-    gap: spacing.xs,
-    paddingVertical: spacing.sm,
-    alignItems: 'flex-start',
-  },
-  retry: {
-    minHeight: layout.minHitTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  retryLabel: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    card: {
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 6,
+    },
+    // Wraps the value under the label when a large text size leaves no room for both.
+    row: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      columnGap: spacing.sm,
+      minHeight: layout.minHitTarget,
+      paddingVertical: spacing.xs,
+      borderBottomWidth: 1,
+      borderBottomColor: c.hairline,
+    },
+    label: {
+      flexShrink: 1,
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    value: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    muted: {
+      color: c.muted,
+      fontSize: fontSizes.caption,
+    },
+    note: {
+      paddingTop: spacing.sm,
+    },
+    pending: {
+      paddingVertical: spacing.sm,
+    },
+    failed: {
+      gap: spacing.xs,
+      paddingVertical: spacing.sm,
+      alignItems: 'flex-start',
+    },
+    retry: {
+      minHeight: layout.minHitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    retryLabel: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+  }),
+);

@@ -1,6 +1,7 @@
 /** @jest-environment node */
 // supabase/functions/_shared/__tests__/http.test.ts
-import { callerOf, fetchWithDeadline, readJson, reply, secretMatches } from '../http.ts';
+import { callerOf, fetchWithDeadline, mapLimit, readBoundedText, readJson, reply, secretMatches, userIdFromJwt } from '../http.ts';
+import { AUTH, base64url } from './fakeRest.ts';
 
 const { jest } = import.meta;
 
@@ -122,6 +123,91 @@ describe('reply', () => {
   });
 });
 
+describe('reply with headers', () => {
+  test('adds the headers given (CORS, no-store) next to the JSON content type', () => {
+    const info = jest.spyOn(console, 'info').mockImplementation(() => undefined);
+    try {
+      const response = reply('voted', 200, {}, {}, { 'cache-control': 'no-store', vary: 'Origin' });
+      expect(response.headers.get('content-type')).toBe('application/json');
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(response.headers.get('vary')).toBe('Origin');
+    } finally {
+      info.mockRestore();
+    }
+  });
+});
+
+describe('readBoundedText', () => {
+  const encoder = new TextEncoder();
+
+  /** A body streamed in `chunks`, recording how many were pulled and whether the reader gave up. */
+  function streamed(chunks: readonly string[]) {
+    const state = { pulled: 0, cancelled: false };
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const next = chunks[state.pulled];
+        state.pulled += 1;
+        if (next === undefined) controller.close();
+        else controller.enqueue(encoder.encode(next));
+      },
+      cancel() {
+        state.cancelled = true;
+      },
+    }, { highWaterMark: 0 });
+    return { stream, state };
+  }
+
+  const post = (body: BodyInit | null, length: string | null): Request => {
+    const init: RequestInit & { duplex?: 'half' } = {
+      method: 'POST',
+      body,
+      ...(body instanceof ReadableStream ? { duplex: 'half' } : {}),
+      headers: length === null ? {} : { 'content-length': length },
+    };
+    return new Request('http://functions.test/', init);
+  };
+
+  test('reads a body within the cap', async () => {
+    const text = JSON.stringify({ op: 'view' });
+    expect(await readBoundedText(post(text, String(encoder.encode(text).length)), 64)).toEqual({ ok: true, text });
+  });
+
+  test.each([[null], ['abc'], ['-1'], ['']])('without a numeric Content-Length (%p) the stream is still read, and still capped', async (length) => {
+    const small = streamed(['{}']);
+    expect(await readBoundedText(post(small.stream, length), 64)).toEqual({ ok: true, text: '{}' });
+    const big = streamed(['x'.repeat(40), 'y'.repeat(40), 'never read']);
+    expect(await readBoundedText(post(big.stream, length), 64)).toEqual({ ok: false, status: 413 });
+    expect(big.state.cancelled).toBe(true);
+  });
+
+  test('413 when the declared length is over the cap, reading nothing', async () => {
+    const { stream, state } = streamed(['x']);
+    expect(await readBoundedText(post(stream, '65'), 64)).toEqual({ ok: false, status: 413 });
+    expect(state.pulled).toBe(0);
+  });
+
+  test('413 once the bytes read pass the cap whatever the header said, and stops reading', async () => {
+    const { stream, state } = streamed(['x'.repeat(40), 'y'.repeat(40), 'z'.repeat(40), 'never read']);
+    expect(await readBoundedText(post(stream, '10'), 64)).toEqual({ ok: false, status: 413 });
+    expect(state.cancelled).toBe(true);
+    expect(state.pulled).toBeLessThan(4);
+  });
+
+  test('a body cut into chunks reads whole, multi-byte characters included', async () => {
+    const text = '{"q":"¿Cuál?"}';
+    const bytes = encoder.encode(text);
+    const halves = [bytes.slice(0, 7), bytes.slice(7)];
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const next = halves.shift();
+        if (next === undefined) controller.close();
+        else controller.enqueue(next);
+      },
+    });
+    expect(await readBoundedText(post(stream, String(bytes.length)), 64)).toEqual({ ok: true, text });
+  });
+});
+
 describe('secretMatches', () => {
   test.each([
     ['the same secret', 'webhook-secret', true],
@@ -135,5 +221,47 @@ describe('secretMatches', () => {
 
   test('an unset expected secret matches nothing, not even an empty header', () => {
     expect(secretMatches('', '')).toBe(false);
+  });
+});
+
+describe('userIdFromJwt', () => {
+  test('reads the sub of a crafted token, lowercased', () => {
+    expect(userIdFromJwt(AUTH)).toBe(USER_ID);
+    expect(userIdFromJwt(`bearer ${token({ sub: USER_ID.toUpperCase() })}`)).toBe(USER_ID);
+  });
+
+  test.each([
+    ['no header', null],
+    ['garbage', 'garbage'],
+    ['a token without the Bearer scheme', token({ sub: USER_ID })],
+    ['a payload that is not JSON', `Bearer aGVhZGVy.${base64url('not json')}.sig`],
+    ['a payload that is not base64', 'Bearer a.%%%.b'],
+    ['a sub that is not a uuid', `Bearer ${token({ sub: 'service_role' })}`],
+    ['no sub (the anon key)', `Bearer ${token({ role: 'anon' })}`],
+    ['a payload that is an array', `Bearer ${token([USER_ID])}`],
+  ])('%s → null', (_label, header) => {
+    expect(userIdFromJwt(header)).toBeNull();
+  });
+});
+
+describe('mapLimit', () => {
+  test('never has more than the limit in flight and keeps the input order', async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const items = Array.from({ length: 13 }, (_, index) => index);
+    const results = await mapLimit(items, 5, async (item) => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, (item * 7) % 5));
+      inFlight -= 1;
+      return item * 2;
+    });
+    expect(peak).toBe(5);
+    expect(results).toEqual(items.map((item) => item * 2));
+  });
+
+  test('handles fewer items than the limit, and none', async () => {
+    expect(await mapLimit([1, 2], 5, (item) => Promise.resolve(item + 1))).toEqual([2, 3]);
+    expect(await mapLimit([], 5, (item: number) => Promise.resolve(item))).toEqual([]);
   });
 });

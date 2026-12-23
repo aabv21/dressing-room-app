@@ -5,15 +5,20 @@ import type { TextInputInstance } from 'react-native';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { signInWithEmail } from '../../auth/authService';
+import { useCaptcha } from '../../auth/captcha/useCaptcha';
+import { handOffToCodeScreen } from '../../auth/signUpHandoff';
 import { isValidEmail } from '../../auth/validation';
 import { useI18n } from '../../i18n';
 import { announceForAccessibility } from '../../ui/a11y';
 import { LinkText } from '../../ui/LinkText';
 import { Screen } from '../../ui/Screen';
-import { colors, fontSizes } from '../../ui/theme';
+import { fontSizes } from '../../ui/theme';
+import { makeStyles, useTheme } from '../../ui/useTheme';
 import { TextField } from '../../ui/TextField';
 
 export default function SignInScreen() {
+  const c = useTheme();
+  const styles = useStyles();
   const { t } = useI18n();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -21,6 +26,7 @@ export default function SignInScreen() {
   const [error, setError] = useState<string | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
   const passwordRef = useRef<TextInputInstance>(null);
+  const captcha = useCaptcha();
 
   function showError(message: string, field: 'email' | 'password' = 'password'): void {
     (field === 'email' ? setEmailError : setError)(message);
@@ -43,8 +49,12 @@ export default function SignInScreen() {
     try {
       // On success, `AuthProvider`'s `onAuthStateChange` flips `status` and the root layout's
       // guard navigates — this screen does nothing further itself.
-      const result = await signInWithEmail(trimmedEmail, password);
-      if (!result.ok) {
+      const result = await captcha.run((token) => signInWithEmail(trimmedEmail, password, undefined, token));
+      if (!result.ok && result.error === 'auth.error.emailNotConfirmed') {
+        // Auth says so only after the right password: the code screen, not an error.
+        handOffToCodeScreen({ email: trimmedEmail, from: 'signin' });
+        router.push('/verify-email');
+      } else if (!result.ok && result.error !== 'auth.error.cancelled') {
         showError(t(result.error));
       }
     } finally {
@@ -57,6 +67,7 @@ export default function SignInScreen() {
       <Screen
         title={t('auth.signIn.title')}
         chrome="none"
+        ctaAboveKeyboard
         headerAccessory={
           <Pressable
             accessibilityRole="button"
@@ -71,7 +82,7 @@ export default function SignInScreen() {
               }
             }}
           >
-            <ChevronLeft size={22} color={colors.ink} />
+            <ChevronLeft size={22} color={c.ink} />
           </Pressable>
         }
         cta={{
@@ -141,37 +152,40 @@ export default function SignInScreen() {
           </LinkText>
         </View>
       </Screen>
+      {captcha.sheet}
     </KeyboardAvoidingView>
   );
 }
 
-const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-  },
-  backButton: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: 'flex-start',
-    justifyContent: 'center',
-  },
-  subtitle: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  footerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    minHeight: 44,
-  },
-  link: {
-    color: colors.accent,
-    fontWeight: '700',
-    fontSize: fontSizes.bodySmall,
-  },
-  muted: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    flex: {
+      flex: 1,
+    },
+    backButton: {
+      minWidth: 44,
+      minHeight: 44,
+      alignItems: 'flex-start',
+      justifyContent: 'center',
+    },
+    subtitle: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    footerRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      minHeight: 44,
+    },
+    link: {
+      color: c.accentText,
+      fontWeight: '700',
+      fontSize: fontSizes.bodySmall,
+    },
+    muted: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+  }),
+);

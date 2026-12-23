@@ -2,11 +2,13 @@
 import { Undo2 } from 'lucide-react-native';
 import { Platform, Pressable, StyleSheet, Text } from 'react-native';
 
-import { androidRipple, pressedStyle, tapHaptic } from './feedback';
-import { colors, fontSizes, layout, radii } from './theme';
+import { useAndroidRipple, pressedStyle, tapHaptic } from './feedback';
+import { fontSizes, layout, radii } from './theme';
+import { makeStyles, useTheme } from './useTheme';
 
 /** Android hears it through the live region; iOS callers announce it with `ui/a11y.ts`. */
 export function ActionNotice({ tone, children }: { tone: 'error' | 'queued'; children: string }): React.JSX.Element {
+  const styles = useStyles();
   return (
     <Text
       style={[styles.notice, tone === 'error' ? styles.error : styles.queued]}
@@ -28,6 +30,9 @@ export function UndoNotice({
   hint: string;
   onPress: () => void;
 }): React.JSX.Element {
+  const androidRipple = useAndroidRipple();
+  const c = useTheme();
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -40,45 +45,47 @@ export function UndoNotice({
       android_ripple={androidRipple}
       style={({ pressed }) => [styles.undo, pressed && Platform.OS === 'ios' && pressedStyle]}
     >
-      <Undo2 size={16} color={colors.accentText} />
+      <Undo2 size={16} color={c.accentText} />
       <Text style={styles.undoLabel}>{label}</Text>
     </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
-  notice: {
-    alignSelf: 'center',
-    overflow: 'hidden',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: radii.cell,
-    textAlign: 'center',
-    fontSize: fontSizes.body,
-  },
-  error: {
-    backgroundColor: colors.errorTint,
-    color: colors.error,
-  },
-  queued: {
-    backgroundColor: colors.tint,
-    color: colors.ink,
-  },
-  undo: {
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: layout.minHitTarget,
-    paddingHorizontal: 18,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.surface,
-  },
-  undoLabel: {
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    notice: {
+      alignSelf: 'center',
+      overflow: 'hidden',
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: radii.cell,
+      textAlign: 'center',
+      fontSize: fontSizes.body,
+    },
+    error: {
+      backgroundColor: c.errorTint,
+      color: c.error,
+    },
+    queued: {
+      backgroundColor: c.tint,
+      color: c.ink,
+    },
+    undo: {
+      alignSelf: 'center',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      minHeight: layout.minHitTarget,
+      paddingHorizontal: 18,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.accentBorder,
+      backgroundColor: c.surface,
+    },
+    undoLabel: {
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+  }),
+);

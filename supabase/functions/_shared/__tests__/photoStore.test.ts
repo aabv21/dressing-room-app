@@ -7,8 +7,10 @@ import {
   downloadObject,
   LIST_CONCURRENCY,
   LIST_PAGE,
+  listPollImages,
   listUserObjects,
   photoPath,
+  pollImagePath,
   REMOVE_CHUNK,
   removeObjects,
   SIGN_CHUNK,
@@ -369,5 +371,53 @@ describe('the photo boundary', () => {
       readFileSync(`${root}${file}`, 'utf8').includes('/storage/v1/'),
     );
     expect(offenders).toEqual(['_shared/photoStore.ts']);
+  });
+});
+
+describe('pollImagePath', () => {
+  const POLL_ID = '4a0c9a52-6d1e-4c8b-9a77-2b1f5e0d4c22';
+
+  test('builds {uid}/polls/{pollId}/{n}.webp for options 1 to 4', () => {
+    expect([1, 2, 3, 4].map((n) => pollImagePath(USER_ID, POLL_ID, n))).toEqual(
+      [1, 2, 3, 4].map((n) => `${USER_ID}/polls/${POLL_ID}/${String(n)}.webp`),
+    );
+  });
+
+  test.each([
+    ['a user id that climbs a folder', '..', POLL_ID, 1],
+    ['a poll id with a slash', USER_ID, `${POLL_ID}/x`, 1],
+    ['option 0', USER_ID, POLL_ID, 0],
+    ['option 5', USER_ID, POLL_ID, 5],
+    ['a fractional option', USER_ID, POLL_ID, 1.5],
+  ])('refuses %s', (_name, userId, pollId, position) => {
+    expect(() => pollImagePath(userId, pollId, position)).toThrow();
+  });
+});
+
+describe('listPollImages', () => {
+  const POLL_ID = '4a0c9a52-6d1e-4c8b-9a77-2b1f5e0d4c22';
+
+  test("lists one poll's folder, with the service role, and nothing else of the user's", async () => {
+    const storage = listingStorage([
+      pollImagePath(USER_ID, POLL_ID, 1),
+      pollImagePath(USER_ID, POLL_ID, 2),
+      `${USER_ID}/polls/${POLL_ID}/stray/x.webp`,
+      photoPath(USER_ID, GARMENT_ID, 'full'),
+    ]);
+    expect(await listPollImages(ENV, storage.fetch, USER_ID, POLL_ID)).toEqual([
+      pollImagePath(USER_ID, POLL_ID, 1),
+      pollImagePath(USER_ID, POLL_ID, 2),
+    ]);
+    expectServiceRole(storage.calls);
+    expect(storage.calls.map((call) => (JSON.parse(call.body) as { prefix: string }).prefix)).toEqual([
+      `${USER_ID}/polls/${POLL_ID}/`,
+      `${USER_ID}/polls/${POLL_ID}/`,
+    ]);
+  });
+
+  test('refuses ids that are not uuids before calling Storage', async () => {
+    const storage = listingStorage([]);
+    await expect(listPollImages(ENV, storage.fetch, USER_ID, '../x')).rejects.toThrow();
+    expect(storage.calls).toHaveLength(0);
   });
 });

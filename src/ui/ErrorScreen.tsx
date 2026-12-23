@@ -3,10 +3,12 @@ import { StyleSheet, Text } from 'react-native';
 
 import { useI18n } from '../i18n';
 import { Screen } from './Screen';
-import { colors, fontSizes } from './theme';
+import { fontSizes } from './theme';
+import { makeStyles } from './useTheme';
 
 /** `onRestart` once an update is downloaded: a render error that Try again can't fix may be fixed by it. */
 export function ErrorScreen({ onRetry, onRestart }: { onRetry: () => void; onRestart?: () => void }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const retry = { label: t('crash.retry'), tone: 'ghost' as const, onPress: onRetry };
   return (
@@ -24,10 +26,12 @@ export function ErrorScreen({ onRetry, onRestart }: { onRetry: () => void; onRes
   );
 }
 
-const styles = StyleSheet.create({
-  body: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    lineHeight: 22,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    body: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      lineHeight: 22,
+    },
+  }),
+);

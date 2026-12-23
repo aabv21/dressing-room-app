@@ -1,0 +1,18 @@
+{
+  "id": "msg_fixture_detection",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-haiku-5-5",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"garments\":[{\"category\":\"jeans\",\"box\":[318,452,652,905],\"confidence\":\"high\"},{\"category\":\"shirt\",\"box\":[262,168,708,498],\"confidence\":\"high\"},{\"category\":\"sneakers\",\"box\":[300,880,690,990],\"confidence\":\"medium\"}]}"
+    }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 1720,
+    "output_tokens": 96
+  }
+}

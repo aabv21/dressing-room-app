@@ -2,7 +2,7 @@
   "expo": {
     "name": "Dressing Room",
     "slug": "dressing-room-app",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "runtimeVersion": {
       "policy": "fingerprint"
     },
@@ -14,7 +14,7 @@
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "dressingroom",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "locales": {
       "en": "./locales/en.json",
       "es": "./locales/es.json"
@@ -37,6 +37,7 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
+      "blockedPermissions": ["android.permission.WRITE_CALENDAR"],
       "intentFilters": [
         { "action": "SEND", "category": ["DEFAULT"], "data": [{ "mimeType": "text/plain" }] },
         { "action": "SEND", "category": ["DEFAULT"], "data": [{ "mimeType": "image/*" }] }
@@ -49,7 +50,11 @@
         {
           "backgroundColor": "#ffffff",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 76,
+          "dark": {
+            "backgroundColor": "#0f0d15",
+            "image": "./assets/images/splash-icon.png"
+          }
         }
       ],
       ["expo-localization", { "supportedLocales": ["en", "es"] }],
@@ -64,7 +69,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Dressing Room uses your camera to photograph clothes for your closet or to compare a piece with it."
+          "cameraPermission": "Dressing Room uses your camera to photograph clothes for your closet or to compare a piece with it, and, if you choose, to take a selfie for your color palette that never leaves your phone."
         }
       ],
       [
@@ -85,6 +90,13 @@
         }
       ],
       [
+        "expo-calendar",
+        {
+          "calendarPermission": "Dressing Room reads today's events on your phone to fill in the occasion for your outfit. Your events never leave your phone.",
+          "remindersPermission": false
+        }
+      ],
+      [
         "expo-notifications",
         {
           "icon": "./assets/images/android-icon-monochrome.png",
@@ -93,9 +105,58 @@
         }
       ],
       [
+        "expo-font",
+        {
+          "android": {
+            "fonts": [
+              {
+                "fontFamily": "Plus Jakarta Sans",
+                "fontDefinitions": [
+                  {
+                    "path": "./node_modules/@expo-google-fonts/plus-jakarta-sans/700Bold/PlusJakartaSans_700Bold.ttf",
+                    "weight": 700
+                  },
+                  {
+                    "path": "./node_modules/@expo-google-fonts/plus-jakarta-sans/800ExtraBold/PlusJakartaSans_800ExtraBold.ttf",
+                    "weight": 800
+                  }
+                ]
+              }
+            ]
+          },
+          "ios": {
+            "fonts": [
+              "./node_modules/@expo-google-fonts/plus-jakarta-sans/700Bold/PlusJakartaSans_700Bold.ttf",
+              "./node_modules/@expo-google-fonts/plus-jakarta-sans/800ExtraBold/PlusJakartaSans_800ExtraBold.ttf"
+            ]
+          }
+        }
+      ],
+      [
         "@react-native-google-signin/google-signin",
         {
           "iosUrlScheme": "com.googleusercontent.apps.988226077161-2mj7u7trmakoadvm8dtu8d77tej74ko2"
+        }
+      ],
+      "expo-web-browser",
+      [
+        "expo-widgets/plugin/build/android/withAndroidWidgets",
+        {
+          "widgets": [
+            {
+              "name": "OutfitWidget",
+              "displayName": "Today's outfit",
+              "description": "Today's outfit and the weather. Shows your outfit photos on the home screen.",
+              "android": {
+                "minWidth": 250,
+                "minHeight": 110,
+                "targetCellWidth": 4,
+                "targetCellHeight": 2,
+                "resizeMode": "none",
+                "initialLayout": "./src/widget/OutfitWidget.android.tsx"
+              }
+            }
+          ]
         }
       ]
     ],

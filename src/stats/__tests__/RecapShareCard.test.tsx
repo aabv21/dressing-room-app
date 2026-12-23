@@ -1,6 +1,7 @@
 // The recap as an image: what it says, what it must never show, and a layout that holds whatever the
 // pieces, their labels and their photos.
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
 import type { Garment } from '../../closet/garmentRepository';
 import { I18nProvider } from '../../i18n/I18nProvider';
@@ -8,6 +9,10 @@ import { kvSet } from '../../lib/kv';
 import { garment } from '../../test/garmentFixture';
 import { recapPeriod, type Recap } from '../recap';
 import { RecapShareCard } from '../RecapShareCard';
+import { palettes } from '../../ui/theme';
+
+const mockScheme = jest.fn<'light' | 'dark', []>(() => 'light');
+jest.mock('react-native/Libraries/Utilities/useColorScheme', () => ({ __esModule: true, default: () => mockScheme() }));
 
 const NOVEMBER = recapPeriod('lastMonth', '2026-12-10');
 const YEAR = recapPeriod('year', '2026-12-10');
@@ -146,4 +151,20 @@ test("in Spanish no label is cut, and the image ignores the phone's text size", 
     expect(node.props.numberOfLines).toBeUndefined();
     expect(node.props.allowFontScaling).toBe(false);
   }
+});
+
+describe('under a dark phone', () => {
+  beforeEach(() => {
+    mockScheme.mockReturnValue('dark');
+  });
+  afterEach(() => {
+    mockScheme.mockReturnValue('light');
+  });
+
+  test('the image keeps the light palette: it is a picture, not a screen', async () => {
+    await show(data());
+
+    expect(StyleSheet.flatten(screen.getByTestId('recap-card').props.style)).toMatchObject({ backgroundColor: palettes.light.tint });
+    expect(StyleSheet.flatten(card().getByText('Dressing Room').props.style)).toMatchObject({ color: palettes.light.accentText });
+  });
 });

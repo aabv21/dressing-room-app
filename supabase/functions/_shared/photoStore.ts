@@ -3,8 +3,8 @@
 
 import type { ServiceEnv } from './env.ts';
 import { isRecord, UUID } from './guards.ts';
-import { fetchWithDeadline } from './http.ts';
-import { mapLimit, restJson, serviceHeaders, UpstreamError } from './userContext.ts';
+import { fetchWithDeadline, mapLimit } from './http.ts';
+import { restJson, serviceHeaders, UpstreamError } from './rest.ts';
 
 export type StorageEnv = ServiceEnv;
 
@@ -53,6 +53,14 @@ export function wishlistPhotoPath(userId: string, itemId: string, kind: PhotoKin
   assertUuid(userId, 'user id');
   assertUuid(itemId, 'wishlist item id');
   return `${userId}/wishlist/${itemId}/${kind}.webp`;
+}
+
+/** `{uid}/polls/{pollId}/{n}.webp`, option n's image (1 to 4); throws on a non-uuid id or another n. */
+export function pollImagePath(userId: string, pollId: string, position: number): string {
+  assertUuid(userId, 'user id');
+  assertUuid(pollId, 'poll id');
+  if (!Number.isInteger(position) || position < 1 || position > 4) throw new Error('photoStore: poll option out of range');
+  return `${userId}/polls/${pollId}/${String(position)}.webp`;
 }
 
 /** True when a non-2xx Storage answer means the object doesn't exist. */
@@ -109,6 +117,13 @@ async function listObjects(env: StorageEnv, fetchFn: typeof fetch, prefix: strin
 export async function listUserObjects(env: StorageEnv, fetchFn: typeof fetch, userId: string): Promise<string[]> {
   assertUuid(userId, 'user id');
   return listObjects(env, fetchFn, `${userId}/`);
+}
+
+/** The files directly in one poll's folder (never deeper); throws when the listing fails. */
+export async function listPollImages(env: StorageEnv, fetchFn: typeof fetch, userId: string, pollId: string): Promise<string[]> {
+  assertUuid(userId, 'user id');
+  assertUuid(pollId, 'poll id');
+  return (await listLevel(env, fetchFn, `${userId}/polls/${pollId}/`)).files;
 }
 
 /** Removes `paths`, `REMOVE_CHUNK` per call, in order; throws at the first chunk that fails. */

@@ -56,6 +56,21 @@ const PUSH_PREFERENCES: Row[] = [
 const WISHLIST: Row[] = [
   { id: idOf(501), user_id: USER_ID, category: 'jeans', note: 'Wait for the sale', verdict: 'think', new_outfits: 4 },
 ];
+const CHALLENGES: Row[] = [
+  { id: idOf(601), user_id: USER_ID, kind: 'log_days', target: 5, starts_on: '2026-11-09', ends_on: '2026-11-15', paused_at: null, completed_at: null, ended_at: null, created_at: '2026-11-09T10:00:00Z' },
+];
+const POLLS: Row[] = [
+  {
+    id: idOf(701),
+    user_id: USER_ID,
+    question: 'which_one',
+    option_count: 2,
+    expires_at: '2026-11-10T10:00:00Z',
+    closed_at: null,
+    created_at: '2026-11-09T10:00:00Z',
+    options: [{ position: 1, votes: 3 }, { position: 2, votes: 5 }],
+  },
+];
 const WEARS: Row[] = [
   { id: idOf(201), user_id: USER_ID, outfit_id: idOf(101), worn_on: '2026-11-01', occasion: 'office', score: 82, photo_updated_at: null },
   { id: idOf(202), user_id: USER_ID, outfit_id: idOf(101), worn_on: '2026-11-02', occasion: null, score: null, photo_updated_at: '2026-11-02T20:00:00Z' },
@@ -71,6 +86,8 @@ const FOREIGN = {
   push: { user_id: OTHER_ID, token: 'ExponentPushToken[other]', platform: 'ios', review_ready: true, weekly: true },
   wishlist: { id: idOf(509), user_id: OTHER_ID, category: 'shirt', verdict: 'buy', new_outfits: 12 },
   dismissed: { user_id: OTHER_ID, outfit_key: `${idOf(9)},${idOf(10)}`, created_at: '2026-11-02T09:00:00Z' },
+  challenge: { id: idOf(609), user_id: OTHER_ID, kind: 'let_go', target: 3, starts_on: '2026-11-09', ends_on: '2026-11-30', paused_at: null, completed_at: null, ended_at: null },
+  poll: { id: idOf(709), user_id: OTHER_ID, question: 'today', option_count: 3, expires_at: '2026-11-10T10:00:00Z', closed_at: null, options: [] },
 };
 
 type Tables = {
@@ -83,6 +100,8 @@ type Tables = {
   saved_trips: Row[];
   push_tokens: Row[];
   wishlist_items: Row[];
+  challenges: Row[];
+  polls: Row[];
 };
 
 type World = {
@@ -90,6 +109,9 @@ type World = {
   objects: Set<string>;
   failTable?: keyof Tables;
   failSign?: boolean;
+  /** What `household_overview()` answers: the caller's household, or null. */
+  household?: Row | null;
+  failHousehold?: boolean;
   /** A server `max_rows` below the function's page size. */
   maxRows?: number;
 };
@@ -107,6 +129,8 @@ function world(overrides: Partial<Omit<World, 'tables'>> & { tables?: Partial<Ta
       saved_trips: TRIPS,
       push_tokens: PUSH,
       wishlist_items: WISHLIST,
+      challenges: CHALLENGES,
+      polls: POLLS,
       ...tables,
     },
     // Garment 3 has no photo yet; garment 2 has only its full-size one.
@@ -126,7 +150,7 @@ function world(overrides: Partial<Omit<World, 'tables'>> & { tables?: Partial<Ta
   };
 }
 
-const TABLES = ['profiles', 'garments', 'outfits', 'wears', 'dismissed_outfits', 'planned_outfits', 'saved_trips', 'push_tokens', 'wishlist_items'] as const;
+const TABLES = ['profiles', 'garments', 'outfits', 'wears', 'dismissed_outfits', 'planned_outfits', 'saved_trips', 'push_tokens', 'wishlist_items', 'challenges', 'polls'] as const;
 
 /** PostgREST's projection for a plain column list (`*` and embeds are answered whole). */
 function project(rows: Row[], select: string | null): Row[] {
@@ -153,6 +177,10 @@ function fakeFetch(state: World): { fetch: typeof fetch; calls: Call[] } {
       const limit = Math.min(Number(url.searchParams.get('limit') ?? rows.length), state.maxRows ?? Infinity);
       const offset = Number(url.searchParams.get('offset') ?? 0);
       return json(200, project(rows.slice(offset, offset + limit), url.searchParams.get('select')));
+    }
+    if (url.origin === ENV.supabaseUrl && url.pathname === '/rest/v1/rpc/household_overview' && method === 'POST') {
+      if (state.failHousehold === true) return json(500, { message: 'boom' });
+      return json(200, state.household ?? null);
     }
     if (url.origin === ENV.supabaseUrl && url.pathname === '/storage/v1/object/sign/garments' && method === 'POST') {
       if (state.failSign === true) return json(500, { error: 'boom' });
@@ -205,10 +233,22 @@ type Export = {
   wearPhotos: { wearId: string; full: string | null; thumb: string | null }[];
   wishlistItems: Row[];
   wishlistPhotos: { itemId: string; full: string | null; thumb: string | null }[];
+  challenges: Row[];
+  polls: Row[];
+  householdId: string | null;
+};
+
+const HOUSEHOLD_ID = '20000000-0000-4000-8000-000000000001';
+// The overview names the other members; the export keeps only the household's id.
+const HOUSEHOLD: Row = {
+  id: HOUSEHOLD_ID,
+  name: 'Home',
+  role: 'member',
+  members: [{ user_id: OTHER_ID, display_name: 'Ana', role: 'owner', joined_at: '2026-11-01T00:00:00Z' }],
 };
 
 describe('export-data', () => {
-  test('answers every section: the profile, garments, outfits with items, wears, dismissed outfits, plans, saved trips and signed photo URLs', async () => {
+  test('answers every section: the profile, garments, outfits with items, wears, dismissed outfits, plans, saved trips, challenges and signed photo URLs', async () => {
     const { fetch: fetchFn } = fakeFetch(world());
 
     const response = await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW });
@@ -216,12 +256,15 @@ describe('export-data', () => {
     expect(response.status).toBe(200);
     const body = (await response.json()) as Export;
     expect(Object.keys(body).sort()).toEqual([
+      'challenges',
       'dismissedOutfits',
       'exportedAt',
       'garments',
+      'householdId',
       'outfits',
       'photos',
       'plannedOutfits',
+      'polls',
       'profile',
       'pushPreferences',
       'savedTrips',
@@ -239,6 +282,8 @@ describe('export-data', () => {
     expect(body.plannedOutfits).toEqual(PLANNED);
     expect(body.savedTrips).toEqual(TRIPS);
     expect(body.pushPreferences).toEqual(PUSH_PREFERENCES);
+    expect(body.challenges).toEqual(CHALLENGES);
+    expect(body.polls).toEqual(POLLS);
     expect(body.photos).toEqual([
       { garmentId: idOf(1), full: signed(`${USER_ID}/${idOf(1)}/full.webp`), thumb: signed(`${USER_ID}/${idOf(1)}/thumb.webp`) },
       { garmentId: idOf(2), full: signed(`${USER_ID}/${idOf(2)}/full.webp`), thumb: null },
@@ -287,12 +332,12 @@ describe('export-data', () => {
     expect(read?.url.searchParams.get('select')?.split(',')).not.toContain('token');
   });
 
-  test('reads the rows with the caller token and signs only paths under the caller, for 7 days, with the service role', async () => {
+  test('reads the rows with the caller token and signs only paths under the caller, for one hour, with the service role', async () => {
     const { fetch: fetchFn, calls } = fakeFetch(world());
 
     await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW });
 
-    const reads = calls.filter(({ url }) => url.pathname.startsWith('/rest/v1/'));
+    const reads = calls.filter(({ url }) => url.pathname.startsWith('/rest/v1/') && !url.pathname.startsWith('/rest/v1/rpc/'));
     // Each table: one page of rows, then the empty page that ends the read.
     expect(reads.map(({ url }) => url.pathname).sort()).toEqual(TABLES.flatMap((name) => [`/rest/v1/${name}`, `/rest/v1/${name}`]).sort());
     for (const read of reads) {
@@ -302,14 +347,19 @@ describe('export-data', () => {
     }
     const outfits = reads.find(({ url }) => url.pathname === '/rest/v1/outfits');
     expect(outfits?.url.searchParams.get('select')).toBe('*,items:outfit_items(garment_id)');
+    // Every column the owner may read, never the link's token hash; the counts with them.
+    const polls = reads.find(({ url }) => url.pathname === '/rest/v1/polls');
+    expect(polls?.url.searchParams.get('select')).toBe(
+      'id,user_id,question,option_count,expires_at,closed_at,created_at,options:poll_options(position,votes)',
+    );
 
     const signs = calls.filter(({ url }) => url.pathname.startsWith('/storage/'));
     expect(signs.length).toBeGreaterThan(0);
-    expect(SIGNED_URL_TTL_S).toBe(7 * 24 * 60 * 60);
+    expect(SIGNED_URL_TTL_S).toBe(60 * 60);
     for (const sign of signs) {
       expect(sign.headers.get('authorization')).toBe('Bearer service-role-test');
       const { expiresIn, paths } = JSON.parse(sign.body) as { expiresIn: number; paths: string[] };
-      expect(expiresIn).toBe(SIGNED_URL_TTL_S);
+      expect(expiresIn).toBe(3600);
       expect(paths.length).toBeGreaterThan(0);
       for (const path of paths) expect(path.startsWith(`${USER_ID}/`)).toBe(true);
     }
@@ -326,6 +376,8 @@ describe('export-data', () => {
         planned_outfits: [FOREIGN.planned, ...PLANNED],
         saved_trips: [...TRIPS, FOREIGN.trip],
         push_tokens: [FOREIGN.push, ...PUSH],
+        challenges: [FOREIGN.challenge, ...CHALLENGES],
+        polls: [FOREIGN.poll, ...POLLS],
       },
     });
     const { fetch: fetchFn, calls } = fakeFetch(state);
@@ -343,6 +395,8 @@ describe('export-data', () => {
     expect(body.plannedOutfits).toEqual(PLANNED);
     expect(body.savedTrips).toEqual(TRIPS);
     expect(body.pushPreferences).toEqual(PUSH_PREFERENCES);
+    expect(body.challenges).toEqual(CHALLENGES);
+    expect(body.polls).toEqual(POLLS);
     const signedPaths = calls
       .filter(({ url }) => url.pathname.startsWith('/storage/'))
       .flatMap(({ body: sent }) => (JSON.parse(sent) as { paths: string[] }).paths);
@@ -380,7 +434,7 @@ describe('export-data', () => {
   test('answers a null profile and empty sections for a brand-new account, signing nothing', async () => {
     const { fetch: fetchFn, calls } = fakeFetch(
       world({
-        tables: { profiles: [], garments: [], outfits: [], wears: [], dismissed_outfits: [], planned_outfits: [], saved_trips: [], push_tokens: [], wishlist_items: [] },
+        tables: { profiles: [], garments: [], outfits: [], wears: [], dismissed_outfits: [], planned_outfits: [], saved_trips: [], push_tokens: [], wishlist_items: [], challenges: [], polls: [] },
       }),
     );
 
@@ -401,11 +455,53 @@ describe('export-data', () => {
       wearPhotos: [],
       wishlistItems: [],
       wishlistPhotos: [],
+      challenges: [],
+      polls: [],
+      householdId: null,
     });
     expect(calls.some(({ url }) => url.pathname.startsWith('/storage/'))).toBe(false);
   });
 
-  test.each([['garments'], ['wears'], ['dismissed_outfits'], ['planned_outfits'], ['saved_trips'], ['push_tokens'], ['wishlist_items']] as const)('answers 500 when the %s read fails', async (table) => {
+  test('carries the household’s id alone, read with the caller token, never the members', async () => {
+    const { fetch: fetchFn, calls } = fakeFetch(world({ household: HOUSEHOLD }));
+
+    const body = (await (await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW })).json()) as Export;
+
+    expect(body.householdId).toBe(HOUSEHOLD_ID);
+    expect(JSON.stringify(body)).not.toContain('Ana');
+    expect(JSON.stringify(body)).not.toContain('"Home"');
+    const overview = calls.find(({ url }) => url.pathname === '/rest/v1/rpc/household_overview');
+    expect(overview?.headers.get('authorization')).toBe(AUTH);
+    expect(overview?.headers.get('apikey')).toBe('anon-key-test');
+  });
+
+  test('a household member’s shared garment that RLS returned stays out of the file', async () => {
+    const shared = { ...FOREIGN.garment, visibility: 'household' };
+    const { fetch: fetchFn } = fakeFetch(world({ household: HOUSEHOLD, tables: { garments: [...GARMENTS, shared] } }));
+
+    const body = (await (await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW })).json()) as Export;
+
+    expect(body.garments).toEqual(GARMENTS);
+    expect(body.photos.map((photo) => photo.garmentId)).not.toContain(FOREIGN.garment.id);
+  });
+
+  test('a garment lent to a household member leaves out who has it: their account id is theirs', async () => {
+    const lent = { ...GARMENTS[0], status: 'lent', visibility: 'household', lent_to: OTHER_ID };
+    const { fetch: fetchFn } = fakeFetch(world({ household: HOUSEHOLD, tables: { garments: [lent, ...GARMENTS.slice(1)] } }));
+
+    const body = (await (await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW })).json()) as Export;
+
+    expect(body.garments[0]).toEqual({ ...GARMENTS[0], status: 'lent', visibility: 'household' });
+    expect(JSON.stringify(body)).not.toContain(OTHER_ID);
+  });
+
+  test('answers 500 when the household read fails', async () => {
+    const { fetch: fetchFn } = fakeFetch(world({ failHousehold: true }));
+
+    expect((await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW })).status).toBe(500);
+  });
+
+  test.each([['garments'], ['wears'], ['dismissed_outfits'], ['planned_outfits'], ['saved_trips'], ['push_tokens'], ['wishlist_items'], ['challenges'], ['polls']] as const)('answers 500 when the %s read fails', async (table) => {
     const { fetch: fetchFn } = fakeFetch(world({ failTable: table }));
 
     const response = await handleExportData(request(), { env: ENV, fetch: fetchFn, now: () => NOW });

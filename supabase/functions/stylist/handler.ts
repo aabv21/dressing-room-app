@@ -1,9 +1,12 @@
 // "Ask your stylist": a chat with Claude about the caller's own closet, with server-side tools
 // (docs/ai.md#ask-your-stylist). Nothing is stored or cached; logs carry only outcome words.
 
+import { loadGarments, loadProfile } from '../_shared/closetData.ts';
 import type { ClaudeEnv, SupabaseEnv, WeatherEnv } from '../_shared/env.ts';
-import { isRecord } from '../_shared/guards.ts';
+import { isIsoDate, isRecord } from '../_shared/guards.ts';
 import { callerOf, readJson, reply } from '../_shared/http.ts';
+import { runClaude } from '../_shared/providers.ts';
+import { consumeQuota } from '../_shared/quota.ts';
 import type { Language } from '../_shared/searchTerms.ts';
 import {
   buildStylistRequest,
@@ -17,7 +20,7 @@ import {
   type ToolEnv,
   type Turn,
 } from '../_shared/stylist.ts';
-import { consumeQuota, getLocalWeather, isIsoDate, loadGarments, loadProfile, runClaude } from '../_shared/userContext.ts';
+import { getLocalWeather } from '../_shared/weather.ts';
 
 export type StylistEnv = SupabaseEnv & ClaudeEnv & WeatherEnv;
 

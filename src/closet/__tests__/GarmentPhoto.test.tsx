@@ -36,7 +36,15 @@ test('signs the full photo once and caches it by photo_version', async () => {
     expect(photoSource()).toEqual([expect.objectContaining({ uri: 'https://signed/v1', cacheKey: 'g-1:full:1' })]);
   });
   expect(mockedSign).toHaveBeenCalledTimes(1);
-  expect(mockedSign).toHaveBeenCalledWith(['user-1/g-1/full.webp']);
+  expect(mockedSign).toHaveBeenCalledWith(['user-1/g-1/full.webp'], undefined, undefined);
+});
+
+test('a household member’s piece signs a short-lived link', async () => {
+  mockedSign.mockResolvedValue(new Map());
+  await render(<GarmentPhoto garment={{ id: 'g-1', user_id: 'bea', photo_version: 1 }} expiresIn={600} />);
+  await waitFor(() => {
+    expect(mockedSign).toHaveBeenCalledWith(['bea/g-1/full.webp'], undefined, 600);
+  });
 });
 
 test('a new photo_version signs again, and the old URL is never shown under the new version', async () => {
@@ -59,4 +67,12 @@ test('a new photo_version signs again, and the old URL is never shown under the 
     await resigning.promise;
   });
   expect(photoSource()).toEqual([expect.objectContaining({ uri: 'https://signed/v2', cacheKey: 'g-1:full:2' })]);
+});
+
+test('the photo carries its version in its id, so an end-to-end flow sees a replacement land', async () => {
+  const view = await render(<GarmentPhoto garment={{ id: 'g-1', user_id: 'user-1', photo_version: 1 }} />);
+  expect(screen.getByTestId('garment-photo-v1')).toBeOnTheScreen();
+
+  await view.rerender(<GarmentPhoto garment={{ id: 'g-1', user_id: 'user-1', photo_version: 2 }} />);
+  expect(screen.getByTestId('garment-photo-v2')).toBeOnTheScreen();
 });

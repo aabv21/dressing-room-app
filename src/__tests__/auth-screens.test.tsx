@@ -12,6 +12,7 @@ jest.mock('../auth/authService', () => ({
   requestPasswordReset: jest.fn(),
   confirmPasswordReset: jest.fn(),
   signInWithApple: jest.fn(),
+  signInWithAppleWeb: jest.fn(),
   signInWithGoogle: jest.fn(),
   signOut: jest.fn(),
 }));
@@ -19,6 +20,11 @@ jest.mock('../auth/authService', () => ({
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) },
 }));
+
+// The sign-in check reads `public_app_config()`: no site key unless a test sets one; its sheet is a
+// BottomSheet (Reanimated) around the WebView jest.setup.ts mocks.
+jest.mock('../lib/publicAppConfig', () => jest.requireActual<typeof import('../test/publicAppConfigMock')>('../test/publicAppConfigMock'));
+jest.mock('react-native-reanimated', () => jest.requireActual<typeof import('../test/reanimatedMock')>('../test/reanimatedMock'));
 
 // SocialButton renders the real `AppleAuthenticationButton` for the Apple provider. Under
 // jest-expo there's no native Apple Authentication UI, so this mock stands in for it as a plain
@@ -44,6 +50,7 @@ import {
   confirmPasswordReset,
   requestPasswordReset,
   signInWithApple,
+  signInWithAppleWeb,
   signInWithEmail,
   signInWithGoogle,
   signUpWithEmail,
@@ -51,19 +58,24 @@ import {
 import ForgotPasswordScreen from '../app/(auth)/forgot-password';
 import SignInScreen from '../app/(auth)/sign-in';
 import WelcomeScreen from '../app/(auth)/welcome';
+import { handOffAppleWebError, takeAppleWebError } from '../auth/appleWebHandoff';
+import { clearCodeScreenHandoff, readCodeScreenHandoff } from '../auth/signUpHandoff';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { kvRemove } from '../lib/kv';
+import { fetchPublicAppConfig, type PublicAppConfig } from '../lib/publicAppConfig';
 
 const mockedSignUpWithEmail = jest.mocked(signUpWithEmail);
 const mockedSignInWithEmail = jest.mocked(signInWithEmail);
 const mockedRequestPasswordReset = jest.mocked(requestPasswordReset);
 const mockedConfirmPasswordReset = jest.mocked(confirmPasswordReset);
 const mockedSignInWithApple = jest.mocked(signInWithApple);
+const mockedSignInWithAppleWeb = jest.mocked(signInWithAppleWeb);
 const mockedSignInWithGoogle = jest.mocked(signInWithGoogle);
 
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(router.canGoBack).mockReturnValue(true);
+  clearCodeScreenHandoff();
 });
 
 describe('WelcomeScreen', () => {
@@ -92,7 +104,7 @@ describe('WelcomeScreen', () => {
     Platform.OS = 'ios';
     await render(<WelcomeScreen />);
 
-    expect(screen.getByText('DRESS\nWITHOUT DOUBT')).toBeTruthy();
+    expect(screen.getByText('Dress\nwithout doubt')).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Español' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'English' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Continue with Apple' })).toBeTruthy();
@@ -126,8 +138,8 @@ describe('WelcomeScreen', () => {
     Platform.OS = 'ios';
     await render(<WelcomeScreen />);
 
-    // A 900-weight hero at 3x breaks "WITHOUT" mid-word on a phone; 2x is the floor for content text.
-    expect(screen.getByText('DRESS\nWITHOUT DOUBT').props.maxFontSizeMultiplier).toBe(2);
+    // An ExtraBold hero at 3x breaks "without" mid-word on a phone; 2x is the floor for content text.
+    expect(screen.getByText('Dress\nwithout doubt').props.maxFontSizeMultiplier).toBe(2);
     const label = StyleSheet.flatten(screen.getByText('Continue with Google').props.style) as {
       flexShrink?: number;
       textAlign?: string;
@@ -153,6 +165,14 @@ describe('WelcomeScreen', () => {
     expect(openURL).toHaveBeenLastCalledWith('https://aabv21.github.io/dressing-room-privacy/es');
     kvRemove('locale-preference');
     openURL.mockRestore();
+  });
+
+  test('on iOS, Apple comes first, above Google', async () => {
+    Platform.OS = 'ios';
+    await render(<WelcomeScreen />);
+
+    const buttons = within(screen.getByTestId('welcome-social-section')).getAllByRole('button');
+    expect(buttons.map((button) => button.props.accessibilityLabel as string)).toEqual(['Continue with Apple', 'Continue with Google']);
   });
 
   test('hides Continue with Apple on Android', async () => {
@@ -208,7 +228,7 @@ describe('WelcomeScreen', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Create account' }));
 
     await waitFor(() => {
-      expect(mockedSignUpWithEmail).toHaveBeenCalledWith('spaced@example.com', 'longenough1');
+      expect(mockedSignUpWithEmail).toHaveBeenCalledWith('spaced@example.com', 'longenough1', undefined, undefined);
     });
   });
 
@@ -246,19 +266,22 @@ describe('WelcomeScreen', () => {
     expect(within(emailField()).queryByText('That email is already in use.')).not.toBeOnTheScreen();
   });
 
-  test('ok + needsConfirmation true shows the check-your-email message', async () => {
+  test('with confirmations on, a sign-up opens the code screen, handing it the trimmed address and the password in memory', async () => {
     Platform.OS = 'ios';
     mockedSignUpWithEmail.mockResolvedValue({ ok: true, needsConfirmation: true });
     await render(<WelcomeScreen />);
 
-    await fireEvent.changeText(screen.getByLabelText('Email'), 'new@example.com');
+    await fireEvent.changeText(screen.getByLabelText('Email'), '  new@example.com ');
     await fireEvent.changeText(screen.getByLabelText('Password'), 'longenough1');
     await fireEvent.press(screen.getByRole('button', { name: 'Create account' }));
 
-    expect(await screen.findByText('Check your email to confirm your account before signing in.')).toBeTruthy();
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith('/verify-email');
+    });
+    expect(readCodeScreenHandoff()).toEqual({ email: 'new@example.com', from: 'signup', password: 'longenough1' });
   });
 
-  test('ok + needsConfirmation false shows no message (confirmations off locally)', async () => {
+  test('with confirmations off, a sign-up opens nothing: the session moves the guard on', async () => {
     Platform.OS = 'ios';
     mockedSignUpWithEmail.mockResolvedValue({ ok: true, needsConfirmation: false });
     await render(<WelcomeScreen />);
@@ -270,7 +293,8 @@ describe('WelcomeScreen', () => {
     await waitFor(() => {
       expect(mockedSignUpWithEmail).toHaveBeenCalledTimes(1);
     });
-    expect(screen.queryByText('Check your email to confirm your account before signing in.')).toBeNull();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
   });
 
   test('tapping Continue with Apple calls signInWithApple', async () => {
@@ -360,12 +384,28 @@ describe('SignInScreen', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
 
     await waitFor(() => {
-      expect(mockedSignInWithEmail).toHaveBeenCalledWith('user@example.com', 'longenough1');
+      expect(mockedSignInWithEmail).toHaveBeenCalledWith('user@example.com', 'longenough1', undefined, undefined);
     });
     expect(mockedSignInWithEmail).toHaveBeenCalledTimes(1);
     // Navigation is driven by the root guard reacting to AuthProvider, not by this screen.
     expect(router.push).not.toHaveBeenCalled();
     expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  test('an address never confirmed opens the code screen instead of an error', async () => {
+    mockedSignInWithEmail.mockResolvedValue({ ok: false, error: 'auth.error.emailNotConfirmed' });
+    await render(<SignInScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText('Email'), ' new@example.com');
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'longenough1');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith('/verify-email');
+    });
+    // No password: the one typed here is already the account's.
+    expect(readCodeScreenHandoff()).toEqual({ email: 'new@example.com', from: 'signin' });
+    expect(screen.queryByText('Confirm your email first.')).toBeNull();
   });
 
   test('an empty email shows a translated message without calling the service', async () => {
@@ -424,7 +464,7 @@ describe('ForgotPasswordScreen', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Send code' }));
 
     await waitFor(() => {
-      expect(mockedRequestPasswordReset).toHaveBeenCalledWith('reset@example.com');
+      expect(mockedRequestPasswordReset).toHaveBeenCalledWith('reset@example.com', undefined, undefined);
     });
     expect(await screen.findByLabelText('Code')).toBeTruthy();
   });
@@ -649,6 +689,162 @@ describe('ForgotPasswordScreen', () => {
   });
 });
 
+describe('the sign-in check', () => {
+  const KEY = '1x00000000000000000000AA';
+  const FROM_PAGE = `https://aabv21.github.io/dressing-room-app/captcha.html?sitekey=${KEY}&theme=light`;
+  const OFF: PublicAppConfig = { captchaSiteKey: null, appleWebSignIn: false, studioPhoto: false, tryOn: false, connector: false, household: false, polls: false };
+  const ON: PublicAppConfig = { ...OFF, captchaSiteKey: KEY };
+
+  async function solve(token: string): Promise<void> {
+    await fireEvent(await screen.findByTestId('webview'), 'message', {
+      nativeEvent: { url: FROM_PAGE, data: JSON.stringify({ type: 'token', token }) },
+    });
+  }
+
+  async function fillWelcome(): Promise<void> {
+    await render(<WelcomeScreen />);
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'new@example.com');
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'longenough1');
+    await fireEvent.press(screen.getByRole('button', { name: 'Create account' }));
+  }
+
+  beforeEach(() => {
+    jest.mocked(fetchPublicAppConfig).mockResolvedValue(OFF);
+  });
+
+  test('with no site key, sign-up goes straight through with no token and no sheet', async () => {
+    mockedSignUpWithEmail.mockResolvedValue({ ok: true, needsConfirmation: false });
+    await fillWelcome();
+
+    await waitFor(() => {
+      expect(mockedSignUpWithEmail).toHaveBeenCalledWith('new@example.com', 'longenough1', undefined, undefined);
+    });
+    expect(screen.queryByTestId('webview')).toBeNull();
+  });
+
+  test('with a site key, sign-up waits for the check and sends its token', async () => {
+    jest.mocked(fetchPublicAppConfig).mockResolvedValue(ON);
+    mockedSignUpWithEmail.mockResolvedValue({ ok: true, needsConfirmation: false });
+    await fillWelcome();
+
+    expect(await screen.findByText('One quick check')).toBeOnTheScreen();
+    expect(mockedSignUpWithEmail).not.toHaveBeenCalled();
+    await solve('XXXX.DUMMY.TOKEN.XXXX');
+    await waitFor(() => {
+      expect(mockedSignUpWithEmail).toHaveBeenCalledWith('new@example.com', 'longenough1', undefined, 'XXXX.DUMMY.TOKEN.XXXX');
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId('webview')).toBeNull();
+    });
+  });
+
+  test('cancelling the check returns to the form with no error and the button enabled', async () => {
+    jest.mocked(fetchPublicAppConfig).mockResolvedValue(ON);
+    await fillWelcome();
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('webview')).toBeNull();
+    });
+    expect(mockedSignUpWithEmail).not.toHaveBeenCalled();
+    expect(screen.queryByText('Sign-in was cancelled.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled();
+    expect(screen.getByLabelText('Email').props.value).toBe('new@example.com');
+  });
+
+  test('a password sign-in sends the check’s token', async () => {
+    jest.mocked(fetchPublicAppConfig).mockResolvedValue(ON);
+    mockedSignInWithEmail.mockResolvedValue({ ok: true });
+    await render(<SignInScreen />);
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'user@example.com');
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'longenough1');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+
+    await solve('XXXX.DUMMY.TOKEN.XXXX');
+    await waitFor(() => {
+      expect(mockedSignInWithEmail).toHaveBeenCalledWith('user@example.com', 'longenough1', undefined, 'XXXX.DUMMY.TOKEN.XXXX');
+    });
+  });
+
+  test('Auth asking for a token the screen didn’t know about: one re-read, the check, one retry', async () => {
+    jest.mocked(fetchPublicAppConfig).mockResolvedValueOnce(OFF).mockResolvedValue(ON);
+    mockedSignInWithEmail
+      .mockResolvedValueOnce({ ok: false, error: 'auth.error.captcha' })
+      .mockResolvedValue({ ok: true });
+    await render(<SignInScreen />);
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'user@example.com');
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'longenough1');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+
+    await solve('XXXX.DUMMY.TOKEN.XXXX');
+    await waitFor(() => {
+      expect(mockedSignInWithEmail).toHaveBeenCalledTimes(2);
+    });
+    expect(mockedSignInWithEmail).toHaveBeenLastCalledWith('user@example.com', 'longenough1', undefined, 'XXXX.DUMMY.TOKEN.XXXX');
+    expect(fetchPublicAppConfig).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("The check didn't go through. Try again.")).toBeNull();
+  });
+
+  test('a refusal that persists shows its message under the password, once', async () => {
+    jest.mocked(fetchPublicAppConfig).mockResolvedValue(ON);
+    mockedSignInWithEmail.mockResolvedValue({ ok: false, error: 'auth.error.captcha' });
+    await render(<SignInScreen />);
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'user@example.com');
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'longenough1');
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+
+    await solve('XXXX.DUMMY.TOKEN.XXXX');
+    await solve('YYYY.SECOND.TOKEN.YYYY');
+    expect(await screen.findByText("The check didn't go through. Try again.")).toBeOnTheScreen();
+    expect(mockedSignInWithEmail).toHaveBeenCalledTimes(2);
+  });
+
+  test('the reset code and each "Send a new code" get a fresh token of their own', async () => {
+    jest.mocked(fetchPublicAppConfig).mockResolvedValue(ON);
+    mockedRequestPasswordReset.mockResolvedValue({ ok: true });
+    await render(<ForgotPasswordScreen />);
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'reset@example.com');
+    await fireEvent.press(screen.getByRole('button', { name: 'Send code' }));
+    await solve('XXXX.FIRST.TOKEN.XXXX');
+    expect(await screen.findByLabelText('Code')).toBeTruthy();
+
+    await fireEvent.press(screen.getByText('Send a new code'));
+    await solve('XXXX.SECOND.TOKEN.XXXX');
+    await waitFor(() => {
+      expect(mockedRequestPasswordReset).toHaveBeenCalledTimes(2);
+    });
+    expect(mockedRequestPasswordReset.mock.calls).toEqual([
+      ['reset@example.com', undefined, 'XXXX.FIRST.TOKEN.XXXX'],
+      ['reset@example.com', undefined, 'XXXX.SECOND.TOKEN.XXXX'],
+    ]);
+  });
+
+  test('cancelling the check on either reset step shows no error', async () => {
+    jest.mocked(fetchPublicAppConfig).mockResolvedValue(ON);
+    mockedRequestPasswordReset.mockResolvedValue({ ok: true });
+    await render(<ForgotPasswordScreen />);
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'reset@example.com');
+    await fireEvent.press(screen.getByRole('button', { name: 'Send code' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('webview')).toBeNull();
+    });
+    expect(screen.queryByText('Sign-in was cancelled.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Send code' })).toBeEnabled();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Send code' }));
+    await solve('XXXX.FIRST.TOKEN.XXXX');
+    await fireEvent.press(await screen.findByText('Send a new code'));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('webview')).toBeNull();
+    });
+    expect(screen.queryByText('Sign-in was cancelled.')).toBeNull();
+    expect(screen.queryByText('A new code is on its way.')).toBeNull();
+    expect(mockedRequestPasswordReset).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('SignInScreen errors', () => {
   test('an empty email shows its error under the email field', async () => {
     Platform.OS = 'ios';
@@ -659,3 +855,67 @@ describe('SignInScreen errors', () => {
   });
 });
 
+
+describe('Sign in with Apple on Android', () => {
+  const FLAG_ON: PublicAppConfig = { captchaSiteKey: null, appleWebSignIn: true, studioPhoto: false, tryOn: false, connector: false, household: false, polls: false };
+
+  beforeEach(() => {
+    Platform.OS = 'android';
+    jest.mocked(fetchPublicAppConfig).mockResolvedValue(FLAG_ON);
+  });
+
+  afterEach(() => {
+    jest.mocked(fetchPublicAppConfig).mockResolvedValue({ ...FLAG_ON, appleWebSignIn: false });
+  });
+
+  test('offers Continue with Apple once apple_web_sign_in is on, and a tap signs in through the browser tab', async () => {
+    mockedSignInWithAppleWeb.mockResolvedValue({ ok: true });
+    await render(<WelcomeScreen />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Continue with Apple' }));
+
+    await waitFor(() => {
+      expect(mockedSignInWithAppleWeb).toHaveBeenCalledTimes(1);
+    });
+    expect(mockedSignInWithApple).not.toHaveBeenCalled();
+  });
+
+  test('puts Apple below Google, so its late arrival never moves Google under a finger', async () => {
+    await render(<WelcomeScreen />);
+    await screen.findByRole('button', { name: 'Continue with Apple' });
+
+    const buttons = within(screen.getByTestId('welcome-social-section')).getAllByRole('button');
+    expect(buttons.map((button) => button.props.accessibilityLabel as string)).toEqual(['Continue with Google', 'Continue with Apple']);
+  });
+
+  test("an Apple sign-in the redirect route couldn't finish is said once, on the next Welcome", async () => {
+    handOffAppleWebError('auth.error.appleIncomplete');
+    await render(<WelcomeScreen />);
+    const message = "Apple didn't finish signing you in. Try again, or use another way to sign in.";
+    expect(within(screen.getByTestId('welcome-social-section')).getByText(message)).toBeTruthy();
+    // Read once: the next Welcome finds nothing to say.
+    expect(takeAppleWebError()).toBeNull();
+  });
+
+  test('a closed tab shows nothing', async () => {
+    mockedSignInWithAppleWeb.mockResolvedValue({ ok: false, error: 'auth.error.cancelled' });
+    await render(<WelcomeScreen />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Continue with Apple' }));
+
+    await waitFor(() => {
+      expect(mockedSignInWithAppleWeb).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByText('Sign-in was cancelled.')).toBeNull();
+  });
+
+  test("Apple not finishing says so in the social section, with a way out", async () => {
+    mockedSignInWithAppleWeb.mockResolvedValue({ ok: false, error: 'auth.error.appleIncomplete' });
+    await render(<WelcomeScreen />);
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Continue with Apple' }));
+
+    const message = "Apple didn't finish signing you in. Try again, or use another way to sign in.";
+    expect(await within(screen.getByTestId('welcome-social-section')).findByText(message)).toBeTruthy();
+  });
+});

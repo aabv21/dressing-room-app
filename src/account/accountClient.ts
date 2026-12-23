@@ -3,7 +3,6 @@
 
 import {
   FunctionsFetchError,
-  FunctionsHttpError,
   isAuthApiError,
   isAuthRetryableFetchError,
   type SupabaseClient,
@@ -12,6 +11,7 @@ import {
 import { isRecord } from '../../supabase/functions/_shared/guards.ts';
 import type { DataExport } from '../../supabase/functions/export-data/handler.ts';
 import type { Database } from '../lib/database.types';
+import { functionStatus } from '../lib/functionStatus';
 import { supabase } from '../lib/supabase';
 import { localDate } from '../lib/localDate';
 
@@ -34,10 +34,6 @@ function errorFrom(error: unknown): AccountError {
     return 'network';
   }
   return 'unknown';
-}
-
-function statusOf(error: unknown): number | undefined {
-  return error instanceof FunctionsHttpError && error.context instanceof Response ? error.context.status : undefined;
 }
 
 type SessionToken = { access_token: string; user: { id: string } };
@@ -79,7 +75,7 @@ export async function deleteAccount(client: Client = supabase): Promise<{ ok: tr
       const deleted = typeof data === 'object' && data !== null && 'outcome' in data && data.outcome === 'deleted';
       return deleted ? { ok: true } : { ok: false, error: 'unknown' };
     }
-    if (statusOf(response.error) !== 401) {
+    if (functionStatus(response.error) !== 401) {
       return { ok: false, error: errorFrom(response.error) };
     }
     const status = await tokenUser(client, session);
@@ -112,14 +108,16 @@ export async function verifyAccount(userId: string, client: Client = supabase): 
 
 const isRows = (value: unknown): boolean => Array.isArray(value) && value.every(isRecord);
 
-function isPhoto(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    typeof value.garmentId === 'string' &&
-    (value.full === null || typeof value.full === 'string') &&
-    (value.thumb === null || typeof value.thumb === 'string')
+/** Photo pairs, each named by `idOf` (its garment, wear or item id) with each link a string or null. */
+const isPhotos = (value: unknown, idOf: (photo: Record<string, unknown>) => unknown): boolean =>
+  Array.isArray(value) &&
+  value.every(
+    (photo: unknown) =>
+      isRecord(photo) &&
+      typeof idOf(photo) === 'string' &&
+      (photo.full === null || typeof photo.full === 'string') &&
+      (photo.thumb === null || typeof photo.thumb === 'string'),
   );
-}
 
 /** The export document's shape; anything else (a newer function's answer) is never written to a file. */
 function isDataExport(value: unknown): value is DataExport {
@@ -134,13 +132,17 @@ function isDataExport(value: unknown): value is DataExport {
     isRows(value.plannedOutfits) &&
     isRows(value.savedTrips) &&
     isRows(value.pushPreferences) &&
-    Array.isArray(value.photos) &&
-    value.photos.every(isPhoto) &&
-    Array.isArray(value.wearPhotos)
+    isRows(value.wishlistItems) &&
+    isRows(value.challenges) &&
+    isRows(value.polls) &&
+    (value.householdId === null || typeof value.householdId === 'string') &&
+    isPhotos(value.photos, (photo) => photo.garmentId) &&
+    isPhotos(value.wearPhotos, (photo) => photo.wearId) &&
+    isPhotos(value.wishlistPhotos, (photo) => photo.itemId)
   );
 }
 
-/** The signed-in account's data as one JSON document (signed photo URLs valid for 7 days). */
+/** The signed-in account's data as one JSON document (signed photo URLs valid for one hour). */
 export async function exportData(client: Client = supabase): Promise<{ ok: true; result: DataExport } | AccountFailure> {
   try {
     const response = await client.functions.invoke<unknown>('export-data', { body: {} });
@@ -151,7 +153,7 @@ export async function exportData(client: Client = supabase): Promise<{ ok: true;
   }
 }
 
-/** `dressing-room-export-YYYY-MM-DD.json`, named after the device's local day. */
-export function exportFileName(now: Date = new Date()): string {
-  return `dressing-room-export-${localDate(now)}.json`;
+/** `dressing-room-export-YYYY-MM-DD.zip` (or `.json` without photos), named after the device's local day. */
+export function exportFileName(now: Date = new Date(), extension: 'zip' | 'json' = 'json'): string {
+  return `dressing-room-export-${localDate(now)}.${extension}`;
 }

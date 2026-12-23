@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { Check, Lock, RotateCw, Send, SquarePen, Star } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ScrollViewInstance } from 'react-native';
-import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCloset } from '../closet/ClosetProvider';
@@ -19,7 +19,9 @@ import { type ChatMessage, useStylist } from '../stylist/useStylist';
 import { announceForAccessibility } from '../ui/a11y';
 import { BackChevron } from '../ui/BackChevron';
 import { Screen, ScreenTitle } from '../ui/Screen';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useScheme, useTheme } from '../ui/useTheme';
+import { ThemedSwitch } from '../ui/ThemedSwitch';
 import { useDictation } from '../voice/dictation';
 import { ListenButton } from '../voice/ListenButton';
 import { MicButton } from '../voice/MicButton';
@@ -41,6 +43,8 @@ function SmallButton({
   onPress: () => void;
   disabled?: boolean;
 }): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -50,7 +54,7 @@ function SmallButton({
       onPress={onPress}
       style={({ pressed }) => [styles.small, pressed ? styles.pressed : null, disabled ? styles.disabled : null]}
     >
-      <Icon size={14} color={colors.accentText} strokeWidth={2.5} />
+      <Icon size={14} color={c.accentText} strokeWidth={2.5} />
       <Text style={styles.smallLabel}>{label}</Text>
     </Pressable>
   );
@@ -58,6 +62,7 @@ function SmallButton({
 
 /** The suggested outfit with the pieces still in the closet; nothing when none is. */
 function OutfitReply({ ids }: { ids: readonly string[] }): React.JSX.Element | null {
+  const styles = useStyles();
   const { t } = useI18n();
   const { garments, thumbUrls } = useCloset();
   const wear = useWearLog(localDate());
@@ -93,6 +98,7 @@ function OutfitReply({ ids }: { ids: readonly string[] }): React.JSX.Element | n
 }
 
 function Bubble({ message, autoPlay }: { message: ChatMessage; autoPlay: boolean }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   if (message.role === 'user') {
     return (
@@ -122,6 +128,7 @@ const EXAMPLES = ['stylist.example.1', 'stylist.example.2', 'stylist.example.3',
 
 /** An empty chat's starting points: a tap sends the question as the user's own. */
 function Examples({ onPick }: { onPick: (text: string) => void }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   return (
     <View style={styles.examples} testID="stylist-examples">
@@ -150,6 +157,9 @@ function Examples({ onPick }: { onPick: (text: string) => void }): React.JSX.Ele
 }
 
 export default function StylistScreen(): React.JSX.Element {
+  const c = useTheme();
+  const scheme = useScheme();
+  const styles = useStyles();
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
   const stylist = useStylist();
@@ -222,16 +232,15 @@ export default function StylistScreen(): React.JSX.Element {
           </View>
           <Text style={styles.intro}>{t('stylist.intro')}</Text>
           <View style={styles.row}>
-            <Lock size={13} color={colors.muted} />
+            <Lock size={13} color={c.muted} />
             <Text style={styles.muted}>{t('stylist.privacy')}</Text>
           </View>
           <View style={styles.switchRow}>
             <Text style={styles.switchLabel}>{t('stylist.speakReplies')}</Text>
-            <Switch
+            <ThemedSwitch
               accessibilityRole="switch"
               accessibilityLabel={t('stylist.speakReplies')}
               value={speakReplies}
-              trackColor={{ true: colors.accent, false: colors.track }}
               onValueChange={(next) => {
                 setSpeakReplies(next);
                 if (!next) stopSpeaking();
@@ -244,7 +253,7 @@ export default function StylistScreen(): React.JSX.Element {
           ))}
           {stylist.sending ? (
             <View style={styles.row} accessible accessibilityLabel={t('stylist.thinking')} accessibilityLiveRegion="polite">
-              <ActivityIndicator color={colors.accent} />
+              <ActivityIndicator color={c.accent} />
               <Text style={styles.muted}>{t('stylist.thinking')}</Text>
             </View>
           ) : null}
@@ -276,7 +285,8 @@ export default function StylistScreen(): React.JSX.Element {
           <TextInput
             accessibilityLabel={t('stylist.input')}
             placeholder={t('stylist.input')}
-            placeholderTextColor={colors.muted}
+            placeholderTextColor={c.muted}
+            keyboardAppearance={scheme}
             value={draft}
             onChangeText={setDraft}
             editable={!overQuota}
@@ -293,7 +303,7 @@ export default function StylistScreen(): React.JSX.Element {
             onPress={send}
             style={[styles.send, canSend ? null : styles.disabled]}
           >
-            <Send size={18} color={colors.onFill} />
+            <Send size={18} color={c.onFill} />
           </Pressable>
         </View>
       </KeyboardAvoidingView>
@@ -301,176 +311,178 @@ export default function StylistScreen(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  fill: {
-    flex: 1,
-  },
-  content: {
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.md,
-    gap: spacing.sm,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  headerTitle: {
-    flex: 1,
-  },
-  intro: {
-    color: colors.inkSoft,
-    fontSize: fontSizes.body,
-    lineHeight: 20,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: spacing.sm - 2,
-  },
-  muted: {
-    flexShrink: 1,
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    lineHeight: 18,
-  },
-  switchRow: {
-    minHeight: layout.minHitTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  switchLabel: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '600',
-  },
-  bubble: {
-    borderRadius: radii.card,
-    paddingVertical: spacing.sm + 2,
-    paddingHorizontal: spacing.sm + 4,
-    maxWidth: '92%',
-    gap: spacing.sm,
-  },
-  userBubble: {
-    alignSelf: 'flex-end',
-    backgroundColor: colors.accent,
-  },
-  userText: {
-    color: colors.onFill,
-    fontSize: fontSizes.body,
-    lineHeight: 20,
-  },
-  stylistBubble: {
-    alignSelf: 'flex-start',
-    backgroundColor: colors.glass[85],
-    borderWidth: 1,
-    borderColor: colors.glass[95],
-  },
-  replyRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-  },
-  replyText: {
-    flex: 1,
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    lineHeight: 20,
-  },
-  outfit: {
-    gap: spacing.sm,
-  },
-  small: {
-    minHeight: layout.minHitTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: spacing.sm + 4,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.surface,
-  },
-  smallLabel: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  pressed: {
-    backgroundColor: colors.tint,
-  },
-  disabled: {
-    opacity: 0.45,
-  },
-  errorBox: {
-    gap: spacing.sm,
-    alignItems: 'flex-start',
-  },
-  errorText: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '600',
-    lineHeight: 20,
-  },
-  examples: {
-    gap: spacing.sm,
-    paddingTop: spacing.xs,
-  },
-  exampleChips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
-  example: {
-    minHeight: layout.minHitTarget,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.sm + 4,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.surface,
-  },
-  exampleText: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-  },
-  problem: {
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.xs,
-  },
-  inputBar: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.divider,
-    backgroundColor: colors.glass[95],
-  },
-  input: {
-    flex: 1,
-    minHeight: layout.minHitTarget,
-    maxHeight: 120,
-    paddingHorizontal: spacing.sm + 4,
-    paddingVertical: spacing.sm + 2,
-    borderRadius: radii.card,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.surface,
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  send: {
-    width: layout.minHitTarget,
-    height: layout.minHitTarget,
-    borderRadius: radii.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.accent,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    fill: {
+      flex: 1,
+    },
+    content: {
+      paddingHorizontal: spacing.md,
+      paddingBottom: spacing.md,
+      gap: spacing.sm,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    headerTitle: {
+      flex: 1,
+    },
+    intro: {
+      color: c.inkSoft,
+      fontSize: fontSizes.body,
+      lineHeight: 20,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: spacing.sm - 2,
+    },
+    muted: {
+      flexShrink: 1,
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      lineHeight: 18,
+    },
+    switchRow: {
+      minHeight: layout.minHitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    switchLabel: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '600',
+    },
+    bubble: {
+      borderRadius: radii.card,
+      paddingVertical: spacing.sm + 2,
+      paddingHorizontal: spacing.sm + 4,
+      maxWidth: '92%',
+      gap: spacing.sm,
+    },
+    userBubble: {
+      alignSelf: 'flex-end',
+      backgroundColor: c.accent,
+    },
+    userText: {
+      color: c.onFill,
+      fontSize: fontSizes.body,
+      lineHeight: 20,
+    },
+    stylistBubble: {
+      alignSelf: 'flex-start',
+      backgroundColor: c.glass[85],
+      borderWidth: 1,
+      borderColor: c.rim,
+    },
+    replyRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.sm,
+    },
+    replyText: {
+      flex: 1,
+      color: c.ink,
+      fontSize: fontSizes.body,
+      lineHeight: 20,
+    },
+    outfit: {
+      gap: spacing.sm,
+    },
+    small: {
+      minHeight: layout.minHitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: spacing.sm + 4,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.accentBorder,
+      backgroundColor: c.surface,
+    },
+    smallLabel: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    pressed: {
+      backgroundColor: c.tint,
+    },
+    disabled: {
+      opacity: 0.45,
+    },
+    errorBox: {
+      gap: spacing.sm,
+      alignItems: 'flex-start',
+    },
+    errorText: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '600',
+      lineHeight: 20,
+    },
+    examples: {
+      gap: spacing.sm,
+      paddingTop: spacing.xs,
+    },
+    exampleChips: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.sm,
+    },
+    example: {
+      minHeight: layout.minHitTarget,
+      justifyContent: 'center',
+      paddingHorizontal: spacing.sm + 4,
+      paddingVertical: spacing.xs,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.accentBorder,
+      backgroundColor: c.surface,
+    },
+    exampleText: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+    },
+    problem: {
+      paddingHorizontal: spacing.md,
+      paddingBottom: spacing.xs,
+    },
+    inputBar: {
+      flexDirection: 'row',
+      alignItems: 'flex-end',
+      gap: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingTop: spacing.sm,
+      borderTopWidth: 1,
+      borderTopColor: c.divider,
+      backgroundColor: c.glass[95],
+    },
+    input: {
+      flex: 1,
+      minHeight: layout.minHitTarget,
+      maxHeight: 120,
+      paddingHorizontal: spacing.sm + 4,
+      paddingVertical: spacing.sm + 2,
+      borderRadius: radii.card,
+      borderWidth: 1,
+      borderColor: c.accentBorder,
+      backgroundColor: c.surface,
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    send: {
+      width: layout.minHitTarget,
+      height: layout.minHitTarget,
+      borderRadius: radii.pill,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: c.accent,
+    },
+  }),
+);

@@ -23,6 +23,8 @@ const mockAuthListeners = new Set<() => void>();
 jest.mock('../quota/quotaClient', () => require('../test/quotaClientMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('../closet/ClosetProvider', () => require('../test/closetProvidersMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../household/HouseholdProvider', () => require('../test/householdProviderMock'));
 // Profile's notices and sign-out would load the Supabase client.
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
 jest.mock('../push/pushRegistration', () => require('../test/pushClientsMock'));
@@ -45,8 +47,12 @@ jest.mock('../outfits/suggestionFeedback', () => require('../test/outfitClientsM
 jest.mock('../planner/plannedOutfits', () => require('../test/plannerClientsMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
 jest.mock('../stats/wearsRepository', () => require('../test/statsClientsMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/challengeClientsMock.ts
+jest.mock('../challenges/challengeRepository', () => require('../test/challengeClientsMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/savedClientsMock.ts
 jest.mock('../outfits/savedOutfits', () => require('../test/savedClientsMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/publicAppConfigMock.ts
+jest.mock('../lib/publicAppConfig', () => require('../test/publicAppConfigMock'));
 // The Closet's Stats segment saves pins and donations through it; this suite never gets there.
 jest.mock('../closet/garmentRepository', () => ({ updateGarment: jest.fn() }));
 

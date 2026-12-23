@@ -35,6 +35,7 @@ export function createQueueSteps(client: Client = supabase): QueueSteps {
       .from('garments')
       .select('id, photo_version')
       .eq('id', item.garmentId)
+      .eq('user_id', item.userId)
       .maybeSingle();
     if (error !== null) {
       throw error;
@@ -54,7 +55,7 @@ export function createQueueSteps(client: Client = supabase): QueueSteps {
   }
 
   return {
-    prepare: (sourceUri) => preparePhoto(sourceUri),
+    prepare: (sourceUri, options) => preparePhoto(sourceUri, options),
     async upload(item) {
       await assertSessionOwns(item);
       await uploadGarmentPhoto(item.userId, item.garmentId, 'full', item.fullUri, client);

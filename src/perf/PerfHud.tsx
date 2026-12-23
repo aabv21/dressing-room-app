@@ -5,7 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useI18n, type Locale } from '../i18n';
 import { inferRefreshRateHz, type FrameStats } from './frameStats';
-import { colors, fontSizes } from '../ui/theme';
+import { fontSizes } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 
 const LINE_HEIGHT = 14;
 const PADDING_VERTICAL = 6;
@@ -40,6 +41,7 @@ async function clearImageCaches(): Promise<boolean> {
  * without a reinstall (the disk cache survives one).
  */
 export function PerfHud(props: { stats: FrameStats; onReset: () => void }): React.JSX.Element {
+  const styles = useStyles();
   const { stats, onReset } = props;
   const { t, locale } = useI18n();
   const insets = useSafeAreaInsets();
@@ -89,23 +91,25 @@ export function PerfHud(props: { stats: FrameStats; onReset: () => void }): Reac
   );
 }
 
-const styles = StyleSheet.create({
-  bar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: PERF_HUD_HEIGHT,
-    paddingHorizontal: 12,
-    paddingVertical: PADDING_VERTICAL,
-    backgroundColor: colors.hud,
-    justifyContent: 'center',
-    zIndex: 10,
-  },
-  text: {
-    color: colors.onFill,
-    fontSize: fontSizes.micro,
-    lineHeight: LINE_HEIGHT,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    bar: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      height: PERF_HUD_HEIGHT,
+      paddingHorizontal: 12,
+      paddingVertical: PADDING_VERTICAL,
+      backgroundColor: c.hud,
+      justifyContent: 'center',
+      zIndex: 10,
+    },
+    text: {
+      color: c.onFill,
+      fontSize: fontSizes.micro,
+      lineHeight: LINE_HEIGHT,
+      fontWeight: '600',
+      textAlign: 'center',
+    },
+  }),
+);

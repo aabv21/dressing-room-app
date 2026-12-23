@@ -14,8 +14,9 @@ import type { WearLog } from '../outfits/useWearLog';
 import { wearableToday } from '../outfits/wornToday';
 import { isCompleteOutfit } from '../../supabase/functions/_shared/outfitRules.ts';
 import { ActionNotice, UndoNotice } from '../ui/ActionNotice';
-import { androidRipple, tapHaptic } from '../ui/feedback';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { useAndroidRipple, tapHaptic } from '../ui/feedback';
+import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import type { PlannedOutfit } from './plannedOutfits';
 
 /** The planned pieces that can be worn now, and whether they still make a complete outfit. */
@@ -43,6 +44,9 @@ export function PlannedTodayCard({
   thumbUrls: Map<string, string>;
   wearLog: WearLog;
 }): React.JSX.Element {
+  const androidRipple = useAndroidRipple();
+  const c = useTheme();
+  const styles = useStyles();
   const { t } = useI18n();
   const { wornPieces } = wearLog;
   const { pieces, garmentIds, wearable } = useMemo(() => wearablePieces(plan, byId, wornPieces), [plan, byId, wornPieces]);
@@ -52,7 +56,7 @@ export function PlannedTodayCard({
   return (
     <View style={styles.card} testID="planned-today">
       <View style={styles.header}>
-        <CalendarCheck size={14} color={colors.accentText} />
+        <CalendarCheck size={14} color={c.accentText} />
         <Text style={styles.title} accessibilityRole="header">
           {t('today.planned')}
         </Text>
@@ -84,7 +88,7 @@ export function PlannedTodayCard({
         android_ripple={androidRipple}
         style={[styles.wear, disabled ? styles.dimmed : null]}
       >
-        {logged ? null : <Check size={16} color={colors.onFill} />}
+        {logged ? null : <Check size={16} color={c.onCommit} />}
         <Text style={styles.wearLabel}>{logged ? t('outfit.logged') : t('outfit.wear')}</Text>
       </Pressable>
       {error === null ? null : <ActionNotice tone="error">{t(`outfit.error.${error}`)}</ActionNotice>}
@@ -103,58 +107,61 @@ export function PlannedTodayCard({
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: colors.glass[75],
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    borderRadius: radii.card,
-    padding: 10,
-    gap: spacing.sm - 2,
-  },
-  header: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 5,
-  },
-  edit: {
-    marginLeft: 'auto',
-    minHeight: 20,
-    justifyContent: 'center',
-  },
-  editText: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  title: {
-    flexShrink: 1,
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  muted: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  // An anchored-CTA-sized pill inside the card: Today's own anchored button stays the lucky outfit's.
-  wear: {
-    minHeight: layout.ctaHeight,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.xs + 2,
-    borderRadius: radii.pill,
-    backgroundColor: colors.commit,
-    paddingHorizontal: spacing.md,
-  },
-  wearLabel: {
-    color: colors.onFill,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  dimmed: {
-    opacity: 0.4,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    card: {
+      backgroundColor: c.glass[75],
+      borderWidth: 1,
+      borderColor: c.accentBorder,
+      borderRadius: radii.card,
+      padding: 10,
+      gap: spacing.sm - 2,
+    },
+    header: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: 5,
+    },
+    edit: {
+      marginLeft: 'auto',
+      minHeight: 20,
+      justifyContent: 'center',
+    },
+    editText: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    // The card's title, sized like the lucky card's "Feeling lucky".
+    title: {
+      flexShrink: 1,
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      ...fonts.heading,
+    },
+    muted: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    // An anchored-CTA-sized pill inside the card: Today's own anchored button stays the lucky outfit's.
+    wear: {
+      minHeight: layout.ctaHeight,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.xs + 2,
+      borderRadius: radii.pill,
+      backgroundColor: c.commit,
+      paddingHorizontal: spacing.md,
+    },
+    wearLabel: {
+      color: c.onCommit,
+      fontSize: fontSizes.body,
+      ...fonts.button,
+    },
+    dimmed: {
+      opacity: 0.4,
+    },
+  }),
+);

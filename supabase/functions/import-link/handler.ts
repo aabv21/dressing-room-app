@@ -4,11 +4,11 @@
 import { toBase64 } from '../_shared/base64.ts';
 import type { ServiceEnv } from '../_shared/env.ts';
 import { guardedFetch, IMAGE_LIMITS, PAGE_LIMITS, type FetchFailure } from '../_shared/guardedFetch.ts';
-import { isRecord } from '../_shared/guards.ts';
+import { isIsoDate, isRecord } from '../_shared/guards.ts';
 import { callerOf, readJson, reply } from '../_shared/http.ts';
 import { checkLink, MAX_LINK_LENGTH, type ResolveDns } from '../_shared/linkGuard.ts';
 import { decodePage, parseProductPage, type ProductData } from '../_shared/productPage.ts';
-import { consumeQuota, isIsoDate } from '../_shared/userContext.ts';
+import { consumeQuota } from '../_shared/quota.ts';
 
 export type ImportLinkDeps = { env: ServiceEnv; fetch: typeof fetch; resolveDns: ResolveDns };
 

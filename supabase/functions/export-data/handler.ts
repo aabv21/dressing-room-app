@@ -7,7 +7,7 @@ import type { SupabaseEnv } from '../_shared/env.ts';
 import { isRecord, UUID } from '../_shared/guards.ts';
 import { callerOf, reply } from '../_shared/http.ts';
 import { PHOTO_KINDS, photoPath, signedUrls, wearPhotoPath, wishlistPhotoPath } from '../_shared/photoStore.ts';
-import { restRows, userHeaders } from '../_shared/userContext.ts';
+import { restJson, restRows, userHeaders } from '../_shared/rest.ts';
 
 export type ExportDataDeps = { env: SupabaseEnv; fetch: typeof fetch; now?: () => number };
 
@@ -40,9 +40,19 @@ export type DataExport = {
   /** Pieces saved from "Should I buy it?", with the check's last result. */
   wishlistItems: Row[];
   wishlistPhotos: ExportWishlistPhoto[];
+  /** Every challenge the user started, open or closed. */
+  challenges: Row[];
+  /** The user's polls with each option's count; never the link's token hash, nor the images. */
+  polls: Row[];
+  /** The household the user is in, by id alone: the other members' names and pieces are theirs. */
+  householdId: string | null;
 };
 
-export const SIGNED_URL_TTL_S = 7 * 24 * 60 * 60;
+// The app downloads every photo into its export file at once, so a link only has to outlive that;
+// one leaked from a JSON-only export dies within the hour.
+export const SIGNED_URL_TTL_S = 60 * 60;
+// Every polls column the owner may read (the token hash has no grant), and the counts.
+const POLL_COLUMNS = 'id,user_id,question,option_count,expires_at,closed_at,created_at,options:poll_options(position,votes)';
 // Every push_tokens column but the token, which is a delivery address, not the user's data.
 const PUSH_PREFERENCE_COLUMNS = 'user_id,platform,review_ready,weekly,last_review_push_at,updated_at';
 
@@ -70,6 +80,21 @@ async function readAll(
     }
     offset += page.length;
   }
+}
+
+/** `household_overview()` with the caller's token: only its id, null outside a household; a failure throws. */
+async function householdIdOf(env: SupabaseEnv, fetchFn: typeof fetch, auth: string): Promise<string | null> {
+  const overview = await restJson(fetchFn, `${env.supabaseUrl}/rest/v1/rpc/household_overview`, {
+    method: 'POST',
+    headers: { ...userHeaders(env, auth), 'content-type': 'application/json' },
+    body: '{}',
+  });
+  return isRecord(overview) && typeof overview.id === 'string' && UUID.test(overview.id) ? overview.id : null;
+}
+
+/** A garment row without `lent_to`: the household member who has it is someone else's account, not the user's data. */
+function withoutBorrower(row: Row): Row {
+  return Object.fromEntries(Object.entries(row).filter(([column]) => column !== 'lent_to'));
 }
 
 const uuidsOf = (rows: readonly Row[]): string[] =>
@@ -120,7 +145,7 @@ export async function handleExportData(request: Request, deps: ExportDataDeps): 
 
   const { env, fetch: fetchFn } = deps;
   try {
-    const [profiles, garments, outfits, wears, dismissedOutfits, plannedOutfits, savedTrips, pushPreferences, wishlistItems] = await Promise.all([
+    const [profiles, garments, outfits, wears, dismissedOutfits, plannedOutfits, savedTrips, pushPreferences, wishlistItems, challenges, polls, householdId] = await Promise.all([
       readAll(env, fetchFn, auth, userId, 'profiles', '*', 'user_id'),
       readAll(env, fetchFn, auth, userId, 'garments', '*', 'created_at,id'),
       readAll(env, fetchFn, auth, userId, 'outfits', '*,items:outfit_items(garment_id)', 'created_at,id'),
@@ -130,12 +155,15 @@ export async function handleExportData(request: Request, deps: ExportDataDeps): 
       readAll(env, fetchFn, auth, userId, 'saved_trips', '*', 'created_at,id'),
       readAll(env, fetchFn, auth, userId, 'push_tokens', PUSH_PREFERENCE_COLUMNS, 'updated_at,platform'),
       readAll(env, fetchFn, auth, userId, 'wishlist_items', '*', 'created_at,id'),
+      readAll(env, fetchFn, auth, userId, 'challenges', '*', 'created_at,id'),
+      readAll(env, fetchFn, auth, userId, 'polls', POLL_COLUMNS, 'created_at,id'),
+      householdIdOf(env, fetchFn, auth),
     ]);
     const { photos, wearPhotos, wishlistPhotos } = await photosOf(env, fetchFn, userId, garments, wears, wishlistItems);
     const body: DataExport = {
       exportedAt: new Date(now()).toISOString(),
       profile: profiles[0] ?? null,
-      garments,
+      garments: garments.map(withoutBorrower),
       outfits,
       wears,
       dismissedOutfits,
@@ -146,6 +174,9 @@ export async function handleExportData(request: Request, deps: ExportDataDeps): 
       wearPhotos,
       wishlistItems,
       wishlistPhotos,
+      challenges,
+      polls,
+      householdId,
     };
     return reply('exported', 200, body);
   } catch {

@@ -7,10 +7,13 @@ import { useI18n } from '../../i18n';
 import { OnboardingProvider, useOnboarding } from '../../profile/OnboardingProvider';
 import { AnchoredCta } from '../../ui/AnchoredCta';
 import { LinkText } from '../../ui/LinkText';
-import { colors, fontSizes, gradients, spacing } from '../../ui/theme';
+import { fontSizes, spacing } from '../../ui/theme';
+import { makeStyles, useTheme } from '../../ui/useTheme';
 
 /** Covers the steps until the profile has been (re-)read; see OnboardingProvider for why. */
 function ProfileGate(): React.JSX.Element | null {
+  const c = useTheme();
+  const styles = useStyles();
   const { t } = useI18n();
   const { status, reload } = useOnboarding();
   const signOut = useSignOut();
@@ -20,10 +23,10 @@ function ProfileGate(): React.JSX.Element | null {
   }
 
   return (
-    <LinearGradient colors={gradients.background} style={StyleSheet.absoluteFill} testID="onboarding-gate">
+    <LinearGradient colors={c.gradients.background} style={StyleSheet.absoluteFill} testID="onboarding-gate">
       <View style={styles.center}>
         {status === 'loading' ? (
-          <ActivityIndicator color={colors.accent} accessibilityLabel={t('onboarding.loading')} />
+          <ActivityIndicator color={c.accent} accessibilityLabel={t('onboarding.loading')} />
         ) : (
           <>
             <Text style={styles.message} accessibilityLiveRegion="polite">
@@ -61,28 +64,30 @@ export default function OnboardingLayout() {
   );
 }
 
-const styles = StyleSheet.create({
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: spacing.lg,
-    gap: spacing.md,
-  },
-  message: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    textAlign: 'center',
-  },
-  signOut: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-  },
-  error: {
-    color: colors.error,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    center: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: spacing.lg,
+      gap: spacing.md,
+    },
+    message: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      textAlign: 'center',
+    },
+    signOut: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+    },
+    error: {
+      color: c.error,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+      textAlign: 'center',
+    },
+  }),
+);

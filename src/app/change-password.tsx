@@ -8,16 +8,17 @@ import { KeyboardAvoidingView, Platform, StyleSheet, Text } from 'react-native';
 import { changePassword, sendReauthCode } from '../auth/accountSecurity';
 import { useAuth } from '../auth/AuthProvider';
 import type { AuthErrorKey } from '../auth/errors';
-import { newPasswordProblem } from '../auth/validation';
+import { CodeField } from '../auth/CodeField';
+import { isCodeFormat, newPasswordProblem } from '../auth/validation';
 import { useI18n } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { BackChevron } from '../ui/BackChevron';
 import { LinkText } from '../ui/LinkText';
 import { Screen } from '../ui/Screen';
 import { TextField } from '../ui/TextField';
-import { colors, fontSizes } from '../ui/theme';
+import { fontSizes } from '../ui/theme';
+import { makeStyles } from '../ui/useTheme';
 
-const CODE_LENGTH = 6;
 
 type Step = 'password' | 'code' | 'done';
 
@@ -29,6 +30,7 @@ function leave(): void {
 }
 
 export default function ChangePasswordScreen(): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const { email } = useAuth();
   const [step, setStep] = useState<Step>('password');
@@ -56,7 +58,7 @@ export default function ChangePasswordScreen(): React.JSX.Element {
       fail(problem);
       return;
     }
-    if (nonce !== null && (nonce.length !== CODE_LENGTH || !/^\d+$/.test(nonce))) {
+    if (nonce !== null && !isCodeFormat(nonce)) {
       fail('auth.error.invalidCodeFormat');
       return;
     }
@@ -178,15 +180,9 @@ export default function ChangePasswordScreen(): React.JSX.Element {
         ) : (
           <>
             <Text style={styles.subtitle}>{t('security.password.codeIntro', { email: email ?? '' })}</Text>
-            <TextField
-              label={t('auth.field.code')}
-              placeholder={t('auth.field.codePlaceholder')}
+            <CodeField
               value={code}
               onChangeText={setCode}
-              keyboardType="number-pad"
-              autoComplete="one-time-code"
-              textContentType="oneTimeCode"
-              maxLength={CODE_LENGTH}
               returnKeyType="done"
               onSubmitEditing={() => {
                 void submit(code);
@@ -214,29 +210,31 @@ export default function ChangePasswordScreen(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-  },
-  subtitle: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    lineHeight: 18,
-  },
-  message: {
-    color: colors.ink,
-    fontSize: fontSizes.title,
-    fontWeight: '600',
-    lineHeight: 22,
-  },
-  link: {
-    color: colors.accent,
-    fontWeight: '700',
-    fontSize: fontSizes.bodySmall,
-  },
-  sent: {
-    color: colors.accent,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    flex: {
+      flex: 1,
+    },
+    subtitle: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      lineHeight: 18,
+    },
+    message: {
+      color: c.ink,
+      fontSize: fontSizes.title,
+      fontWeight: '600',
+      lineHeight: 22,
+    },
+    link: {
+      color: c.accentText,
+      fontWeight: '700',
+      fontSize: fontSizes.bodySmall,
+    },
+    sent: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+    },
+  }),
+);

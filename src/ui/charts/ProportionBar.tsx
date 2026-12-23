@@ -1,10 +1,13 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { colors, fontSizes, layout, radii, spacing } from '../theme';
+import { fontSizes, layout, radii, spacing } from '../theme';
+import { makeStyles, useScheme, type ColorScheme } from '../useTheme';
 
 const BAR_HEIGHT = 16;
-// A light fill (white, cream, ...) needs a hairline border to stay visible on the near-white card.
+// A fill close to the card needs a hairline border to stay visible: a light one (white, cream, ...) on the light
+// card, a dark one (black, navy, ...) on the dark card.
 const LIGHT_FILL_LUMA_THRESHOLD = 0.85;
+const DARK_FILL_LUMA_THRESHOLD = 0.2;
 const LEGEND_SWATCH_SIZE = 9;
 const LEGEND_ROW_HEIGHT = 20;
 const LEGEND_VERTICAL_SLOP = (layout.minHitTarget - LEGEND_ROW_HEIGHT) / 2;
@@ -25,8 +28,9 @@ function relativeLuma(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-function needsHairline(hex: string): boolean {
-  return relativeLuma(hex) >= LIGHT_FILL_LUMA_THRESHOLD;
+function needsHairline(hex: string, scheme: ColorScheme): boolean {
+  const luma = relativeLuma(hex);
+  return scheme === 'dark' ? luma <= DARK_FILL_LUMA_THRESHOLD : luma >= LIGHT_FILL_LUMA_THRESHOLD;
 }
 
 /**
@@ -37,6 +41,8 @@ export function ProportionBar(props: {
   segments: readonly ProportionSegment[];
   onSelect: (id: string) => void;
 }): React.JSX.Element {
+  const styles = useStyles();
+  const scheme = useScheme();
   const { segments, onSelect } = props;
 
   return (
@@ -62,7 +68,7 @@ export function ProportionBar(props: {
             style={[
               styles.segment,
               { flex: segment.pct, backgroundColor: segment.hex },
-              needsHairline(segment.hex) ? styles.hairline : null,
+              needsHairline(segment.hex, scheme) ? styles.hairline : null,
             ]}
           />
         ))}
@@ -84,7 +90,7 @@ export function ProportionBar(props: {
               style={[
                 styles.swatch,
                 { backgroundColor: segment.hex },
-                needsHairline(segment.hex) ? styles.hairline : null,
+                needsHairline(segment.hex, scheme) ? styles.hairline : null,
               ]}
             />
             <Text style={styles.legendLabel}>
@@ -97,39 +103,41 @@ export function ProportionBar(props: {
   );
 }
 
-const styles = StyleSheet.create({
-  bar: {
-    flexDirection: 'row',
-    height: BAR_HEIGHT,
-    gap: 2,
-  },
-  segment: {
-    borderRadius: radii.cell / 3,
-  },
-  hairline: {
-    borderWidth: 1,
-    borderColor: colors.swatchEdgeSoft,
-  },
-  legend: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    marginTop: spacing.sm,
-    columnGap: spacing.md - 6,
-    rowGap: 0,
-  },
-  legendEntry: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: LEGEND_ROW_HEIGHT,
-    gap: spacing.xs,
-  },
-  swatch: {
-    width: LEGEND_SWATCH_SIZE,
-    height: LEGEND_SWATCH_SIZE,
-    borderRadius: 3,
-  },
-  legendLabel: {
-    fontSize: fontSizes.caption,
-    color: colors.ink,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    bar: {
+      flexDirection: 'row',
+      height: BAR_HEIGHT,
+      gap: 2,
+    },
+    segment: {
+      borderRadius: radii.cell / 3,
+    },
+    hairline: {
+      borderWidth: 1,
+      borderColor: c.swatchEdgeSoft,
+    },
+    legend: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      marginTop: spacing.sm,
+      columnGap: spacing.md - 6,
+      rowGap: 0,
+    },
+    legendEntry: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: LEGEND_ROW_HEIGHT,
+      gap: spacing.xs,
+    },
+    swatch: {
+      width: LEGEND_SWATCH_SIZE,
+      height: LEGEND_SWATCH_SIZE,
+      borderRadius: 3,
+    },
+    legendLabel: {
+      fontSize: fontSizes.caption,
+      color: c.ink,
+    },
+  }),
+);

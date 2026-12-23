@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import 'expo-sqlite/localStorage/install';
 import { AppState } from 'react-native';
 
+import { AUTH_FLOW_TYPE } from './authFlow';
 import { authStorageKeyFor, clearPersistedAuthIn, parseStoredSession } from './storedSession';
 import type { StoredSession } from './storedSession';
 import type { Database } from './database.types';
@@ -21,6 +22,7 @@ if (supabaseAnonKey === undefined) {
 
 /** The public anon key, for a request that must go out signed out whatever the session (a signed-out crash report). */
 export const SUPABASE_ANON_KEY: string = supabaseAnonKey;
+const SUPABASE_URL: string = supabaseUrl;
 
 // supabase-js's own default key, spelled out so `readStoredSession` and `clearPersistedAuth` use
 // the same entries the client writes.
@@ -33,9 +35,18 @@ export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,
+    flowType: AUTH_FLOW_TYPE,
   },
   global: { fetch: fetchWithTimeout },
 });
+
+/** A client whose session lives in memory only and reaches no listener, for the sign-up code's checks. */
+export function createDetachedClient(): typeof supabase {
+  return createClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: `${authStorageKey}-detached` },
+    global: { fetch: fetchWithTimeout },
+  });
+}
 
 /**
  * Read straight from storage: offline with an expired token supabase-js reports no session at launch

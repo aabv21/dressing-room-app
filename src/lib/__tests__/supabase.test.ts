@@ -52,6 +52,8 @@ test('creates a client with the expected auth options when both env vars are set
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,
+    // Apple's web sign-in on Android exchanges a one-time code; the code-based email flows are unaffected.
+    flowType: 'pkce',
     // supabase-js's own default key for this URL, spelled out so readStoredSession reads the same entry.
     storageKey: 'sb-127-auth-token',
   });

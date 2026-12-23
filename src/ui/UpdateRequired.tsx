@@ -4,9 +4,11 @@ import { Linking, StyleSheet, Text } from 'react-native';
 import { useI18n } from '../i18n';
 import { updatePageUrl } from '../lib/links';
 import { Screen } from './Screen';
-import { colors, fontSizes } from './theme';
+import { fontSizes } from './theme';
+import { makeStyles } from './useTheme';
 
 export function UpdateRequired(): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   return (
     <Screen
@@ -27,10 +29,12 @@ export function UpdateRequired(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  body: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    lineHeight: 22,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    body: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      lineHeight: 22,
+    },
+  }),
+);

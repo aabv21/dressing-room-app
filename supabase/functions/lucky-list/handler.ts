@@ -2,9 +2,10 @@
 // outcome word, never garments, the profile, prompts or model output.
 
 import { OCCASIONS, type Occasion, type Slot, slotOf } from '../_shared/catalog.ts';
+import { loadDismissed, loadGarments, loadProfile, profileIdentity, type ProfileRow } from '../_shared/closetData.ts';
 import type { JevEnv, SupabaseEnv, WeatherEnv } from '../_shared/env.ts';
-import { isRecord } from '../_shared/guards.ts';
-import { callerOf, readJson, reply } from '../_shared/http.ts';
+import { isIsoDate, isRecord } from '../_shared/guards.ts';
+import { callerOf, mapLimit, readJson, reply } from '../_shared/http.ts';
 import {
   basePieces,
   garmentFingerprint,
@@ -17,26 +18,11 @@ import {
   seasonOf,
   wornThisWeek,
 } from '../_shared/outfitRules.ts';
-import {
-  cacheFresh,
-  cachePut,
-  cacheRead,
-  consumeQuota,
-  getLocalWeather,
-  isIsoDate,
-  jevRating,
-  loadDismissed,
-  loadGarments,
-  loadProfile,
-  mapLimit,
-  MAX_CONCURRENT_JEV,
-  type ProfileRow,
-  ratingState,
-  sha256Hex,
-  weatherSummaryFrom,
-  profileIdentity,
-} from '../_shared/userContext.ts';
-import { locationKey, type WeatherSummary } from '../_shared/weather.ts';
+import { MAX_CONCURRENT_JEV } from '../_shared/providers.ts';
+import { consumeQuota } from '../_shared/quota.ts';
+import { jevRating, ratingState } from '../_shared/rating.ts';
+import { cacheFresh, cachePut, cacheRead, sha256Hex } from '../_shared/resultCache.ts';
+import { getLocalWeather, locationKey, type WeatherSummary, weatherSummaryFrom } from '../_shared/weather.ts';
 
 export type LuckyEnv = SupabaseEnv & JevEnv & WeatherEnv;
 

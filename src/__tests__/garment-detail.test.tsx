@@ -8,13 +8,17 @@ import { Alert, type AlertButton } from 'react-native';
 
 import GarmentDetailScreen from '../app/garment/[id]';
 import { usePendingPolling } from '../closet/ClosetProvider';
+import { downloadGarmentPhoto } from '../closet/garmentPhotoFile';
 import { garmentWearSummary } from '../closet/garmentWears';
+import { openPhotoEditor } from '../closet/photoEdit/editSession';
+import { deletePhoto } from '../closet/upload/preparePhoto';
 import { deleteGarment, updateGarment, type Garment } from '../closet/garmentRepository';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { kvRemove, kvSet } from '../lib/kv';
 import { listSavedOutfits } from '../outfits/savedOutfits';
 import { plansKey } from '../planner/planCache';
 import { garment } from '../test/garmentFixture';
+import { HOUSEHOLD_OFF, mockHousehold } from '../test/householdProviderMock';
 
 const mockParams: { id: string } = { id: 'g-1' };
 // The latest `usePreventRemove` pair; `attemptRemove()` plays a back press, gesture or swipe (camera.test's pattern).
@@ -77,9 +81,15 @@ jest.mock('expo-image-picker', () => ({
   launchImageLibraryAsync: jest.fn(),
 }));
 
+jest.mock('../closet/photoEdit/editSession', () => ({ openPhotoEditor: jest.fn() }));
+jest.mock('../closet/garmentPhotoFile', () => ({ downloadGarmentPhoto: jest.fn() }));
+jest.mock('../closet/upload/preparePhoto', () => ({ deletePhoto: jest.fn() }));
+
 jest.mock('../auth/AuthProvider', () => ({
   useAuth: () => ({ userId: 'user-1' }),
 }));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../household/HouseholdProvider', () => require('../test/householdProviderMock'));
 
 jest.mock('../lib/localDate', () => ({ localDate: () => '2026-12-10' }));
 jest.mock('../closet/garmentWears', () => ({ garmentWearSummary: jest.fn() }));
@@ -119,6 +129,7 @@ const NETWORK_ERROR = "Couldn't save. Check your internet and try again.";
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockHousehold.current = HOUSEHOLD_OFF;
   mockParams.id = 'g-1';
   mockCloset.garments = [jeans()];
   mockCloset.status = 'ready';
@@ -235,6 +246,65 @@ test('the "Use in suggestions" switch is on by default and saves suggest at once
   expect(screen.getByRole('switch', { name: 'Use in suggestions' })).not.toBeChecked();
 });
 
+describe('in a household', () => {
+  const HOME = {
+    id: 'h-1',
+    name: 'Home',
+    role: 'owner' as const,
+    members: [
+      { userId: 'user-1', displayName: 'Ana', role: 'owner' as const, joinedAt: '2026-12-01T10:00:00Z' },
+      { userId: 'bea', displayName: 'Bea', role: 'member' as const, joinedAt: '2026-12-02T10:00:00Z' },
+    ],
+  };
+
+  beforeEach(() => {
+    mockHousehold.current = { ...HOUSEHOLD_OFF, enabled: true, household: HOME };
+  });
+
+  test('"Share with household" says what members see and saves the visibility at once', async () => {
+    mockedUpdateGarment.mockResolvedValue({ ok: true });
+    await renderDetail();
+
+    const toggle = screen.getByRole('switch', { name: 'Share with household' });
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByText('Your household sees this piece, its photo and details, notes and price included, and can borrow it.')).toBeOnTheScreen();
+    await fireEvent(toggle, 'valueChange', true);
+
+    expect(mockedUpdateGarment).toHaveBeenCalledWith('g-1', { visibility: 'household' });
+    await waitFor(() => {
+      expect(mockReplaceLocal).toHaveBeenCalledWith({ ...jeans(), visibility: 'household' });
+    });
+  });
+
+  test('a sharing switch that fails to save reverts', async () => {
+    mockCloset.garments = [jeans({ visibility: 'household' })];
+    mockedUpdateGarment.mockResolvedValue({ ok: false, error: 'network' });
+    await renderDetail();
+
+    await fireEvent(screen.getByRole('switch', { name: 'Share with household' }), 'valueChange', false);
+
+    expect(await screen.findByText(NETWORK_ERROR)).toBeOnTheScreen();
+    expect(screen.getByRole('switch', { name: 'Share with household' })).toBeChecked();
+  });
+
+  test('a piece a member borrowed says who has it, and Available is how it comes back', async () => {
+    mockCloset.garments = [jeans({ visibility: 'household', status: 'lent', lent_to: 'bea' })];
+    await renderDetail();
+    expect(screen.getByText('With Bea. Choose Available when it comes back.')).toBeOnTheScreen();
+  });
+
+  test('alone in the household the switch is there, so pieces are ready when someone joins', async () => {
+    mockHousehold.current = { ...mockHousehold.current, household: { ...HOME, members: HOME.members.slice(0, 1) } };
+    await renderDetail();
+    expect(screen.getByRole('switch', { name: 'Share with household' })).toBeOnTheScreen();
+  });
+});
+
+test('outside a household there is no sharing switch', async () => {
+  await renderDetail();
+  expect(screen.queryByRole('switch', { name: 'Share with household' })).toBeNull();
+});
+
 test('a row cached by an older build (no suggest field) shows the switch on', async () => {
   mockCloset.garments = [{ ...jeans(), suggest: undefined } as unknown as Garment];
   await renderDetail();
@@ -328,6 +398,69 @@ test('a failed delete keeps the screen and shows the message', async () => {
   expect(mockRemoveLocal).not.toHaveBeenCalled();
   expect(router.back).not.toHaveBeenCalled();
   alert.mockRestore();
+});
+
+const STORED = 'file:///cache/garment-edit-g-1.webp';
+
+test('Edit photo opens the stored photo in the editor and queues the edit as a replacement', async () => {
+  jest.mocked(downloadGarmentPhoto).mockResolvedValue(STORED);
+  jest.mocked(openPhotoEditor).mockResolvedValue({ uri: 'file:///cache/edit.png', cutOut: true });
+  await renderDetail();
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit photo' }));
+
+  await waitFor(() => {
+    expect(mockEnqueueReplacement).toHaveBeenCalledWith('g-1', 'file:///cache/edit.png', { cutOut: true });
+  });
+  expect(downloadGarmentPhoto).toHaveBeenCalledWith(expect.objectContaining({ id: 'g-1', user_id: 'user-1' }));
+  // The stored photo may already be a cut-out: transparent, and offered the cut-out again.
+  expect(openPhotoEditor).toHaveBeenCalledWith({ source: { uri: STORED, alpha: true }, offerCutOut: true });
+  expect(deletePhoto).toHaveBeenCalledWith(STORED);
+  expect(deletePhoto).toHaveBeenCalledWith('file:///cache/edit.png');
+});
+
+test('a photo that cannot be downloaded says so and opens nothing', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  jest.mocked(downloadGarmentPhoto).mockRejectedValue(new Error('offline'));
+  await renderDetail();
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit photo' }));
+
+  await waitFor(() => {
+    expect(alert).toHaveBeenCalledWith("Couldn't load the photo. Check your internet and try again.");
+  });
+  expect(openPhotoEditor).not.toHaveBeenCalled();
+  expect(mockEnqueueReplacement).not.toHaveBeenCalled();
+});
+
+test('a cancelled edit, or one that changed nothing, queues nothing', async () => {
+  jest.mocked(downloadGarmentPhoto).mockResolvedValue(STORED);
+  jest.mocked(openPhotoEditor).mockResolvedValueOnce(null).mockResolvedValueOnce({ uri: STORED, cutOut: false });
+  await renderDetail();
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit photo' }));
+  await waitFor(() => {
+    expect(deletePhoto).toHaveBeenCalledTimes(1);
+  });
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit photo' }));
+  await waitFor(() => {
+    expect(deletePhoto).toHaveBeenCalledTimes(2);
+  });
+
+  expect(mockEnqueueReplacement).not.toHaveBeenCalled();
+  expect(deletePhoto).toHaveBeenNthCalledWith(2, STORED);
+});
+
+test('the stored photo kept as it is can still have its background removed again', async () => {
+  jest.mocked(downloadGarmentPhoto).mockResolvedValue(STORED);
+  jest.mocked(openPhotoEditor).mockResolvedValue({ uri: STORED, cutOut: true });
+  await renderDetail();
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Edit photo' }));
+
+  await waitFor(() => {
+    expect(mockEnqueueReplacement).toHaveBeenCalledWith('g-1', STORED, { cutOut: true });
+  });
 });
 
 test('Replace photo queues the picked photo as a replacement', async () => {

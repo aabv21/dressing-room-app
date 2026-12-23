@@ -29,7 +29,7 @@ import { saveOutfit, updateSavedOutfit } from '../outfits/outfitRepository';
 import { outfitName, SAVED_NAME_MAX } from '../outfits/savedList';
 import { OutfitStack } from '../outfits/OutfitStack';
 import { missingPieceIdea, pieceLabel } from '../outfits/outfitDisplay';
-import { readStoredForYou } from '../outfits/storedForYou';
+import { readStoredForYou, unownedIdeas } from '../outfits/storedForYou';
 import { ScoreRing, ScoreRingPlaceholder } from '../outfits/ScoreRing';
 import { ShareOutfitSheet } from '../outfits/ShareOutfitSheet';
 import type { RatingReason, RatingResult } from '../outfits/types';
@@ -47,7 +47,8 @@ import { tapHaptic } from '../ui/feedback';
 import { ScreenTitle, useScreenContentInsets } from '../ui/Screen';
 import { TextField } from '../ui/TextField';
 import { useWaitStage } from '../ui/useWaitStage';
-import { colors, fontSizes, gradients, layout, radii, spacing } from '../ui/theme';
+import { fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { ListenButton } from '../voice/ListenButton';
 import { ratingSpeech } from '../voice/speechText';
 
@@ -135,13 +136,15 @@ function leaveToBuild(): void {
 }
 
 function ReasonRow({ reason, text }: { reason: RatingReason; text: string }): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const { t } = useI18n();
   const good = reason.tone === 'good';
   const Icon = good ? Check : CircleAlert;
   return (
     <View style={styles.reason} accessible accessibilityLabel={`${t(`rate.reason.${reason.tone}`)}: ${text}`}>
       <View testID={`reason-icon-${reason.tone}`} style={styles.reasonIcon}>
-        <Icon size={16} strokeWidth={3} color={good ? colors.positive : colors.warning} />
+        <Icon size={16} strokeWidth={3} color={good ? c.positive : c.warning} />
       </View>
       <Text style={styles.reasonText}>{text}</Text>
     </View>
@@ -159,6 +162,8 @@ function SwapCard({
   disabled: boolean;
   onTry: () => void;
 }): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const { t } = useI18n();
   return (
     <View style={styles.swapCard}>
@@ -175,8 +180,8 @@ function SwapCard({
         hitSlop={{ top: 4, bottom: 4 }}
         style={[styles.swapButton, disabled ? styles.dimmed : null]}
       >
-        <LinearGradient colors={gradients.ai} style={styles.swapButtonFill}>
-          <Sparkles size={13} color={colors.onFill} fill={colors.onFill} />
+        <LinearGradient colors={c.gradients.ai} style={styles.swapButtonFill}>
+          <Sparkles size={13} color={c.onFill} fill={c.onFill} />
           <Text style={styles.swapButtonLabel}>{t('rate.swap.cta')}</Text>
         </LinearGradient>
       </Pressable>
@@ -186,11 +191,13 @@ function SwapCard({
 
 /** "Missing something? → For you": a low score with no swap (none beat it, or the fallback rater searched none). */
 function ForYouLink({ weakestSlot }: { weakestSlot: Slot | null }): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const { userId } = useAuth();
+  const { garments } = useCloset();
   // The piece comes from the last stored For you answer in this language (no model call), else generic.
   const stored = userId === null ? null : readStoredForYou(userId, locale);
-  const idea = stored?.kind === 'ok' ? missingPieceIdea(stored.ideas, weakestSlot) : null;
+  const idea = missingPieceIdea(unownedIdeas(stored, garments), weakestSlot);
   const question = idea === null ? t('rate.forYou') : t('rate.forYou.named', { piece: pieceLabel(idea, t) });
   const label = `${question} ${t('rate.forYou.link')}`;
   return (
@@ -226,6 +233,8 @@ function ResultBody({
   onSwap: (fromId: string, toId: string) => void;
   onEdit: () => void;
 }): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const note = confidenceNote(result, t);
   const reasons = result.reasons.flatMap((reason) => {
@@ -276,7 +285,7 @@ function ResultBody({
         </View>
       )}
       <Pressable accessibilityRole="button" onPress={onEdit} style={styles.edit}>
-        <PencilLine size={15} color={colors.accentText} />
+        <PencilLine size={15} color={c.accentText} />
         <Text style={styles.editText}>{t('outfit.editInBuild')}</Text>
       </Pressable>
     </>
@@ -295,6 +304,8 @@ function RateOutfit({
   /** The saved outfit this one was adjusted from: Save then offers "Save changes". */
   savedId: string | null;
 }): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const insets = useScreenContentInsets('none');
   const { garments, thumbUrls } = useCloset();
@@ -537,7 +548,7 @@ function RateOutfit({
   }
 
   return (
-    <LinearGradient colors={gradients.background} style={styles.fill}>
+    <LinearGradient colors={c.gradients.background} style={styles.fill}>
       <ScrollView
         style={styles.fill}
         contentContainerStyle={[
@@ -561,7 +572,7 @@ function RateOutfit({
               }}
               style={styles.shareButton}
             >
-              <Share2 size={20} color={colors.accentText} />
+              <Share2 size={20} color={c.accentText} />
             </Pressable>
           ) : null}
         </View>
@@ -665,164 +676,162 @@ export default function RateScreen(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  fill: {
-    flex: 1,
-  },
-  content: {
-    paddingHorizontal: spacing.md,
-    gap: spacing.sm + 2,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  headerTitle: {
-    flex: 1,
-  },
-  shareButton: {
-    minWidth: layout.minHitTarget,
-    minHeight: layout.minHitTarget,
-    alignItems: 'flex-end',
-    justifyContent: 'center',
-  },
-  loading: {
-    alignItems: 'center',
-    gap: spacing.md,
-    paddingTop: spacing.sm,
-  },
-  loadingText: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-    textAlign: 'center',
-  },
-  confidence: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    textAlign: 'center',
-  },
-  reasons: {
-    gap: spacing.sm - 2,
-  },
-  notices: {
-    gap: spacing.sm,
-  },
-  savedLink: {
-    alignSelf: 'center',
-  },
-  savedLinkText: {
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  reason: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-  },
-  reasonIcon: {
-    paddingTop: 1,
-  },
-  reasonText: {
-    flex: 1,
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    lineHeight: 19,
-  },
-  swapCard: {
-    backgroundColor: colors.tint,
-    borderWidth: 1,
-    borderColor: colors.tintBorder,
-    borderRadius: 14,
-    padding: 11,
-    gap: spacing.sm + 1,
-  },
-  swapText: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    lineHeight: 19,
-  },
-  swapPrefix: {
-    fontWeight: '700',
-  },
-  swapButton: {
-    minHeight: 36,
-    borderRadius: radii.pill,
-    overflow: 'hidden',
-  },
-  swapButtonFill: {
-    flex: 1,
-    paddingVertical: spacing.xs,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  swapButtonLabel: {
-    color: colors.onFill,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  dimmed: {
-    opacity: 0.5,
-  },
-  noBetterSwap: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    textAlign: 'center',
-  },
-  edit: {
-    alignSelf: 'center',
-    minHeight: layout.minHitTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: spacing.sm,
-  },
-  editText: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  forYouLink: {
-    alignSelf: 'center',
-    minHeight: layout.minHitTarget,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.sm,
-    marginVertical: -spacing.sm,
-  },
-  forYouText: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    textAlign: 'center',
-  },
-  forYouAccent: {
-    color: colors.accentText,
-    fontWeight: '700',
-  },
-  card: {
-    backgroundColor: colors.glass[75],
-    borderWidth: 1,
-    borderColor: colors.glass[95],
-    borderRadius: radii.card,
-    padding: 10,
-    shadowColor: colors.shadow,
-    shadowOpacity: 0.08,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 2,
-  },
-  quota: {
-    textAlign: 'center',
-  },
-  errorMessage: {
-    color: colors.ink,
-    fontSize: fontSizes.title,
-    fontWeight: '600',
-    lineHeight: 22,
-    textAlign: 'center',
-    paddingTop: spacing.xl,
-    paddingHorizontal: spacing.sm,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    fill: {
+      flex: 1,
+    },
+    content: {
+      paddingHorizontal: spacing.md,
+      gap: spacing.sm + 2,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
+    headerTitle: {
+      flex: 1,
+    },
+    shareButton: {
+      minWidth: layout.minHitTarget,
+      minHeight: layout.minHitTarget,
+      alignItems: 'flex-end',
+      justifyContent: 'center',
+    },
+    loading: {
+      alignItems: 'center',
+      gap: spacing.md,
+      paddingTop: spacing.sm,
+    },
+    loadingText: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+      textAlign: 'center',
+    },
+    confidence: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      textAlign: 'center',
+    },
+    reasons: {
+      gap: spacing.sm - 2,
+    },
+    notices: {
+      gap: spacing.sm,
+    },
+    savedLink: {
+      alignSelf: 'center',
+    },
+    savedLinkText: {
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    reason: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.sm,
+    },
+    reasonIcon: {
+      paddingTop: 1,
+    },
+    reasonText: {
+      flex: 1,
+      color: c.ink,
+      fontSize: fontSizes.body,
+      lineHeight: 19,
+    },
+    swapCard: {
+      backgroundColor: c.tint,
+      borderWidth: 1,
+      borderColor: c.tintBorder,
+      borderRadius: 14,
+      padding: 11,
+      gap: spacing.sm + 1,
+    },
+    swapText: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      lineHeight: 19,
+    },
+    swapPrefix: {
+      fontWeight: '700',
+    },
+    swapButton: {
+      minHeight: 36,
+      borderRadius: radii.pill,
+      overflow: 'hidden',
+    },
+    swapButtonFill: {
+      flex: 1,
+      paddingVertical: spacing.xs,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+    },
+    swapButtonLabel: {
+      color: c.onFill,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    dimmed: {
+      opacity: 0.5,
+    },
+    noBetterSwap: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      textAlign: 'center',
+    },
+    edit: {
+      alignSelf: 'center',
+      minHeight: layout.minHitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: spacing.sm,
+    },
+    editText: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    forYouLink: {
+      alignSelf: 'center',
+      minHeight: layout.minHitTarget,
+      justifyContent: 'center',
+      paddingHorizontal: spacing.sm,
+      marginVertical: -spacing.sm,
+    },
+    forYouText: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      textAlign: 'center',
+    },
+    forYouAccent: {
+      color: c.accentText,
+      fontWeight: '700',
+    },
+    card: {
+      backgroundColor: c.glass[75],
+      borderWidth: 1,
+      borderColor: c.rim,
+      borderRadius: radii.card,
+      padding: 10,
+      boxShadow: c.shadows.card,
+    },
+    quota: {
+      textAlign: 'center',
+    },
+    errorMessage: {
+      color: c.ink,
+      fontSize: fontSizes.title,
+      fontWeight: '600',
+      lineHeight: 22,
+      textAlign: 'center',
+      paddingTop: spacing.xl,
+      paddingHorizontal: spacing.sm,
+    },
+  }),
+);

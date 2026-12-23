@@ -2,6 +2,8 @@
 // Room" screen with a link to the latest build; an equal version or a failed check opens as usual.
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
 jest.mock('../closet/ClosetProvider', () => require('../test/closetProvidersMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../household/HouseholdProvider', () => require('../test/householdProviderMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
 jest.mock('../closet/UploadQueueProvider', () => require('../test/closetProvidersMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
@@ -46,7 +48,9 @@ jest.mock('expo-router', () => {
   }
   Stack.Screen = StackScreen;
   Stack.Protected = StackProtected;
-  return { Stack, usePathname: () => '/welcome' };
+  // The root's theme provider passes through; root-appearance.test.tsx checks what it's given.
+  const ThemeProvider = ({ children }: { children?: React.ReactNode }) => children;
+  return { Stack, usePathname: () => '/welcome', ThemeProvider, DarkTheme: { dark: true, colors: {}, fonts: {} }, DefaultTheme: { dark: false, colors: {}, fonts: {} } };
 });
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';

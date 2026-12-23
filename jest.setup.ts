@@ -37,6 +37,16 @@ jest.mock('expo-notifications', () => ({
   addNotificationResponseReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
   addNotificationReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
+// expo-calendar's native module is absent under Jest: no access and no calendars; a suite that reads the
+// calendar sets these with `jest.mocked`.
+jest.mock('expo-calendar', () => ({
+  EntityTypes: { EVENT: 'event', REMINDER: 'reminder' },
+  EventStatus: { NONE: 'none', CONFIRMED: 'confirmed', TENTATIVE: 'tentative', CANCELED: 'canceled' },
+  getCalendarPermissions: jest.fn(() => Promise.resolve({ granted: false, canAskAgain: true, status: 'undetermined', expires: 'never' })),
+  requestCalendarPermissions: jest.fn(() => Promise.resolve({ granted: false, canAskAgain: true, status: 'denied', expires: 'never' })),
+  getCalendars: jest.fn(() => Promise.resolve([])),
+  listEvents: jest.fn(() => Promise.resolve([])),
+}));
 // expo-speech's native module is absent under Jest: an English and a Mexican Spanish voice; a suite
 // that tests speaking sets these with `jest.mocked`.
 jest.mock('expo-speech', () => ({
@@ -76,6 +86,16 @@ jest.mock('expo-updates', () => ({
   reloadAsync: jest.fn(() => Promise.resolve()),
 }));
 jest.mock('expo-application', () => ({ nativeApplicationVersion: null, nativeBuildVersion: null }));
+// react-native-webview's native view is absent under Jest: a plain View (testID `webview`) carrying every
+// prop, so a suite reads `source` or calls `onShouldStartLoadWithRequest`, and fires `message` or `error`.
+jest.mock('react-native-webview', () => {
+  const { View } = jest.requireActual<typeof import('react-native')>('react-native');
+  const { createElement } = jest.requireActual<typeof import('react')>('react');
+  function WebView(props: Record<string, unknown>): React.JSX.Element {
+    return createElement(View, { testID: 'webview', ...props });
+  }
+  return { __esModule: true, WebView, default: WebView };
+});
 jest.mock('expo-haptics', () => ({
   selectionAsync: jest.fn(() => Promise.resolve()),
   impactAsync: jest.fn(() => Promise.resolve()),

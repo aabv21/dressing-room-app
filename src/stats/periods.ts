@@ -44,6 +44,17 @@ function mondayFirstDow(date: Date): number {
   return (date.getUTCDay() + 6) % 7;
 }
 
+/** The Sunday that ends `day`'s Monday-first week. */
+export function endOfWeek(day: string): string {
+  return addDays(day, 6 - mondayFirstDow(toUtcDate(day)));
+}
+
+/** The last day of `day`'s month. */
+export function endOfMonth(day: string): string {
+  const date = toUtcDate(day);
+  return toDayString(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)));
+}
+
 /** 42 cells (6 Monday-first weeks), padded with the neighboring months' days. */
 export function monthGrid(year: number, month: number): { day: string; inMonth: boolean }[] {
   const firstOfMonth = new Date(Date.UTC(year, month - 1, 1));
@@ -57,6 +68,8 @@ export function monthGrid(year: number, month: number): { day: string; inMonth: 
   return cells;
 }
 
-// NOTE: a year of history feeds the streak, so a longer one reads as 365 days; upgrade path: a server-side streak count.
-/** How far back Stats reads (and stores) the wear history: the streak's reach. */
-export const STREAK_HISTORY_DAYS = 365;
+/**
+ * How far back Stats and the challenge screen read (and store) the wear history: a shown challenge started at
+ * most 196 days ago (182 open, plus 14 for a closed one's summary) and looks at most 169 days before its start.
+ */
+export const STATS_HISTORY_DAYS = 365;

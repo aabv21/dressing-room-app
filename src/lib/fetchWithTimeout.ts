@@ -12,7 +12,7 @@ export const UPLOAD_TIMEOUT_MS = 60_000;
 
 /**
  * `rate-outfit` and `lucky-list` can take ~40 s when all is slow (weather 10 s + Jev 10 s + the Claude
- * fallback 20 s; `_shared/userContext.ts`, `rate-outfit/handler.ts`'s `SWAP_BUDGET_MS`).
+ * fallback 20 s; `_shared/providers.ts`, `rate-outfit/handler.ts`'s `SWAP_BUDGET_MS`).
  */
 export const FUNCTION_TIMEOUT_MS = 45_000;
 
@@ -26,8 +26,12 @@ function urlOf(input: RequestInfo | URL): string {
   return input.url;
 }
 
+function methodOf(input: RequestInfo | URL, init: RequestInit): string {
+  return (init.method ?? (typeof input === 'object' && 'method' in input ? input.method : 'GET')).toUpperCase();
+}
+
 function deadlineFor(input: RequestInfo | URL, init: RequestInit): number {
-  const method = (init.method ?? (typeof input === 'object' && 'method' in input ? input.method : 'GET')).toUpperCase();
+  const method = methodOf(input, init);
   const url = urlOf(input);
   if (method === 'POST' || method === 'PUT') {
     if (url.includes(STORAGE_OBJECT_PATH) && !NOT_UPLOADS.some((path) => url.includes(path))) {
@@ -38,6 +42,18 @@ function deadlineFor(input: RequestInfo | URL, init: RequestInit): number {
     }
   }
   return REQUEST_TIMEOUT_MS;
+}
+
+/**
+ * Android's HTTP disk cache keeps every GET answer and, as Supabase's carry no cache headers, answers from
+ * it while the phone's clock is behind the stored one (docs/architecture.md#what-happens-when-something-fails).
+ * Only a GET: an upload's own `cache-control` is what Storage saves as the photo's.
+ */
+function withoutHttpCache(input: RequestInfo | URL, init: RequestInit): RequestInit {
+  if (methodOf(input, init) !== 'GET') return init;
+  const headers = new Headers(init.headers ?? (typeof input === 'object' && 'headers' in input ? input.headers : undefined));
+  headers.set('Cache-Control', 'no-cache, no-store');
+  return { ...init, headers };
 }
 
 /**
@@ -56,7 +72,7 @@ export function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit = {
   } else {
     callerSignal?.addEventListener('abort', abort, { once: true });
   }
-  return fetch(input, { ...init, signal: controller.signal }).finally(() => {
+  return fetch(input, { ...withoutHttpCache(input, init), signal: controller.signal }).finally(() => {
     clearTimeout(timer);
     callerSignal?.removeEventListener('abort', abort);
   });

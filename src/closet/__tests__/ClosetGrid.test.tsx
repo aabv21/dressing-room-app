@@ -1,7 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { useEffect } from 'react';
-import { Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 
+import { contrast, over } from '../../test/contrast';
+import { palettes } from '../../ui/theme';
+import { SchemeOverride } from '../../ui/useTheme';
 import { ClosetGrid } from '../ClosetGrid';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
@@ -24,6 +27,13 @@ test('cells spell out wear counts', async () => {
   expect(screen.getByText('never worn')).toBeOnTheScreen();
   expect(screen.getByText('21 wears')).toBeOnTheScreen();
   expect(screen.getByLabelText('Blouse, never worn')).toBeOnTheScreen();
+});
+
+test('a caption (a family member’s piece: whose it is) stands in for the wear count, and is read out', async () => {
+  await render(<ClosetGrid items={[{ id: 'g-1', thumbUri: '', wearCount: 4, label: 'Blouse', caption: "Bea's", badge: 'With you' }]} />);
+  expect(screen.getByText("Bea's")).toBeTruthy();
+  expect(screen.queryByText('4 wears')).toBeNull();
+  expect(screen.getByLabelText("Blouse, With you, Bea's")).toBeTruthy();
 });
 
 test('a cell keeps its placeholder and label when the image fails', async () => {
@@ -195,4 +205,17 @@ test('the header stays mounted when a filter leaves no cell, so a search field k
 
   expect(screen.getByText('Nothing matches.')).toBeOnTheScreen();
   expect(mounts).toBe(1);
+});
+
+// The wear count sits over the tile or over a photo's white backdrop, in either scheme.
+test.each(['light', 'dark'] as const)('in %s, the wear count reads at 4.5:1 over the tile and over a white photo', async (scheme) => {
+  const c = scheme === 'dark' ? palettes.dark : palettes.light;
+  await render(
+    <SchemeOverride scheme={scheme}>
+      <ClosetGrid items={[{ id: 'a', thumbUri: 'http://127.0.0.1:1/a.webp', wearCount: 0, label: 'Blouse' }]} />
+    </SchemeOverride>,
+  );
+
+  const pill = StyleSheet.flatten(screen.getByText('never worn').props.style) as { color: string; backgroundColor: string };
+  for (const under of [c.photoTile, '#ffffff']) expect(contrast(pill.color, over(pill.backgroundColor, under))).toBeGreaterThanOrEqual(4.5);
 });

@@ -185,3 +185,38 @@ test('a signal that is already aborted cancels at once', async () => {
 
   await expect(fetchWithTimeout('http://x/', { signal: caller.signal })).rejects.toMatchObject({ name: 'AbortError' });
 });
+
+/** The headers the wrapped `fetch` got on its first call. */
+function sentHeaders(): Headers {
+  return new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
+}
+
+test("a GET tells the phone's HTTP cache to stay out, and keeps its own headers", async () => {
+  fetchMock.mockResolvedValue({ ok: true } as Response);
+
+  await fetchWithTimeout('http://127.0.0.1:54421/rest/v1/garments?select=*', { headers: { apikey: 'anon-key' } });
+
+  expect(sentHeaders().get('cache-control')).toBe('no-cache, no-store');
+  expect(sentHeaders().get('apikey')).toBe('anon-key');
+});
+
+test("a GET passed as a Request keeps the Request's headers", async () => {
+  fetchMock.mockResolvedValue({ ok: true } as Response);
+
+  await fetchWithTimeout(new Request('http://127.0.0.1:54421/rest/v1/profiles', { headers: { apikey: 'anon-key' } }));
+
+  expect(sentHeaders().get('cache-control')).toBe('no-cache, no-store');
+  expect(sentHeaders().get('apikey')).toBe('anon-key');
+});
+
+test("an upload keeps its own cache-control, which Storage saves as the photo's", async () => {
+  fetchMock.mockResolvedValue({ ok: true } as Response);
+
+  await fetchWithTimeout('http://127.0.0.1:54421/storage/v1/object/garments/u/g/full.webp', {
+    method: 'POST',
+    body: 'bytes',
+    headers: { 'cache-control': 'max-age=3600' },
+  });
+
+  expect(sentHeaders().get('cache-control')).toBe('max-age=3600');
+});

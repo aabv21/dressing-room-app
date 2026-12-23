@@ -301,9 +301,9 @@ select throws_ok(
 
 select throws_ok(
   $$ insert into public.garments (id, sold) values ('dddddddd-0000-0000-0000-000000000002', true) $$,
-  '42501',
+  '23514',
   null,
-  'sold isn''t insertable'
+  'a garment inserted sold must be donated (sold became insertable for imports: closet_import.test.sql)'
 );
 
 -- A garment inserted with its attributes --------------------------------------------------------

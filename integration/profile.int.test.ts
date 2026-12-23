@@ -71,6 +71,29 @@ test.each(['en', 'es', null] as const)('saves the language override %p', async (
   expect((await getProfile(userId, client))?.language).toBe(language);
 });
 
+test('the color season saves, reads back and clears; nothing else about the palette is stored', async () => {
+  expect(await saveProfile(userId, { color_season: 'warm_autumn' }, client)).toEqual({ ok: true });
+  const profile = await getProfile(userId, client);
+  expect(profile?.color_season).toBe('warm_autumn');
+  expect(Object.keys(profile ?? {}).filter((key) => /palette|selfie|veins|jewelry|undertone/.test(key))).toEqual([]);
+
+  expect(await saveProfile(userId, { color_season: null }, client)).toEqual({ ok: true });
+  expect((await getProfile(userId, client))?.color_season).toBeNull();
+});
+
+test("another user can't set someone's color season: RLS filters the row out", async () => {
+  const email = uniqueEmail('profile-other');
+  const otherId = await createUser(email, PASSWORD);
+  try {
+    const other = anonClient();
+    expect(await signInWithEmail(email, PASSWORD, other)).toEqual({ ok: true });
+    expect(await saveProfile(userId, { color_season: 'cool_winter' }, other)).toEqual({ ok: false, error: 'profile.error.unknown' });
+    expect((await getProfile(userId, client))?.color_season).toBeNull();
+  } finally {
+    await deleteUser(otherId);
+  }
+});
+
 test('saveProfile updates only the given columns: one coordinate of a stored pair saves on its own', async () => {
   expect(await saveProfile(userId, { city_name: 'Bogotá', city_lat: 4.71, city_lon: -74.07 }, client)).toEqual({ ok: true });
 

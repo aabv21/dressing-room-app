@@ -2,14 +2,16 @@
 // (docs/app.md#the-daily-reminder-srcreminder).
 import { ChevronRight } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useI18n, type Locale } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { BottomSheet } from '../ui/BottomSheet';
 import { ChipGroup } from '../ui/ChipGroup';
 import { OpenSettingsLink } from '../ui/OpenSettingsLink';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
+import { ThemedSwitch } from '../ui/ThemedSwitch';
 import { scheduleReminder, turnOffReminder, turnOnReminder } from './dailyReminder';
 import { markReminderPromptAsked } from './reminderPrompt';
 import { formatReminderTime, useReminderSettings, writeReminder, type ReminderTime } from './reminderStore';
@@ -31,6 +33,7 @@ function ReminderTimeSheet({
   onDone: (time: ReminderTime) => void;
   onClose: () => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const [draft, setDraft] = useState(value);
   return (
@@ -71,6 +74,8 @@ function ReminderTimeSheet({
 }
 
 export function ReminderSection({ userId }: { userId: string }): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const settings = useReminderSettings(userId);
   // The switch shows the requested state while the permission prompt or scheduling runs.
@@ -124,12 +129,11 @@ export function ReminderSection({ userId }: { userId: string }): React.JSX.Eleme
     <View style={styles.card}>
       <View style={styles.row}>
         <Text style={styles.rowLabel}>{t('reminder.switch')}</Text>
-        <Switch
+        <ThemedSwitch
           accessibilityLabel={t('reminder.switch')}
           accessibilityHint={t('reminder.switch.hint')}
           value={pending ?? settings.enabled}
           disabled={busy}
-          trackColor={{ true: colors.accent, false: colors.track }}
           onValueChange={(next) => {
             void toggle(next);
           }}
@@ -149,7 +153,7 @@ export function ReminderSection({ userId }: { userId: string }): React.JSX.Eleme
       >
         <Text style={styles.rowLabel}>{t('reminder.time')}</Text>
         <Text style={styles.value}>{timeText}</Text>
-        <ChevronRight size={16} color={colors.muted} />
+        <ChevronRight size={16} color={c.muted} />
       </Pressable>
       {problem === null ? null : (
         <View style={styles.problem} accessibilityLiveRegion="polite">
@@ -172,63 +176,65 @@ export function ReminderSection({ userId }: { userId: string }): React.JSX.Eleme
   );
 }
 
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    minHeight: layout.minHitTarget + 8,
-  },
-  rowLabel: {
-    flex: 1,
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  value: {
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.hairline,
-  },
-  problem: {
-    paddingBottom: 6,
-  },
-  error: {
-    color: colors.error,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-  },
-  sheetLabel: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  done: {
-    minHeight: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: spacing.sm,
-    borderRadius: radii.pill,
-    backgroundColor: colors.commit,
-  },
-  pressed: {
-    opacity: 0.85,
-  },
-  doneLabel: {
-    color: colors.onFill,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    card: {
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 6,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+      minHeight: layout.minHitTarget + 8,
+    },
+    rowLabel: {
+      flex: 1,
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    value: {
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    divider: {
+      height: 1,
+      backgroundColor: c.hairline,
+    },
+    problem: {
+      paddingBottom: 6,
+    },
+    error: {
+      color: c.error,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+    },
+    sheetLabel: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    done: {
+      minHeight: 48,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: spacing.sm,
+      borderRadius: radii.pill,
+      backgroundColor: c.commit,
+    },
+    pressed: {
+      opacity: 0.85,
+    },
+    doneLabel: {
+      color: c.onCommit,
+      fontSize: fontSizes.body,
+      ...fonts.button,
+    },
+  }),
+);

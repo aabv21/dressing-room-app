@@ -5,7 +5,8 @@
 //
 //   jest.mock('../stats/wearsRepository', () => require('../test/statsClientsMock'));
 //
-// The history read never settles, so Stats stays on its loading state; deletes succeed.
+// The history read never settles, so Stats stays on its loading state; deletes succeed, in `fakeBackend`.
+import { fakeBackend } from './fakeBackend';
 
 export const listWears = jest.fn(() => new Promise<never>(() => undefined));
-export const deleteWear = jest.fn(() => Promise.resolve({ ok: true as const }));
+export const deleteWear = jest.fn(fakeBackend.wears.deleteWear);

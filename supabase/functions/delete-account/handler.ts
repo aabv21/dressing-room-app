@@ -1,12 +1,12 @@
 // Deletes the caller's account; the steps (0–4) and why a retry is safe: docs/database.md,
 // "Account deletion and data export". The uid is always the verified JWT's `sub`. Logs carry outcome words only.
 
-import { revokeToken } from '../_shared/apple.ts';
+import { appleClient, revokeToken } from '../_shared/apple.ts';
 import type { AppleEnv, SupabaseEnv } from '../_shared/env.ts';
 import { isRecord } from '../_shared/guards.ts';
 import { callerOf, fetchWithDeadline, reply } from '../_shared/http.ts';
 import { listUserObjects, removeObjects } from '../_shared/photoStore.ts';
-import { restRows, serviceHeaders, UpstreamError, userHeaders } from '../_shared/userContext.ts';
+import { restJson, restRows, serviceHeaders, UpstreamError, userHeaders } from '../_shared/rest.ts';
 
 export type DeleteAccountDeps = { env: SupabaseEnv; apple: AppleEnv | null; fetch: typeof fetch; now?: () => number };
 
@@ -38,22 +38,47 @@ async function callerExists(env: SupabaseEnv, fetchFn: typeof fetch, auth: strin
   return true;
 }
 
-/** Revokes the caller's stored Apple token; never throws, so the deletion always goes on. */
+/**
+ * Revokes each of the caller's stored Apple tokens (one per client kind) with the client id that issued it, since
+ * Apple refuses any other. Never throws, so the deletion always goes on; one token that can't be revoked (a web one
+ * without a Services ID, a refusal) doesn't stop the others and makes the outcome `revoke_failed`.
+ */
 async function revokeApple(deps: DeleteAccountDeps, userId: string, now: number): Promise<Revoke> {
   if (deps.apple === null) return 'skipped';
-  let refreshToken: unknown;
+  let rows: unknown[];
   try {
-    const [row] = await restRows(
+    rows = await restRows(
       deps.fetch,
-      `${deps.env.supabaseUrl}/rest/v1/apple_tokens?select=refresh_token&user_id=eq.${userId}`,
+      `${deps.env.supabaseUrl}/rest/v1/apple_tokens?select=refresh_token,client_kind&user_id=eq.${userId}`,
       serviceHeaders(deps.env),
     );
-    refreshToken = isRecord(row) ? row.refresh_token : undefined;
   } catch {
     return 'revoke_failed';
   }
-  if (typeof refreshToken !== 'string' || refreshToken === '') return 'no_token';
-  return (await revokeToken(deps.apple, deps.fetch, refreshToken, now)) ? 'revoked' : 'revoke_failed';
+  let revoked = 0;
+  let failed = 0;
+  for (const row of rows) {
+    const refreshToken = isRecord(row) ? row.refresh_token : undefined;
+    if (typeof refreshToken !== 'string' || refreshToken === '') continue;
+    const client = appleClient(deps.apple, isRecord(row) && row.client_kind === 'web' ? 'web' : 'native');
+    if (client !== null && (await revokeToken(client, deps.fetch, refreshToken, now))) revoked += 1;
+    else failed += 1;
+  }
+  if (failed > 0) return 'revoke_failed';
+  return revoked > 0 ? 'revoked' : 'no_token';
+}
+
+/**
+ * Takes the user out of their household before the auth user goes: the oldest member takes over or the household
+ * dissolves, and borrowed pieces come back (docs/database.md#household-mode). Throws unless it answers.
+ */
+async function releaseHousehold(env: SupabaseEnv, fetchFn: typeof fetch, userId: string): Promise<void> {
+  const outcome = await restJson(fetchFn, `${env.supabaseUrl}/rest/v1/rpc/release_household`, {
+    method: 'POST',
+    headers: { ...serviceHeaders(env), 'content-type': 'application/json' },
+    body: JSON.stringify({ p_user_id: userId }),
+  });
+  if (outcome !== 'released' && outcome !== 'not_member') throw new UpstreamError('release_household: unexpected answer');
 }
 
 /** Deletes the auth user: true when this call deleted it, false on a 404 (an earlier attempt did). */
@@ -97,6 +122,7 @@ export async function handleDeleteAccount(request: Request, deps: DeleteAccountD
   }
   const revoke = await revokeApple(deps, userId, now());
   try {
+    await releaseHousehold(env, fetchFn, userId);
     if (!(await deleteUser(env, fetchFn, userId))) {
       await sweepStorage(env, fetchFn, userId);
       return reply('already_deleted', 200, { outcome: 'deleted' }, { revoke });

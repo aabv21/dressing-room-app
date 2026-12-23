@@ -15,9 +15,24 @@ describe('toAuthErrorKey', () => {
     ['same_password', 'auth.error.samePassword'],
     ['reauthentication_not_valid', 'auth.error.invalidCode'],
     ['email_address_invalid', 'auth.error.emailInvalid'],
+    ['email_not_confirmed', 'auth.error.emailNotConfirmed'],
   ] as const)('maps AuthError code %s to %s', (code, key) => {
     const error = new AuthError('boom', 400, code);
     expect(toAuthErrorKey(error)).toBe(key);
+  });
+
+  test("maps GoTrue's captcha refusal, a missing or a refused token, to captcha", () => {
+    expect(toAuthErrorKey(new AuthError('captcha protection: request disallowed (no captcha_token found)', 400, 'captcha_failed'))).toBe(
+      'auth.error.captcha',
+    );
+    expect(toAuthErrorKey(new AuthError('captcha protection: request disallowed (invalid-input-response)', 400, 'captcha_failed'))).toBe(
+      'auth.error.captcha',
+    );
+  });
+
+  test("maps an older Auth's missing-token answer (a 500 naming the captcha) to captcha too", () => {
+    expect(toAuthErrorKey(new AuthError('captcha verification process failed', 500, 'unexpected_failure'))).toBe('auth.error.captcha');
+    expect(toAuthErrorKey(new AuthError('captcha verification process failed', 500))).toBe('auth.error.captcha');
   });
 
   test('maps an unrecognized AuthError code to unknown', () => {

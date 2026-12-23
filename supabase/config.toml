@@ -199,9 +199,11 @@ password_requirements = ""
 
 [auth.rate_limit]
 # GoTrue answers `over_email_send_rate_limit` both at this project-wide hourly cap and inside an
-# address's resend window; `requestPasswordReset` tells them apart by GoTrue's wording, so past the
-# cap the reset screen says "Too many codes sent". Locally the cap never applies (GoTrue skips it with
-# confirmations off). The owner runbook sets this (and the hosted SMTP limits) for the family's usage.
+# address's resend window; `requestPasswordReset`, `signUpWithEmail` and `resendSignUpCode` tell them
+# apart by GoTrue's wording, so past the cap the reset says "Too many codes sent" and sign-up "Too many
+# emails sent". Locally the cap never applies: without `[auth.email.smtp]` the CLI ignores this value
+# and gives GoTrue a limit of 360000 an hour. The owner runbook sets this (and the hosted SMTP limits)
+# for the family's usage.
 # Number of emails that can be sent per hour. Requires auth.email.smtp to be enabled.
 email_sent = 2
 # Number of SMS messages that can be sent per hour. Requires auth.sms to be enabled.
@@ -218,6 +220,8 @@ token_verifications = 30
 web3 = 30
 
 # Configure one of the supported captcha providers: `hcaptcha`, `turnstile`.
+# Off locally: app_config.captcha_site_key is null, so the app sends no token and the Maestro flows
+# show no check. A manual check with Cloudflare's test keys: docs/testing.md.
 # [auth.captcha]
 # enabled = true
 # provider = "hcaptcha"
@@ -230,10 +234,15 @@ enabled = true
 # addresses. If disabled, only the new email is required to confirm.
 double_confirm_changes = true
 # If enabled, users need to confirm their email address before signing in.
-enable_confirmations = false
+# On, as the hosted project will be: sign-up answers no session, and the app's code screen takes the
+# 6-digit code from `confirmation.html` (Mailpit locally). It also means Auth no longer auto-confirms,
+# so with `double_confirm_changes` an email change needs a code from each address.
+enable_confirmations = true
 # If enabled, users will need to reauthenticate or have logged in recently to change their password.
 secure_password_change = false
 # Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.
+# 1 s locally so tests can ask again; hosted it stays at the dashboard's 60 s, which the app's
+# "Send a new code" waits out (`src/auth/useResendCooldown.ts`).
 max_frequency = "1s"
 # Number of characters used in the email OTP.
 otp_length = 6
@@ -249,6 +258,11 @@ otp_expiry = 3600
 # pass = "env(SENDGRID_API_KEY)"
 # admin_email = "admin@email.com"
 # sender_name = "Admin"
+
+# The sign-up code: a code, not a link, like the others; the app's code screen takes it.
+[auth.email.template.confirmation]
+subject = "Your Dressing Room sign-up code"
+content_path = "./supabase/templates/confirmation.html"
 
 [auth.email.template.recovery]
 subject = "Your Dressing Room reset code"
@@ -280,7 +294,10 @@ content_path = "./supabase/templates/reauthentication.html"
 # The whole provider, existing users included.
 enabled = false
 # If enabled, users need to confirm their phone number before signing in.
-enable_confirmations = false
+# On though SMS is off: while either kind auto-confirms, GoTrue answers a sign-up for an already
+# confirmed email `user_already_exists`; with neither, it answers like a new address and sends nothing,
+# the path the app's code screen must not trap anyone on (integration/auth.int.test.ts).
+enable_confirmations = true
 # Template for sending OTP to users
 template = "Your code is {{ .Code }}"
 # Controls the minimum amount of time that must pass before sending another sms otp.
@@ -452,11 +469,18 @@ OPEN_METEO_GEOCODING_URL = "http://host.docker.internal:54498"
 APPLE_TEAM_ID = "LOCALTEAM0"
 APPLE_KEY_ID = "LOCALKEY00"
 APPLE_CLIENT_ID = "local.dressing-room.test"
+# The made-up Services ID Android's web sign-in validates and revokes its tokens with.
+APPLE_SERVICES_ID = "local.dressing-room.web"
 APPLE_BASE_URL = "http://host.docker.internal:54498"
 APPLE_PRIVATE_KEY = "env(LOCAL_APPLE_PRIVATE_KEY)"
 # Expo's push send points at integration/mockServices.ts too, so local pushes never reach Expo.
 # EXPO_ACCESS_TOKEN stays unset: it's only for Expo's enhanced push security on the hosted project.
 EXPO_PUSH_URL = "http://host.docker.internal:54498/--/api/v2/push/send"
+# poll-public also answers the poll page served from the host on this port (docs/local-stack.md); the function
+# honors only a loopback origin here, so this value can't admit a real site even if it reached a hosted project.
+POLL_LOCAL_ORIGIN = "http://127.0.0.1:54497"
+# Must match the `poll_sweep_secret` Vault secret in seed.sql. TURNSTILE_SECRET_KEY stays unset: votes take no check.
+POLL_SWEEP_SECRET = "local-only-not-a-secret"
 
 # Called by the garments insert webhook (pg_net), which authenticates with the
 # `x-webhook-secret` header checked inside the function, not with a user JWT.
@@ -507,6 +531,11 @@ verify_jwt = true
 [functions.stylist]
 verify_jwt = true
 
+# Called by signed-in users with one outfit photo for Claude; spends the caller's detection quota
+# (service role) and reads no table as the caller.
+[functions.detect-garments]
+verify_jwt = true
+
 # Called by signed-in users with a store link; fetches only public https pages, spends the caller's
 # link_import quota (service role), and reads no table as the caller.
 [functions.import-link]
@@ -523,6 +552,21 @@ verify_jwt = true
 # Called by signed-in users; reads their rows with that token and signs their own photo URLs (service role).
 [functions.export-data]
 verify_jwt = true
+
+# Called by signed-in users after uploading a poll's images to their own folder; checks them, spends the caller's
+# poll quota and stores the poll (service role), reading no table as the caller.
+[functions.poll-create]
+verify_jwt = true
+
+# Called by the public poll page (web/poll/) with no account: the link's token in the body is the credential,
+# no caller id is read, and only the page's origin is answered (POLL_LOCAL_ORIGIN adds a loopback one locally).
+[functions.poll-public]
+verify_jwt = false
+
+# Called by the poll-cleanup pg_cron job (pg_net), which authenticates with the `x-webhook-secret` header checked
+# inside the function, like weekly-summary.
+[functions.poll-sweep]
+verify_jwt = false
 
 [analytics]
 enabled = true

@@ -25,11 +25,14 @@ import { BackChevron } from '../../ui/BackChevron';
 import { Screen } from '../../ui/Screen';
 import { SheetChoice } from '../../ui/SheetChoice';
 import { TextField } from '../../ui/TextField';
-import { colors, fontSizes, spacing } from '../../ui/theme';
+import { fontSizes, spacing } from '../../ui/theme';
+import { makeStyles, useTheme } from '../../ui/useTheme';
 
 type Cta = ComponentProps<typeof AnchoredCta>;
 
 function SellGarment({ garment }: { garment: Garment }): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const { thumbUrls, replaceLocal } = useCloset();
   const { state, draft, edit } = useResaleDraft();
@@ -73,7 +76,7 @@ function SellGarment({ garment }: { garment: Garment }): React.JSX.Element {
   } else if (state.step === 'drafting') {
     body = (
       <View style={styles.row} accessible accessibilityLabel={t('sell.writing')} accessibilityLiveRegion="polite">
-        <ActivityIndicator color={colors.accent} />
+        <ActivityIndicator color={c.accent} />
         <Text style={styles.muted}>{t('sell.writing')}</Text>
       </View>
     );
@@ -169,6 +172,8 @@ function Back(): React.JSX.Element {
 }
 
 export default function SellScreen(): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const { t } = useI18n();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { garments, status } = useCloset();
@@ -176,33 +181,35 @@ export default function SellScreen(): React.JSX.Element {
   if (garment !== undefined) return <SellGarment key={garment.id} garment={garment} />;
   return (
     <Screen title={t('sell.title')} chrome="none" headerAccessory={<Back />}>
-      {status === 'loading' ? <ActivityIndicator color={colors.accent} /> : <Text style={styles.intro}>{t('sell.error.not_found')}</Text>}
+      {status === 'loading' ? <ActivityIndicator color={c.accent} /> : <Text style={styles.intro}>{t('sell.error.not_found')}</Text>}
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  intro: {
-    color: colors.inkSoft,
-    fontSize: fontSizes.body,
-    lineHeight: 20,
-  },
-  muted: {
-    flexShrink: 1,
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  sites: {
-    gap: spacing.sm,
-  },
-  label: {
-    color: colors.ink,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    intro: {
+      color: c.inkSoft,
+      fontSize: fontSizes.body,
+      lineHeight: 20,
+    },
+    muted: {
+      flexShrink: 1,
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    sites: {
+      gap: spacing.sm,
+    },
+    label: {
+      color: c.ink,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+  }),
+);

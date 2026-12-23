@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "viewBox": [
       1068,
-      600
+      640
     ],
     "legend": {
       "entries": {
@@ -49,6 +49,24 @@
       "width": 152
     },
     {
+      "id": "editor",
+      "type": "frontend",
+      "label": "Photo editor",
+      "sublabel": "crop · color fix",
+      "stage": 0,
+      "row": 2,
+      "width": 152
+    },
+    {
+      "id": "find",
+      "type": "frontend",
+      "label": "Several from one photo",
+      "sublabel": "boxes · crop canvas",
+      "stage": 0,
+      "row": 3,
+      "width": 152
+    },
+    {
       "id": "queue",
       "type": "frontend",
       "label": "Upload queue",
@@ -73,6 +91,15 @@
       "sublabel": "pending → done or failed",
       "stage": 2,
       "row": 2,
+      "width": 136
+    },
+    {
+      "id": "detect",
+      "type": "backend",
+      "label": "detect-garments",
+      "sublabel": "boxes · 10 a day",
+      "stage": 2,
+      "row": 3,
       "width": 136
     },
     {
@@ -110,7 +137,47 @@
       "from": "capture",
       "to": "queue",
       "label": "photo copy",
-      "variant": "emphasis"
+      "variant": "emphasis",
+      "route": "straight"
+    },
+    {
+      "id": "edit",
+      "from": "capture",
+      "to": "editor",
+      "label": "optional",
+      "labelDy": 24
+    },
+    {
+      "id": "edited",
+      "from": "editor",
+      "to": "queue",
+      "label": "edited copy"
+    },
+    {
+      "id": "reedit",
+      "from": "storage",
+      "to": "editor",
+      "label": "full.webp to edit",
+      "fromSide": "top",
+      "toSide": "left",
+      "via": [
+        [
+          530,
+          96
+        ],
+        [
+          12,
+          96
+        ],
+        [
+          12,
+          385
+        ]
+      ],
+      "labelAt": [
+        300,
+        96
+      ]
     },
     {
       "id": "upload",
@@ -159,7 +226,59 @@
       "id": "label",
       "from": "extract",
       "to": "claude",
-      "label": "image + type"
+      "label": "image + type",
+      "fromSide": "right",
+      "toSide": "bottom",
+      "via": [
+        [
+          960,
+          271
+        ]
+      ]
+    },
+    {
+      "id": "scan",
+      "from": "find",
+      "to": "detect",
+      "label": "1024 px copy",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "crops",
+      "from": "find",
+      "to": "queue",
+      "label": "crops",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "via": [
+        [
+          100,
+          442
+        ],
+        [
+          315,
+          442
+        ]
+      ]
+    },
+    {
+      "id": "boxes",
+      "from": "detect",
+      "to": "claude",
+      "label": "image → boxes",
+      "fromSide": "right",
+      "toSide": "right",
+      "via": [
+        [
+          1050,
+          499
+        ],
+        [
+          1050,
+          157
+        ]
+      ]
     },
     {
       "id": "poll",
@@ -199,7 +318,7 @@
       "dot": "rose",
       "title": "Untrusted model output",
       "items": [
-        "Structured output limited to catalog enums",
+        "Structured output limited to catalog enums; boxes clamped to 0–1000",
         "The parser drops anything else and marks it doubtful",
         "Write-back only while pending, unreviewed and unedited (updated_at guard)"
       ]

@@ -1,15 +1,23 @@
-// `node scripts/calibrate.ts <export | collect | eval>`: the Jev calibration CLI. The workflow:
-// docs/owner-runbook.md#6-calibration; the math: docs/ai.md#calibration.
+// `node scripts/calibrate.ts <export | collect | eval | detect-collect | detect-eval>`: the Jev and box
+// calibration CLI. The workflow: docs/owner-runbook.md#6-calibration; the math: docs/ai.md#calibration.
 
 import { chmod, readFile, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import {
+  GARMENT_COLUMNS,
+  garmentFrom,
+  PROFILE_COLUMNS,
+  profileFrom,
+} from '../supabase/functions/_shared/closetData.ts';
+import { mapLimit } from '../supabase/functions/_shared/http.ts';
 import { isCompleteOutfit, seasonOf } from '../supabase/functions/_shared/outfitRules.ts';
 import { type GarmentCategory, SLOTS, slotOf } from '../supabase/functions/_shared/catalog.ts';
 import { readEnv } from '../supabase/functions/_shared/env.ts';
 import { isRecord, UUID } from '../supabase/functions/_shared/guards.ts';
+import { MAX_CONCURRENT_JEV, runJev } from '../supabase/functions/_shared/providers.ts';
 import {
   buildJevRequest,
   parseJevAnswers,
@@ -19,19 +27,9 @@ import {
   type RatingAnswers,
   type RatingConfig,
   type RatingState,
-} from '../supabase/functions/_shared/rating.ts';
-import {
-  GARMENT_COLUMNS,
-  garmentFrom,
-  mapLimit,
-  MAX_CONCURRENT_JEV,
-  PROFILE_COLUMNS,
-  profileFrom,
   ratingState,
-  restRows,
-  runJev,
-  serviceHeaders,
-} from '../supabase/functions/_shared/userContext.ts';
+} from '../supabase/functions/_shared/rating.ts';
+import { restRows, serviceHeaders } from '../supabase/functions/_shared/rest.ts';
 import {
   type CalibrationReport,
   type Confusion,
@@ -41,10 +39,24 @@ import {
   type LabeledOutfit,
   LABELS,
 } from './calibration.ts';
+import {
+  answersToJson,
+  collectDetections,
+  type DetectAnswers,
+  detectWithFunction,
+  parseDetectAnswers,
+  parseDetectLabels,
+  runDetectEval,
+  signInWithPassword,
+} from './detectCalibration.ts';
 
 const CALIBRATION_DIR = fileURLToPath(new URL('../calibration/', import.meta.url));
 const LABELS_PATH = resolve(CALIBRATION_DIR, 'labels.local.json');
 const ANSWERS_PATH = resolve(CALIBRATION_DIR, 'answers.local.json');
+const DETECT_LABELS_PATH = resolve(CALIBRATION_DIR, 'detect-labels.local.json');
+const DETECT_ANSWERS_PATH = resolve(CALIBRATION_DIR, 'detect-answers.local.json');
+/** What the app sends `detect-garments`: the upright photo at most 1024 px a side, WebP at 0.8. */
+const DETECT_SIDE = 1024;
 
 /** One outfit in a labels file; `label` is null until someone labels it. */
 export type LabelEntry = { id: string; labeler: string; label: Label | null; description: string; state: RatingState };
@@ -362,7 +374,10 @@ class UsageError extends Error {}
 const USAGE = `Usage:
   node scripts/calibrate.ts export --user <uid> --labeler <name>   (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
   node scripts/calibrate.ts collect                                (TYPESAFE_API_KEY, optional TYPESAFE_BASE_URL)
-  node scripts/calibrate.ts eval [--labels <file>] [--answers <file>]`;
+  node scripts/calibrate.ts eval [--labels <file>] [--answers <file>]
+  node scripts/calibrate.ts detect-collect [--labels <file>] [--answers <file>]
+                                     (SUPABASE_URL, SUPABASE_ANON_KEY, CALIBRATION_EMAIL, CALIBRATION_PASSWORD)
+  node scripts/calibrate.ts detect-eval [--labels <file>] [--answers <file>]`;
 
 /** The values of `vars` (name → value read from `process.env`), refusing any that is unset or empty. */
 function requireEnv(vars: Record<string, string | undefined>, command: string): string[] {
@@ -453,6 +468,61 @@ async function evalCommand(labelsPath: string | undefined, answersPath: string |
   return result.code;
 }
 
+async function detectCollectCommand(labelsPath: string | undefined, answersPath: string | undefined): Promise<number> {
+  const [supabaseUrl = '', anonKey = '', email = '', password = ''] = requireEnv(
+    {
+      SUPABASE_URL: process.env.SUPABASE_URL,
+      SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
+      CALIBRATION_EMAIL: process.env.CALIBRATION_EMAIL,
+      CALIBRATION_PASSWORD: process.env.CALIBRATION_PASSWORD,
+    },
+    'detect-collect',
+  );
+  const labelsFile = labelsPath === undefined ? DETECT_LABELS_PATH : resolve(labelsPath);
+  const answersFile = answersPath === undefined ? DETECT_ANSWERS_PATH : resolve(answersPath);
+  const labels = parseDetectLabels(await readRequired(labelsFile, 'Label the photos first (docs/owner-runbook.md#6-calibration).'));
+  if ('error' in labels) throw new UsageError(`Malformed labels file ${labelsFile}: ${labels.detail}.`);
+  const savedText = await readOptional(answersFile);
+  const saved = savedText === undefined ? { answers: new Map() as DetectAnswers } : parseDetectAnswers(savedText);
+  if ('error' in saved) throw new UsageError(`Malformed answers file ${answersFile}: ${saved.detail}. Fix or delete it first.`);
+
+  const env = { supabaseUrl, anonKey };
+  const token = await signInWithPassword(fetch, env, email, password);
+  // Imported here so the tests and the other commands never load sharp's native binding.
+  const sharp = (await import('sharp')).default;
+  // The quota counts the local day, as the app sends it.
+  const day = new Date().toLocaleDateString('en-CA');
+  const result = await collectDetections(labels.entries, saved.answers, async (entry) => {
+    let image: string;
+    try {
+      const photo = resolve(dirname(labelsFile), entry.photo);
+      const bytes = await sharp(photo).rotate().resize(DETECT_SIDE, DETECT_SIDE, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();
+      image = bytes.toString('base64');
+    } catch {
+      console.error(`${entry.id}: couldn't read ${entry.photo}`);
+      return null;
+    }
+    return detectWithFunction(fetch, env, token, image, day);
+  });
+  if (result.added.length > 0) await writeLocalJson(answersFile, answersToJson(result.answers));
+  console.log(`Added ${String(result.added.length)} answer(s) to ${answersFile}. Each spent one of the day's detection uses.`);
+  if (result.failed.length > 0) console.error(`No answer for: ${result.failed.join(', ')}. Run detect-collect again to ask for them.`);
+  if (result.overQuota) console.error("The day's detection quota ran out: run detect-collect again tomorrow for the rest.");
+  return result.failed.length > 0 || result.overQuota ? 1 : 0;
+}
+
+async function detectEvalCommand(labelsPath: string | undefined, answersPath: string | undefined): Promise<number> {
+  const labels = labelsPath === undefined ? DETECT_LABELS_PATH : resolve(labelsPath);
+  const answers = answersPath === undefined ? DETECT_ANSWERS_PATH : resolve(answersPath);
+  const result = runDetectEval(
+    await readRequired(labels, 'Label the photos first (docs/owner-runbook.md#6-calibration).'),
+    await readRequired(answers, 'Run `pnpm calibrate detect-collect` first.'),
+  );
+  if (result.stdout !== '') process.stdout.write(result.stdout);
+  if (result.stderr !== '') process.stderr.write(result.stderr);
+  return result.code;
+}
+
 async function main(argv: readonly string[]): Promise<number> {
   try {
     let parsed;
@@ -480,6 +550,10 @@ async function main(argv: readonly string[]): Promise<number> {
         return await collectCommand();
       case 'eval':
         return await evalCommand(values.labels, values.answers);
+      case 'detect-collect':
+        return await detectCollectCommand(values.labels, values.answers);
+      case 'detect-eval':
+        return await detectEvalCommand(values.labels, values.answers);
       default:
         throw new UsageError(command === undefined ? 'No command given.' : `Unknown command: ${command}`);
     }

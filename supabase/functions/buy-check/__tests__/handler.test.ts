@@ -471,6 +471,7 @@ describe('checking a saved item again', () => {
     expect(routes(again.calls)).not.toContain('claude');
     const read = again.calls.find(({ route }) => route === 'item');
     expect(read?.url.searchParams.get('id')).toBe(`eq.${ITEM_ID}`);
+    expect(read?.url.searchParams.get('user_id')).toBe(`eq.${USER_ID}`);
     expect(read?.headers.get('authorization')).toBe(AUTH);
   });
 
@@ -482,6 +483,7 @@ describe('checking a saved item again', () => {
     expect(JSON.parse(calls.find(({ route }) => route === 'quota')?.body ?? '')).toEqual({ p_user_id: USER_ID, p_kind: 'buy_check', p_day: TODAY });
     const write = calls.find(({ route }) => route === 'snapshot');
     expect(write?.url.searchParams.get('id')).toBe(`eq.${ITEM_ID}`);
+    expect(write?.url.searchParams.get('user_id')).toBe(`eq.${USER_ID}`);
     expect(write?.headers.get('authorization')).toBe(AUTH);
     const result = body as OkBody;
     expect(result.duplicates).toEqual([{ id: idOf(8) }]);

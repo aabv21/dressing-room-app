@@ -19,8 +19,10 @@ import { isWornToday, markWornToday } from '../outfits/wornToday';
 import { readStoredWears, storedWearsKey, storeWears } from '../stats/storedWears';
 import { attachWearPhoto, deleteWear, listWears, removeWearPhoto, type WearWithItems } from '../stats/wearsRepository';
 import { garment } from '../test/garmentFixture';
-import { colors } from '../ui/theme';
+import { palettes } from '../ui/theme';
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/publicAppConfigMock.ts
+jest.mock('../lib/publicAppConfig', () => require('../test/publicAppConfigMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('@shopify/flash-list', () => require('../test/flashListMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/reanimatedMock.ts's module doc
@@ -50,12 +52,16 @@ jest.mock('../stats/wearsRepository', () => ({
   removeWearPhoto: jest.fn(),
   wearPhotoPath: (userId: string, wearId: string, variant: string) => `${userId}/wears/${wearId}/${variant}.webp`,
 }));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/challengeClientsMock.ts
+jest.mock('../challenges/challengeRepository', () => require('../test/challengeClientsMock'));
 jest.mock('../closet/upload/preparePhoto', () => ({ prepareOutfitPhoto: jest.fn(), deletePhoto: jest.fn() }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/savedClientsMock.ts
 jest.mock('../outfits/savedOutfits', () => require('../test/savedClientsMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/outfitClientsMock.ts
 jest.mock('../outfits/outfitRepository', () => require('../test/outfitClientsMock'));
 jest.mock('../closet/garmentRepository', () => ({ updateGarment: jest.fn(), signedPhotoUrls: jest.fn() }));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/householdProviderMock.tsx
+jest.mock('../household/HouseholdProvider', () => require('../test/householdProviderMock'));
 jest.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ userId: 'user-1' }) }));
 
 const mockRefresh = jest.fn(() => Promise.resolve());
@@ -213,7 +219,7 @@ describe('month view', () => {
     await openDiary();
     // Oct 3 is unworn, Oct 28 is worn: both read in the muted ink or darker, never the old light grey.
     const unworn = within(screen.getByTestId('diary-cell-2026-10-03')).getByText('3');
-    expect(unworn).toHaveStyle({ color: colors.muted });
+    expect(unworn).toHaveStyle({ color: palettes.light.muted });
     expect(unworn).toHaveProp('maxFontSizeMultiplier', 1.45);
     expect(within(screen.getByTestId('diary-cell-2026-10-28')).getByText('28')).toHaveProp('maxFontSizeMultiplier', 1.45);
     expect(screen.getByTestId('diary-thumb-2026-10-28')).toHaveStyle({ width: '58%' });

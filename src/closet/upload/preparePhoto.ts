@@ -6,6 +6,8 @@ import { cutOutGarment } from './cutout';
 type Target = { longestSide: number; compress: number };
 
 const FULL: Target = { longestSide: 784, compress: 0.8 };
+// Boxes are drawn on the editor's 1024 px copy, and Claude reads the same pixels.
+const DETECTION: Target = { longestSide: 1024, compress: FULL.compress };
 const THUMB: Target = { longestSide: 256, compress: 0.7 };
 // A full-body photo is viewed full screen, so it keeps more pixels than a garment's; still far under 2 MiB.
 const OUTFIT_FULL: Target = { longestSide: 1280, compress: FULL.compress };
@@ -92,12 +94,13 @@ async function renderPair(input: string, full: Target, keep: (uri: string) => st
 }
 
 /**
- * One decode, downsampled while decoding (iOS CGImageSource with EXIF orientation, Android Glide), so a
- * 48 MP photo never sits in memory at full size; the thumbnail comes from the full image. The cut-out PNG is temporary.
- * NOTE: an Android loader ignoring the bounds decodes in full; upgrade: cap it in garment-cutout's decoder too.
+ * One decode, downsampled while decoding (iOS CGImageSource with EXIF orientation, Android Glide); the
+ * thumbnail comes from the full image. The cut-out PNG is temporary; `cutOut: false` (an edited photo kept
+ * as it is) skips it.
+ * NOTE: Glide rounds its sample for quality, so a decode can reach just under twice 784 px a side (about 10 MB) before it scales; upgrade: garment-cutout's bounded `crop`; trigger: an out-of-memory report from prepare.
  */
-export function preparePhoto(sourceUri: string): Promise<{ fullUri: string; thumbUri: string }> {
-  return cutOutPair(sourceUri, moveIntoUploads);
+export function preparePhoto(sourceUri: string, { cutOut = true }: { cutOut?: boolean } = {}): Promise<{ fullUri: string; thumbUri: string }> {
+  return cutOut ? cutOutPair(sourceUri, moveIntoUploads) : renderPair(sourceUri, FULL, moveIntoUploads);
 }
 
 async function cutOutPair(sourceUri: string, keep: (uri: string) => string): Promise<{ fullUri: string; thumbUri: string }> {
@@ -141,5 +144,28 @@ export async function prepareCheckPhoto(sourceUri: string): Promise<string> {
     for (const context of contexts) context.release();
     if (savedUri !== null) deleteQuietly(savedUri);
     if (cutoutUri !== null) deleteQuietly(cutoutUri);
+  }
+}
+
+/**
+ * "Several from one photo"'s request: the editor's 1024 px copy (already upright and small) as a WebP in
+ * base64, with no cut-out (it's a person and several pieces); the saved file is deleted.
+ */
+export async function prepareDetectionPhoto(previewUri: string): Promise<string> {
+  const contexts: Context[] = [];
+  const images: ImageRef[] = [];
+  let savedUri: string | null = null;
+  try {
+    const context = ImageManipulator.manipulate(previewUri, { maxWidth: DETECTION.longestSide, maxHeight: DETECTION.longestSide });
+    contexts.push(context);
+    const image = await renderWithin(context, DETECTION.longestSide, images);
+    const saved = await image.saveAsync({ format: SaveFormat.WEBP, compress: DETECTION.compress, base64: true });
+    savedUri = saved.uri;
+    if (saved.base64 === undefined) throw new Error('no base64 from the encoder');
+    return saved.base64;
+  } finally {
+    for (const image of images) image.release();
+    for (const context of contexts) context.release();
+    if (savedUri !== null) deleteQuietly(savedUri);
   }
 }

@@ -2,7 +2,8 @@ import { RATING_DIMENSIONS, type RatingLabel } from '../../../supabase/functions
 
 import { en } from '../en';
 import { es } from '../es';
-import { formatWearCount, pluralKey, resolveLocale, translate } from '../index';
+import { kvRemove, kvSet } from '../../lib/kv';
+import { appLocale, formatWearCount, pluralKey, resolveLocale, translate } from '../index';
 
 test('es has exactly the en keys', () => {
   expect(Object.keys(es).sort()).toEqual(Object.keys(en).sort());
@@ -81,7 +82,11 @@ const USER_VOICE: ReadonlySet<string> = new Set([
   'outfit.wear',
   'auth.haveAccount',
   'onboarding.style.useLocation',
+  'calendar.switch',
   'profile.privacy.export',
+  // These quote the "Export my data" button.
+  'import.which',
+  'import.error.notExport',
   'today.notForMe',
   'trip.plan',
   'buyCheck.entry',
@@ -93,6 +98,9 @@ const USER_VOICE: ReadonlySet<string> = new Set([
   'stylist.example.2',
   'stylist.example.3',
   'stylist.example.4',
+  // A poll's question is the user asking their friends.
+  'poll.question.which_one',
+  'poll.entry.title',
 ]);
 
 test('the app speaks in the second person, never as I or we', () => {
@@ -102,6 +110,18 @@ test('the app speaks in the second person, never as I or we', () => {
   expect(appVoice(en).filter(([, text]) => enFirstPerson.test(text))).toEqual([]);
   const esFirstPerson = /\b(pude|pudimos|podemos|puedo|enviaremos|enviamos|sugerimos|mostramos|muestro|nuestro|nuestra)\b/i;
   expect(appVoice(es).filter(([, text]) => esFirstPerson.test(text))).toEqual([]);
+});
+
+test('challenge copy encourages and never shames: no streaks, misses or falling behind', () => {
+  const challengeText = (table: Record<string, string>): string =>
+    Object.entries(table)
+      .filter(([key]) => key.startsWith('challenge.') || key.startsWith('stats.kpi.challenge.'))
+      .map(([, text]) => text)
+      .join(' ')
+      .toLowerCase();
+  expect(challengeText(en).length).toBeGreaterThan(0);
+  for (const word of ['streak', 'missed', 'failed', 'behind', 'lost', "don't break", 'fell short', 'only ']) expect(challengeText(en)).not.toContain(word);
+  for (const word of ['racha', 'fallaste', 'perdiste', 'atrasad', 'no lograste', 'solo ']) expect(challengeText(es)).not.toContain(word);
 });
 
 test('the body-type warning suggests, kindly, instead of judging', () => {
@@ -114,4 +134,14 @@ test('the queued note and the button name a logged wear with the same word', () 
   expect(en['outfit.logged'].startsWith('Logged')).toBe(true);
   expect(es['outfit.queued'].startsWith('Anotado')).toBe(true);
   expect(es['outfit.logged'].startsWith('Anotado')).toBe(true);
+});
+
+test("appLocale is Profile's language when one is chosen, else the phone's", () => {
+  kvRemove('locale-preference');
+  expect(appLocale()).toBe('en');
+  kvSet('locale-preference', 'es');
+  expect(appLocale()).toBe('es');
+  kvSet('locale-preference', 'system');
+  expect(appLocale()).toBe('en');
+  kvRemove('locale-preference');
 });

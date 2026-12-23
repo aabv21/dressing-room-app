@@ -1,5 +1,6 @@
 import { isCompleteOutfit } from '../../supabase/functions/_shared/outfitRules.ts';
 import type { MessageKey } from '../i18n';
+import { localDate } from '../lib/localDate';
 import { GARMENT_FIELDS, slotOf, type GarmentCategory, type GarmentColor, type GarmentField, type Slot } from './catalog';
 import type { GridItem } from './ClosetGrid';
 import type { Garment } from './garmentRepository';
@@ -22,11 +23,20 @@ export function isSold(g: { status: Garment['status']; sold?: boolean | undefine
 }
 
 /**
- * What donating or selling changes in the local row until the server's arrives: the recap reads the day
- * a piece left the closet from `updated_at`, and the closet's next refresh may fail.
+ * What donating or selling changes in the local row until the server's arrives: the recap and the let-go
+ * challenge read the day a piece left the closet from `left_at`, and the closet's next refresh may fail.
  */
-export function donatedLocally(): Pick<Garment, 'status' | 'updated_at'> {
-  return { status: 'donated', updated_at: new Date().toISOString() };
+export function donatedLocally(): Pick<Garment, 'status' | 'updated_at' | 'left_at'> {
+  const now = new Date().toISOString();
+  return { status: 'donated', updated_at: now, left_at: now };
+}
+
+/**
+ * The local day a donated or sold piece left the closet (`left_at`, the server's stamp); null while active.
+ * A row cached by an older build has no `left_at`, so its last change stands in.
+ */
+export function leftClosetOn(g: Garment): string | null {
+  return isActive(g) ? null : localDate(new Date(g.left_at ?? g.updated_at));
 }
 
 /** Stats' Donated card: the garments `isActive` leaves out, in closet order. */
@@ -151,6 +161,8 @@ export function toGridItems(
   t: Translate,
   colors?: ReadonlySet<GarmentColor>,
   category?: GarmentCategory,
+  /** A household member's name, for a piece they borrowed ("With Bea"). */
+  borrowerName?: (userId: string) => string | null,
 ): GridItem[] {
   const items: GridItem[] = [];
   for (const g of garments) {
@@ -170,7 +182,10 @@ export function toGridItems(
       wearCount: g.wear_count,
       label: g.category === null ? t('garment.unnamed') : t(`garment.category.${g.category}`),
     };
-    if (g.status !== 'available') {
+    const borrower = g.status === 'lent' && g.lent_to !== null && borrowerName !== undefined ? borrowerName(g.lent_to) : null;
+    if (borrower !== null) {
+      item.badge = t('family.lentTo', { name: borrower });
+    } else if (g.status !== 'available') {
       item.badge = t(`garment.status.${g.status}`);
     }
     items.push(item);

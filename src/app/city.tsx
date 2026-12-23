@@ -16,7 +16,8 @@ import { AnchoredCta } from '../ui/AnchoredCta';
 import { OpenSettingsLink } from '../ui/OpenSettingsLink';
 import { ScreenTitle, useScreenContentInsets } from '../ui/Screen';
 import { TextField } from '../ui/TextField';
-import { colors, fontSizes, gradients, layout, spacing } from '../ui/theme';
+import { fontSizes, layout, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { useDictation, type DictationProblem } from '../voice/dictation';
 import { MicButton } from '../voice/MicButton';
 
@@ -48,6 +49,8 @@ function samePatch(a: CityPatch, b: CityPatch): boolean {
 }
 
 export default function CityScreen(): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const { t } = useI18n();
   const { userId, profile, profileStatus, refreshProfile, replaceProfileLocal } = useAuth();
   const insets = useScreenContentInsets('none');
@@ -132,7 +135,7 @@ export default function CityScreen(): React.JSX.Element {
   let body: React.ReactNode;
   let cta: React.ReactNode = null;
   if (load.status === 'loading') {
-    body = <ActivityIndicator style={styles.spinner} color={colors.accent} accessibilityLabel={t('onboarding.loading')} />;
+    body = <ActivityIndicator style={styles.spinner} color={c.accent} accessibilityLabel={t('onboarding.loading')} />;
   } else if (load.status === 'error') {
     body = (
       <Text style={styles.text} accessibilityLiveRegion="polite">
@@ -172,7 +175,7 @@ export default function CityScreen(): React.JSX.Element {
             void save();
           }}
           testID="city-name"
-          leading={<MapPin size={16} color={colors.accentText} />}
+          leading={<MapPin size={16} color={c.accentText} />}
           trailing={
             <View style={styles.trailing}>
               <MicButton dictation={dictation} label={t('dictate.city')} size={32} />
@@ -224,7 +227,7 @@ export default function CityScreen(): React.JSX.Element {
   }
 
   return (
-    <LinearGradient colors={gradients.background} style={styles.fill}>
+    <LinearGradient colors={c.gradients.background} style={styles.fill}>
       <ScrollView
         style={styles.fill}
         keyboardShouldPersistTaps="handled"
@@ -244,7 +247,7 @@ export default function CityScreen(): React.JSX.Element {
             onPress={close}
             style={styles.closeButton}
           >
-            <X size={22} color={colors.ink} />
+            <X size={22} color={c.ink} />
           </Pressable>
         </View>
         <Text style={styles.intro}>{t('city.intro')}</Text>
@@ -255,56 +258,58 @@ export default function CityScreen(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  fill: {
-    flex: 1,
-  },
-  content: {
-    paddingHorizontal: spacing.md,
-    gap: spacing.sm + 2,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  closeButton: {
-    width: layout.minHitTarget,
-    height: layout.minHitTarget,
-    alignItems: 'flex-end',
-    justifyContent: 'center',
-  },
-  intro: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-  },
-  text: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  spinner: {
-    marginVertical: spacing.lg,
-  },
-  trailing: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  locationButton: {
-    minHeight: layout.minHitTarget,
-    justifyContent: 'center',
-  },
-  locationLabel: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  message: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  error: {
-    color: colors.error,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    fill: {
+      flex: 1,
+    },
+    content: {
+      paddingHorizontal: spacing.md,
+      gap: spacing.sm + 2,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    closeButton: {
+      width: layout.minHitTarget,
+      height: layout.minHitTarget,
+      alignItems: 'flex-end',
+      justifyContent: 'center',
+    },
+    intro: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+    },
+    text: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    spinner: {
+      marginVertical: spacing.lg,
+    },
+    trailing: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    locationButton: {
+      minHeight: layout.minHitTarget,
+      justifyContent: 'center',
+    },
+    locationLabel: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    message: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    error: {
+      color: c.error,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+    },
+  }),
+);

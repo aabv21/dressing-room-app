@@ -4,7 +4,7 @@
 import type { ServiceEnv } from '../_shared/env.ts';
 import { isRecord } from '../_shared/guards.ts';
 import { reply } from '../_shared/http.ts';
-import { restJson, serviceHeaders } from '../_shared/userContext.ts';
+import { restJson, serviceHeaders } from '../_shared/rest.ts';
 
 export type PushUnregisterDeps = { env: ServiceEnv; fetch: typeof fetch };
 

@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import type { Garment } from '../closet/garmentRepository';
-import { colors, radii } from '../ui/theme';
+import { radii } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 
 export function RecapPhoto({
   garment,
@@ -19,11 +20,13 @@ export function RecapPhoto({
   /** Called when the thumbnail loads or fails, for the image's capture. */
   onSettled?: (garmentId: string) => void;
 }): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const [failedUri, setFailedUri] = useState<string | null>(null);
   return (
     <View style={[styles.frame, { width: size, height: size }]} testID={`recap-photo-${garment.id}`}>
       {uri === undefined || uri === failedUri ? (
-        <Shirt size={size / 2} color={colors.muted} testID={`recap-placeholder-${garment.id}`} />
+        <Shirt size={size / 2} color={c.onThumbFill} testID={`recap-placeholder-${garment.id}`} />
       ) : (
         <Image
           source={{ uri, cacheKey: `${garment.id}:thumb:${String(garment.photo_version)}` }}
@@ -45,16 +48,18 @@ export function RecapPhoto({
   );
 }
 
-const styles = StyleSheet.create({
-  frame: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-    borderRadius: radii.cell,
-    backgroundColor: colors.thumbFill,
-  },
-  image: {
-    width: '100%',
-    height: '100%',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    frame: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      overflow: 'hidden',
+      borderRadius: radii.cell,
+      backgroundColor: c.thumbFill,
+    },
+    image: {
+      width: '100%',
+      height: '100%',
+    },
+  }),
+);

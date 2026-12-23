@@ -82,6 +82,21 @@ describe('readEnv', () => {
   });
 });
 
+describe('readEnv for polls', () => {
+  test('poll: the Turnstile secret and the local origin are optional, blank when unset', () => {
+    expect(readEnv(getter({}), ['poll'])).toEqual({ turnstileSecret: '', pollLocalOrigin: '' });
+    expect(readEnv(getter({ TURNSTILE_SECRET_KEY: 'ts', POLL_LOCAL_ORIGIN: 'http://127.0.0.1:54497' }), ['poll'])).toEqual({
+      turnstileSecret: 'ts',
+      pollLocalOrigin: 'http://127.0.0.1:54497',
+    });
+  });
+
+  test("pollSweep: the cron call's secret is required", () => {
+    expect(() => readEnv(getter(SUPABASE), ['pollSweep'])).toThrow('missing env: POLL_SWEEP_SECRET');
+    expect(readEnv(getter({ POLL_SWEEP_SECRET: 's' }), ['pollSweep'])).toEqual({ pollSweepSecret: 's' });
+  });
+});
+
 describe('appleEnvFrom', () => {
   test('trims a trailing slash off the Apple base URL', () => {
     const env = appleEnvFrom(

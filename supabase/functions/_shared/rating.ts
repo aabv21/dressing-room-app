@@ -1,4 +1,4 @@
-// Outfit rating with Jev: request, parser, composite score and template reasons
+// Outfit rating with Jev: the state, request, parser, composite score and template reasons
 // (docs/ai.md#outfit-rating). The state carries buckets and enum values only, never measurements.
 
 import {
@@ -12,12 +12,18 @@ import {
   type Occasion,
   type Season,
   type Slot,
+  slotOf,
   SLOTS,
   type Style,
 } from './catalog.ts';
+import type { ProfileRow } from './closetData.ts';
+import type { JevEnv } from './env.ts';
 import { isRecord } from './guards.ts';
-import { seededShuffle } from './outfitRules.ts';
+import { type RuleGarment, seededShuffle } from './outfitRules.ts';
+import { runJev } from './providers.ts';
 import type { WeatherSummary } from './weather.ts';
+
+type FetchFn = typeof fetch;
 
 export const JEV_MODEL = 'jev-latest';
 
@@ -454,4 +460,61 @@ export function pickReasons(dims: DimensionScores, outfitColors: readonly Garmen
   });
   for (const dimension of warns) reasons.push({ key: `rating.reason.${dimension}.warn`, tone: 'warn' });
   return reasons.slice(0, MAX_REASONS);
+}
+
+// --- Composing a rating -----------------------------------------------------------------------
+
+/**
+ * The `RatingState`, picking each field explicitly so extra profile or garment columns never reach
+ * a model. Pieces without a category are skipped; callers reject such outfits first.
+ */
+export function ratingState(
+  profile: ProfileRow | null,
+  context: { occasion: Occasion | null; weather: WeatherSummary | null; season: Season | null },
+  outfit: readonly RuleGarment[],
+): RatingState {
+  const clothingType = profile?.clothing_type ?? null;
+  return {
+    user: {
+      clothing_type: clothingType,
+      body_type: profile?.body_type ?? null,
+      height_bucket: heightBucket(profile?.height_cm ?? null, clothingType),
+      age_group: profile?.age_group ?? null,
+      styles: [...(profile?.styles ?? [])],
+    },
+    context: { occasion: context.occasion, weather: context.weather, season: context.season },
+    outfit: outfit.flatMap((garment) =>
+      garment.category === null
+        ? []
+        : [
+            {
+              slot: slotOf(garment.category),
+              category: garment.category,
+              colors: [...garment.colors],
+              pattern: garment.pattern,
+              formality: garment.formality,
+              fit: garment.fit,
+            },
+          ],
+    ),
+  };
+}
+
+export type ComposedRating = { answers: RatingAnswers; score: number; confidence: number; label: RatingLabel };
+
+/** Parsed answers made neutral on unknown weather, then composed into the score. */
+export function composeAnswers(parsed: RatingAnswers, weather: WeatherSummary | null): ComposedRating {
+  const answers = neutralizeUnknownWeather(parsed, weather);
+  return { answers, ...composeRating(answers.dims, answers.hardFailure) };
+}
+
+/** One Jev rating of `state`, or null when Jev fails, times out or answers something unparseable. */
+export async function jevRating(
+  env: JevEnv,
+  fetchFn: FetchFn,
+  state: RatingState,
+  rand: () => number,
+): Promise<ComposedRating | null> {
+  const parsed = parseJevAnswers(await runJev(env, fetchFn, buildJevRequest(state, rand)), RATING_LEVELS);
+  return parsed === null ? null : composeAnswers(parsed, state.context.weather);
 }

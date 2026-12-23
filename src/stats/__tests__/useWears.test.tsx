@@ -67,6 +67,22 @@ test('merge folds the range into the stored record, only up to today', async () 
   });
 });
 
+test("merge: a month past the stored record's last day fetches the days between, shows only the month and keeps the year", async () => {
+  storeWears(USER, '2025-11-08', '2026-10-20', [wear('old', '2026-10-15')]);
+  list.mockResolvedValue([wear('w1', '2026-11-02'), wear('gap', '2026-10-25')]);
+
+  const { result } = await setup({ from: '2026-11-01', to: '2026-11-30', enabled: true, record: 'merge' });
+  await flush();
+
+  expect(list).toHaveBeenCalledWith('2026-10-21', '2026-11-30');
+  expect(result.current.wears?.map((w) => w.id)).toEqual(['w1']);
+  expect(readStoredWears(USER)).toEqual({
+    from: '2025-11-08',
+    to: '2026-11-08',
+    wears: [wear('w1', '2026-11-02'), wear('gap', '2026-10-25'), wear('old', '2026-10-15')],
+  });
+});
+
 test('merge: a failed fetch shows the stored days of the range, offline since the stored day', async () => {
   storeWears(USER, '2025-11-08', '2026-11-05', [wear('w2', '2026-11-02'), wear('w1', '2026-10-01')]);
   list.mockRejectedValue(new Error('offline'));

@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 
 import { en } from './en';
 import { es } from './es';
-import { preferenceToLocale, useLocalePreference } from './I18nProvider';
+import { preferenceToLocale, readStoredPreference, useLocalePreference } from './I18nProvider';
 
 export type Locale = 'en' | 'es';
 export type MessageKey = keyof typeof en;
@@ -91,7 +91,24 @@ export type PluralBase =
   | 'laundry.wears.after'
   | 'camera.count'
   | 'stats.kpi.outfits'
-  | 'stats.kpi.streak'
+  | 'stats.kpi.challenge.running'
+  | 'challenge.name.log_days'
+  | 'challenge.name.rewear_forgotten'
+  | 'challenge.name.distinct_outfits'
+  | 'challenge.name.every_shoe'
+  | 'challenge.name.top_rated_again'
+  | 'challenge.name.let_go'
+  | 'challenge.name.color_variety'
+  | 'challenge.name.closet_share'
+  | 'challenge.progress.log_days'
+  | 'challenge.progress.rewear_forgotten'
+  | 'challenge.progress.distinct_outfits'
+  | 'challenge.progress.every_shoe'
+  | 'challenge.progress.top_rated_again'
+  | 'challenge.progress.let_go'
+  | 'challenge.progress.color_variety'
+  | 'challenge.progress.closet_share'
+  | 'challenge.daysLeft'
   | 'diary.outfits'
   | 'saved.count'
   | 'quota.left'
@@ -103,7 +120,21 @@ export type PluralBase =
   | 'trip.item'
   | 'buyCheck.verdict.buy'
   | 'buyCheck.outfits'
-  | 'wishlist.outfits';
+  | 'wishlist.outfits'
+  | 'import.count.garments'
+  | 'import.count.outfits'
+  | 'import.count.wears'
+  | 'import.count.plans'
+  | 'import.count.trips'
+  | 'import.count.wishlist'
+  | 'import.count.photos'
+  | 'import.invalid'
+  | 'import.report.alreadyThere'
+  | 'import.report.skipped'
+  | 'findGarments.found'
+  | 'poll.votes'
+  | 'household.members'
+  | 'profile.household.members';
 
 /** `{base}.one` for exactly 1, otherwise `{base}.other` — the same en/es rule as `formatWearCount`. */
 export function pluralKey(base: PluralBase, count: number): MessageKey {
@@ -129,4 +160,9 @@ export function useI18n(): {
   );
 
   return { locale, t };
+}
+
+/** The app's language outside React (the widget's sign-out cleanup): Profile's choice, else the phone's. */
+export function appLocale(): Locale {
+  return preferenceToLocale(readStoredPreference(), resolveLocale(getLocales().map((entry) => entry.languageTag)));
 }

@@ -4,6 +4,7 @@ import { PALETTE_HEX, slotOf, type GarmentColor } from '../closet/catalog';
 import { COUNTED_COLORS, isActive } from '../closet/closetSelectors';
 import type { Garment } from '../closet/garmentRepository';
 import { costPerWear, priceOf } from '../closet/price';
+import { OTHER_SWATCH } from '../ui/theme';
 import { addDays, periodRange, type Period } from './periods';
 import type { WearWithItems } from './wearsRepository';
 
@@ -21,49 +22,24 @@ function sortKey(garment: Garment): string {
   return `${garment.category ?? ''}|${garment.colors[0] ?? ''}`;
 }
 
-export type Kpis = { wornPct: number; outfits: number; avgScore: number | null; streak: number };
+export type Kpis = { wornPct: number; outfits: number; avgScore: number | null };
 
-/** Consecutive local days ending today (or yesterday, if there's no wear logged yet today) with at least one wear. */
-function streakFrom(daysWithWear: ReadonlySet<string>, today: string): number {
-  const start = daysWithWear.has(today) ? today : addDays(today, -1);
-  if (!daysWithWear.has(start)) {
-    return 0;
-  }
-  let streak = 0;
-  let day = start;
-  while (daysWithWear.has(day)) {
-    streak += 1;
-    day = addDays(day, -1);
-  }
-  return streak;
+/** The percent of the active closet that `wears` touch, rounded; Stats' worn KPI and the closet-share challenge. */
+export function wornShare(garments: readonly Garment[], wears: readonly WearWithItems[]): number {
+  const active = activeGarments(garments);
+  if (active.length === 0) return 0;
+  const activeIds = new Set(active.map((g) => g.id));
+  const worn = new Set(wears.flatMap(({ garmentIds }) => garmentIds.filter((id) => activeIds.has(id))));
+  return Math.round((worn.size / active.length) * 100);
 }
 
-/**
- * `wears` is the full, unfiltered history: the period's range scopes `wornPct`, `outfits` and
- * `avgScore`, while the streak counts back past the period's start.
- */
+/** `wears` may run past the period: its range scopes every figure. */
 export function kpis(garments: readonly Garment[], wears: readonly WearWithItems[], period: Period, today: string): Kpis {
   const { from, to } = periodRange(period, today);
   const inPeriod = wears.filter((w) => w.wornOn >= from && w.wornOn <= to);
-
-  const active = activeGarments(garments);
-  const activeIds = new Set(active.map((g) => g.id));
-  const wornActiveIds = new Set<string>();
-  const scores: number[] = [];
-  for (const wear of inPeriod) {
-    for (const id of wear.garmentIds) {
-      if (activeIds.has(id)) {
-        wornActiveIds.add(id);
-      }
-    }
-    if (wear.score !== null) {
-      scores.push(wear.score);
-    }
-  }
-  const wornPct = active.length === 0 ? 0 : Math.round((wornActiveIds.size / active.length) * 100);
+  const scores = inPeriod.flatMap(({ score }) => (score === null ? [] : [score]));
   const avgScore = scores.length === 0 ? null : Math.round(scores.reduce((sum, s) => sum + s, 0) / scores.length);
-  const streak = streakFrom(new Set(wears.map((w) => w.wornOn)), today);
-  return { wornPct, outfits: inPeriod.length, avgScore, streak };
+  return { wornPct: wornShare(garments, inPeriod), outfits: inPeriod.length, avgScore };
 }
 
 /** The top `limit` of `garments` by their count in `wears`, descending, ties broken by name; unworn ones are left out. */
@@ -98,9 +74,6 @@ export function mostWorn(
 }
 
 export type ColorShare = { color: GarmentColor | 'other'; pct: number; hex: string };
-
-/** The swatch for the colors grouped as "other". */
-export const OTHER_HEX = '#d4d0dc';
 
 /** Rounds shares to sum to 100 (largest remainder: floors, then leftovers to the biggest fractions). */
 function roundSharesTo100(counts: readonly number[], total: number): number[] {
@@ -149,7 +122,7 @@ export function colorShares(garments: readonly Garment[]): ColorShare[] {
     color,
     pct: pcts.at(index) ?? 0,
     // eslint-disable-next-line security/detect-object-injection -- `color` is the closed GarmentColor union here
-    hex: color === 'other' ? OTHER_HEX : PALETTE_HEX[color],
+    hex: color === 'other' ? OTHER_SWATCH : PALETTE_HEX[color],
   }));
 }
 
@@ -209,15 +182,15 @@ export function slotBalance(garments: readonly Garment[]): SlotBalance {
   return { top: top + onePiece, bottom, shoes, outerwear, possible, insight };
 }
 
+/** Whether the piece was owned more than 6 months before `day` and not worn in them: the Unused list's rule, and let-go's. */
+export function wasUnusedOn(g: Garment, day: string): boolean {
+  const cutoff = addDays(day, -SIX_MONTHS_DAYS);
+  return g.created_at.slice(0, 10) < cutoff && (g.last_worn_at === null || g.last_worn_at.slice(0, 10) < cutoff);
+}
+
 /** Active garments created more than 6 months ago and not worn in the last 6 months (or never worn). */
 export function unusedSixMonths(garments: readonly Garment[], today: string): Garment[] {
-  const cutoff = addDays(today, -SIX_MONTHS_DAYS);
-  return activeGarments(garments).filter((g) => {
-    const createdOn = g.created_at.slice(0, 10);
-    const createdOldEnough = createdOn < cutoff;
-    const neverOrLongAgo = g.last_worn_at === null || g.last_worn_at.slice(0, 10) < cutoff;
-    return createdOldEnough && neverOrLongAgo;
-  });
+  return activeGarments(garments).filter((g) => wasUnusedOn(g, today));
 }
 
 export type CurrencyValue = {

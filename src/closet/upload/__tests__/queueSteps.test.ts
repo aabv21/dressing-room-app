@@ -29,6 +29,7 @@ function makeItem(overrides: Partial<QueueItem> = {}): QueueItem {
     failed: false,
     createdAt: 0,
     details: null,
+    cutOut: true,
     ...overrides,
   };
 }
@@ -43,7 +44,8 @@ function fakeClient(
     Promise.resolve({ data: { session: sessionUserId === null ? null : { user: { id: sessionUserId } } }, error: null }),
   );
   const maybeSingle = jest.fn(() => Promise.resolve(row));
-  const eq = jest.fn(() => ({ maybeSingle }));
+  const filters: { eq: jest.Mock; maybeSingle: jest.Mock } = { eq: jest.fn(() => filters), maybeSingle };
+  const { eq } = filters;
   const select = jest.fn(() => ({ eq }));
   const remove = jest.fn(() => Promise.resolve({ data: [], error: removeError }));
   const client = {
@@ -58,12 +60,14 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
-test('prepare runs preparePhoto on the source', async () => {
+test('prepare runs preparePhoto on the source, with or without the cut-out', async () => {
   jest.mocked(preparePhoto).mockResolvedValue({ fullUri: 'f', thumbUri: 't' });
   const steps = createQueueSteps(fakeClient({ data: null, error: null }).client);
 
-  expect(await steps.prepare('file:///document/uploads/g-1-source.jpg')).toEqual({ fullUri: 'f', thumbUri: 't' });
-  expect(preparePhoto).toHaveBeenCalledWith('file:///document/uploads/g-1-source.jpg');
+  expect(await steps.prepare('file:///document/uploads/g-1-source.jpg', { cutOut: true })).toEqual({ fullUri: 'f', thumbUri: 't' });
+  expect(preparePhoto).toHaveBeenCalledWith('file:///document/uploads/g-1-source.jpg', { cutOut: true });
+  await steps.prepare('file:///document/uploads/g-2-source.png', { cutOut: false });
+  expect(preparePhoto).toHaveBeenLastCalledWith('file:///document/uploads/g-2-source.png', { cutOut: false });
 });
 
 test('upload sends both variants', async () => {
@@ -123,6 +127,8 @@ test("commit for a replacement bumps the current row's photo version", async () 
 
   expect(select).toHaveBeenCalledWith('id, photo_version');
   expect(eq).toHaveBeenCalledWith('id', 'g-1');
+  // Only the user's own row: RLS also shows a household member's shared garments.
+  expect(eq).toHaveBeenCalledWith('user_id', 'user-1');
   expect(bumpPhotoVersion).toHaveBeenCalledWith({ id: 'g-1', photo_version: 2 }, client);
   expect(insertGarment).not.toHaveBeenCalled();
 });

@@ -8,11 +8,18 @@ import { useUploadQueue } from '../closet/UploadQueueProvider';
 import type { MessageKey } from '../i18n';
 import { useI18n } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
-import { exportData, exportFileName } from './accountClient';
+import { exportData, exportFileName, type DataExport } from './accountClient';
+import { writeExportFile } from './archiveFiles';
 import { deletionMessage, runDeletion, sessionStillFor } from './deletionFlow';
 import { removeExports } from './deviceFiles';
 
 type Action = { run: () => void; busy: boolean; error: MessageKey | undefined };
+
+/** The export also reports its photos' progress, and a notice when it fell back to the JSON alone. */
+type ExportAction = Action & { progress: { done: number; total: number } | null; notice: MessageKey | undefined };
+
+const ZIP_SHARE = { mimeType: 'application/zip', UTI: 'public.zip-archive' };
+const JSON_SHARE = { mimeType: 'application/json', UTI: 'public.json' };
 
 /** Keeps state updates for a screen that may unmount mid-request (a deletion signs out). */
 function useMounted(): { readonly current: boolean } {
@@ -26,12 +33,24 @@ function useMounted(): { readonly current: boolean } {
   return mounted;
 }
 
+/** The ZIP with the photos; when any photo fails, the JSON alone, as before photos went in (`withPhotos` false). */
+async function writeExport(data: DataExport, onProgress: (done: number, total: number) => void): Promise<{ uri: string; withPhotos: boolean }> {
+  try {
+    return { uri: (await writeExportFile(data, onProgress)).uri, withPhotos: true };
+  } catch {
+    const file = new File(Paths.cache, exportFileName());
+    await file.write(JSON.stringify(data, null, 2));
+    return { uri: file.uri, withPhotos: false };
+  }
+}
+
 /**
  * One flow at a time, from an export's start or the first delete confirm until it ends or is cancelled.
- * Any export failure (function, file or share sheet) shows one message; `reauth` shows an Alert, since
- * the local sign-out takes this screen away; other deletion failures stay here with a message.
+ * Any export failure (function, file or share sheet) shows one message, and a JSON-only fallback a
+ * notice; `reauth` shows an Alert, since the local sign-out takes this screen away; other deletion
+ * failures stay here with a message.
  */
-export function usePrivacyActions(): { exporting: Action; deleting: Action } {
+export function usePrivacyActions(): { exporting: ExportAction; deleting: Action } {
   const { t } = useI18n();
   const { userId } = useAuth();
   const queue = useUploadQueue();
@@ -39,6 +58,8 @@ export function usePrivacyActions(): { exporting: Action; deleting: Action } {
   const active = useRef(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportError, setExportError] = useState<MessageKey | undefined>(undefined);
+  const [exportProgress, setExportProgress] = useState<{ done: number; total: number } | null>(null);
+  const [exportNotice, setExportNotice] = useState<MessageKey | undefined>(undefined);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<MessageKey | undefined>(undefined);
 
@@ -46,9 +67,11 @@ export function usePrivacyActions(): { exporting: Action; deleting: Action } {
     if (active.current) return;
     active.current = true;
     setExportError(undefined);
+    setExportNotice(undefined);
     setExportBusy(true);
     void (async () => {
       let failure: MessageKey | undefined;
+      let notice: MessageKey | undefined;
       try {
         if (!(await Sharing.isAvailableAsync())) {
           failure = 'profile.privacy.shareUnavailable';
@@ -57,9 +80,12 @@ export function usePrivacyActions(): { exporting: Action; deleting: Action } {
           if (outcome.ok) {
             // Only the newest copy of the data stays in the cache directory.
             removeExports();
-            const file = new File(Paths.cache, exportFileName());
-            await file.write(JSON.stringify(outcome.result, null, 2));
-            await Sharing.shareAsync(file.uri, { mimeType: 'application/json', UTI: 'public.json' });
+            const written = await writeExport(outcome.result, (done, total) => {
+              if (mounted.current) setExportProgress({ done, total });
+            });
+            if (mounted.current) setExportProgress(null);
+            await Sharing.shareAsync(written.uri, written.withPhotos ? ZIP_SHARE : JSON_SHARE);
+            if (!written.withPhotos) notice = 'profile.privacy.exportNoPhotos';
           } else {
             failure = 'profile.privacy.exportError';
           }
@@ -70,10 +96,11 @@ export function usePrivacyActions(): { exporting: Action; deleting: Action } {
       active.current = false;
       if (!mounted.current) return;
       setExportBusy(false);
-      if (failure !== undefined) {
-        setExportError(failure);
-        announceForAccessibility(t(failure));
-      }
+      setExportProgress(null);
+      const message = failure ?? notice;
+      if (failure !== undefined) setExportError(failure);
+      if (notice !== undefined) setExportNotice(notice);
+      if (message !== undefined) announceForAccessibility(t(message));
     })();
   }, [t, mounted]);
 
@@ -139,7 +166,7 @@ export function usePrivacyActions(): { exporting: Action; deleting: Action } {
   }, [t, remove]);
 
   return {
-    exporting: { run: runExport, busy: exportBusy, error: exportError },
+    exporting: { run: runExport, busy: exportBusy, error: exportError, progress: exportProgress, notice: exportNotice },
     deleting: { run: runDelete, busy: deleteBusy, error: deleteError },
   };
 }

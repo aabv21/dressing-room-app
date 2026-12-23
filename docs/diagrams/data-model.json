@@ -36,7 +36,7 @@
       "id": "profiles",
       "type": "database",
       "label": "profiles",
-      "sublabel": "1 per user · body · city",
+      "sublabel": "1 per user · body · city · palette",
       "row": 0,
       "col": 1,
       "size": [
@@ -48,7 +48,7 @@
       "id": "garments",
       "type": "database",
       "label": "garments",
-      "sublabel": "column grants · counts by trigger",
+      "sublabel": "own · shared with household",
       "row": 1,
       "col": 1,
       "size": [
@@ -168,7 +168,7 @@
       "id": "plans",
       "type": "database",
       "label": "plans · trips · wishlist",
-      "sublabel": "own rows · push_tokens",
+      "sublabel": "challenges · push_tokens",
       "row": 4,
       "col": 1,
       "size": [
@@ -187,12 +187,48 @@
         160,
         64
       ]
+    },
+    {
+      "id": "polls",
+      "type": "database",
+      "label": "polls · poll_options",
+      "sublabel": "owner reads, closes, deletes",
+      "row": 5,
+      "col": 1,
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "votes",
+      "type": "database",
+      "label": "poll_votes · poll_salts",
+      "sublabel": "IP hash · daily salt",
+      "row": 5,
+      "col": 3,
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "households",
+      "label": "households · members",
+      "type": "database",
+      "sublabel": "invites · join tries · RPCs only",
+      "row": 6,
+      "col": 3,
+      "size": [
+        160,
+        64
+      ]
     }
   ],
   "boundaries": [
     {
       "kind": "security-group",
-      "label": "Client access · RLS own rows",
+      "label": "Client access · RLS own rows · shared garments",
       "wraps": [
         "profiles",
         "garments",
@@ -201,7 +237,8 @@
         "items",
         "wears",
         "dismissed",
-        "plans"
+        "plans",
+        "polls"
       ],
       "pad": 20
     },
@@ -213,7 +250,9 @@
         "caches",
         "apple",
         "weather",
-        "crash"
+        "crash",
+        "votes",
+        "households"
       ],
       "pad": 20
     }
@@ -318,6 +357,22 @@
       "label": "cascade",
       "fromSide": "bottom",
       "toSide": "right"
+    },
+    {
+      "id": "own-polls",
+      "from": "users",
+      "to": "polls",
+      "label": "cascade",
+      "fromSide": "bottom",
+      "toSide": "right"
+    },
+    {
+      "id": "poll-votes",
+      "from": "polls",
+      "to": "votes",
+      "label": "poll_id cascade",
+      "fromSide": "bottom",
+      "toSide": "bottom"
     }
   ],
   "cards": [
@@ -326,7 +381,8 @@
       "title": "Ownership",
       "items": [
         "Every user_id references auth.users on delete cascade",
-        "Policies compare user_id with (select auth.uid())"
+        "Policies compare user_id with (select auth.uid())",
+        "A garment shared with the owner's household, and its photos, is readable by the other members; writes stay the owner's"
       ]
     },
     {
@@ -334,7 +390,8 @@
       "title": "Client writes",
       "items": [
         "Outfits and wears through log_wear, save_outfit, update_saved_outfit",
-        "RLS limits a direct insert, a wear's photo or delete, a saved name, to own rows"
+        "RLS limits a direct insert, a wear's photo or delete, a saved name, to own rows",
+        "Polls only through poll-create; the owner closes or deletes one"
       ]
     },
     {
@@ -343,7 +400,8 @@
       "items": [
         "No policies, every client grant revoked",
         "consume_quota and quota_status are the only ways into the quota tables",
-        "Crash reports and app_config only through report_client_error, min_app_version, email_change_enabled"
+        "Crash reports only through report_client_error; app_config only through min_app_version, email_change_enabled, public_app_config",
+        "Households, members, invites and join tries only through their security-definer RPCs"
       ]
     }
   ]

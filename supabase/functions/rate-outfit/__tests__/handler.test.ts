@@ -534,6 +534,24 @@ describe('rating', () => {
     expect(outcomes()).toEqual([{ outcome: 'rated' }, { outcome: 'cached' }]);
   });
 
+  test("the color season reaches the Claude fallback as its fixed text, and never Jev", async () => {
+    const w = world({ profile: { ...PROFILE, color_season: 'warm_autumn' }, jev: () => json(500, {}) });
+    const { response, calls } = await rate(w);
+    expect(response.status).toBe(200);
+    const sent = (route: 'jev' | 'claude'): string => calls.find((call) => call.route === route)?.body ?? '';
+    expect(sent('claude')).toContain('warm autumn, which favors warm, muted, earthy colors');
+    expect(sent('jev')).not.toBe('');
+    expect(sent('jev')).not.toContain('color_season');
+    expect(sent('jev')).not.toContain('autumn, which favors');
+  });
+
+  test('a changed color season keeps the cached rating: Jev never reads it', async () => {
+    const w = world();
+    await rate(w);
+    w.profile = { ...PROFILE, color_season: 'cool_winter', updated_at: '2026-11-08T09:00:00Z' };
+    expect(count((await rate(w)).calls, 'jev')).toBe(0);
+  });
+
   test('a language-only profile change keeps the cached rating', async () => {
     const w = world();
     await rate(w);

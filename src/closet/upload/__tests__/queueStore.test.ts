@@ -33,6 +33,7 @@ function createFakeDatabase(): {
         failed,
         createdAt,
         details,
+        cutOut,
       ] = params;
       rows.set(garmentId as string, {
         garment_id: garmentId as string,
@@ -47,6 +48,7 @@ function createFakeDatabase(): {
         failed: failed as number,
         created_at: createdAt as number,
         details: details ?? null,
+        cut_out: cutOut ?? null,
       });
       return { changes: 1, lastInsertRowId: 0 };
     }
@@ -139,6 +141,9 @@ const mockFiles = new Map<string, FakeFile>();
 // `copyIntoUploads` in queueStore.ts, and the "already exists" tests below).
 const mockDirectories = new Set<string>();
 
+/** Makes the next writes fail, like a full disk. */
+const mockFailWrites = { current: false };
+
 function registerSourceFile(uri: string): void {
   mockFiles.set(uri, { uri, exists: true });
 }
@@ -172,6 +177,11 @@ jest.mock('expo-file-system', () => {
         throw new Error(`fake file-system: delete on missing file: ${this.uri}`);
       }
       mockFiles.delete(this.uri);
+    }
+    write(): Promise<void> {
+      if (mockFailWrites.current) return Promise.reject(new Error('fake file-system: disk full'));
+      mockFiles.set(this.uri, { uri: this.uri, exists: true });
+      return Promise.resolve();
     }
   }
 
@@ -239,6 +249,7 @@ async function loadQueueStore(): Promise<typeof import('../queueStore')> {
 
 beforeEach(() => {
   jest.useFakeTimers().setSystemTime(1_700_000_000_000);
+  mockFailWrites.current = false;
   mockTableExisted = false;
   mockVersion = 0;
   mockColumns = V1_COLUMNS;
@@ -300,17 +311,19 @@ test('the queue DB is versioned and checks its stage and flags', async () => {
   expect(sql).toContain('CHECK ("replace" IN (0, 1))');
   expect(sql).toContain('CHECK (failed IN (0, 1))');
   expect(sql).toContain('details TEXT');
-  expect(sql).toContain('PRAGMA user_version = 2');
+  expect(sql).toContain('cut_out INTEGER NOT NULL DEFAULT 1 CHECK (cut_out IN (0, 1))');
+  expect(sql).toContain('PRAGMA user_version = 3');
   expect(sql).not.toContain('ALTER TABLE');
 });
 
-test('a version 1 queue gains the details column and version 2; the photos it holds still read, without details', async () => {
+test('a version 1 queue gains both columns and version 3; the photos it holds still read, without details, still cut out', async () => {
   mockTableExisted = true;
   mockVersion = 1;
   const { listQueue } = await loadQueueStore();
   const sql = mockDb.execSync.mock.calls.map(([source]) => String(source)).join('\n');
   expect(sql).toContain('ALTER TABLE upload_queue ADD COLUMN details TEXT');
-  expect(sql).toContain('PRAGMA user_version = 2');
+  expect(sql).toContain('ALTER TABLE upload_queue ADD COLUMN cut_out INTEGER NOT NULL DEFAULT 1 CHECK (cut_out IN (0, 1))');
+  expect(sql).toContain('PRAGMA user_version = 3');
 
   mockDb.rows.set('g-old', {
     garment_id: 'g-old',
@@ -325,13 +338,40 @@ test('a version 1 queue gains the details column and version 2; the photos it ho
     failed: 0,
     created_at: 1,
   });
-  expect(listQueue('user-1')).toEqual([expect.objectContaining({ garmentId: 'g-old', stage: 'prepared', details: null })]);
+  expect(listQueue('user-1')).toEqual([expect.objectContaining({ garmentId: 'g-old', stage: 'prepared', details: null, cutOut: true })]);
 });
 
-test('a queue that already has the column is neither altered nor stamped again', async () => {
+test('a version 2 queue gains cut_out and version 3; the photos it holds still cut out', async () => {
   mockTableExisted = true;
   mockVersion = 2;
   mockColumns = [...V1_COLUMNS, 'details'];
+  const { listQueue } = await loadQueueStore();
+  const sql = mockDb.execSync.mock.calls.map(([source]) => String(source)).join('\n');
+  expect(sql).not.toContain('ADD COLUMN details');
+  expect(sql).toContain('ALTER TABLE upload_queue ADD COLUMN cut_out INTEGER NOT NULL DEFAULT 1 CHECK (cut_out IN (0, 1))');
+  expect(sql).toContain('PRAGMA user_version = 3');
+
+  mockDb.rows.set('g-v2', {
+    garment_id: 'g-v2',
+    user_id: 'user-1',
+    replace: 1,
+    source_uri: 'file:///document/uploads/g-v2-source.jpg',
+    stage: 'captured',
+    full_uri: null,
+    thumb_uri: null,
+    attempts: 0,
+    next_attempt_at: 0,
+    failed: 0,
+    created_at: 1,
+    details: null,
+  });
+  expect(listQueue('user-1')).toEqual([expect.objectContaining({ garmentId: 'g-v2', cutOut: true })]);
+});
+
+test('a queue that already has the columns is neither altered nor stamped again', async () => {
+  mockTableExisted = true;
+  mockVersion = 3;
+  mockColumns = [...V1_COLUMNS, 'details', 'cut_out'];
   await loadQueueStore();
   const sql = mockDb.execSync.mock.calls.map(([source]) => String(source)).join('\n');
   expect(sql).not.toContain('ALTER TABLE');
@@ -369,12 +409,13 @@ test('details stored in a shape this version can\'t read are dropped, not the ph
   expect(listQueue('user-1')).toEqual([expect.objectContaining({ garmentId: 'g-odd', details: null })]);
 });
 
-test('a table from before version 1 gains the column but is left unstamped, so a later migration sees its real version', async () => {
+test('a table from before version 1 gains the columns but is left unstamped, so a later migration sees its real version', async () => {
   mockTableExisted = true;
   await loadQueueStore();
   const sql = mockDb.execSync.mock.calls.map(([source]) => String(source)).join('\n');
 
   expect(sql).toContain('ALTER TABLE upload_queue ADD COLUMN details TEXT');
+  expect(sql).toContain('ALTER TABLE upload_queue ADD COLUMN cut_out');
   expect(sql).not.toContain('PRAGMA user_version');
 });
 
@@ -394,6 +435,30 @@ test('enqueuing a second batch does not fail on the already-created uploads/ dir
   expect(listQueue('user-1')).toHaveLength(2);
 });
 
+test("enqueuePrepared queues an imported garment's photos as prepared, so the queue only uploads them", async () => {
+  const { enqueuePrepared, listQueue } = await loadQueueStore();
+
+  const item = await enqueuePrepared('user-1', 'garment-7', { full: new Uint8Array([1]), thumb: new Uint8Array([2]) });
+
+  expect(item).toMatchObject({ garmentId: 'garment-7', userId: 'user-1', stage: 'prepared', replace: true, failed: false, attempts: 0, details: null });
+  expect(item.fullUri).toMatch(/^file:\/\/\/document\/uploads\/garment-7-.*-full\.webp$/);
+  expect(item.thumbUri).toMatch(/^file:\/\/\/document\/uploads\/garment-7-.*-thumb\.webp$/);
+  expect(item.sourceUri).toBe(item.fullUri);
+  expect(mockFiles.has(item.fullUri ?? '')).toBe(true);
+  expect(mockFiles.has(item.thumbUri ?? '')).toBe(true);
+  expect(listQueue('user-1')).toEqual([item]);
+});
+
+test('enqueuePrepared queues nothing and leaves no file when a photo cannot be written', async () => {
+  const { enqueuePrepared, listQueue } = await loadQueueStore();
+  mockFailWrites.current = true;
+
+  await expect(enqueuePrepared('user-1', 'garment-7', { full: new Uint8Array([1]), thumb: new Uint8Array([2]) })).rejects.toThrow('disk full');
+
+  expect(listQueue('user-1')).toEqual([]);
+  expect([...mockFiles.keys()].filter((uri) => uri.includes('/uploads/'))).toEqual([]);
+});
+
 test('enqueueReplacement sets replace to true', async () => {
   const { enqueueReplacement, listQueue } = await loadQueueStore();
   registerSourceFile('file:///cache/replace.jpg');
@@ -404,6 +469,44 @@ test('enqueueReplacement sets replace to true', async () => {
   expect(item.garmentId).toBe('garment-42');
   const [listed] = listQueue('user-1');
   expect(listed?.replace).toBe(true);
+});
+
+test('a new photo and a replacement cut out by default; an edited replacement can skip it', async () => {
+  const { enqueuePhotos, enqueueReplacement, listQueue } = await loadQueueStore();
+  registerSourceFile('file:///cache/shot.jpg');
+  registerSourceFile('file:///cache/replace.jpg');
+  registerSourceFile('file:///cache/edited.png');
+
+  const [shot] = enqueuePhotos('user-1', ['file:///cache/shot.jpg']).items as [QueueItem];
+  enqueueReplacement('user-1', 'g-replaced', 'file:///cache/replace.jpg');
+  jest.advanceTimersByTime(1);
+  enqueueReplacement('user-1', 'g-edited', 'file:///cache/edited.png', { cutOut: false });
+
+  expect(shot.cutOut).toBe(true);
+  expect(listQueue('user-1').map((item) => [item.garmentId, item.cutOut])).toEqual([
+    [shot.garmentId, true],
+    ['g-replaced', true],
+    ['g-edited', false],
+  ]);
+});
+
+test('a photo can keep its background: each photo of a batch carries its own cut-out choice', async () => {
+  const { enqueuePhotos, listQueue } = await loadQueueStore();
+  registerSourceFile('file:///cache/piece-1.jpg');
+  registerSourceFile('file:///cache/piece-2.jpg');
+  registerSourceFile('file:///cache/piece-3.jpg');
+
+  const { items } = enqueuePhotos('user-1', [
+    'file:///cache/piece-1.jpg',
+    { uri: 'file:///cache/piece-2.jpg', cutOut: false },
+    { uri: 'file:///cache/piece-3.jpg', cutOut: true },
+  ]);
+
+  expect(items.map((item) => item.cutOut)).toEqual([true, false, true]);
+  expect(listQueue('user-1').map((item) => [item.garmentId, item.cutOut, item.createdAt - (items[0]?.createdAt ?? 0)])).toEqual(
+    items.map((item, index) => [item.garmentId, item.cutOut, index]),
+  );
+  expect(items.every((item) => item.sourceUri.includes('/uploads/'))).toBe(true);
 });
 
 test('enqueueReplacement deletes the old row files when nothing was running (captured)', async () => {

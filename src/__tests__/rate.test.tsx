@@ -154,8 +154,7 @@ test('rates the outfit on mount and shows the score and label, with no confidenc
   expect(await screen.findByText('78%')).toBeOnTheScreen();
   expect(screen.getByText('Looks good')).toBeOnTheScreen();
   expect(screen.queryByText(/AI confidence|isn't very sure|estimate/)).toBeNull();
-  expect(screen.getByText('HOW DOES IT LOOK?')).toBeOnTheScreen();
-  expect(screen.getByRole('header', { name: 'How does it look?' })).toBeOnTheScreen();
+  expect(screen.getByRole('header', { name: 'How does it look?' })).toHaveTextContent('How does it look?', { exact: true });
   expect(mockedRate).toHaveBeenCalledTimes(1);
   expect(mockedRate).toHaveBeenCalledWith({
     garmentIds: [TOP, SKIRT, HEELS],
@@ -397,6 +396,19 @@ describe('the "Missing something?" link', () => {
     await render(<RateScreen />);
 
     expect(await screen.findByRole('link', { name: 'Missing something? Try: Boots · Camel → For you' })).toBeOnTheScreen();
+  });
+
+  test("a stored idea the closet now owns isn't named: the generic copy shows", async () => {
+    storeForYou('user-1', 'en', { kind: 'ok', ideas: [BOOTS_IDEA] });
+    mockCloset.garments = [
+      ...CLOSET,
+      garment({ id: 'bought-boots', category: 'boots', colors: ['camel', 'black'], extraction_status: 'done' }),
+    ];
+    mockedRate.mockReturnValue(ok(LOW_SHOES));
+    await render(<RateScreen />);
+
+    expect(await screen.findByRole('link', { name: LINK })).toBeOnTheScreen();
+    expect(screen.queryByRole('link', { name: 'Missing something? Try: Boots · Camel → For you' })).toBeNull();
   });
 
   test('without one, the generic copy shows', async () => {

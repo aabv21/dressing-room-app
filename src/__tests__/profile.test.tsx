@@ -6,6 +6,8 @@
 jest.mock('../auth/accountSecurity', () => require('../test/accountSecurityMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('../closet/ClosetProvider', () => require('../test/closetProvidersMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../household/HouseholdProvider', () => require('../test/householdProviderMock'));
 // Profile's notices and sign-out would load the Supabase client.
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
 jest.mock('../push/pushRegistration', () => require('../test/pushClientsMock'));
@@ -71,7 +73,8 @@ jest.mock('expo-location', () => ({
   reverseGeocodeAsync: jest.fn(),
 }));
 
-import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { HOUSEHOLD_OFF, mockHousehold } from '../test/householdProviderMock';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { AccessibilityInfo, Alert, type AlertButton } from 'react-native';
 import { renderRouter } from 'expo-router/testing-library';
 
@@ -115,6 +118,7 @@ function profileRow(overrides: Partial<Profile> = {}): Profile {
     city_lat: 4.711,
     city_lon: -74.0721,
     language: null,
+    color_season: null,
     onboarding_completed_at: '2026-11-01T00:00:00Z',
     ...LAUNDRY_DEFAULTS,
     created_at: '2026-11-01T00:00:00Z',
@@ -150,7 +154,7 @@ beforeEach(() => {
 test('shows every section prefilled and the account email, with no Save until something changes', async () => {
   await openProfile();
 
-  for (const heading of ['Your clothes', 'Your body', 'Your style', 'Language', 'Account']) {
+  for (const heading of ['Your clothes', 'Your body', 'Your style', 'Language', 'Appearance', 'Account']) {
     expect(screen.getByRole('header', { name: heading })).toBeTruthy();
     expect(screen.getByText(heading.toUpperCase())).toBeTruthy();
   }
@@ -298,16 +302,16 @@ test('a failed save shows the error by the button, as an alert, and keeps every 
 test('switching the language to English relabels the screen and the tabs, and saves language "en"', async () => {
   kvSet(LOCALE_PREFERENCE_KEY, 'es');
   await openProfile();
-  expect(screen.getByText('PERFIL')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Perfil' })).toBeTruthy();
   expect(screen.getByRole('header', { name: 'Tu ropa' })).toBeTruthy();
-  expect(screen.getByText('Perfil')).toBeTruthy();
+  expect(within(screen.getByTestId('tab-list')).getByText('Perfil')).toBeTruthy();
 
   await fireEvent.press(screen.getByRole('tab', { name: 'English' }));
 
-  expect(screen.getByText('PROFILE')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Profile' })).toBeTruthy();
   expect(screen.getByRole('header', { name: 'Your clothes' })).toBeTruthy();
-  expect(screen.getByText('Profile')).toBeTruthy();
-  expect(screen.queryByText('PERFIL')).toBeNull();
+  expect(within(screen.getByTestId('tab-list')).getByText('Profile')).toBeTruthy();
+  expect(screen.queryByRole('header', { name: 'Perfil' })).toBeNull();
   await waitFor(() => {
     expect(mockedSaveProfile).toHaveBeenCalledWith(USER_ID, { language: 'en' });
   });
@@ -329,7 +333,7 @@ test('"Use device language" saves null and makes the preference "system"', async
   });
   expect(kvGet(LOCALE_PREFERENCE_KEY)).toBe('system');
   // The mocked device language is English.
-  expect(screen.getByText('PROFILE')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Profile' })).toBeTruthy();
   expect(screen.getByRole('checkbox', { name: 'Use device language' })).toBeChecked();
 });
 
@@ -339,7 +343,7 @@ test('a language that fails to save still applies, and says it was not saved', a
 
   await fireEvent.press(screen.getByRole('tab', { name: 'Español' }));
 
-  expect(screen.getByText('PERFIL')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Perfil' })).toBeTruthy();
   expect(await screen.findByText(translate('es', 'profile.error.network'))).toBeTruthy();
   // Remembered, so the next launch retries it instead of reverting to the server's value.
   expect(kvGet(LANGUAGE_PENDING_KEY)).toBe(USER_ID);
@@ -381,7 +385,7 @@ test('language saves run in order, and a superseded failure is not shown', async
   });
   expect(mockedSaveProfile).toHaveBeenLastCalledWith(USER_ID, { language: 'en' });
   expect(screen.queryByText(translate('en', 'profile.error.network'))).toBeNull();
-  expect(screen.getByText('PROFILE')).toBeTruthy();
+  expect(screen.getByRole('header', { name: 'Profile' })).toBeTruthy();
 });
 
 test('another account signing in reloads the form instead of showing the previous one', async () => {
@@ -435,6 +439,15 @@ test('a failed profile read shows a retry (and sign-out) instead of an empty for
   expect(screen.getByTestId('body-height-value')).toHaveTextContent('1.90 m');
 });
 
+test('the color palette sits right after Your style and opens its screen', async () => {
+  const router = await openProfile(profileRow({ color_season: 'soft_summer' }));
+
+  const headers = screen.getAllByRole('header').map((header) => header.props.accessibilityLabel as string | undefined);
+  expect(headers.indexOf('Color palette')).toBe(headers.indexOf('Your style') + 1);
+  await fireEvent.press(screen.getByRole('button', { name: 'Color palette, Soft summer' }));
+  expect(router).toHavePathname('/palette');
+});
+
 test('the daily reminder section sits in Profile, off until turned on', async () => {
   await openProfile();
 
@@ -442,14 +455,32 @@ test('the daily reminder section sits in Profile, off until turned on', async ()
   expect(screen.getByRole('switch', { name: 'Daily notification' })).not.toBeChecked();
 });
 
-test('household mode is listed as coming soon, with what it will do, and is not a control', async () => {
+test('"Use my calendar" sits under Calendar, right after the daily reminder, off until turned on', async () => {
+  await openProfile();
+
+  const headers = screen.getAllByRole('header').map((header) => header.props.accessibilityLabel as string | undefined);
+  expect(headers.indexOf('Calendar')).toBe(headers.indexOf('Daily reminder') + 1);
+  expect(screen.getByRole('switch', { name: 'Use my calendar' })).not.toBeChecked();
+});
+
+test('with the household flag off, household mode is listed as coming soon, with what it will do, and is not a control', async () => {
   await openProfile();
 
   expect(screen.getByText('Household mode')).toBeTruthy();
   expect(screen.getByText('Coming soon')).toBeTruthy();
-  expect(screen.getByText("A parent manages the kids' closets from one account.")).toBeTruthy();
+  expect(screen.getByText('Share pieces with your family and borrow theirs.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Household/ })).toBeNull();
-  expect(screen.getByLabelText("Household mode, coming soon. A parent manages the kids' closets from one account.")).toBeTruthy();
+  expect(screen.getByLabelText('Household mode, coming soon. Share pieces with your family and borrow theirs.')).toBeTruthy();
+});
+
+test('with the household flag on, Profile opens the Household screen', async () => {
+  mockHousehold.current = { ...HOUSEHOLD_OFF, enabled: true };
+  try {
+    await openProfile();
+    expect(screen.getByRole('button', { name: 'Household, Share pieces with your family' })).toBeTruthy();
+  } finally {
+    mockHousehold.current = HOUSEHOLD_OFF;
+  }
 });
 
 test('"Saved" goes away after a moment, leaving no button for an unchanged form', async () => {
@@ -530,13 +561,13 @@ describe('Restore hidden suggestions', () => {
   });
 });
 
-test('lists the daily AI uses under About', async () => {
+test('lists the daily uses under About', async () => {
   jest.mocked(fetchQuotaStatus).mockResolvedValue(quotaStatus({ lucky: { used: 3, limit: 10, resetsAt: null } }));
   await openProfile();
 
   expect(await screen.findByLabelText('Outfit suggestions, 7 of 10 left')).toBeOnTheScreen();
   const headers = screen.getAllByRole('header').map((header) => header.props.accessibilityLabel as string);
-  expect(headers.indexOf('Daily AI uses')).toBeGreaterThan(headers.indexOf('About'));
+  expect(headers.indexOf('Daily uses')).toBeGreaterThan(headers.indexOf('About'));
 });
 
 test('"Sign-in and security" follows the account, with the changes for an email account', async () => {

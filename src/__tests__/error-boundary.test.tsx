@@ -2,6 +2,8 @@
 // app's language, reporting each error once.
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
 jest.mock('../closet/ClosetProvider', () => require('../test/closetProvidersMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`)
+jest.mock('../household/HouseholdProvider', () => require('../test/householdProviderMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
 jest.mock('../closet/UploadQueueProvider', () => require('../test/closetProvidersMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
@@ -31,10 +33,15 @@ jest.mock('expo-updates', () => ({
 }));
 
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
 import { ErrorBoundary } from '../app/_layout';
 import { reportError } from '../lib/errorReport';
 import { kvRemove, kvSet } from '../lib/kv';
+import { translate } from '../i18n';
+import { palettes } from '../ui/theme';
+
+const CRASH_BODY = translate('en', 'crash.body');
 
 const LOCALE_PREFERENCE_KEY = 'locale-preference';
 
@@ -94,4 +101,16 @@ test('once a fix is downloaded it offers Restart to update beside Try again', as
   expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   await fireEvent.press(screen.getByRole('button', { name: 'Restart to update' }));
   expect(mockUpdates.reloadAsync).toHaveBeenCalledTimes(1);
+});
+
+// The boundary sits outside the root layout's providers, so it brings Profile's choice itself.
+test("the screen follows Profile's Appearance choice, not only the phone", async () => {
+  kvSet('appearance-preference', 'dark');
+  try {
+    await render(<ErrorBoundary error={new Error('boom')} retry={jest.fn(() => Promise.resolve())} />);
+
+    expect(StyleSheet.flatten(screen.getByText(CRASH_BODY).props.style)).toMatchObject({ color: palettes.dark.ink });
+  } finally {
+    kvRemove('appearance-preference');
+  }
 });

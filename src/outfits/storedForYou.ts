@@ -1,10 +1,11 @@
 // The last good `for-you` answer per language, for a cold start, offline, and a spent quota;
-// `useForYou` hides the ideas bought since.
+// its readers hide the ideas bought since with `unownedIdeas`.
 import { isRecord } from '../../supabase/functions/_shared/guards.ts';
+import { ownsArchetype } from '../../supabase/functions/_shared/ownership.ts';
 import { GARMENT_CATEGORIES, GARMENT_COLORS } from '../closet/catalog';
 import type { Locale } from '../i18n';
 import { kvGetJson, kvSet } from '../lib/kv';
-import type { ForYouResponse } from './types';
+import type { ForYouCard, ForYouResponse } from './types';
 
 /** The record's kv key: one per user, holding at most one answer per language. */
 export function storedForYouKey(userId: string): string {
@@ -54,4 +55,12 @@ export function readStoredForYou(userId: string, language: Locale): ForYouRespon
 export function storeForYou(userId: string, language: Locale, response: ForYouResponse): void {
   const record = { ...readRecord(userId), [language]: response };
   kvSet(storedForYouKey(userId), JSON.stringify(record));
+}
+
+/** An answer's ideas minus those the closet now owns, by the function's own rule: a stored one may predate a purchase. */
+export function unownedIdeas(
+  response: ForYouResponse | null,
+  garments: Parameters<typeof ownsArchetype>[0],
+): ForYouCard[] {
+  return response?.kind === 'ok' ? response.ideas.filter((idea) => !ownsArchetype(garments, idea)) : [];
 }

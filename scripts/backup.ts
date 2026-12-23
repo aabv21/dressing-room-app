@@ -9,7 +9,8 @@ import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:p
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { isRecord } from '../supabase/functions/_shared/guards.ts';
-import { mapLimit, serviceHeaders } from '../supabase/functions/_shared/userContext.ts';
+import { mapLimit } from '../supabase/functions/_shared/http.ts';
+import { serviceHeaders } from '../supabase/functions/_shared/rest.ts';
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const BUCKET = 'garments';

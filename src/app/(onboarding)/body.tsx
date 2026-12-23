@@ -10,9 +10,11 @@ import { BodySection } from '../../profile/ProfileForm';
 import { announceForAccessibility } from '../../ui/a11y';
 import { Screen } from '../../ui/Screen';
 import { StepBar } from '../../ui/StepBar';
-import { colors, fontSizes } from '../../ui/theme';
+import { fontSizes } from '../../ui/theme';
+import { makeStyles } from '../../ui/useTheme';
 
 function BodyStep() {
+  const styles = useStyles();
   const { t } = useI18n();
   const { values, save } = useOnboarding();
   const [draft, setDraft] = useState<ProfileDraft>(() => draftFromProfile(values));
@@ -90,10 +92,12 @@ export default function BodyRoute() {
   return status === 'ready' ? <BodyStep /> : null;
 }
 
-const styles = StyleSheet.create({
-  error: {
-    color: colors.error,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    error: {
+      color: c.error,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+    },
+  }),
+);

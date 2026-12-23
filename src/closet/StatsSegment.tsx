@@ -6,12 +6,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '../auth/AuthProvider';
+import { ChallengeKpi } from '../challenges/ChallengeKpi';
 import { formatWearCount, pluralKey, useI18n } from '../i18n';
 import type { RequestError } from '../lib/requestResult';
 import { localDate } from '../lib/localDate';
 import { pieceLabel } from '../outfits/outfitDisplay';
 import { useUndoWindowMs } from '../outfits/useWearLog';
-import { addDays, daysBetween, periodRange, STREAK_HISTORY_DAYS, type Period } from '../stats/periods';
+import { addDays, daysBetween, periodRange, STATS_HISTORY_DAYS, type Period } from '../stats/periods';
 import {
   colorShares,
   costPerWearByCurrency,
@@ -31,7 +32,8 @@ import { ProportionBar } from '../ui/charts/ProportionBar';
 import { ChipGroup } from '../ui/ChipGroup';
 import { useLargeText } from '../ui/layout';
 import { MiniButton } from '../ui/MiniButton';
-import { colors, fontSizes, layout, radii, shadows, spacing } from '../ui/theme';
+import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import type { GarmentColor } from './catalog';
 import { useCloset } from './ClosetProvider';
 import { formatMonthDay } from './dayLabels';
@@ -88,6 +90,7 @@ function otherColors(garments: readonly Garment[], shown: ReadonlySet<string>): 
 }
 
 function Card({ title, aside, children }: { title: string; aside?: string; children: React.ReactNode }) {
+  const styles = useStyles();
   return (
     <View style={styles.card}>
       <View style={styles.cardHeader}>
@@ -102,6 +105,7 @@ function Card({ title, aside, children }: { title: string; aside?: string; child
 }
 
 function GarmentLink({ garmentId, text }: { garmentId: string; text: string }): React.JSX.Element {
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="link"
@@ -118,6 +122,7 @@ function GarmentLink({ garmentId, text }: { garmentId: string; text: string }): 
 
 /** One currency's best value and forgotten piece; the code heads it only when there are several. */
 function CurrencyBlock({ value, labeled }: { value: CurrencyValue; labeled: boolean }): React.JSX.Element {
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const { best, forgotten, currency } = value;
   return (
@@ -157,6 +162,7 @@ function PieceRow({
   kind: 'unused' | 'donated';
   children: React.ReactNode;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   // The buttons always go under the label: beside it, three of them leave it no width on a 360 pt phone.
   const largeText = useLargeText();
@@ -202,6 +208,7 @@ function UnusedRow({
   onWear: (g: Garment) => void;
   onDonate: (g: Garment) => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const label = pieceLabel(garment, t);
   const away = garment.status === 'laundry' || garment.status === 'lent' ? garment.status : null;
@@ -257,6 +264,7 @@ function DonatedRow({
   onRestore: (g: Garment) => void;
   onDelete: (g: Garment) => void;
 }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const label = pieceLabel(garment, t);
   return (
@@ -284,12 +292,14 @@ function DonatedRow({
 
 /** A color tap hands `onColorSelect` the colors to filter Items by ("Other": every color not shown). */
 export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorFilter) => void }): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const { garments, thumbUrls, replaceLocal, removeLocal } = useCloset();
   const { userId } = useAuth();
   const focused = useIsFocused();
   const [period, setPeriod] = useState<Period>('month');
-  // Fetched on focus: the streak needs a year back, which covers every period's range too, so a
+  // Fetched on focus: a year back covers every period's range and the challenge's look-back, so a
   // period switch only re-derives from the same history. Offline, the stored year shows.
   const rangeEnd = localDate();
   const {
@@ -298,7 +308,7 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
     offlineSince,
     failed: loadFailed,
     reload,
-  } = useWears(addDays(rangeEnd, -STREAK_HISTORY_DAYS), rangeEnd, { enabled: focused, record: 'replace' });
+  } = useWears(addDays(rangeEnd, -STATS_HISTORY_DAYS), rangeEnd, { enabled: focused, record: 'replace' });
   // A pin tapped past midnight moves "today" forward before the next focus refetches.
   const [tapDay, setToday] = useState<string | null>(null);
   const today = tapDay !== null && tapDay > historyDay ? tapDay : historyDay;
@@ -475,8 +485,8 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
       const result = await updateGarment(g.id, { status });
       setSaving(false);
       if (result.ok) {
-        // Leaving Donated clears `sold` in the database too (`garments_clear_sold`).
-        replaceLocal({ ...latest(g), status, sold: false });
+        // Leaving Donated clears `sold` and `left_at` in the database too (`garments_clear_sold`, `garments_track_left_at`).
+        replaceLocal({ ...latest(g), status, sold: false, left_at: null });
         announceForAccessibility(announcement);
         return true;
       }
@@ -591,7 +601,7 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
         <View style={styles.failed}>
           <Text style={styles.error}>{t('stats.error')}</Text>
           <Pressable accessibilityRole="button" onPress={reload} style={styles.retry}>
-            <RotateCw size={14} color={colors.accentText} />
+            <RotateCw size={14} color={c.accentText} />
             <Text style={styles.retryLabel}>{t('stats.retry')}</Text>
           </Pressable>
         </View>
@@ -602,7 +612,7 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
 
       {kpi === null ? (
         loadFailed ? null : (
-          <ActivityIndicator color={colors.accent} style={styles.loading} />
+          <ActivityIndicator color={c.accent} style={styles.loading} />
         )
       ) : (
         <>
@@ -610,10 +620,7 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
             <KpiTile value={`${String(kpi.wornPct)}%`} label={t(`stats.kpi.worn.${period}`)} />
             <KpiTile value={String(kpi.outfits)} label={t(pluralKey('stats.kpi.outfits', kpi.outfits))} />
             <KpiTile value={kpi.avgScore === null ? '—' : `${String(kpi.avgScore)}%`} label={t('stats.kpi.score')} />
-            <KpiTile
-              value={t(pluralKey('stats.kpi.streak', kpi.streak), { count: kpi.streak })}
-              label={t('stats.kpi.streakLabel')}
-            />
+            <ChallengeKpi enabled={focused} garments={garments} wears={history ?? []} today={today} />
           </View>
 
           <Card title={t('stats.mostWorn.title')}>
@@ -643,9 +650,9 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
         }}
         style={styles.recap}
       >
-        <CalendarHeart size={18} color={colors.accentText} />
+        <CalendarHeart size={18} color={c.accentText} />
         <Text style={styles.recapLabel}>{t('recap.entry')}</Text>
-        <ChevronRight size={18} color={colors.accentText} />
+        <ChevronRight size={18} color={c.accentText} />
       </Pressable>
 
       {segments.length === 0 ? null : (
@@ -740,197 +747,199 @@ export function StatsSegment({ onColorSelect }: { onColorSelect: (filter: ColorF
   );
 }
 
-const styles = StyleSheet.create({
-  body: {
-    gap: spacing.sm + 2,
-  },
-  chipRow: {
-    marginHorizontal: -spacing.md,
-    marginVertical: -CHIP_SLOP,
-  },
-  chipRowContent: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: CHIP_SLOP,
-  },
-  loading: {
-    paddingVertical: spacing.lg,
-  },
-  kpis: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm - 2,
-  },
-  card: {
-    backgroundColor: colors.glass[85],
-    borderWidth: 1,
-    borderColor: colors.surface,
-    borderRadius: radii.cell + 4,
-    padding: spacing.sm + 4,
-    gap: spacing.sm,
-    boxShadow: shadows.card,
-  },
-  // Wraps the aside under the title when a large text size leaves no room for both.
-  cardHeader: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    columnGap: spacing.sm,
-  },
-  cardTitle: {
-    flexShrink: 1,
-    fontSize: fontSizes.body,
-    fontWeight: '800',
-    color: colors.ink,
-  },
-  cardAside: {
-    fontSize: fontSizes.caption,
-    fontWeight: '600',
-    color: colors.muted,
-  },
-  muted: {
-    fontSize: fontSizes.caption,
-    color: colors.muted,
-  },
-  error: {
-    fontSize: fontSizes.bodySmall,
-    color: colors.error,
-  },
-  failed: {
-    alignItems: 'flex-start',
-    gap: spacing.xs,
-  },
-  retry: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs + 2,
-    minHeight: layout.minHitTarget,
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.surface,
-  },
-  retryLabel: {
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-    color: colors.accentText,
-  },
-  offline: {
-    fontSize: fontSizes.bodySmall,
-    color: colors.muted,
-  },
-  recap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: layout.minHitTarget,
-    paddingHorizontal: spacing.sm + 4,
-    paddingVertical: spacing.sm,
-    borderRadius: radii.cell + 4,
-    borderWidth: 1,
-    borderColor: colors.tintBorder,
-    backgroundColor: colors.tint,
-  },
-  recapLabel: {
-    flex: 1,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-    color: colors.accentText,
-  },
-  insight: {
-    minHeight: layout.minHitTarget,
-    justifyContent: 'center',
-    backgroundColor: colors.tint,
-    borderWidth: 1,
-    borderColor: colors.tintBorder,
-    borderRadius: radii.cell,
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: spacing.sm,
-  },
-  insightText: {
-    fontSize: fontSizes.bodySmall,
-    lineHeight: 18,
-    color: colors.ink,
-  },
-  bold: {
-    fontWeight: '800',
-  },
-  link: {
-    fontWeight: '700',
-    color: colors.accentText,
-  },
-  costBlock: {
-    gap: 2,
-  },
-  costCurrency: {
-    fontSize: fontSizes.caption,
-    fontWeight: '700',
-    color: colors.muted,
-  },
-  costRow: {
-    minHeight: layout.minHitTarget,
-    justifyContent: 'center',
-  },
-  costText: {
-    fontSize: fontSizes.bodySmall,
-    lineHeight: 18,
-    color: colors.ink,
-  },
-  unusedRow: {
-    flexDirection: 'column',
-    gap: spacing.sm,
-    paddingVertical: spacing.xs,
-  },
-  unusedHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  thumb: {
-    width: THUMB_SIZE,
-    height: THUMB_SIZE,
-    borderRadius: 9,
-    overflow: 'hidden',
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.divider,
-  },
-  thumbImage: {
-    width: '100%',
-    height: '100%',
-  },
-  unusedLabel: {
-    flex: 1,
-    fontSize: fontSizes.bodySmall,
-    color: colors.ink,
-  },
-  minis: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    columnGap: spacing.xs + 2,
-    flexWrap: 'wrap',
-    rowGap: spacing.sm,
-  },
-  pinned: {
-    flexShrink: 1,
-    fontSize: fontSizes.caption,
-    fontWeight: '700',
-    color: colors.positiveText,
-  },
-  statusNote: {
-    flexShrink: 1,
-    fontSize: fontSizes.caption,
-    fontWeight: '600',
-    color: colors.muted,
-  },
-  undoRow: {
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  undoText: {
-    fontSize: fontSizes.bodySmall,
-    color: colors.ink,
-    textAlign: 'center',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    body: {
+      gap: spacing.sm + 2,
+    },
+    chipRow: {
+      marginHorizontal: -spacing.md,
+      marginVertical: -CHIP_SLOP,
+    },
+    chipRowContent: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: CHIP_SLOP,
+    },
+    loading: {
+      paddingVertical: spacing.lg,
+    },
+    kpis: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.sm - 2,
+    },
+    card: {
+      backgroundColor: c.glass[85],
+      borderWidth: 1,
+      borderColor: c.surface,
+      borderRadius: radii.cell + 4,
+      padding: spacing.sm + 4,
+      gap: spacing.sm,
+      boxShadow: c.shadows.card,
+    },
+    // Wraps the aside under the title when a large text size leaves no room for both.
+    cardHeader: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      columnGap: spacing.sm,
+    },
+    cardTitle: {
+      flexShrink: 1,
+      fontSize: fontSizes.body,
+      ...fonts.heading,
+      color: c.ink,
+    },
+    cardAside: {
+      fontSize: fontSizes.caption,
+      fontWeight: '600',
+      color: c.muted,
+    },
+    muted: {
+      fontSize: fontSizes.caption,
+      color: c.muted,
+    },
+    error: {
+      fontSize: fontSizes.bodySmall,
+      color: c.error,
+    },
+    failed: {
+      alignItems: 'flex-start',
+      gap: spacing.xs,
+    },
+    retry: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs + 2,
+      minHeight: layout.minHitTarget,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.accentBorder,
+      backgroundColor: c.surface,
+    },
+    retryLabel: {
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+      color: c.accentText,
+    },
+    offline: {
+      fontSize: fontSizes.bodySmall,
+      color: c.muted,
+    },
+    recap: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      minHeight: layout.minHitTarget,
+      paddingHorizontal: spacing.sm + 4,
+      paddingVertical: spacing.sm,
+      borderRadius: radii.cell + 4,
+      borderWidth: 1,
+      borderColor: c.tintBorder,
+      backgroundColor: c.tint,
+    },
+    recapLabel: {
+      flex: 1,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+      color: c.accentText,
+    },
+    insight: {
+      minHeight: layout.minHitTarget,
+      justifyContent: 'center',
+      backgroundColor: c.tint,
+      borderWidth: 1,
+      borderColor: c.tintBorder,
+      borderRadius: radii.cell,
+      paddingHorizontal: spacing.sm + 2,
+      paddingVertical: spacing.sm,
+    },
+    insightText: {
+      fontSize: fontSizes.bodySmall,
+      lineHeight: 18,
+      color: c.ink,
+    },
+    bold: {
+      fontWeight: '800',
+    },
+    link: {
+      fontWeight: '700',
+      color: c.accentText,
+    },
+    costBlock: {
+      gap: 2,
+    },
+    costCurrency: {
+      fontSize: fontSizes.caption,
+      fontWeight: '700',
+      color: c.muted,
+    },
+    costRow: {
+      minHeight: layout.minHitTarget,
+      justifyContent: 'center',
+    },
+    costText: {
+      fontSize: fontSizes.bodySmall,
+      lineHeight: 18,
+      color: c.ink,
+    },
+    unusedRow: {
+      flexDirection: 'column',
+      gap: spacing.sm,
+      paddingVertical: spacing.xs,
+    },
+    unusedHead: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    thumb: {
+      width: THUMB_SIZE,
+      height: THUMB_SIZE,
+      borderRadius: 9,
+      overflow: 'hidden',
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.divider,
+    },
+    thumbImage: {
+      width: '100%',
+      height: '100%',
+    },
+    unusedLabel: {
+      flex: 1,
+      fontSize: fontSizes.bodySmall,
+      color: c.ink,
+    },
+    minis: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      columnGap: spacing.xs + 2,
+      flexWrap: 'wrap',
+      rowGap: spacing.sm,
+    },
+    pinned: {
+      flexShrink: 1,
+      fontSize: fontSizes.caption,
+      fontWeight: '700',
+      color: c.positiveText,
+    },
+    statusNote: {
+      flexShrink: 1,
+      fontSize: fontSizes.caption,
+      fontWeight: '600',
+      color: c.muted,
+    },
+    undoRow: {
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
+    undoText: {
+      fontSize: fontSizes.bodySmall,
+      color: c.ink,
+      textAlign: 'center',
+    },
+  }),
+);

@@ -138,6 +138,20 @@ describe('deleteAccount', () => {
       expect(await deleteAccount(client)).toEqual({ ok: false, error: 'reauth' });
     });
 
+    // On a phone the client's fetch is Expo's, whose answer (`FetchResponse`) isn't the global `Response`.
+    test('read off a fetch whose answer is not a global Response, it is still a 401: gone means deleted', async () => {
+      class FetchResponse {
+        readonly status = 401;
+      }
+      const { client, getUser } = fakeClient(
+        () => Promise.resolve({ data: null, error: new FunctionsHttpError(new FetchResponse()) }),
+        () => Promise.resolve({ data: { user: null }, error: new AuthApiError('User from sub claim in JWT does not exist', 403, 'user_not_found') }),
+      );
+
+      expect(await deleteAccount(client)).toEqual({ ok: true });
+      expect(getUser).toHaveBeenCalledWith(TOKEN);
+    });
+
     test('is a network failure when Auth cannot be reached', async () => {
       const { client } = fakeClient(unauthorized, () =>
         Promise.resolve({ data: { user: null }, error: new AuthRetryableFetchError('Failed to fetch', 0) }),
@@ -206,6 +220,9 @@ describe('exportData', () => {
     wearPhotos: [],
     wishlistItems: [],
     wishlistPhotos: [],
+    challenges: [],
+    polls: [],
+    householdId: null,
   };
 
   test("returns the function's document", async () => {
@@ -226,6 +243,16 @@ describe('exportData', () => {
     ['a document without its saved trips', { data: { ...EXPORT, savedTrips: undefined }, error: null }, 'unknown'],
     ['a document without its notification preferences (an older function)', { data: { ...EXPORT, pushPreferences: undefined }, error: null }, 'unknown'],
     ['a document without its outfit photos (an older function)', { data: { ...EXPORT, wearPhotos: undefined }, error: null }, 'unknown'],
+    ['a document without its wishlist', { data: { ...EXPORT, wishlistItems: undefined }, error: null }, 'unknown'],
+    ['a document without its wishlist photos', { data: { ...EXPORT, wishlistPhotos: undefined }, error: null }, 'unknown'],
+    ['a document without its challenges (an older function)', { data: { ...EXPORT, challenges: undefined }, error: null }, 'unknown'],
+    ['challenges that are not rows', { data: { ...EXPORT, challenges: ['x'] }, error: null }, 'unknown'],
+    ['a document without its polls (an older function)', { data: { ...EXPORT, polls: undefined }, error: null }, 'unknown'],
+    ['polls that are not rows', { data: { ...EXPORT, polls: [7] }, error: null }, 'unknown'],
+    ['a document without its household id (an older function)', { data: { ...EXPORT, householdId: undefined }, error: null }, 'unknown'],
+    ['a household id that is not a string', { data: { ...EXPORT, householdId: 7 }, error: null }, 'unknown'],
+    ['a wear photo of another shape', { data: { ...EXPORT, wearPhotos: [{ wearId: 1, full: null, thumb: null }] }, error: null }, 'unknown'],
+    ['a wishlist photo of another shape', { data: { ...EXPORT, wishlistPhotos: [{ itemId: 'a', full: 3, thumb: null }] }, error: null }, 'unknown'],
   ] as const)('%s is a failure', async (_label, answer, expected) => {
     const { client } = fakeClient(() => Promise.resolve(answer));
 
@@ -236,5 +263,9 @@ describe('exportData', () => {
 describe('exportFileName', () => {
   test("names the file after the device's local day", () => {
     expect(exportFileName(new Date(2026, 0, 5, 23, 59))).toBe('dressing-room-export-2026-01-05.json');
+  });
+
+  test('names the ZIP the same way', () => {
+    expect(exportFileName(new Date(2026, 0, 5, 23, 59), 'zip')).toBe('dressing-room-export-2026-01-05.zip');
   });
 });

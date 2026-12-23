@@ -1,0 +1,23 @@
+# (Re)start the app as a Maestro launch, which hides the dev build's warning toasts over the anchored
+# buttons (src/lib/e2eLaunch.ts): iOS reads `-e2e 1` from its user defaults; Android can't read
+# launchApp's arguments from JavaScript, so it opens the app from the `e2e=1` link instead.
+appId: com.aabv21.dressingroom
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          stopApp: true
+          arguments:
+            "-e2e": "1"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      # What launchApp does by default, so no permission prompt covers a step.
+      - setPermissions:
+          permissions:
+            all: allow
+      - stopApp
+      - openLink: "dressingroom://?e2e=1"

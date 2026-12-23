@@ -1,14 +1,16 @@
-import { useIsFocused } from 'expo-router';
-import { Check, Download, Eye, LogOut, Trash2, Users } from 'lucide-react-native';
+import { router, useIsFocused } from 'expo-router';
+import { Check, Download, Eye, LogOut, Trash2, Upload } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { usePrivacyActions } from '../../account/usePrivacyActions';
 import { useAuth } from '../../auth/AuthProvider';
+import { CalendarSection } from '../../calendar/CalendarSection';
 import { clearLanguageSavePending, markLanguageSavePending } from '../../auth/deviceState';
 import { useSignOut } from '../../auth/useSignOut';
 import type { MessageKey } from '../../i18n';
 import { pluralKey, useI18n } from '../../i18n';
+import { HouseholdEntry } from '../../household/HouseholdEntry';
 import { useLocalePreference } from '../../i18n/I18nProvider';
 import { changedFields, draftFromProfile, draftToPatch } from '../../profile/profileDraft';
 import type { BodyErrors, ProfileDraft } from '../../profile/profileDraft';
@@ -19,12 +21,15 @@ import type { BodyField } from '../../profile/validation';
 import { announceForAccessibility } from '../../ui/a11y';
 import { ActionNotice } from '../../ui/ActionNotice';
 import { Screen } from '../../ui/Screen';
-import { colors, fontSizes, layout, radii, spacing } from '../../ui/theme';
+import { fonts, fontSizes, layout, radii, spacing } from '../../ui/theme';
+import { makeStyles, useTheme } from '../../ui/useTheme';
 import { LanguageToggle } from '../../ui/LanguageToggle';
 import type { RequestError } from '../../lib/requestResult';
 import { clearDismissed } from '../../outfits/storedDismissed';
 import { countDismissed, restoreDismissed } from '../../outfits/suggestionFeedback';
+import { PaletteSection } from '../../palette/PaletteSection';
 import { AboutSection } from '../../profile/AboutSection';
+import { AppearanceSection } from '../../profile/AppearanceSection';
 import { LaundrySection } from '../../profile/LaundrySection';
 import { SecuritySection } from '../../profile/SecuritySection';
 import { PushSection } from '../../push/PushSection';
@@ -35,6 +40,7 @@ import { ReminderSection } from '../../reminder/ReminderSection';
 export const SAVED_NOTE_MS = 2000;
 
 function SectionHeading({ children }: { children: string }): React.JSX.Element {
+  const styles = useStyles();
   return (
     <Text style={styles.heading} accessibilityRole="header" accessibilityLabel={children}>
       {children.toUpperCase()}
@@ -44,6 +50,8 @@ function SectionHeading({ children }: { children: string }): React.JSX.Element {
 
 /** Sign out waits while an export or deletion runs, so a late answer can't land on the next account. */
 function AccountSection({ privacyBusy }: { privacyBusy: boolean }): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const { t } = useI18n();
   const { email } = useAuth();
   const signOut = useSignOut();
@@ -67,7 +75,7 @@ function AccountSection({ privacyBusy }: { privacyBusy: boolean }): React.JSX.El
           onPress={signOut.signOut}
           style={[styles.signOut, disabled ? styles.disabled : null]}
         >
-          <LogOut size={16} color={colors.ink} />
+          <LogOut size={16} color={c.ink} />
           <Text style={styles.signOutLabel}>{t('auth.signOut')}</Text>
         </Pressable>
         {signOut.error !== undefined ? (
@@ -80,8 +88,16 @@ function AccountSection({ privacyBusy }: { privacyBusy: boolean }): React.JSX.El
   );
 }
 
-/** Export (a JSON file via the share sheet) and Delete account (two confirms); both disabled while either runs. */
+function exportLabel(exporting: ReturnType<typeof usePrivacyActions>['exporting'], t: ReturnType<typeof useI18n>['t']): string {
+  if (!exporting.busy) return t('profile.privacy.export');
+  const { progress } = exporting;
+  return progress === null || progress.total === 0 ? t('profile.privacy.exporting') : t('profile.privacy.exportingPhotos', { ...progress });
+}
+
+/** Export (a ZIP via the share sheet), Import a closet and Delete account (two confirms); all disabled while an export or deletion runs. */
 function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyActions>): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const { t } = useI18n();
   const busy = exporting.busy || deleting.busy;
   return (
@@ -89,6 +105,9 @@ function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyAct
       <SectionHeading>{t('profile.section.privacy')}</SectionHeading>
       <View style={styles.card}>
         <Text style={styles.privacyNote}>{t('profile.privacy.note')}</Text>
+        <Text style={styles.privacyNote}>{t('profile.privacy.exportNote')}</Text>
+        {/* Only Android has the home-screen widget (docs/app.md#home-screen-widget-srcwidget). */}
+        {Platform.OS === 'android' ? <Text style={styles.privacyNote}>{t('profile.privacy.widgetNote')}</Text> : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('profile.privacy.export')}
@@ -97,8 +116,21 @@ function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyAct
           onPress={exporting.run}
           style={[styles.signOut, busy ? styles.disabled : null]}
         >
-          {exporting.busy ? <ActivityIndicator size="small" color={colors.ink} /> : <Download size={16} color={colors.ink} />}
-          <Text style={styles.signOutLabel}>{exporting.busy ? t('profile.privacy.exporting') : t('profile.privacy.export')}</Text>
+          {exporting.busy ? <ActivityIndicator size="small" color={c.ink} /> : <Download size={16} color={c.ink} />}
+          <Text style={styles.signOutLabel}>{exportLabel(exporting, t)}</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('profile.privacy.import')}
+          accessibilityState={{ disabled: busy }}
+          disabled={busy}
+          onPress={() => {
+            router.push('/import');
+          }}
+          style={[styles.signOut, busy ? styles.disabled : null]}
+        >
+          <Upload size={16} color={c.ink} />
+          <Text style={styles.signOutLabel}>{t('profile.privacy.import')}</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -108,11 +140,16 @@ function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyAct
           onPress={deleting.run}
           style={[styles.signOut, styles.danger, busy ? styles.disabled : null]}
         >
-          {deleting.busy ? <ActivityIndicator size="small" color={colors.error} /> : <Trash2 size={16} color={colors.error} />}
+          {deleting.busy ? <ActivityIndicator size="small" color={c.error} /> : <Trash2 size={16} color={c.error} />}
           <Text style={[styles.signOutLabel, styles.dangerLabel]}>
             {deleting.busy ? t('profile.privacy.deleting') : t('profile.privacy.delete')}
           </Text>
         </Pressable>
+        {exporting.notice === undefined ? null : (
+          <Text style={styles.notice} accessibilityLiveRegion="polite">
+            {t(exporting.notice)}
+          </Text>
+        )}
         {[exporting.error, deleting.error].map((error) =>
           error !== undefined ? (
             <Text key={error} style={styles.error} accessibilityLiveRegion="polite">
@@ -127,6 +164,8 @@ function PrivacySection({ exporting, deleting }: ReturnType<typeof usePrivacyAct
 
 /** Today's "Not for me" combinations, counted on focus and restored all at once after a confirm. */
 function HiddenSuggestionsSection(): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const { t } = useI18n();
   const { userId } = useAuth();
   const focused = useIsFocused();
@@ -185,7 +224,7 @@ function HiddenSuggestionsSection(): React.JSX.Element {
         onPress={confirm}
         style={[styles.signOut, disabled ? styles.disabled : null]}
       >
-        {restoring ? <ActivityIndicator size="small" color={colors.ink} /> : <Eye size={16} color={colors.ink} />}
+        {restoring ? <ActivityIndicator size="small" color={c.ink} /> : <Eye size={16} color={c.ink} />}
         <Text style={styles.signOutLabel}>{label}</Text>
       </Pressable>
       {count === null ? null : (
@@ -198,28 +237,6 @@ function HiddenSuggestionsSection(): React.JSX.Element {
           {t(`profile.hidden.error.${error}`)}
         </Text>
       )}
-    </View>
-  );
-}
-
-/** A preview of a later feature: one row, not a control. */
-function HouseholdSection(): React.JSX.Element {
-  const { t } = useI18n();
-  const title = t('profile.household.title');
-  const soon = t('profile.household.soon');
-  const body = t('profile.household.body');
-  return (
-    <View style={styles.card} accessible accessibilityLabel={`${title}, ${soon.toLocaleLowerCase()}. ${body}`}>
-      <View style={styles.household}>
-        <Users size={18} color={colors.muted} />
-        <View style={styles.householdText}>
-          <View style={styles.householdHead}>
-            <Text style={styles.rowLabel}>{title}</Text>
-            <Text style={styles.soon}>{soon}</Text>
-          </View>
-          <Text style={styles.muted}>{body}</Text>
-        </View>
-      </View>
     </View>
   );
 }
@@ -244,6 +261,8 @@ function AccountAndPrivacy(): React.JSX.Element {
  * `AuthProvider` applies `profile.language` on sign-in and retries a failed save there.
  */
 function LanguageSection({ onSave }: { onSave: (language: 'en' | 'es' | null) => Promise<MessageKey | undefined> }) {
+  const c = useTheme();
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const { preference, setPreference } = useLocalePreference();
   const [error, setError] = useState<MessageKey | undefined>(undefined);
@@ -278,7 +297,7 @@ function LanguageSection({ onSave }: { onSave: (language: 'en' | 'es' | null) =>
         >
           <Text style={styles.rowLabel}>{t('profile.language.device')}</Text>
           <View style={[styles.checkbox, followsDevice ? styles.checkboxOn : null]}>
-            {followsDevice ? <Check size={14} color={colors.onFill} strokeWidth={3} /> : null}
+            {followsDevice ? <Check size={14} color={c.onFill} strokeWidth={3} /> : null}
           </View>
         </Pressable>
         {error !== undefined ? (
@@ -292,6 +311,7 @@ function LanguageSection({ onSave }: { onSave: (language: 'en' | 'es' | null) =>
 }
 
 function ProfileEditor({ userId, initial }: { userId: string; initial: ProfilePatch }): React.JSX.Element {
+  const styles = useStyles();
   const { t } = useI18n();
   const { replaceProfileLocal } = useAuth();
   const [saved, setSaved] = useState<ProfilePatch>(initial);
@@ -422,15 +442,21 @@ function ProfileEditor({ userId, initial }: { userId: string; initial: ProfilePa
         />
         <SectionHeading>{t('profile.section.style')}</SectionHeading>
         <StyleSection value={draft} onChange={edit} />
+        <SectionHeading>{t('profile.section.palette')}</SectionHeading>
+        <PaletteSection />
         <SectionHeading>{t('profile.section.laundry')}</SectionHeading>
         <LaundrySection userId={userId} />
         <SectionHeading>{t('profile.section.reminder')}</SectionHeading>
         <ReminderSection userId={userId} />
+        <SectionHeading>{t('profile.section.calendar')}</SectionHeading>
+        <CalendarSection userId={userId} />
         <SectionHeading>{t('profile.section.push')}</SectionHeading>
         <PushSection userId={userId} />
         <LanguageSection onSave={saveLanguage} />
+        <SectionHeading>{t('profile.section.appearance')}</SectionHeading>
+        <AppearanceSection />
         <SectionHeading>{t('profile.section.household')}</SectionHeading>
-        <HouseholdSection />
+        <HouseholdEntry />
         <AccountAndPrivacy />
         <SectionHeading>{t('profile.section.about')}</SectionHeading>
         <AboutSection />
@@ -443,6 +469,8 @@ function ProfileEditor({ userId, initial }: { userId: string; initial: ProfilePa
 }
 
 export default function ProfileScreen() {
+  const c = useTheme();
+  const styles = useStyles();
   const { t } = useI18n();
   const { userId, profile, profileStatus, refreshProfile } = useAuth();
 
@@ -474,153 +502,135 @@ export default function ProfileScreen() {
           {t('onboarding.loadError')}
         </Text>
       ) : (
-        <ActivityIndicator style={styles.spinner} color={colors.accent} accessibilityLabel={t('onboarding.loading')} />
+        <ActivityIndicator style={styles.spinner} color={c.accent} accessibilityLabel={t('onboarding.loading')} />
       )}
       <AccountAndPrivacy />
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  form: {
-    gap: spacing.sm,
-  },
-  heading: {
-    marginTop: spacing.md,
-    color: colors.ink,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '900',
-    letterSpacing: 1,
-  },
-  card: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    minHeight: layout.minHitTarget + 8,
-  },
-  rowLabel: {
-    flex: 1,
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.hairline,
-  },
-  checkbox: {
-    width: 22,
-    height: 22,
-    borderRadius: 7,
-    borderWidth: 2,
-    borderColor: colors.dashed,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkboxOn: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accent,
-  },
-  account: {
-    paddingTop: 8,
-    paddingBottom: 4,
-    gap: 2,
-  },
-  muted: {
-    color: colors.muted,
-    fontSize: fontSizes.caption,
-  },
-  hiddenCount: {
-    textAlign: 'center',
-    paddingBottom: 6,
-  },
-  household: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-    paddingVertical: spacing.sm + 2,
-  },
-  householdText: {
-    flex: 1,
-    gap: 2,
-  },
-  householdHead: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  soon: {
-    overflow: 'hidden',
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 2,
-    borderRadius: radii.pill,
-    backgroundColor: colors.tint,
-    color: colors.accentText,
-    fontSize: fontSizes.caption,
-    fontWeight: '700',
-  },
-  noticeRoom: {
-    height: 56,
-  },
-  email: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  signOut: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    minHeight: layout.minHitTarget,
-    marginVertical: 8,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.hairline,
-    backgroundColor: colors.surface,
-  },
-  signOutLabel: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  disabled: {
-    opacity: 0.5,
-  },
-  privacyNote: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    lineHeight: 18,
-    paddingTop: 8,
-  },
-  danger: {
-    marginTop: 0,
-    borderColor: colors.errorTint,
-    backgroundColor: colors.errorTint,
-  },
-  dangerLabel: {
-    color: colors.error,
-  },
-  message: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-  },
-  spinner: {
-    marginVertical: spacing.lg,
-  },
-  error: {
-    color: colors.error,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-    paddingBottom: 6,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    form: {
+      gap: spacing.sm,
+    },
+    heading: {
+      marginTop: spacing.md,
+      color: c.ink,
+      fontSize: fontSizes.bodySmall,
+      ...fonts.heading,
+      letterSpacing: 1,
+    },
+    card: {
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 6,
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+      minHeight: layout.minHitTarget + 8,
+    },
+    rowLabel: {
+      flex: 1,
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    divider: {
+      height: 1,
+      backgroundColor: c.hairline,
+    },
+    checkbox: {
+      width: 22,
+      height: 22,
+      borderRadius: 7,
+      borderWidth: 2,
+      borderColor: c.dashed,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    checkboxOn: {
+      backgroundColor: c.accent,
+      borderColor: c.accent,
+    },
+    account: {
+      paddingTop: 8,
+      paddingBottom: 4,
+      gap: 2,
+    },
+    muted: {
+      color: c.muted,
+      fontSize: fontSizes.caption,
+    },
+    hiddenCount: {
+      textAlign: 'center',
+      paddingBottom: 6,
+    },
+    noticeRoom: {
+      height: 56,
+    },
+    email: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    signOut: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      minHeight: layout.minHitTarget,
+      marginVertical: 8,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.hairline,
+      backgroundColor: c.surface,
+    },
+    signOutLabel: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    disabled: {
+      opacity: 0.5,
+    },
+    privacyNote: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      lineHeight: 18,
+      paddingTop: 8,
+    },
+    danger: {
+      marginTop: 0,
+      borderColor: c.errorTint,
+      backgroundColor: c.errorTint,
+    },
+    dangerLabel: {
+      color: c.error,
+    },
+    message: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+    },
+    spinner: {
+      marginVertical: spacing.lg,
+    },
+    error: {
+      color: c.error,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+      paddingBottom: 6,
+    },
+    notice: {
+      color: c.ink,
+      fontSize: fontSizes.bodySmall,
+      lineHeight: 18,
+      paddingBottom: 6,
+    },
+  }),
+);

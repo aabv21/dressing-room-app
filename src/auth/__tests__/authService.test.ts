@@ -26,12 +26,16 @@ jest.mock('@react-native-google-signin/google-signin', () => ({
 }));
 
 import {
+  claimSignUpPassword,
   confirmPasswordReset,
   requestPasswordReset,
+  resendSignUpCode,
   signInWithApple,
   signInWithEmail,
   signOut,
   signUpWithEmail,
+  startSession,
+  verifySignUpCode,
 } from '../authService';
 import type { Client } from '../authService';
 import { supabase as mockedDefaultClient } from '../../lib/supabase';
@@ -42,7 +46,9 @@ type FakeAuth = {
   signOut: jest.Mock;
   resetPasswordForEmail: jest.Mock;
   verifyOtp: jest.Mock;
+  resend: jest.Mock;
   updateUser: jest.Mock;
+  setSession: jest.Mock;
   signInWithIdToken: jest.Mock;
 };
 
@@ -61,6 +67,8 @@ function fakeClient(): { auth: FakeAuth } {
       signOut: jest.fn(() => Promise.resolve({ error: null })),
       resetPasswordForEmail: jest.fn(() => Promise.resolve({ data: {}, error: null })),
       verifyOtp: jest.fn(() => Promise.resolve({ data: {}, error: null })),
+      resend: jest.fn(() => Promise.resolve({ data: {}, error: null })),
+      setSession: jest.fn(() => Promise.resolve({ data: {}, error: null })),
       updateUser: jest.fn(() => Promise.resolve({ data: {}, error: null })),
       signInWithIdToken: jest.fn(() => Promise.resolve({ data: {}, error: null })),
     },
@@ -131,6 +139,19 @@ describe('signInWithEmail', () => {
     expect(result).toEqual({ ok: true });
   });
 
+  test('an account that never confirmed its address answers emailNotConfirmed', async () => {
+    const client = fakeClient();
+    client.auth.signInWithPassword.mockResolvedValue({
+      data: {},
+      error: new AuthError('Email not confirmed', 400, 'email_not_confirmed'),
+    });
+
+    expect(await signInWithEmail('new@example.com', 'hunter22', asClient(client))).toEqual({
+      ok: false,
+      error: 'auth.error.emailNotConfirmed',
+    });
+  });
+
   test('maps an invalid-credentials error', async () => {
     const client = fakeClient();
     client.auth.signInWithPassword.mockResolvedValue({
@@ -141,6 +162,53 @@ describe('signInWithEmail', () => {
     const result = await signInWithEmail('user@example.com', 'wrong', asClient(client));
 
     expect(result).toEqual({ ok: false, error: 'auth.error.invalidCredentials' });
+  });
+});
+
+describe('the captcha token', () => {
+  const TOKEN = 'XXXX.DUMMY.TOKEN.XXXX';
+
+  test('sign-up sends it in options, and only when there is one', async () => {
+    const client = fakeClient();
+    await signUpWithEmail('new@example.com', 'hunter22', asClient(client), TOKEN);
+    await signUpWithEmail('new@example.com', 'hunter22', asClient(client), undefined);
+
+    expect(client.auth.signUp).toHaveBeenNthCalledWith(1, { email: 'new@example.com', password: 'hunter22', options: { captchaToken: TOKEN } });
+    expect(client.auth.signUp).toHaveBeenNthCalledWith(2, { email: 'new@example.com', password: 'hunter22' });
+  });
+
+  test('a password sign-in sends it in options, and only when there is one', async () => {
+    const client = fakeClient();
+    await signInWithEmail('user@example.com', 'hunter22', asClient(client), TOKEN);
+    await signInWithEmail('user@example.com', 'hunter22', asClient(client));
+
+    expect(client.auth.signInWithPassword).toHaveBeenNthCalledWith(1, {
+      email: 'user@example.com',
+      password: 'hunter22',
+      options: { captchaToken: TOKEN },
+    });
+    expect(client.auth.signInWithPassword).toHaveBeenNthCalledWith(2, { email: 'user@example.com', password: 'hunter22' });
+  });
+
+  test('a reset code request sends it as an option, and only when there is one', async () => {
+    const client = fakeClient();
+    await requestPasswordReset('user@example.com', asClient(client), TOKEN);
+    await requestPasswordReset('user@example.com', asClient(client));
+
+    expect(client.auth.resetPasswordForEmail).toHaveBeenNthCalledWith(1, 'user@example.com', { captchaToken: TOKEN });
+    expect(client.auth.resetPasswordForEmail).toHaveBeenNthCalledWith(2, 'user@example.com');
+  });
+
+  test('a refused or missing token comes back as auth.error.captcha from each call', async () => {
+    const refusal = new AuthError('captcha protection: request disallowed (no captcha_token found)', 400, 'captcha_failed');
+    const client = fakeClient();
+    client.auth.signUp.mockResolvedValue({ data: { session: null }, error: refusal });
+    client.auth.signInWithPassword.mockResolvedValue({ data: {}, error: refusal });
+    client.auth.resetPasswordForEmail.mockResolvedValue({ data: {}, error: refusal });
+
+    expect(await signUpWithEmail('new@example.com', 'hunter22', asClient(client))).toEqual({ ok: false, error: 'auth.error.captcha' });
+    expect(await signInWithEmail('user@example.com', 'hunter22', asClient(client))).toEqual({ ok: false, error: 'auth.error.captcha' });
+    expect(await requestPasswordReset('user@example.com', asClient(client))).toEqual({ ok: false, error: 'auth.error.captcha' });
   });
 });
 
@@ -297,6 +365,100 @@ describe('requestPasswordReset', () => {
     const result = await requestPasswordReset('user@example.com', asClient(client));
 
     expect(result).toEqual({ ok: false, error: 'auth.error.rateLimited' });
+  });
+});
+
+const SESSION = { access_token: 'access', refresh_token: 'refresh', user: { id: 'user-1' } };
+
+describe('verifySignUpCode', () => {
+  test('checks the code as an email OTP on the verifier and hands back its session, nothing else', async () => {
+    const verifier = fakeClient();
+    verifier.auth.verifyOtp.mockResolvedValue({ data: { session: SESSION, user: SESSION.user }, error: null });
+
+    expect(await verifySignUpCode('new@example.com', '123456', asClient(verifier))).toEqual({ ok: true, session: SESSION });
+    expect(verifier.auth.verifyOtp).toHaveBeenCalledWith({ email: 'new@example.com', token: '123456', type: 'email' });
+  });
+
+  test('a wrong or expired code answers invalidCode', async () => {
+    const verifier = fakeClient();
+    verifier.auth.verifyOtp.mockResolvedValue({ data: {}, error: new AuthError('Token has expired or is invalid', 403, 'otp_expired') });
+
+    expect(await verifySignUpCode('new@example.com', '000000', asClient(verifier))).toEqual({ ok: false, error: 'auth.error.invalidCode' });
+  });
+
+  test('an answer without a session is an unknown failure, never a sign-in', async () => {
+    const verifier = fakeClient();
+    verifier.auth.verifyOtp.mockResolvedValue({ data: { session: null, user: null }, error: null });
+
+    expect(await verifySignUpCode('new@example.com', '123456', asClient(verifier))).toEqual({ ok: false, error: 'auth.error.unknown' });
+  });
+});
+
+describe('claimSignUpPassword', () => {
+  test("makes the password typed at sign-up the account's, on the verifier's session", async () => {
+    const verifier = fakeClient();
+
+    expect(await claimSignUpPassword('VictimPassword1!', asClient(verifier))).toEqual({ ok: true });
+    expect(verifier.auth.updateUser).toHaveBeenCalledWith({ password: 'VictimPassword1!' });
+  });
+
+  test('the same password again is already claimed', async () => {
+    const verifier = fakeClient();
+    verifier.auth.updateUser.mockResolvedValue({ data: {}, error: new AuthError('same', 422, 'same_password') });
+
+    expect(await claimSignUpPassword('Password123!', asClient(verifier))).toEqual({ ok: true });
+  });
+
+  test('any other failure comes back', async () => {
+    const verifier = fakeClient();
+    verifier.auth.updateUser.mockResolvedValue({ data: {}, error: new AuthRetryableFetchError('Failed to fetch', 0) });
+
+    expect(await claimSignUpPassword('Password123!', asClient(verifier))).toEqual({ ok: false, error: 'auth.error.network' });
+  });
+});
+
+describe('startSession', () => {
+  test("hands the verified session's tokens to the app's client", async () => {
+    const client = fakeClient();
+
+    expect(await startSession(SESSION as never, asClient(client))).toEqual({ ok: true });
+    expect(client.auth.setSession).toHaveBeenCalledWith({ access_token: 'access', refresh_token: 'refresh' });
+  });
+
+  test('a failure comes back', async () => {
+    const client = fakeClient();
+    client.auth.setSession.mockResolvedValue({ data: {}, error: new AuthRetryableFetchError('Failed to fetch', 0) });
+
+    expect(await startSession(SESSION as never, asClient(client))).toEqual({ ok: false, error: 'auth.error.network' });
+  });
+});
+
+describe('resendSignUpCode', () => {
+  test("asks Auth for a new sign-up code for the address", async () => {
+    const client = fakeClient();
+
+    expect(await resendSignUpCode('new@example.com', asClient(client))).toEqual({ ok: true });
+    expect(client.auth.resend).toHaveBeenCalledWith({ type: 'signup', email: 'new@example.com' });
+  });
+
+  test('sends the check\'s token in options, and only when there is one', async () => {
+    const client = fakeClient();
+    await resendSignUpCode('new@example.com', asClient(client), 'XXXX.DUMMY.TOKEN.XXXX');
+
+    expect(client.auth.resend).toHaveBeenCalledWith({
+      type: 'signup',
+      email: 'new@example.com',
+      options: { captchaToken: 'XXXX.DUMMY.TOKEN.XXXX' },
+    });
+  });
+
+  test('a refused token answers captcha, and a network failure network', async () => {
+    const client = fakeClient();
+    client.auth.resend.mockResolvedValueOnce({ data: {}, error: new AuthError('captcha protection: request disallowed', 400, 'captcha_failed') });
+    client.auth.resend.mockResolvedValueOnce({ data: {}, error: new AuthRetryableFetchError('Failed to fetch', 0) });
+
+    expect(await resendSignUpCode('new@example.com', asClient(client))).toEqual({ ok: false, error: 'auth.error.captcha' });
+    expect(await resendSignUpCode('new@example.com', asClient(client))).toEqual({ ok: false, error: 'auth.error.network' });
   });
 });
 

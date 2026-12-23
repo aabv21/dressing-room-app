@@ -10,10 +10,11 @@ import {
   type Slot,
   slotOf,
 } from '../_shared/catalog.ts';
+import { loadGarments, loadProfile, profileIdentity, type ProfileRow } from '../_shared/closetData.ts';
 import type { FnEnv } from '../_shared/env.ts';
 import { buildFallbackRequest, parseFallback } from '../_shared/fallbackRater.ts';
-import { isRecord, UUID } from '../_shared/guards.ts';
-import { callerOf, readJson, reply } from '../_shared/http.ts';
+import { isIsoDate, isRecord, UUID } from '../_shared/guards.ts';
+import { callerOf, mapLimit, readJson, reply } from '../_shared/http.ts';
 import {
   garmentFingerprint,
   isCompleteOutfit,
@@ -23,27 +24,22 @@ import {
   type RuleGarment,
   seasonOf,
 } from '../_shared/outfitRules.ts';
-import { pickReasons, RATING_CONFIG, RATING_LEVELS, type RatingLabel, type RatingReason } from '../_shared/rating.ts';
+import { MAX_CONCURRENT_JEV, runClaude } from '../_shared/providers.ts';
+import { consumeQuota } from '../_shared/quota.ts';
 import {
-  cacheGet,
-  cachePut,
-  type ComposedRating,
   composeAnswers,
-  consumeQuota,
-  getLocalWeather,
-  isIsoDate,
+  type ComposedRating,
   jevRating,
-  loadGarments,
-  loadProfile,
-  mapLimit,
-  MAX_CONCURRENT_JEV,
-  type ProfileRow,
+  pickReasons,
+  RATING_CONFIG,
+  RATING_LEVELS,
+  type RatingLabel,
+  type RatingReason,
   ratingState,
-  runClaude,
-  sha256Hex,
-  profileIdentity,
-} from '../_shared/userContext.ts';
+} from '../_shared/rating.ts';
+import { cacheGet, cachePut, sha256Hex } from '../_shared/resultCache.ts';
 import type { WeatherSummary } from '../_shared/weather.ts';
+import { getLocalWeather } from '../_shared/weather.ts';
 
 export type RateDeps = { env: FnEnv; fetch: typeof fetch; rand?: () => number };
 
@@ -268,7 +264,8 @@ async function rate(
       result = { ...result, ...(await findSwap(ctx, outfit, result.weakestSlot, result.score)) };
     }
   } else {
-    const parsed = parseFallback(await runClaude(ctx.env, ctx.fetch, buildFallbackRequest(state)), RATING_LEVELS);
+    const request = buildFallbackRequest(state, ctx.profile?.color_season ?? null);
+    const parsed = parseFallback(await runClaude(ctx.env, ctx.fetch, request), RATING_LEVELS);
     if (parsed === null) return { outcome: 'unavailable', status: 503, body: { error: 'rating_unavailable' } };
     // No swap search: Jev just failed, and swaps are rated with Jev only.
     result = resultFrom(composeAnswers(parsed, ctx.weather), true, outfit, slots);

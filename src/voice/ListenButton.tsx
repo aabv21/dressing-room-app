@@ -4,7 +4,8 @@ import { Square, Volume2 } from 'lucide-react-native';
 import { Pressable, StyleSheet } from 'react-native';
 
 import { useI18n } from '../i18n';
-import { colors, layout, radii, spacing } from '../ui/theme';
+import { layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { useSpeaker } from './speech';
 
 export function ListenButton({
@@ -16,6 +17,8 @@ export function ListenButton({
   size?: number;
   autoPlay?: boolean;
 }): React.JSX.Element | null {
+  const c = useTheme();
+  const styles = useStyles();
   const { t } = useI18n();
   const speaker = useSpeaker(text, { autoPlay });
   if (speaker.hidden) return null;
@@ -31,22 +34,24 @@ export function ListenButton({
       hitSlop={{ top: slop, bottom: slop, left: spacing.xs, right: spacing.xs }}
       style={[styles.button, { minWidth: size, minHeight: size }, speaker.speaking ? styles.speaking : null]}
     >
-      <Icon size={Math.round(size * 0.46)} color={speaker.speaking ? colors.onFill : colors.accentText} />
+      <Icon size={Math.round(size * 0.46)} color={speaker.speaking ? c.onFill : c.accentText} />
     </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
-  button: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    borderRadius: radii.pill,
-  },
-  speaking: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accent,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    button: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.accentBorder,
+      borderRadius: radii.pill,
+    },
+    speaking: {
+      backgroundColor: c.accent,
+      borderColor: c.accent,
+    },
+  }),
+);

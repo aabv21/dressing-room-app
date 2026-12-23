@@ -13,6 +13,8 @@ export type MockAnthropic = {
   respondWith(next: MockReply): void;
   /** Answers the next calls with these replies in order (a tool round, then the answer), then `respondWith`'s again. */
   respondWithSequence(next: readonly MockReply[]): void;
+  /** Answers every call whose body passes `test` with `next`, ahead of the sequence and `respondWith`'s reply. */
+  respondWhen(test: (body: unknown) => boolean, next: MockReply): void;
   /** How many `POST /v1/messages` calls have arrived so far. */
   calls(): number;
   /** Every `POST /v1/messages` body so far, parsed (null when it wasn't JSON). */
@@ -22,6 +24,12 @@ export type MockAnthropic = {
 
 const DEFAULT_REPLY: MockReply = { status: 500, body: { type: 'error', error: { type: 'api_error', message: 'no reply set' } } };
 
+/** `detect-garments`' request: its output schema asks for `garments` (`_shared/detection.ts`). */
+export function isDetectionRequest(body: unknown): boolean {
+  const schema = (body as { output_config?: { format?: { schema?: { required?: unknown } } } } | null)?.output_config?.format?.schema;
+  return Array.isArray(schema?.required) && schema.required.includes('garments');
+}
+
 function sendJson(response: ServerResponse, status: number, body: unknown): void {
   response.writeHead(status, { 'content-type': 'application/json' });
   response.end(JSON.stringify(body));
@@ -30,6 +38,7 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
 export function startMockAnthropic(port = 54499): Promise<MockAnthropic> {
   let reply: MockReply = DEFAULT_REPLY;
   let queue: MockReply[] = [];
+  let conditional: { test: (body: unknown) => boolean; reply: MockReply } | null = null;
   let callCount = 0;
   const bodies: unknown[] = [];
 
@@ -45,12 +54,14 @@ export function startMockAnthropic(port = 54499): Promise<MockAnthropic> {
         return;
       }
       callCount += 1;
+      let parsed: unknown = null;
       try {
-        bodies.push(JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown);
+        parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
       } catch {
-        bodies.push(null);
+        // Recorded as null below.
       }
-      const current = queue.shift() ?? reply;
+      bodies.push(parsed);
+      const current = conditional?.test(parsed) === true ? conditional.reply : (queue.shift() ?? reply);
       if ('hang' in current) return;
       if (current.delayMs === undefined) {
         sendJson(response, current.status, current.body);
@@ -73,6 +84,9 @@ export function startMockAnthropic(port = 54499): Promise<MockAnthropic> {
         respondWithSequence(next) {
           queue = [...next];
         },
+        respondWhen(test, next) {
+          conditional = { test, reply: next };
+        },
         calls: () => callCount,
         requests: () => [...bodies],
         close: () =>
@@ -89,18 +103,29 @@ export function startMockAnthropic(port = 54499): Promise<MockAnthropic> {
   });
 }
 
-/** `node integration/mockAnthropic.ts --serve <fixture>`: answers every call with `claude-<fixture>.json` until Ctrl-C. */
+const USAGE = 'usage: node integration/mockAnthropic.ts --serve <fixture> [--detect <fixture>]';
+
+/** `claude-<name>.json` from the repo's fixtures folder; the name is checked first, so it never leaves it. */
+async function readFixture(name: string | undefined): Promise<unknown> {
+  if (name === undefined || !/^[a-z-]+$/.test(name)) throw new Error(USAGE);
+  const url = new URL(`../supabase/functions/_shared/__tests__/fixtures/claude-${name}.json`, import.meta.url);
+  return JSON.parse(await readFile(url, 'utf8')) as unknown;
+}
+
+/**
+ * `node integration/mockAnthropic.ts --serve <fixture> [--detect <fixture>]`: answers every call with
+ * `claude-<fixture>.json`, and `detect-garments`' calls with the `--detect` one, until Ctrl-C.
+ */
 async function serveFromCli(argv: readonly string[]): Promise<void> {
   const fixture = argv[argv.indexOf('--serve') + 1];
-  if (fixture === undefined || !/^[a-z-]+$/.test(fixture)) {
-    throw new Error('usage: node integration/mockAnthropic.ts --serve <fixture>');
-  }
-  const url = new URL(`../supabase/functions/_shared/__tests__/fixtures/claude-${fixture}.json`, import.meta.url);
-  // The name is checked above and resolved inside the repo's fixtures folder.
-  const body: unknown = JSON.parse(await readFile(url, 'utf8'));
+  const body = await readFixture(fixture);
+  const detect = argv.includes('--detect') ? argv[argv.indexOf('--detect') + 1] : undefined;
+  const detectBody = argv.includes('--detect') ? await readFixture(detect) : undefined;
   const mock = await startMockAnthropic();
   mock.respondWith({ status: 200, body });
-  console.log(`mock Claude on :54499 answering with claude-${fixture}.json`);
+  if (detectBody !== undefined) mock.respondWhen(isDetectionRequest, { status: 200, body: detectBody });
+  const detecting = detect === undefined ? '' : `, and detections with claude-${detect}.json`;
+  console.log(`mock Claude on :54499 answering with claude-${fixture ?? ''}.json${detecting}`);
   process.once('SIGINT', () => {
     void mock.close().then(() => {
       console.log(`served ${String(mock.calls())} call(s)`);

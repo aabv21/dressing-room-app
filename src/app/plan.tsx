@@ -24,9 +24,10 @@ import { announceForAccessibility } from '../ui/a11y';
 import { ActionNotice } from '../ui/ActionNotice';
 import { BackChevron } from '../ui/BackChevron';
 import { ChipGroup } from '../ui/ChipGroup';
-import { androidRipple } from '../ui/feedback';
+import { useAndroidRipple } from '../ui/feedback';
 import { Screen } from '../ui/Screen';
-import { colors, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { fonts, fontSizes, layout, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 
 type Choice = { garmentIds: string[]; occasion: Occasion | null };
 type Source = 'saved' | 'suggestions';
@@ -44,6 +45,8 @@ function presentOutfit(garmentIds: readonly string[], byId: ReadonlyMap<string, 
 const sameOutfit = (a: readonly string[], b: readonly string[]): boolean => [...a].sort().join(',') === [...b].sort().join(',');
 
 function MiniButton({ label, onPress, selected = false }: { label: string; onPress: () => void; selected?: boolean }): React.JSX.Element {
+  const androidRipple = useAndroidRipple();
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -60,6 +63,9 @@ function MiniButton({ label, onPress, selected = false }: { label: string; onPre
 }
 
 export default function PlanScreen(): React.JSX.Element {
+  const androidRipple = useAndroidRipple();
+  const c = useTheme();
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const { userId } = useAuth();
   const { garments, thumbUrls } = useCloset();
@@ -166,7 +172,7 @@ export default function PlanScreen(): React.JSX.Element {
     >
       {offline ? (
         <View style={styles.offline} accessibilityLiveRegion="polite">
-          <WifiOff size={13} color={colors.muted} />
+          <WifiOff size={13} color={c.muted} />
           <Text style={styles.muted}>{t('plan.offline')}</Text>
         </View>
       ) : null}
@@ -224,7 +230,7 @@ export default function PlanScreen(): React.JSX.Element {
           android_ripple={androidRipple}
           style={styles.build}
         >
-          <Layers size={15} color={colors.accentText} />
+          <Layers size={15} color={c.accentText} />
           <Text style={styles.buildText}>{t('plan.build')}</Text>
         </Pressable>
       </View>
@@ -269,93 +275,95 @@ export default function PlanScreen(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  offline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  muted: {
-    flexShrink: 1,
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  empty: {
-    color: colors.inkSoft,
-    fontSize: fontSizes.body,
-    paddingVertical: spacing.sm,
-  },
-  card: {
-    backgroundColor: colors.glass[75],
-    borderWidth: 1,
-    borderColor: colors.glass[95],
-    borderRadius: radii.card,
-    padding: 10,
-    gap: spacing.sm - 2,
-  },
-  cardChosen: {
-    borderColor: colors.selected,
-  },
-  cardTitle: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  // The gap keeps the buttons' hit areas apart: Remove asks nothing.
-  cardFooter: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'flex-end',
-    gap: 2 * MINI_SLOP,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    marginTop: spacing.sm,
-  },
-  sectionTitle: {
-    color: colors.ink,
-    fontSize: fontSizes.title,
-    fontWeight: '800',
-  },
-  build: {
-    minHeight: layout.minHitTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.surface,
-  },
-  buildText: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  mini: {
-    minHeight: MINI_HEIGHT,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    backgroundColor: colors.surface,
-  },
-  miniSelected: {
-    backgroundColor: colors.selected,
-    borderColor: colors.selected,
-  },
-  miniText: {
-    color: colors.accentText,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  miniTextSelected: {
-    color: colors.onFill,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    offline: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    muted: {
+      flexShrink: 1,
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    empty: {
+      color: c.inkSoft,
+      fontSize: fontSizes.body,
+      paddingVertical: spacing.sm,
+    },
+    card: {
+      backgroundColor: c.glass[75],
+      borderWidth: 1,
+      borderColor: c.rim,
+      borderRadius: radii.card,
+      padding: 10,
+      gap: spacing.sm - 2,
+    },
+    cardChosen: {
+      borderColor: c.selected,
+    },
+    cardTitle: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      ...fonts.heading,
+    },
+    // The gap keeps the buttons' hit areas apart: Remove asks nothing.
+    cardFooter: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'flex-end',
+      gap: 2 * MINI_SLOP,
+    },
+    sectionHeader: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+      marginTop: spacing.sm,
+    },
+    sectionTitle: {
+      color: c.ink,
+      fontSize: fontSizes.title,
+      ...fonts.heading,
+    },
+    build: {
+      minHeight: layout.minHitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.accentBorder,
+      backgroundColor: c.surface,
+    },
+    buildText: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    mini: {
+      minHeight: MINI_HEIGHT,
+      justifyContent: 'center',
+      paddingHorizontal: spacing.md,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: c.accentBorder,
+      backgroundColor: c.surface,
+    },
+    miniSelected: {
+      backgroundColor: c.selected,
+      borderColor: c.selected,
+    },
+    miniText: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    miniTextSelected: {
+      color: c.onFill,
+    },
+  }),
+);

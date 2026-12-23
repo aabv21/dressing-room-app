@@ -10,11 +10,13 @@ import {
   SEASONS,
 } from '../_shared/catalog.ts';
 import type { ClaudeEnv, SupabaseEnv } from '../_shared/env.ts';
-import { isRecord, UUID } from '../_shared/guards.ts';
+import { isIsoDate, isRecord, UUID } from '../_shared/guards.ts';
 import { callerOf, readJson, reply } from '../_shared/http.ts';
+import { runClaude } from '../_shared/providers.ts';
+import { consumeQuota } from '../_shared/quota.ts';
 import { buildResaleRequest, parseDraft, RESALE_CLAUDE_TIMEOUT_MS, type ResaleDraft, type ResalePiece } from '../_shared/resale.ts';
+import { restRows, userHeaders } from '../_shared/rest.ts';
 import type { Language } from '../_shared/searchTerms.ts';
-import { consumeQuota, isIsoDate, restRows, runClaude, userHeaders } from '../_shared/userContext.ts';
 
 export type ResaleDraftDeps = { env: SupabaseEnv & ClaudeEnv; fetch: typeof fetch };
 
@@ -62,8 +64,9 @@ export async function handleResaleDraft(request: Request, deps: ResaleDraftDeps)
 
   const { env, fetch: fetchFn } = deps;
   try {
-    // With the caller's token, so RLS answers another user's garment as missing; read before the quota is spent.
-    const url = `${env.supabaseUrl}/rest/v1/garments?id=eq.${input.garmentId}&select=${COLUMNS}`;
+    // Only the caller's own garment, read before the quota is spent: RLS alone would also show a household
+    // member's shared one (docs/red-team.md#household-mode).
+    const url = `${env.supabaseUrl}/rest/v1/garments?id=eq.${input.garmentId}&user_id=eq.${caller.userId}&select=${COLUMNS}`;
     const [row] = await restRows(fetchFn, url, userHeaders(env, caller.auth));
     if (!isRecord(row)) return reply('not_found', 404, { error: 'not_found' });
     const piece = pieceFrom(row);

@@ -6,19 +6,22 @@ import { BackHandler, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Tex
 
 import { confirmPasswordReset, requestPasswordReset } from '../../auth/authService';
 import type { Result } from '../../auth/authService';
-import { isValidEmail, newPasswordProblem } from '../../auth/validation';
+import { useCaptcha } from '../../auth/captcha/useCaptcha';
+import { CodeField } from '../../auth/CodeField';
+import { isCodeFormat, isValidEmail, newPasswordProblem } from '../../auth/validation';
 import { useI18n } from '../../i18n';
 import { announceForAccessibility } from '../../ui/a11y';
 import { LinkText } from '../../ui/LinkText';
 import { Screen } from '../../ui/Screen';
-import { colors, fontSizes } from '../../ui/theme';
+import { fontSizes } from '../../ui/theme';
+import { makeStyles, useTheme } from '../../ui/useTheme';
 import { TextField } from '../../ui/TextField';
-
-const CODE_LENGTH = 6;
 
 type Step = 'email' | 'code';
 
 export default function ForgotPasswordScreen() {
+  const c = useTheme();
+  const styles = useStyles();
   const { t } = useI18n();
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
@@ -33,13 +36,17 @@ export default function ForgotPasswordScreen() {
   const [resending, setResending] = useState(false);
   const newPasswordRef = useRef<TextInputInstance>(null);
   const confirmPasswordRef = useRef<TextInputInstance>(null);
+  const captcha = useCaptcha();
 
   function announce(message: string): void {
     announceForAccessibility(message);
   }
 
-  /** For the first send and the resend; returns the outcome because each step shows errors elsewhere. */
-  async function sendCode(): Promise<{ ok: true } | { ok: false; message: string }> {
+  /**
+   * For the first send and the resend; returns the outcome because each step shows errors elsewhere.
+   * `message: null` is a closed sign-in check: nothing to show.
+   */
+  async function sendCode(): Promise<{ ok: true } | { ok: false; message: string | null }> {
     const trimmedEmail = email.trim();
     if (trimmedEmail === '') {
       return { ok: false, message: t('auth.error.emailRequired') };
@@ -47,9 +54,9 @@ export default function ForgotPasswordScreen() {
     if (!isValidEmail(trimmedEmail)) {
       return { ok: false, message: t('auth.error.emailInvalid') };
     }
-    const result: Result = await requestPasswordReset(trimmedEmail);
+    const result: Result = await captcha.run((token) => requestPasswordReset(trimmedEmail, undefined, token));
     if (!result.ok) {
-      return { ok: false, message: t(result.error) };
+      return { ok: false, message: result.error === 'auth.error.cancelled' ? null : t(result.error) };
     }
     return { ok: true };
   }
@@ -60,8 +67,10 @@ export default function ForgotPasswordScreen() {
     try {
       const outcome = await sendCode();
       if (!outcome.ok) {
-        setEmailError(outcome.message);
-        announce(outcome.message);
+        if (outcome.message !== null) {
+          setEmailError(outcome.message);
+          announce(outcome.message);
+        }
         return;
       }
       setStep('code');
@@ -78,8 +87,10 @@ export default function ForgotPasswordScreen() {
     try {
       const outcome = await sendCode();
       if (!outcome.ok) {
-        setCodeError(outcome.message);
-        announce(outcome.message);
+        if (outcome.message !== null) {
+          setCodeError(outcome.message);
+          announce(outcome.message);
+        }
         return;
       }
       setCodeSent(true);
@@ -92,7 +103,7 @@ export default function ForgotPasswordScreen() {
   async function handleConfirm(): Promise<void> {
     setCodeError(undefined);
     setPasswordError(undefined);
-    if (code.length !== CODE_LENGTH || !/^\d+$/.test(code)) {
+    if (!isCodeFormat(code)) {
       const message = t('auth.error.invalidCodeFormat');
       setCodeError(message);
       announce(message);
@@ -161,7 +172,7 @@ export default function ForgotPasswordScreen() {
         }
       }}
     >
-      <ChevronLeft size={22} color={colors.ink} />
+      <ChevronLeft size={22} color={c.ink} />
     </Pressable>
   );
 
@@ -171,6 +182,8 @@ export default function ForgotPasswordScreen() {
         <Screen
           title={t('auth.forgotPassword.title')}
           chrome="none"
+          // Step 1's one field sits near the top; step 2's three fields keep the default.
+          ctaAboveKeyboard
           headerAccessory={backButton}
           cta={{
             primary: {
@@ -209,6 +222,7 @@ export default function ForgotPasswordScreen() {
             {t('auth.forgotPassword.backToSignIn')}
           </LinkText>
         </Screen>
+        {captcha.sheet}
       </KeyboardAvoidingView>
     );
   }
@@ -231,16 +245,10 @@ export default function ForgotPasswordScreen() {
         }}
       >
         <Text style={styles.subtitle}>{t('auth.forgotPassword.step2.subtitle')}</Text>
-        <TextField
-          label={t('auth.field.code')}
-          placeholder={t('auth.field.codePlaceholder')}
+        <CodeField
           showLabel={false}
           value={code}
           onChangeText={setCode}
-          keyboardType="number-pad"
-          autoComplete="one-time-code"
-          textContentType="oneTimeCode"
-          maxLength={CODE_LENGTH}
           returnKeyType="next"
           onSubmitEditing={() => {
             newPasswordRef.current?.focus();
@@ -306,37 +314,40 @@ export default function ForgotPasswordScreen() {
           </LinkText>
         </View>
       </Screen>
+      {captcha.sheet}
     </KeyboardAvoidingView>
   );
 }
 
-const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-  },
-  backButton: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: 'flex-start',
-    justifyContent: 'center',
-  },
-  subtitle: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  link: {
-    color: colors.accent,
-    fontWeight: '700',
-    fontSize: fontSizes.bodySmall,
-  },
-  footerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  codeSent: {
-    color: colors.accent,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    flex: {
+      flex: 1,
+    },
+    backButton: {
+      minWidth: 44,
+      minHeight: 44,
+      alignItems: 'flex-start',
+      justifyContent: 'center',
+    },
+    subtitle: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    link: {
+      color: c.accentText,
+      fontWeight: '700',
+      fontSize: fontSizes.bodySmall,
+    },
+    footerRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+    },
+    codeSent: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+    },
+  }),
+);

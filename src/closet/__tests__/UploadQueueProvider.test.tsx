@@ -9,6 +9,7 @@ jest.mock('../ClosetProvider', () => ({
 jest.mock('../upload/queueStore', () => ({
   enqueuePhotos: jest.fn(() => ({ items: [], failed: 0 })),
   enqueueReplacement: jest.fn(),
+  enqueuePrepared: jest.fn(() => Promise.resolve()),
   listQueue: jest.fn(() => []),
   resetFailed: jest.fn(),
   removeItem: jest.fn(),
@@ -27,6 +28,7 @@ jest.mock('../../account/deletionFlow', () => ({
   runDeletion: jest.fn(),
   confirmPendingDeletion: jest.fn(() => Promise.resolve('pending')),
 }));
+jest.mock('../photoCache', () => ({ sweepPhotoCaches: jest.fn() }));
 jest.mock('expo-network', () => ({
   addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
@@ -38,11 +40,13 @@ import { Alert, AppState, Text, type AppStateStatus } from 'react-native';
 
 import { confirmPendingDeletion, runDeletion } from '../../account/deletionFlow';
 import { clearDeletionMarker, markDeletion } from '../../account/deletionMarker';
+import { sweepPhotoCaches } from '../photoCache';
 import { UploadQueueProvider, useUploadQueue } from '../UploadQueueProvider';
 import { dropQueuePurgeRequest, queuePurgeRequests, requestQueuePurge } from '../upload/queuePurge';
 import {
   clearQueue,
   enqueuePhotos,
+  enqueuePrepared,
   enqueueReplacement,
   listQueue,
   removeItem,
@@ -68,6 +72,7 @@ function item(overrides: Partial<QueueItem> = {}): QueueItem {
     failed: false,
     createdAt: 0,
     details: null,
+    cutOut: true,
     ...overrides,
   };
 }
@@ -136,6 +141,13 @@ test('reports pending and failed counts from the stored queue', async () => {
   expect(screen.getByTestId('counts')).toHaveTextContent('pending 2 failed 1');
 });
 
+test('mounting sweeps the photo copies left in the cache once, after the queue has copied what it needs', async () => {
+  await renderProvider();
+
+  expect(sweepPhotoCaches).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(sweepPhotoCaches).mock.invocationCallOrder[0]).toBeLessThan(mockedRunQueue.mock.invocationCallOrder[0] ?? Infinity);
+});
+
 test('enqueue stores the photos, then runs the queue', async () => {
   await renderProvider();
   mockedRunQueue.mockClear();
@@ -189,7 +201,31 @@ test('enqueueReplacement stores the replacement, then runs the queue', async () 
     await Promise.resolve();
   });
 
-  expect(enqueueReplacement).toHaveBeenCalledWith('user-1', 'g-9', 'file:///new.jpg');
+  expect(enqueueReplacement).toHaveBeenCalledWith('user-1', 'g-9', 'file:///new.jpg', { cutOut: true });
+  expect(mockedRunQueue).toHaveBeenCalledTimes(1);
+});
+
+test("enqueueReplacement passes on an edited photo's choice to skip the cut-out", async () => {
+  await renderProvider();
+
+  await act(async () => {
+    queue?.enqueueReplacement('g-9', 'file:///edited.png', { cutOut: false });
+    await Promise.resolve();
+  });
+
+  expect(enqueueReplacement).toHaveBeenCalledWith('user-1', 'g-9', 'file:///edited.png', { cutOut: false });
+});
+
+test("enqueuePrepared stores an imported garment's photos, then runs the queue", async () => {
+  await renderProvider();
+  mockedRunQueue.mockClear();
+  const photos = { full: new Uint8Array([1]), thumb: new Uint8Array([2]) };
+
+  await act(async () => {
+    await queue?.enqueuePrepared('g-9', photos);
+  });
+
+  expect(enqueuePrepared).toHaveBeenCalledWith('user-1', 'g-9', photos);
   expect(mockedRunQueue).toHaveBeenCalledTimes(1);
 });
 

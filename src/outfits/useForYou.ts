@@ -2,13 +2,12 @@
 import { useIsFocused } from 'expo-router';
 import { useCallback, useMemo } from 'react';
 
-import { ownsArchetype } from '../../supabase/functions/_shared/ownership.ts';
 import { useAuth } from '../auth/AuthProvider';
 import { useCloset } from '../closet/ClosetProvider';
 import { useI18n } from '../i18n';
 import { localDate } from '../lib/localDate';
 import { fetchForYou, type AiError } from './aiClient';
-import { readStoredForYou, storeForYou } from './storedForYou';
+import { readStoredForYou, storeForYou, unownedIdeas } from './storedForYou';
 import type { ForYouCard, ForYouResponse } from './types';
 import { useStoredQuery } from './useStoredQuery';
 
@@ -51,11 +50,8 @@ export function useForYou(): ForYouIdeas {
   if (data !== null) state = data.kind === 'too_small' ? 'too_small' : 'ready';
   else state = status === 'loading' ? 'loading' : 'error';
 
-  // A stored answer (offline, quota spent) may predate a purchase: the server's own ownership rule hides it.
-  const ideas = useMemo(
-    () => (data?.kind === 'ok' ? data.ideas.filter((idea) => !ownsArchetype(garments, idea)) : []),
-    [data, garments],
-  );
+  // A stored answer (offline, quota spent) may predate a purchase.
+  const ideas = useMemo(() => unownedIdeas(data, garments), [data, garments]);
 
   return {
     state,

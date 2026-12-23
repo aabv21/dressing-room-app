@@ -13,10 +13,8 @@
 // and the deletion follow the token exchange, and the retry follows the deletion. A's Apple identity
 // is linked straight in `auth.identities` (through the CLI and `SUPABASE_DB_URL`).
 
-import { execFile } from 'node:child_process';
 import { createPublicKey, randomUUID, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { promisify } from 'node:util';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -25,7 +23,17 @@ import { garmentPhotoPath, uploadGarmentPhotoBytes } from '../src/closet/garment
 import type { Database } from '../src/lib/database.types';
 import { attachWearPhotoBytes, wearPhotoPath } from '../src/stats/wearsRepository';
 import { LOCAL_APPLE_KEY_PATH } from '../scripts/db-start.ts';
-import { anonClient, createUser, deleteUser, loadIntegrationEnv, serviceClient, uniqueEmail } from './helpers';
+import {
+  anonClient,
+  createUser,
+  deleteUser,
+  invokeFunction as invoke,
+  linkAppleIdentity,
+  loadIntegrationEnv,
+  localSecret,
+  serviceClient,
+  uniqueEmail,
+} from './helpers';
 import { mockAppleRefreshToken, mockAppleSubject, type MockServices, startMockServices } from './mockServices';
 
 loadIntegrationEnv();
@@ -39,9 +47,8 @@ const FUNCTION_TIMEOUT_MS = 60_000;
 // The Edge Runtime's `SUPABASE_URL`, which the signed export URLs start with locally (see the NOTE in
 // `supabase/functions/export-data/handler.ts`).
 const EDGE_SUPABASE_URL = 'http://kong:8000';
-// Fixed paths next to this file, the repo's config and the start script's key file, never user input.
+// Fixed paths next to this file and the start script's key file, never user input.
 const PHOTO = new Uint8Array(readFileSync(new URL('fixtures/garment.webp', import.meta.url)));
-const CONFIG_TOML = readFileSync(new URL('../supabase/config.toml', import.meta.url), 'utf8');
 
 /** The local Apple test key `scripts/db-start.ts` passed to the stack, as a PEM. */
 function localAppleKey(): string {
@@ -55,16 +62,6 @@ function localAppleKey(): string {
   }
 }
 
-/** A local `[edge_runtime.secrets]` value from `supabase/config.toml`. */
-function localSecret(name: string): string {
-  // `name` is one of this file's own literals below.
-  // eslint-disable-next-line security/detect-non-literal-regexp
-  const match = new RegExp(`^${name} = (?:"([^"]*)"|'([^']*)')`, 'm').exec(CONFIG_TOML);
-  const value = match?.[1] ?? match?.[2];
-  if (value === undefined) throw new Error(`supabase/config.toml has no ${name}`);
-  return value;
-}
-
 const APPLE = {
   teamId: localSecret('APPLE_TEAM_ID'),
   keyId: localSecret('APPLE_KEY_ID'),
@@ -73,39 +70,9 @@ const APPLE = {
   publicKey: createPublicKey(localAppleKey()),
 };
 
-const execFileAsync = promisify(execFile);
-
-/**
- * Links an Apple identity (`sub`) to `userId`, the row GoTrue writes when someone signs in with Apple.
- * `auth.identities` isn't reachable through the API, so this goes straight to the local database
- * (the CLI's default target) through the Supabase CLI. Every value is a uuid or a
- * `mockAppleSubject`, never user input.
- */
-async function linkAppleIdentity(userId: string, sub: string): Promise<void> {
-  const sql =
-    'insert into auth.identities (id, provider_id, user_id, identity_data, provider, created_at, updated_at) ' +
-    `values (gen_random_uuid(), '${sub}', '${userId}', jsonb_build_object('sub', '${sub}'), 'apple', now(), now())`;
-  await execFileAsync('pnpm', ['exec', 'supabase', 'db', 'query', sql]);
-}
-
 let mock: MockServices;
 let userA: SignedInUser;
 let userB: SignedInUser;
-
-type Invoked = { status: number | undefined; body: unknown };
-
-/** `functions.invoke` with the status and JSON body of any answer, 2xx or not. */
-async function invoke(
-  client: Client,
-  name: 'apple-token' | 'export-data' | 'delete-account',
-  body: Record<string, unknown>,
-): Promise<Invoked> {
-  const result = await client.functions.invoke<unknown>(name, { body });
-  const { response } = result;
-  if (result.error === null) return { status: response?.status, body: result.data };
-  const failed = response?.clone();
-  return { status: failed?.status, body: failed === undefined ? null : ((await failed.json()) as unknown) };
-}
 
 /** A reviewed garment with both photos, inserted the way the app does and given attributes with the service role. */
 async function addGarment(user: { id: string; client: Client }, attributes: GarmentUpdate): Promise<string> {
@@ -161,7 +128,7 @@ async function userWithCloset(label: string): Promise<SignedInUser> {
   });
   expect(wear.error).toBeNull();
   expect((await attachWearPhotoBytes(id, wearId, { full: PHOTO, thumb: PHOTO }, client)).ok).toBe(true);
-  expect((await client.from('profiles').update({ timezone: 'America/Bogota' }).eq('user_id', id)).error).toBeNull();
+  expect((await client.from('profiles').update({ timezone: 'America/Bogota', color_season: 'soft_summer' }).eq('user_id', id)).error).toBeNull();
   const dismissed = await client.from('dismissed_outfits').insert({ outfit_key: [...garmentIds].sort().join(',') });
   expect(dismissed.error).toBeNull();
   const planned = await client.rpc('plan_outfit', { p_planned_on: new Date().toISOString().slice(0, 10), p_garment_ids: garmentIds });
@@ -170,6 +137,18 @@ async function userWithCloset(label: string): Promise<SignedInUser> {
     .from('saved_trips')
     .insert({ city: 'Lisbon', start_on: '2026-12-01', end_on: '2026-12-03', result: { kind: 'ok', days: [], packing: [] } });
   expect(trip.error).toBeNull();
+  const challenge = await client.from('challenges').insert({ kind: 'log_days', target: 4, starts_on: '2026-12-14', ends_on: '2026-12-20' });
+  expect(challenge.error).toBeNull();
+  // A poll as poll-create stores it (the service role's RPC); its images don't matter to the export.
+  const poll = await serviceClient().rpc('create_poll', {
+    p_id: randomUUID(),
+    p_user_id: id,
+    p_token_hash: randomUUID().replace(/-/g, '').repeat(2),
+    p_question: 'tonight',
+    p_option_count: 3,
+    p_hours: 24,
+  });
+  expect(poll.error).toBeNull();
   return { ...user, garmentIds, wearId };
 }
 
@@ -200,6 +179,8 @@ type UserTable =
   | 'dismissed_outfits'
   | 'planned_outfits'
   | 'saved_trips'
+  | 'challenges'
+  | 'polls'
   | 'apple_tokens'
   | 'usage_counters';
 
@@ -262,9 +243,9 @@ test('apple-token exchanges the code with Apple and stores the refresh token ser
   );
   expect(valid).toBe(true);
 
-  const stored = await serviceClient().from('apple_tokens').select('refresh_token').eq('user_id', userA.id);
+  const stored = await serviceClient().from('apple_tokens').select('refresh_token, client_kind').eq('user_id', userA.id);
   expect(stored.error).toBeNull();
-  expect(stored.data).toEqual([{ refresh_token: mockAppleRefreshToken(code) }]);
+  expect(stored.data).toEqual([{ refresh_token: mockAppleRefreshToken(code), client_kind: 'native' }]);
 
   // Server-only: the user's own client can't read it back.
   const own = await userA.client.from('apple_tokens').select('refresh_token');
@@ -285,25 +266,29 @@ test('apple-token stores nothing for a code whose Apple user isn’t the caller�
   expect(revokes.map((form) => form.get('token'))).toEqual([mockAppleRefreshToken(code)]);
 }, FUNCTION_TIMEOUT_MS);
 
-test('export-data holds the caller’s profile, garments (with their prices and own words), outfits with items, wears, dismissed outfits, plans, saved trips and photo URLs, and nothing of B', async () => {
+test('export-data holds the caller’s profile, garments (with their prices and own words), outfits with items, wears, dismissed outfits, plans, saved trips, challenges, polls and photo URLs, and nothing of B', async () => {
   const { status, body } = await invoke(userA.client, 'export-data', {});
 
   expect(status).toBe(200);
   const data = body as {
     exportedAt: string;
-    profile: { user_id: string; timezone: string | null } | null;
-    garments: { id: string; user_id: string; price: number | null; currency: string | null; brand: string | null; size: string | null; notes: string | null }[];
+    profile: { user_id: string; timezone: string | null; color_season: string | null } | null;
+    garments: { id: string; user_id: string; left_at: string | null; price: number | null; currency: string | null; brand: string | null; size: string | null; notes: string | null }[];
     outfits: { id: string; user_id: string; items: { garment_id: string }[] }[];
     wears: { id: string; outfit_id: string; user_id: string; occasion: string | null; score: number | null; photo_updated_at: string | null }[];
     dismissedOutfits: { user_id: string; outfit_key: string }[];
     plannedOutfits: { user_id: string; garment_ids: string[] }[];
     savedTrips: { user_id: string; city: string }[];
+    challenges: { user_id: string; kind: string; target: number; starts_on: string; ends_on: string; completed_at: string | null }[];
+    polls: Record<string, unknown>[];
     photos: { garmentId: string; full: string | null; thumb: string | null }[];
     wearPhotos: { wearId: string; full: string | null; thumb: string | null }[];
   };
   expect(Number.isNaN(Date.parse(data.exportedAt))).toBe(false);
-  expect(data.profile).toMatchObject({ user_id: userA.id, timezone: 'America/Bogota' });
+  expect(data.profile).toMatchObject({ user_id: userA.id, timezone: 'America/Bogota', color_season: 'soft_summer' });
   expect(data.garments.map((garment) => garment.id).sort()).toEqual([...userA.garmentIds].sort());
+  // Every column, the server's leaving stamp included (null while a piece is in the closet).
+  expect(data.garments.map((garment) => garment.left_at)).toEqual([null, null]);
   expect(data.garments.map(({ price, currency }) => ({ price, currency }))).toEqual(
     expect.arrayContaining([
       { price: 19.99, currency: 'USD' },
@@ -326,6 +311,25 @@ test('export-data holds the caller’s profile, garments (with their prices and 
   ]);
   expect(data.plannedOutfits).toEqual([expect.objectContaining({ user_id: userA.id, garment_ids: userA.garmentIds })]);
   expect(data.savedTrips).toEqual([expect.objectContaining({ user_id: userA.id, city: 'Lisbon' })]);
+  expect(data.challenges).toEqual([
+    expect.objectContaining({ user_id: userA.id, kind: 'log_days', target: 4, starts_on: '2026-12-14', ends_on: '2026-12-20', completed_at: null }),
+  ]);
+
+  // The poll with its counts, never its link's token hash.
+  expect(data.polls).toEqual([
+    expect.objectContaining({
+      user_id: userA.id,
+      question: 'tonight',
+      option_count: 3,
+      closed_at: null,
+      options: [
+        { position: 1, votes: 0 },
+        { position: 2, votes: 0 },
+        { position: 3, votes: 0 },
+      ],
+    }),
+  ]);
+  expect(data.polls[0]).not.toHaveProperty('token_hash');
 
   expect(data.photos.map((photo) => photo.garmentId).sort()).toEqual([...userA.garmentIds].sort());
   for (const photo of data.photos) {
@@ -376,6 +380,8 @@ test('delete-account removes A’s garment and outfit photos, revokes the Apple 
     'dismissed_outfits',
     'planned_outfits',
     'saved_trips',
+    'challenges',
+    'polls',
     'apple_tokens',
     'usage_counters',
   ] as const) {
@@ -407,6 +413,8 @@ test('B is unaffected: the account, rows and photos are all still there', async 
   expect(await rowCount('dismissed_outfits', userB.id)).toBe(1);
   expect(await rowCount('planned_outfits', userB.id)).toBe(1);
   expect(await rowCount('saved_trips', userB.id)).toBe(1);
+  expect(await rowCount('challenges', userB.id)).toBe(1);
+  expect(await rowCount('polls', userB.id)).toBe(1);
   expect(await objectsOf(userB.id)).toEqual(photoPathsOf(userB));
 
   const own = await userB.client.from('garments').select('id');

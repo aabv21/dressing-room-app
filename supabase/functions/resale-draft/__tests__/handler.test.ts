@@ -94,6 +94,8 @@ describe('resale-draft', () => {
     expect(await response.json()).toEqual({ kind: 'ok', ...DRAFT });
     expect(routes(calls)).toEqual(['garment', 'quota', 'claude']);
     expect(calls[0]?.url.searchParams.get('id')).toBe(`eq.${GARMENT_ID}`);
+    // Only the caller's own garment: RLS alone would also show a household member's shared one.
+    expect(calls[0]?.url.searchParams.get('user_id')).toBe(`eq.${USER_ID}`);
     expect(calls[0]?.headers.get('authorization')).toBe(AUTH);
     expect(JSON.parse(calls[1]?.body ?? '')).toEqual({ p_user_id: USER_ID, p_kind: 'resale_draft', p_day: TODAY });
   });

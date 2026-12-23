@@ -7,16 +7,16 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet, Text, Vi
 import { changeEmail, confirmEmailChange, fetchEmailChangeEnabled, loadSecurityState } from '../auth/accountSecurity';
 import { useAuth } from '../auth/AuthProvider';
 import type { AuthErrorKey } from '../auth/errors';
-import { isValidEmail } from '../auth/validation';
+import { CodeField } from '../auth/CodeField';
+import { isCodeFormat, isValidEmail } from '../auth/validation';
 import { type MessageKey, useI18n } from '../i18n';
 import { announceForAccessibility } from '../ui/a11y';
 import { BackChevron } from '../ui/BackChevron';
 import { LinkText } from '../ui/LinkText';
 import { Screen } from '../ui/Screen';
 import { TextField } from '../ui/TextField';
-import { colors, fontSizes, spacing } from '../ui/theme';
-
-const CODE_LENGTH = 6;
+import { fontSizes, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 
 type Step =
   | { kind: 'loading' }
@@ -31,6 +31,8 @@ function leave(): void {
 }
 
 export default function ChangeEmailScreen(): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const { t } = useI18n();
   const { email: signedInEmail } = useAuth();
   const [current, setCurrent] = useState(signedInEmail ?? '');
@@ -111,7 +113,7 @@ export default function ChangeEmailScreen(): React.JSX.Element {
   async function confirm(next: string): Promise<void> {
     if (busy) return;
     reset();
-    if (code.length !== CODE_LENGTH || !/^\d+$/.test(code)) {
+    if (!isCodeFormat(code)) {
       fail('auth.error.invalidCodeFormat');
       return;
     }
@@ -141,7 +143,7 @@ export default function ChangeEmailScreen(): React.JSX.Element {
   if (step.kind === 'loading') {
     return (
       <Screen title={title} chrome="none" headerAccessory={back}>
-        <ActivityIndicator color={colors.accent} accessibilityLabel={t('security.email.loading')} />
+        <ActivityIndicator color={c.accent} accessibilityLabel={t('security.email.loading')} />
       </Screen>
     );
   }
@@ -214,15 +216,9 @@ export default function ChangeEmailScreen(): React.JSX.Element {
         ) : (
           <>
             <Text style={styles.subtitle}>{t('security.email.codeIntro', { next, current })}</Text>
-            <TextField
-              label={t('auth.field.code')}
-              placeholder={t('auth.field.codePlaceholder')}
+            <CodeField
               value={code}
               onChangeText={setCode}
-              keyboardType="number-pad"
-              autoComplete="one-time-code"
-              textContentType="oneTimeCode"
-              maxLength={CODE_LENGTH}
               returnKeyType="done"
               onSubmitEditing={() => {
                 void confirm(next);
@@ -263,35 +259,37 @@ export default function ChangeEmailScreen(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-  },
-  subtitle: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-    lineHeight: 18,
-  },
-  message: {
-    color: colors.ink,
-    fontSize: fontSizes.title,
-    fontWeight: '600',
-    lineHeight: 22,
-  },
-  note: {
-    color: colors.accent,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '600',
-  },
-  links: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    columnGap: spacing.md,
-  },
-  link: {
-    color: colors.accent,
-    fontWeight: '700',
-    fontSize: fontSizes.bodySmall,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    flex: {
+      flex: 1,
+    },
+    subtitle: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+      lineHeight: 18,
+    },
+    message: {
+      color: c.ink,
+      fontSize: fontSizes.title,
+      fontWeight: '600',
+      lineHeight: 22,
+    },
+    note: {
+      color: c.accentText,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '600',
+    },
+    links: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'space-between',
+      columnGap: spacing.md,
+    },
+    link: {
+      color: c.accentText,
+      fontWeight: '700',
+      fontSize: fontSizes.bodySmall,
+    },
+  }),
+);

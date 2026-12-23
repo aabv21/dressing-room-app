@@ -13,7 +13,7 @@ function isLocalePreference(value: string): value is LocalePreference {
 }
 
 /** `'system'` when kv can't be read, so the root `ErrorBoundary`, which mounts this provider, can't throw here. */
-function readStoredPreference(): LocalePreference {
+export function readStoredPreference(): LocalePreference {
   let stored: string | null;
   try {
     stored = kvGet(LOCALE_PREFERENCE_KEY);

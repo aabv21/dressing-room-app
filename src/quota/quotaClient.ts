@@ -1,4 +1,4 @@
-// `quota_status` (docs/api.md#rpcs): how many of each AI use the caller has spent on their local day,
+// `quota_status` (docs/api.md#rpcs): how many of each kind of use the caller has spent on their local day,
 // the stored limit, and when a counter resets if not at their midnight.
 import type { SupabaseClient } from '@supabase/supabase-js';
 

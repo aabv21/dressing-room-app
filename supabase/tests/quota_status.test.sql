@@ -22,7 +22,7 @@ select is(
 
 select is(
   array(select kind::text || '=' || daily_limit from public.quota_limits order by kind::text),
-  array['buy_check=5', 'extraction=100', 'for_you=1', 'link_import=20', 'lucky=10', 'rating=50', 'resale_draft=10', 'stylist=20', 'trip=5'],
+  array['buy_check=5', 'detection=10', 'extraction=100', 'for_you=1', 'link_import=20', 'lucky=10', 'poll=5', 'rating=50', 'resale_draft=10', 'stylist=20', 'trip=5'],
   'the seeded limits are the functions'' former constants'
 );
 
@@ -152,7 +152,7 @@ select set_config('request.jwt.claims', json_build_object('sub', '11111111-1111-
 
 select is(
   (select count(*)::integer from public.quota_status((now() at time zone 'utc')::date)),
-  8,
+  10,
   'one row per kind with a stored limit (for_you''s row was deleted above)'
 );
 

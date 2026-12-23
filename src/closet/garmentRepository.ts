@@ -9,7 +9,7 @@ import { PermanentUploadError } from './upload/permanentUploadError';
 
 export type Garment = Tables<'garments'>;
 
-/** The attribute, status, pin, suggest, price and own-text columns the closet UI edits (the column grants allow a few more). */
+/** The attribute, status, pin, suggest, price, own-text and sharing columns the closet UI edits (the column grants allow a few more). */
 export type GarmentPatch = Pick<
   TablesUpdate<'garments'>,
   | 'category'
@@ -30,6 +30,7 @@ export type GarmentPatch = Pick<
   | 'brand'
   | 'size'
   | 'notes'
+  | 'visibility'
 >;
 
 export type PhotoVariant = 'full' | 'thumb';
@@ -38,27 +39,36 @@ type Client = SupabaseClient<Database>;
 
 const BUCKET = 'garments';
 const SIGNED_URL_EXPIRY_S = 3600;
+/** A household member's photos: a link outlives leaving the household by 10 minutes at most. */
+export const FAMILY_PHOTO_EXPIRY_S = 600;
 
 export function garmentPhotoPath(userId: string, garmentId: string, variant: PhotoVariant): string {
   return `${userId}/${garmentId}/${variant}.webp`;
 }
 
-/** The signed-in user's garments (RLS limits it to their own), newest first. */
-export async function listGarments(client: Client = supabase): Promise<Garment[]> {
-  const { data, error } = await client.from('garments').select('*').order('created_at', { ascending: false });
+/**
+ * The user's own garments, newest first. Named in the query, since RLS also shows a household member's shared
+ * ones (docs/app.md#household-srchousehold).
+ */
+export async function listGarments(userId: string, client: Client = supabase): Promise<Garment[]> {
+  const { data, error } = await client.from('garments').select('*').eq('user_id', userId).order('created_at', { ascending: false });
   if (error !== null) {
     throw error;
   }
   return data;
 }
 
-/** Signed URLs (valid an hour) keyed by path; a path that can't be signed is simply absent. */
-export async function signedPhotoUrls(paths: readonly string[], client: Client = supabase): Promise<Map<string, string>> {
+/** Signed URLs (valid an hour unless `expiresIn` says otherwise) keyed by path; a path that can't be signed is simply absent. */
+export async function signedPhotoUrls(
+  paths: readonly string[],
+  client: Client = supabase,
+  expiresIn: number = SIGNED_URL_EXPIRY_S,
+): Promise<Map<string, string>> {
   const urls = new Map<string, string>();
   if (paths.length === 0) {
     return urls;
   }
-  const { data, error } = await client.storage.from(BUCKET).createSignedUrls([...paths], SIGNED_URL_EXPIRY_S);
+  const { data, error } = await client.storage.from(BUCKET).createSignedUrls([...paths], expiresIn);
   if (error !== null) {
     throw error;
   }

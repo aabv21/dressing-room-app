@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { HOUSEHOLD_OFF, mockHousehold } from '../../test/householdProviderMock';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { AccessibilityInfo, Alert } from 'react-native';
@@ -9,8 +10,11 @@ import { garment } from '../../test/garmentFixture';
 import { closetSortKey } from '../closetSort';
 import { firstOutfitNoteKey } from '../firstOutfitNote';
 import { deleteGarments, updateGarments, type Garment } from '../garmentRepository';
+import { canCropNatively } from '../photoEdit/nativeCrop';
 import { usePendingPolling } from '../ClosetProvider';
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/publicAppConfigMock.ts
+jest.mock('../../lib/publicAppConfig', () => require('../../test/publicAppConfigMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- jest.mock()'s factory can only reference globals (incl. `require`), not a module-scoped import
 jest.mock('@shopify/flash-list', () => require('../../test/flashListMock'));
 // The frame callback runs on Reanimated's UI runtime, which jest-expo doesn't provide; its logic is
@@ -43,6 +47,8 @@ jest.mock('react-native-reanimated', () => require('../../test/reanimatedMock'))
 jest.mock('../../outfits/aiClient', () => require('../../test/outfitClientsMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- same as above
 jest.mock('../../stats/wearsRepository', () => require('../../test/statsClientsMock'));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/challengeClientsMock.ts
+jest.mock('../../challenges/challengeRepository', () => require('../../test/challengeClientsMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/savedClientsMock.ts
 jest.mock('../../outfits/savedOutfits', () => require('../../test/savedClientsMock'));
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/outfitClientsMock.ts
@@ -58,6 +64,9 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
   default: () => mockWindow,
 }));
 jest.mock('../garmentRepository', () => ({ updateGarment: jest.fn(), updateGarments: jest.fn(), deleteGarments: jest.fn() }));
+jest.mock('../photoEdit/nativeCrop', () => ({ canCropNatively: jest.fn(() => true) }));
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-return -- see src/test/householdProviderMock.tsx
+jest.mock('../../household/HouseholdProvider', () => require('../../test/householdProviderMock'));
 
 type ClosetState = {
   garments: Garment[];
@@ -113,6 +122,16 @@ function closetOf(categories: readonly NonNullable<Garment['category']>[]): Garm
   );
 }
 
+const HOME = {
+  id: 'h-1',
+  name: 'Home',
+  role: 'owner' as const,
+  members: [
+    { userId: 'user-1', displayName: 'Ana', role: 'owner' as const, joinedAt: '2026-12-01T10:00:00Z' },
+    { userId: 'bea', displayName: 'Bea', role: 'member' as const, joinedAt: '2026-12-02T10:00:00Z' },
+  ],
+};
+
 const SEVEN: readonly NonNullable<Garment['category']>[] = [
   't_shirt',
   'blouse',
@@ -129,6 +148,7 @@ function setCloset(garments: Garment[], status: ClosetState['status'] = 'ready')
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockHousehold.current = HOUSEHOLD_OFF;
   setFixturesUrl(undefined);
   setCloset([]);
   mockQueue.current = { pending: 0, failed: 0 };
@@ -165,9 +185,9 @@ describe('fixture mode', () => {
 
     const list = screen.getByTestId('flash-list');
     // A vertical ScrollView around FlashList stretches it to full height and disables recycling.
-    expect(scrollViewAncestors(list as unknown as HostNode)).toBe(0);
+    expect(scrollViewAncestors(list)).toBe(0);
     expect(screen.getByRole('header', { name: 'Your closet' })).toBeOnTheScreen();
-    expect(scrollViewAncestors(screen.getByRole('header') as unknown as HostNode)).toBe(1);
+    expect(scrollViewAncestors(screen.getByRole('header'))).toBe(1);
     expect(screen.getByTestId('perf-hud')).toBeOnTheScreen();
   });
 
@@ -188,7 +208,7 @@ describe('real mode', () => {
     setFixturesUrl(value);
     await render(<ClosetScreen />);
 
-    expect(screen.getByText('YOUR CLOSET')).toBeOnTheScreen();
+    expect(screen.getByRole('header', { name: 'Your closet' })).toBeOnTheScreen();
     expect(screen.getByText('Your first outfit')).toBeOnTheScreen();
     expect(screen.getByText('Take photos of a top, a bottom and shoes to start.')).toBeOnTheScreen();
     expect(screen.queryByText(/10 favorites/)).not.toBeOnTheScreen();
@@ -521,15 +541,16 @@ describe('real mode', () => {
     ['gallery', 'Photos from your gallery. Up to 30 at once'],
     ['screenshot', 'A screenshot. Crop it to the piece'],
     ['link', "A store link. Paste a product page's link"],
+    ['outfit', 'Several from one photo. A mirror or outfit photo, split into its pieces'],
   ] as const);
 
   /** "Add from…", then one of the sheet's sources. */
-  async function addFrom(source: 'gallery' | 'screenshot' | 'link'): Promise<void> {
+  async function addFrom(source: 'gallery' | 'screenshot' | 'link' | 'outfit'): Promise<void> {
     await fireEvent.press(screen.getByRole('button', { name: 'Add from…' }));
     await fireEvent.press(screen.getByRole('button', { name: SOURCES.get(source) ?? source }));
   }
 
-  test('Add from… offers the gallery, a screenshot and a store link', async () => {
+  test('Add from… offers the gallery, a screenshot, a store link and several from one photo', async () => {
     await render(<ClosetScreen />);
 
     await fireEvent.press(screen.getByRole('button', { name: 'Add from…' }));
@@ -539,6 +560,25 @@ describe('real mode', () => {
     for (const name of SOURCES.values()) {
       expect(within(sheet).getByRole('button', { name })).toBeOnTheScreen();
     }
+  });
+
+  test('Several from one photo opens its screen and closes the sheet', async () => {
+    await render(<ClosetScreen />);
+
+    await addFrom('outfit');
+
+    expect(router.push).toHaveBeenCalledWith('/find-garments');
+    expect(screen.queryByTestId('closet-add-sheet')).not.toBeOnTheScreen();
+  });
+
+  test('a build without the native crop doesn’t offer several from one photo', async () => {
+    jest.mocked(canCropNatively).mockReturnValueOnce(false);
+    await render(<ClosetScreen />);
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Add from…' }));
+
+    expect(screen.queryByRole('button', { name: SOURCES.get('outfit') ?? 'outfit' })).not.toBeOnTheScreen();
+    expect(screen.getByRole('button', { name: SOURCES.get('link') ?? 'link' })).toBeOnTheScreen();
   });
 
   test('A store link opens the link screen', async () => {
@@ -806,6 +846,59 @@ describe('real mode', () => {
       await waitFor(() => {
         expect(mockedUpdate).toHaveBeenCalledWith(['g-3'], patch);
       });
+    });
+
+    describe('in a household', () => {
+      beforeEach(() => {
+        mockHousehold.current = { ...HOUSEHOLD_OFF, enabled: true, household: HOME };
+      });
+
+      test('"Stop sharing" sends {"visibility":"private"}', async () => {
+        setCloset(closetOf(SEVEN));
+        mockedUpdate.mockResolvedValue({ done: ['g-3'], failed: [], error: null });
+        await render(<ClosetScreen />);
+
+        await select('Jeans, never worn');
+        await chooseAction('Stop sharing');
+
+        await waitFor(() => {
+          expect(mockedUpdate).toHaveBeenCalledWith(['g-3'], { visibility: 'private' });
+        });
+      });
+
+      test('"Share with household" first says members see notes and price, then sends {"visibility":"household"}', async () => {
+        setCloset(closetOf(SEVEN));
+        mockedUpdate.mockResolvedValue({ done: ['g-3'], failed: [], error: null });
+        await render(<ClosetScreen />);
+
+        await select('Jeans, never worn');
+        await chooseAction('Share with household');
+        expect(screen.getByText('Share with your household?')).toBeOnTheScreen();
+        expect(
+          screen.getByText('Your household sees these pieces, their photos and details, notes and price included, and can borrow them.'),
+        ).toBeOnTheScreen();
+        expect(mockedUpdate).not.toHaveBeenCalled();
+
+        await fireEvent.press(screen.getByRole('button', { name: 'Share with household' }));
+        await waitFor(() => {
+          expect(mockedUpdate).toHaveBeenCalledWith(['g-3'], { visibility: 'household' });
+        });
+      });
+
+      test('a piece a member borrowed says who has it', async () => {
+        setCloset([garment({ id: 'g-0', category: 'jeans', extraction_status: 'done', reviewed_at: reviewedAt, status: 'lent', lent_to: 'bea' })]);
+        await render(<ClosetScreen />);
+        expect(screen.getByRole('button', { name: 'Jeans, With Bea, never worn' })).toBeOnTheScreen();
+      });
+    });
+
+    test('outside a household the sharing actions aren’t offered', async () => {
+      setCloset(closetOf(SEVEN));
+      await render(<ClosetScreen />);
+      await select('Jeans, never worn');
+      await fireEvent.press(screen.getByRole('button', { name: 'Actions' }));
+      expect(screen.queryByRole('button', { name: 'Share with household' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Stop sharing' })).toBeNull();
     });
 
     test('a partial failure says how many failed and keeps those selected', async () => {

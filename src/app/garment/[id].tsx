@@ -1,11 +1,11 @@
 // A garment's detail: every attribute, the price, brand, size and notes editable, the status, replacing
-// the photo, deleting, and its history. Reuses Review's photo, chip editors and anchored CTA.
+// or editing the photo, deleting, and its history. Reuses Review's photo, chip editors and anchored CTA.
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
-import { Check, ImageIcon, Trash2 } from 'lucide-react-native';
+import { Check, Crop, ImageIcon, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { GARMENT_FIELDS } from '../../closet/catalog';
 import { useCloset, usePendingPolling } from '../../closet/ClosetProvider';
@@ -13,11 +13,16 @@ import { isLivePending, isSold, isSuggestable } from '../../closet/closetSelecto
 import { changedFields, FieldEditor, fieldValuesOf, type FieldValues } from '../../closet/GarmentFields';
 import { GarmentHistory } from '../../closet/GarmentHistory';
 import { GarmentPhoto } from '../../closet/GarmentPhoto';
+import { downloadGarmentPhoto } from '../../closet/garmentPhotoFile';
 import { deleteGarment, updateGarment, type Garment, type GarmentPatch } from '../../closet/garmentRepository';
 import { leaveToCloset } from '../../closet/leaveToCloset';
+import { openPhotoEditor } from '../../closet/photoEdit/editSession';
 import { costPerWear, currencyChoices, deviceCurrency, formatMoney, parsePrice, priceOf, priceText } from '../../closet/price';
+import { deletePhoto } from '../../closet/upload/preparePhoto';
 import { useUploadQueue } from '../../closet/UploadQueueProvider';
 import { useNow } from '../../closet/useNow';
+import { nameOf } from '../../household/householdModel';
+import { useHousehold } from '../../household/HouseholdProvider';
 import { formatWearCount, useI18n } from '../../i18n';
 import { Constants } from '../../lib/database.types';
 import type { RequestError } from '../../lib/requestResult';
@@ -30,7 +35,9 @@ import { CtaBackdrop } from '../../ui/CtaBackdrop';
 import { ScreenTitle, useScreenContentInsets } from '../../ui/Screen';
 import { SheetChoice } from '../../ui/SheetChoice';
 import { TextField } from '../../ui/TextField';
-import { colors, fontSizes, gradients, layout, radii, spacing } from '../../ui/theme';
+import { fonts, fontSizes, layout, radii, spacing } from '../../ui/theme';
+import { makeStyles, useTheme } from '../../ui/useTheme';
+import { ThemedSwitch } from '../../ui/ThemedSwitch';
 
 type GarmentStatus = Garment['status'];
 
@@ -58,6 +65,8 @@ function changedText(draft: string | null, stored: string | null | undefined): s
 }
 
 function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: () => void }): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const insets = useScreenContentInsets('none');
   const clothingType = useClothingType();
@@ -223,10 +232,39 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
     },
     [garment.id, replaceLocal, report],
   );
+  // "Share with household" saves on toggle too, reverting the same way.
+  const { household } = useHousehold();
+  const [shareSaving, setShareSaving] = useState<boolean | null>(null);
+  const storedShared = garment.visibility === 'household';
+  const [confirmedShared, setConfirmedShared] = useState({ stored: storedShared, value: storedShared });
+  if (confirmedShared.stored !== storedShared) {
+    setConfirmedShared({ stored: storedShared, value: storedShared });
+  }
+  const shared = shareSaving ?? confirmedShared.value;
+  const changeShared = useCallback(
+    async (next: boolean) => {
+      setShareSaving(next);
+      setFailure(null);
+      const visibility = next ? 'household' : 'private';
+      const result = await updateGarment(garment.id, { visibility });
+      if (!active.current) {
+        return;
+      }
+      setShareSaving(null);
+      if (result.ok) {
+        setConfirmedShared((current) => ({ ...current, value: next }));
+        replaceLocal({ ...latest.current, visibility });
+      } else {
+        report({ action: 'save', error: result.error });
+      }
+    },
+    [garment.id, replaceLocal, report],
+  );
+  const borrower = garment.status === 'lent' ? nameOf(household, garment.lent_to) : null;
   const [deleting, setDeleting] = useState(false);
-  // One write at a time (field save, status save, suggest save, delete), so no two `replaceLocal` calls
-  // race from different snapshots and a late save can't re-add a deleted garment.
-  const busy = saving || statusSaving !== null || suggestSaving !== null;
+  // One write at a time (field save, status save, suggest save, share save, delete), so no two `replaceLocal`
+  // calls race from different snapshots and a late save can't re-add a deleted garment.
+  const busy = saving || statusSaving !== null || suggestSaving !== null || shareSaving !== null;
   // While the AI reads the photo the status waits too: any write moves `updated_at`, and the
   // extraction's guarded write-back would then skip.
   const statusLocked = busy || deleting || reading;
@@ -297,6 +335,33 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
     setReplacedVersion(garment.photo_version);
   }, [enqueueReplacement, garment.id, garment.photo_version, t]);
 
+  // The stored full photo, edited on the phone and queued back as a replacement; the queue cuts it out
+  // again only when asked, since it usually already is one. Both cache copies go once queued.
+  const [openingEditor, setOpeningEditor] = useState(false);
+  const editPhoto = useCallback(async () => {
+    setOpeningEditor(true);
+    let stored: string | null;
+    try {
+      stored = await downloadGarmentPhoto(garment);
+    } catch {
+      stored = null;
+    }
+    setOpeningEditor(false);
+    if (stored === null) {
+      Alert.alert(t('garment.editPhotoFailed'));
+      return;
+    }
+    const result = await openPhotoEditor({ source: { uri: stored, alpha: true }, offerCutOut: true });
+    try {
+      if (result === null || (result.uri === stored && !result.cutOut)) return;
+      enqueueReplacement(garment.id, result.uri, { cutOut: result.cutOut });
+      setReplacedVersion(garment.photo_version);
+    } finally {
+      deletePhoto(stored);
+      if (result !== null && result.uri !== stored) deletePhoto(result.uri);
+    }
+  }, [enqueueReplacement, garment, t]);
+
   const title = garment.category === null ? t('garment.unnamed') : t(`garment.category.${garment.category}`);
   // A reviewed garment must keep a category: without one it drops out of the slots and suggestions.
   const missingCategory = values.category === null && !reading;
@@ -312,7 +377,7 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
   }
 
   return (
-    <LinearGradient colors={gradients.background} style={styles.fill}>
+    <LinearGradient colors={c.gradients.background} style={styles.fill}>
       <ScrollView
         style={styles.fill}
         contentContainerStyle={[
@@ -334,7 +399,7 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
             style={[styles.iconButton, styles.deleteButton, deleting || busy ? styles.dimmed : null]}
             onPress={confirmDelete}
           >
-            <Trash2 size={20} color={colors.error} />
+            <Trash2 size={20} color={c.error} />
           </Pressable>
         </View>
         {replacing ? <Text style={styles.notice}>{t('garment.replacing')}</Text> : null}
@@ -343,7 +408,22 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
             {t('garment.replaceFailed')}
           </Text>
         ) : null}
-        <GarmentPhoto garment={garment} />
+        <View>
+          <GarmentPhoto garment={garment} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('garment.editPhoto')}
+            accessibilityState={{ disabled: deleting || replacing || openingEditor }}
+            disabled={deleting || replacing || openingEditor}
+            onPress={() => {
+              void editPhoto();
+            }}
+            style={[styles.editPhoto, deleting || replacing || openingEditor ? styles.dimmed : null]}
+          >
+            <Crop size={16} color={c.onFill} />
+            <Text style={styles.editPhotoLabel}>{t('garment.editPhoto')}</Text>
+          </Pressable>
+        </View>
         <Text style={styles.wears}>{formatWearCount(garment.wear_count, locale)}</Text>
         {priced === null ? null : (
           <Text style={styles.costPerWear}>
@@ -374,18 +454,35 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
               }}
             />
           )}
+          {borrower === null ? null : <Text style={styles.suggestHint}>{t('garment.lentTo', { name: borrower })}</Text>}
         </View>
+        {household === null ? null : (
+          <View style={styles.suggestRow}>
+            <View style={styles.suggestText}>
+              <Text style={styles.label}>{t('garment.share')}</Text>
+              <Text style={styles.suggestHint}>{t('garment.share.hint')}</Text>
+            </View>
+            <ThemedSwitch
+              accessibilityLabel={t('garment.share')}
+              accessibilityHint={t('garment.share.hint')}
+              value={shared}
+              disabled={statusLocked}
+              onValueChange={(next) => {
+                void changeShared(next);
+              }}
+            />
+          </View>
+        )}
         <View style={styles.suggestRow}>
           <View style={styles.suggestText}>
             <Text style={styles.label}>{t('garment.suggest')}</Text>
             <Text style={styles.suggestHint}>{t('garment.suggest.hint')}</Text>
           </View>
-          <Switch
+          <ThemedSwitch
             accessibilityLabel={t('garment.suggest')}
             accessibilityHint={t('garment.suggest.hint')}
             value={suggest}
             disabled={statusLocked}
-            trackColor={{ true: colors.accent, false: colors.track }}
             onValueChange={(next) => {
               void changeSuggest(next);
             }}
@@ -497,10 +594,12 @@ function GarmentDetail({ garment, onDeleted }: { garment: Garment; onDeleted: ()
 }
 
 function NotFound(): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const { t } = useI18n();
   const insets = useScreenContentInsets('none');
   return (
-    <LinearGradient colors={gradients.background} style={styles.fill}>
+    <LinearGradient colors={c.gradients.background} style={styles.fill}>
       <View style={[styles.content, styles.notFound, { paddingTop: insets.top }]}>
         <Text style={styles.notFoundTitle} accessibilityRole="header">
           {t('garment.notFound.title')}
@@ -513,6 +612,8 @@ function NotFound(): React.JSX.Element {
 }
 
 export default function GarmentDetailScreen(): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const { t } = useI18n();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { garments, status, removeLocal } = useCloset();
@@ -527,13 +628,13 @@ export default function GarmentDetailScreen(): React.JSX.Element {
   }, [id, removeLocal]);
 
   if (leaving) {
-    return <LinearGradient colors={gradients.background} style={styles.fill} />;
+    return <LinearGradient colors={c.gradients.background} style={styles.fill} />;
   }
   if (garment === undefined) {
     // On a cold deep link the closet may still be loading: wait for it before saying "not found".
     return status === 'loading' ? (
-      <LinearGradient colors={gradients.background} style={[styles.fill, styles.loading]}>
-        <ActivityIndicator color={colors.accent} accessibilityLabel={t('closet.loading')} />
+      <LinearGradient colors={c.gradients.background} style={[styles.fill, styles.loading]}>
+        <ActivityIndicator color={c.accent} accessibilityLabel={t('closet.loading')} />
       </LinearGradient>
     ) : (
       <NotFound />
@@ -542,127 +643,147 @@ export default function GarmentDetailScreen(): React.JSX.Element {
   return <GarmentDetail key={garment.id} garment={garment} onDeleted={onDeleted} />;
 }
 
-const styles = StyleSheet.create({
-  fill: {
-    flex: 1,
-  },
-  loading: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  content: {
-    paddingHorizontal: spacing.md,
-    gap: spacing.sm + 2,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  headerTitle: {
-    flex: 1,
-  },
-  iconButton: {
-    minWidth: layout.minHitTarget,
-    minHeight: layout.minHitTarget,
-    justifyContent: 'center',
-  },
-  deleteButton: {
-    alignItems: 'flex-end',
-  },
-  dimmed: {
-    opacity: 0.4,
-  },
-  wears: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-    fontWeight: '600',
-  },
-  costPerWear: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '600',
-  },
-  section: {
-    gap: spacing.sm,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth * 2,
-    borderBottomColor: colors.divider,
-  },
-  label: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-  },
-  // The switch sits beside its label and hint; the text wraps at a large text size instead of pushing it off.
-  suggestRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth * 2,
-    borderBottomColor: colors.divider,
-  },
-  suggestText: {
-    flex: 1,
-    gap: 2,
-  },
-  suggestHint: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  donated: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  notice: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: radii.cell,
-    borderWidth: 1,
-    borderColor: colors.tintBorder,
-    backgroundColor: colors.tint,
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '600',
-  },
-  hint: {
-    alignSelf: 'center',
-    overflow: 'hidden',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: radii.cell,
-    backgroundColor: colors.tint,
-    textAlign: 'center',
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-  },
-  error: {
-    alignSelf: 'center',
-    overflow: 'hidden',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: radii.cell,
-    backgroundColor: colors.errorTint,
-    textAlign: 'center',
-    color: colors.error,
-    fontSize: fontSizes.body,
-  },
-  notFound: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  notFoundTitle: {
-    color: colors.ink,
-    fontSize: fontSizes.headline,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  notFoundBody: {
-    color: colors.muted,
-    fontSize: fontSizes.body,
-    textAlign: 'center',
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    fill: {
+      flex: 1,
+    },
+    loading: {
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    content: {
+      paddingHorizontal: spacing.md,
+      gap: spacing.sm + 2,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+    },
+    headerTitle: {
+      flex: 1,
+    },
+    iconButton: {
+      minWidth: layout.minHitTarget,
+      minHeight: layout.minHitTarget,
+      justifyContent: 'center',
+    },
+    deleteButton: {
+      alignItems: 'flex-end',
+    },
+    dimmed: {
+      opacity: 0.4,
+    },
+    // Over the photo's corner, a filled pill like the camera's controls.
+    editPhoto: {
+      position: 'absolute',
+      right: spacing.sm,
+      bottom: spacing.sm,
+      minHeight: layout.minHitTarget,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 14,
+      borderRadius: radii.pill,
+      backgroundColor: c.hud,
+    },
+    editPhotoLabel: {
+      color: c.onFill,
+      ...fonts.button,
+      fontSize: fontSizes.bodySmall,
+    },
+    wears: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+      fontWeight: '600',
+    },
+    costPerWear: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '600',
+    },
+    section: {
+      gap: spacing.sm,
+      paddingVertical: spacing.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth * 2,
+      borderBottomColor: c.divider,
+    },
+    label: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+    },
+    // The switch sits beside its label and hint; the text wraps at a large text size instead of pushing it off.
+    suggestRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingVertical: spacing.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth * 2,
+      borderBottomColor: c.divider,
+    },
+    suggestText: {
+      flex: 1,
+      gap: 2,
+    },
+    suggestHint: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    donated: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    notice: {
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderRadius: radii.cell,
+      borderWidth: 1,
+      borderColor: c.tintBorder,
+      backgroundColor: c.tint,
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '600',
+    },
+    hint: {
+      alignSelf: 'center',
+      overflow: 'hidden',
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: radii.cell,
+      backgroundColor: c.tint,
+      textAlign: 'center',
+      color: c.accentText,
+      fontSize: fontSizes.body,
+    },
+    error: {
+      alignSelf: 'center',
+      overflow: 'hidden',
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: radii.cell,
+      backgroundColor: c.errorTint,
+      textAlign: 'center',
+      color: c.error,
+      fontSize: fontSizes.body,
+    },
+    notFound: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    notFoundTitle: {
+      color: c.ink,
+      fontSize: fontSizes.headline,
+      ...fonts.heading,
+      textAlign: 'center',
+    },
+    notFoundBody: {
+      color: c.muted,
+      fontSize: fontSizes.body,
+      textAlign: 'center',
+    },
+  }),
+);

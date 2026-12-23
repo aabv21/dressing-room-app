@@ -7,7 +7,7 @@ export { PermanentUploadError };
 // a kill or lost connection repeats only the interrupted stage and never duplicates a garment.
 
 export type QueueSteps = {
-  prepare(sourceUri: string): Promise<{ fullUri: string; thumbUri: string }>;
+  prepare(sourceUri: string, options: { cutOut: boolean }): Promise<{ fullUri: string; thumbUri: string }>;
   upload(item: QueueItem & { fullUri: string; thumbUri: string }): Promise<void>;
   commit(item: QueueItem): Promise<void>;
 };
@@ -175,7 +175,7 @@ async function advanceToCommit(
   };
   try {
     if (current.stage === 'captured') {
-      const { fullUri, thumbUri } = await steps.prepare(current.sourceUri);
+      const { fullUri, thumbUri } = await steps.prepare(current.sourceUri, { cutOut: current.cutOut });
       current = { ...current, stage: 'prepared', fullUri, thumbUri };
       store.saveItem(current);
     }

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { localDate } from '../lib/localDate';
 import { withQueuedWears } from '../outfits/wearQueue';
-import { mergeStoredWears, readStoredWears, storeWears, wearsInRange, type StoredWears } from './storedWears';
+import { mergeFetchFrom, mergeStoredWears, readStoredWears, storeWears, wearsInRange, type StoredWears } from './storedWears';
 import { listWears, type WearWithItems } from './wearsRepository';
 
 export type WearsOptions = {
@@ -12,8 +12,8 @@ export type WearsOptions = {
   enabled: boolean;
   /**
    * `replace`: the range is the whole record (Stats' year). `merge`: folded in up to today (Diary's
-   * month), shown offline only when the record covers the range's start. `none`: read like `merge`,
-   * never written, so a range that doesn't touch the record can't cost it its year (the recap).
+   * month, fetched from `mergeFetchFrom`), shown offline only when the record covers the range's start.
+   * `none`: read like `merge`, never written, so a range that doesn't touch the record can't cost it its year (the recap).
    */
   record: 'replace' | 'merge' | 'none';
   /**
@@ -68,14 +68,16 @@ export function useWears(from: string, to: string, { enabled, record, neededFrom
   useEffect(() => {
     if (!enabled) return undefined;
     let current = true;
-    listWears(from, to).then(
-      (wears) => {
+    const fetchFrom = record === 'merge' && userId !== null ? mergeFetchFrom(readStoredWears(userId), from, localDate()) : from;
+    listWears(fetchFrom, to).then(
+      (fetched) => {
         const day = localDate();
         if (userId !== null) {
           // Stored only up to today: the rest of a month hasn't happened yet.
-          if (record === 'replace') storeWears(userId, from, to, wears);
-          else if (record === 'merge') mergeStoredWears(userId, from, to < day ? to : day, wears);
+          if (record === 'replace') storeWears(userId, from, to, fetched);
+          else if (record === 'merge') mergeStoredWears(userId, fetchFrom, to < day ? to : day, fetched);
         }
+        const wears = fetchFrom === from ? fetched : fetched.filter((wear) => wear.wornOn >= from);
         if (!current) return;
         setToday(day);
         // Wears queued offline count too, until they're sent (stored without them).

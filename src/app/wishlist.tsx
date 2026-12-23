@@ -14,13 +14,16 @@ import { BackChevron } from '../ui/BackChevron';
 import { LinkText } from '../ui/LinkText';
 import { MiniButton } from '../ui/MiniButton';
 import { Screen, ScreenTitle, useScreenContentInsets } from '../ui/Screen';
-import { colors, fontSizes, radii, spacing } from '../ui/theme';
+import { fontSizes, radii, spacing } from '../ui/theme';
+import { makeStyles, useTheme } from '../ui/useTheme';
 import { useWishlist, type Wishlist } from '../wishlist/useWishlist';
 import type { WishlistItem } from '../wishlist/wishlistRepository';
 
 const THUMB_SIZE = 64;
 
 function ItemCard({ item, list }: { item: WishlistItem; list: Wishlist }): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const { t, locale } = useI18n();
   const piece = pieceLabel(item, t);
   const priced = priceOf(item);
@@ -57,7 +60,7 @@ function ItemCard({ item, list }: { item: WishlistItem; list: Wishlist }): React
             {t('wishlist.checked', { date: new Date(item.checked_at).toLocaleDateString(locale, { day: 'numeric', month: 'short' }) })}
           </Text>
         </View>
-        {list.busy === item.id ? <ActivityIndicator color={colors.accent} /> : null}
+        {list.busy === item.id ? <ActivityIndicator color={c.accent} /> : null}
       </View>
       {bought && list.busy !== item.id ? <ActionNotice tone="error">{t('wishlist.error.removeAfterAdd')}</ActionNotice> : null}
       {list.problem?.itemId === item.id && !bought ? <ActionNotice tone="error">{list.problem.text}</ActionNotice> : null}
@@ -75,13 +78,15 @@ function ItemCard({ item, list }: { item: WishlistItem; list: Wishlist }): React
 }
 
 export default function WishlistScreen(): React.JSX.Element {
+  const c = useTheme();
+  const styles = useStyles();
   const { t } = useI18n();
   const insets = useScreenContentInsets('none');
   const list = useWishlist();
   const renderItem = useCallback(({ item }: { item: WishlistItem }) => <ItemCard item={item} list={list} />, [list]);
 
   let empty: React.JSX.Element;
-  if (list.status === 'loading') empty = <ActivityIndicator color={colors.accent} />;
+  if (list.status === 'loading') empty = <ActivityIndicator color={c.accent} />;
   else if (list.status === 'ready') empty = <Text style={styles.muted}>{t('wishlist.empty')}</Text>;
   else {
     empty = (
@@ -127,78 +132,80 @@ export default function WishlistScreen(): React.JSX.Element {
   );
 }
 
-const styles = StyleSheet.create({
-  content: {
-    paddingHorizontal: spacing.md,
-    gap: spacing.sm + 4,
-  },
-  header: {
-    gap: spacing.sm,
-    alignItems: 'flex-start',
-  },
-  message: {
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
-  },
-  card: {
-    gap: spacing.sm,
-    padding: spacing.sm + 4,
-    borderRadius: radii.card,
-    borderWidth: 1,
-    borderColor: colors.glass[95],
-    backgroundColor: colors.glass[75],
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm + 4,
-  },
-  thumb: {
-    width: THUMB_SIZE,
-    height: THUMB_SIZE,
-    overflow: 'hidden',
-    borderRadius: radii.cell,
-    backgroundColor: colors.tint,
-  },
-  image: {
-    flex: 1,
-  },
-  texts: {
-    flex: 1,
-    gap: 2,
-  },
-  piece: {
-    color: colors.ink,
-    fontSize: fontSizes.body,
-    fontWeight: '800',
-  },
-  verdict: {
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  price: {
-    color: colors.ink,
-    fontSize: fontSizes.bodySmall,
-    fontWeight: '700',
-  },
-  note: {
-    color: colors.inkSoft,
-    fontSize: fontSizes.bodySmall,
-  },
-  muted: {
-    color: colors.muted,
-    fontSize: fontSizes.bodySmall,
-  },
-  link: {
-    color: colors.accentText,
-    fontSize: fontSizes.body,
-    fontWeight: '700',
-  },
-  // The three labels wrap at large text sizes instead of leaving the card.
-  actions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
-});
+const useStyles = makeStyles((c) =>
+  StyleSheet.create({
+    content: {
+      paddingHorizontal: spacing.md,
+      gap: spacing.sm + 4,
+    },
+    header: {
+      gap: spacing.sm,
+      alignItems: 'flex-start',
+    },
+    message: {
+      paddingHorizontal: spacing.md,
+      paddingTop: spacing.sm,
+    },
+    card: {
+      gap: spacing.sm,
+      padding: spacing.sm + 4,
+      borderRadius: radii.card,
+      borderWidth: 1,
+      borderColor: c.rim,
+      backgroundColor: c.glass[75],
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.sm + 4,
+    },
+    thumb: {
+      width: THUMB_SIZE,
+      height: THUMB_SIZE,
+      overflow: 'hidden',
+      borderRadius: radii.cell,
+      backgroundColor: c.tint,
+    },
+    image: {
+      flex: 1,
+    },
+    texts: {
+      flex: 1,
+      gap: 2,
+    },
+    piece: {
+      color: c.ink,
+      fontSize: fontSizes.body,
+      fontWeight: '800',
+    },
+    verdict: {
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    price: {
+      color: c.ink,
+      fontSize: fontSizes.bodySmall,
+      fontWeight: '700',
+    },
+    note: {
+      color: c.inkSoft,
+      fontSize: fontSizes.bodySmall,
+    },
+    muted: {
+      color: c.muted,
+      fontSize: fontSizes.bodySmall,
+    },
+    link: {
+      color: c.accentText,
+      fontSize: fontSizes.body,
+      fontWeight: '700',
+    },
+    // The three labels wrap at large text sizes instead of leaving the card.
+    actions: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.sm,
+    },
+  }),
+);

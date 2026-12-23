@@ -4,10 +4,7 @@
 # Runs after onboarding-closet-lucky.yaml, signed in as the same user.
 appId: com.aabv21.dressingroom
 ---
-- launchApp:
-    stopApp: true
-    arguments:
-      "-e2e": "1"
+- runFlow: ../subflows/launch.yaml
 - extendedWaitUntil:
     visible: "Build"
     timeout: 60000
