@@ -406,10 +406,12 @@ init`, the OAuth clients and the store records.
   2. No function deploy: no function changed. No new secret.
   3. No EAS Update: `react-native-webview` is native, so the check reaches phones only with APK 1.4.0
      ([section 4](#4-eas-project-and-builds)) at the end of the third pass; no EAS Update reaches 1.3.0 since 10a anyway.
-  4. Before the next release (the first `release: vX.Y.Z` that carries `web/` to `main`), so its `pages.yml` run doesn't
-     fail: in the GitHub repository, Settings → Pages → Build and deployment → Source: "GitHub Actions" (once). Then
-     Settings → Environments → `github-pages` → Deployment branches: `main` only (the default). Never add a custom
-     domain to the `aabv21.github.io` user site: it would redirect `/dressing-room-app/` (a 301) to a host the app's
+  4. Still to do. Release v1.4.0 (2026-12-23) carried `web/` to `main` with Pages off, so its `pages.yml` run failed
+     and nothing was published; nothing else depends on it while the flags are off. In the GitHub repository,
+     Settings → Pages → Build and deployment → Source: "GitHub Actions" (once), then Actions → Pages → Run workflow on
+     `main`. Then Settings → Environments → `github-pages` → Deployment branches: `main` only (the default). Never
+     add a custom domain to the `aabv21.github.io` user site: it would redirect `/dressing-room-app/` (a 301) to a
+     host the app's
      allowlist blocks and the Turnstile widget doesn't list; change `CAPTCHA_PAGE_URL` and `SITE`
      (`src/auth/captcha/captchaPage.ts`) and the widget's hostname first.
   5. The owner-only steps, strictly in this order, once APK 1.4.0 exists:
@@ -689,8 +691,9 @@ anyone until step 3.
       `poll-sweep`'s log shows `swept`.
 2. GitHub Pages, once (still off: `gh api repos/aabv21/dressing-room-app/pages` answers 404): Settings → Pages → Source:
    "GitHub Actions", with the `github-pages` environment on `main` only, as in wave 11a's step 4 above. `pages.yml`
-   publishes `web/` on the next push to `main` that touches `web/**` (the release that carries 13e), or on a manual run
-   of the Pages workflow on `main`. Then check in a browser that `https://aabv21.github.io/dressing-room-app/poll/`
+   publishes `web/` on a manual run of the Pages workflow on `main` (release v1.4.0 carried 13e there on 2026-12-23,
+   with Pages off, so that run failed), or on the next push to `main` that touches `web/**`. Then check in a browser
+   that `https://aabv21.github.io/dressing-room-app/poll/`
    loads ("This link doesn't work" is right: there's no token).
 3. Once APK 1.4.0 is on the phones and the page loads (step 2): `update public.app_config set polls = true;` in the SQL
    editor. Polls show in the Closet tab's Saved segment; the app's 1.4.0 build is the first with them (this JavaScript
@@ -960,6 +963,11 @@ parked by the owner); Blocked: iOS push (Apple).**
 - **Done (2026-12-22).** EAS Update `37531394` from `1609277` to the 1.4.0 APK
   ([Shipping a JS-only fix](#shipping-a-js-only-fix)): the widget keeps the outfit worn today when the list no longer
   holds it, and Today moves to the new day at midnight.
+- **Done (2026-12-23).** EAS Update `66825778` from `e3dcb50` to the 1.4.0 APK (Profile → About shows
+  "update 01a2a448"): no read goes through Android's HTTP cache, which could answer with an old closet after the
+  phone's clock went back ([`architecture.md`](architecture.md#what-happens-when-something-fails)). Not checked on a
+  phone.
+- **Done (2026-12-23).** Release v1.4.0: `main` holds what the 1.4.0 APK and its updates run.
 - **Pending (owner).** Push notifications on Android need FCM V1 credentials. Until they're in place,
   turning a notice on in Profile says "Notifications aren't available on this phone yet" and
   nothing else changes.
@@ -1441,11 +1449,12 @@ BACKUP_DB_URL="$SUPABASE_DB_URL" SUPABASE_URL="$EXPO_PUBLIC_SUPABASE_URL" \
 Android emulator, against the local stack ([`testing.md`](testing.md#end-to-end-flows-maestro)),
 before a release build. All three flows pass on both.
 
-- **Pending (automatic once merged).** CI runs the Android flows: `.github/workflows/e2e.yml` on every
-  release pull request into `main`, on pull requests into `develop` that touch what the flows depend on,
+- **Done (2026-12-23: the three flows passed on release v1.4.0's pull request).** CI runs the Android flows:
+  `.github/workflows/e2e.yml` on every release pull request into `main`, on pull requests into `develop` that touch
+  what the flows depend on,
   and by hand (Actions → E2E → Run workflow). It isn't a required check
   ([`testing.md`](testing.md#what-ci-runs)), so iOS still runs locally before a release build.
-- **Pending (after the release that brings `e2e.yml` to `main`).** Seed the end-to-end caches: Actions →
+- **Pending (`e2e.yml` is on `main` since release v1.4.0, 2026-12-23).** Seed the end-to-end caches: Actions →
   E2E → Run workflow → branch `main` → Run workflow, or
   `gh workflow run e2e.yml --repo aabv21/dressing-room-app --ref main`. Pull request runs only restore
   caches, and a cache saved on `main` is the one every pull request can read; until it exists, each run
