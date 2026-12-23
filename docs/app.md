@@ -772,7 +772,9 @@ and the review screen's extraction note says the time from `resets_at`.
 
 - `supabase.ts`: SQLite-backed session storage, the request timeouts from `fetchWithTimeout.ts`
   (12 s, 45 s for functions, 60 s for uploads) and `readStoredSession`. It throws on a missing URL or
-  anon key. Its flow type is `authFlow.ts`'s `AUTH_FLOW_TYPE`, PKCE, for
+  anon key. `fetchWithTimeout.ts` also sends every GET with `Cache-Control: no-cache, no-store`, so Android's HTTP
+  cache never answers one ([why](architecture.md#what-happens-when-something-fails)). Its flow type is
+  `authFlow.ts`'s `AUTH_FLOW_TYPE`, PKCE, for
   [Sign in with Apple on Android](#sign-in-with-apple-on-android): the email flows send a code challenge too, and
   their 6-digit codes work all the same (`authFlow.ts` has no React Native import, so the integration suites' clients
   use it).

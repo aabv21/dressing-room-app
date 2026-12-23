@@ -905,7 +905,9 @@ id, key, `APPLE_*`, the hosted provider):
    whatever Apple asks for Brevo's sending domain), or codes to "Hide My Email" addresses may not arrive.
 8. The logo: Apple Design Resources → "Sign in with Apple" logo (accepting its license), and its white glyph in place
    of the path in `src/ui/AppleLogo.tsx`; the shipped glyph is a CC0 trace of Apple's logo, not Apple's file.
-9. APK 1.4.0 on the phone (wave 11c's entry in [section 2](#2-hosted-project)), the policies republished, then in the
+9. First a code change still to do: the sign-in's PKCE challenge is `plain` on the phone and must be S256
+   ([`red-team.md`](red-team.md#parked)). Then APK 1.4.0 on the phone (wave 11c's entry in
+   [section 2](#2-hosted-project)), the policies republished, then in the
    SQL editor `update public.app_config set apple_web_sign_in = true;`. On an Android phone: Welcome → Continue with
    Apple → Apple's page in a tab → back in the app, signed in. `apple_tokens` has a row with `client_kind = 'web'`;
    delete the throwaway account, and the deletion logs `"revoke":"revoked"`.
