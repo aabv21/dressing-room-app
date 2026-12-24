@@ -12,6 +12,8 @@ import {
   androidPhotoPath,
   apiPort,
   bootedSimulators,
+  challengeMethodsSql,
+  challengeProblem,
   connectedEmulators,
   e2eEmail,
   e2ePassword,
@@ -168,6 +170,36 @@ describe('stackProblem', () => {
   test('says to run env:local when the app points elsewhere or nowhere', () => {
     expect(stackProblem(status, undefined)).toMatch(/pnpm env:local/);
     expect(stackProblem(status, 'http://127.0.0.1:54321')).toMatch(/54321.*54421.*pnpm env:local/);
+  });
+});
+
+describe('the PKCE challenge check after the flows', () => {
+  test('asks for the methods of the flows Auth recorded since the run began', () => {
+    expect(challengeMethodsSql('2026-12-23T10:00:00.000Z')).toBe(
+      "select code_challenge_method::text as method, count(*)::int as flows from auth.flow_state where created_at >= '2026-12-23T10:00:00.000Z' group by 1 order by 1",
+    );
+  });
+
+  test('passes when every flow was S256, in either shape the CLI prints', () => {
+    expect(challengeProblem('[{"method":"s256","flows":1}]')).toBeNull();
+    expect(challengeProblem('{"boundary":"b","rows":[{"method":"s256","flows":2}],"warning":"w"}')).toBeNull();
+  });
+
+  test('names a plain challenge, alone or next to S256 ones', () => {
+    expect(challengeProblem('[{"method":"plain","flows":1}]')).toBe(
+      'The PKCE challenge was plain in 1 of 1 flows on this device: src/lib/webCrypto.ts gives auth-js what it needs for S256.',
+    );
+    expect(challengeProblem('[{"method":"plain","flows":1},{"method":"s256","flows":3}]')).toBe(
+      'The PKCE challenge was plain in 1 of 4 flows on this device: src/lib/webCrypto.ts gives auth-js what it needs for S256.',
+    );
+  });
+
+  test('fails when nothing was recorded or the answer is unreadable, rather than passing unchecked', () => {
+    expect(challengeProblem('[]')).toBe("Auth recorded no PKCE flow during the run, so the sign-up's challenge wasn't checked.");
+    expect(challengeProblem('')).toBe("Couldn't read the PKCE flows from the local database, so the sign-up's challenge wasn't checked.");
+    expect(challengeProblem('[{"method":"s256"}]')).toBe(
+      "Couldn't read the PKCE flows from the local database, so the sign-up's challenge wasn't checked.",
+    );
   });
 });
 

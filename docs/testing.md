@@ -1211,8 +1211,10 @@ Shared UI, the app shell and helpers:
   with no streak, miss or falling behind in either language, the kind body-type warning) and `I18nProvider.test.tsx` (the device
   language, the override and its persistence).
 - `src/lib/__tests__/` — `supabase.test.ts` (the client's options, the PKCE flow type included, a missing URL or key named in the
-  error, auto-refresh with the app state), `fetchWithTimeout.test.ts` (12 s, 45 s for function
-  POSTs, 60 s for uploads), `storedSession.test.ts`, `kv.test.ts` (`kvGetJson` is null for a
+  error, auto-refresh with the app state), `webCrypto.test.ts` (with no `crypto` in the engine, the real client's
+  `/authorize` URL carries an S256 challenge of a random 112-hex-digit verifier, Node's WebCrypto standing in for
+  `expo-crypto`'s native calls; an engine's own WebCrypto is left alone), `fetchWithTimeout.test.ts` (12 s,
+  45 s for function POSTs, 60 s for uploads), `storedSession.test.ts`, `kv.test.ts` (`kvGetJson` is null for a
   missing key, invalid JSON or a guard miss), `localDate.test.ts` (the local `YYYY-MM-DD`), `wordMatch.test.ts`
   (accents, case and punctuation dropped; whole words only) and `useOnResume.test.tsx` (foreground and
   reconnect, the first network report only a baseline, the latest callback without resubscribing).
@@ -1363,7 +1365,9 @@ installs lazy globals (`fetch`, `structuredClone`, …) that conflict with a `sc
   booted simulators read from `simctl list -j` and the one picked (the only booted one, or
   `E2E_SIMULATOR` by UDID or name; several booted with none named is an error), the stack check
   (`supabase status -o json` failed, unreadable or without an API URL, and `.env.local` pointing the app elsewhere),
-  Metro's port (`RCT_METRO_PORT` when it names a port from 1 to 65535, else 8081), and
+  Metro's port (`RCT_METRO_PORT` when it names a port from 1 to 65535, else 8081), the PKCE challenge check
+  (its query; every flow S256 passes, in either shape the CLI prints; a `plain` one, no flow at all and an
+  unreadable answer each fail with their reason), and
   `integration/mockServices.ts`'s weak-piece Jev mode (its `--serve` options refuse `--level`
   together with `--weak`).
 
@@ -2241,6 +2245,12 @@ collides with the next. Flows wait on visible text with `extendedWaitUntil`, nev
 The text is English, so the device's language must be English: the first flow's `clearState` drops
 the in-app language choice, and the app follows the device.
 
+After the flows pass, the script reads from the local database the challenge method of every PKCE flow
+Auth recorded during the run (`auth.flow_state`), and fails when one isn't `s256` or when there is none.
+The sign-up ran on the device's own engine, which has no WebCrypto, and auth-js falls back to a `plain`
+challenge with only a warning; no Jest suite runs on that engine
+([`red-team.md`](red-team.md#sign-in-with-apple-on-android)).
+
 ### Prerequisites
 
 - **Maestro and Java 17.** `brew install maestro openjdk@17`. Both are machine tools, not repo
@@ -2377,7 +2387,8 @@ simulator, and a macOS runner with a simulator and the stack in Docker is slow a
   the job runs (`scripts/e2e.ts`, `db-start.ts`, `env-local.ts`), the local Auth settings and email
   templates the sign-up step reads (`supabase/config.toml`, `supabase/templates/`), the screen layout
   and hand-off the sign-up taps rely on (`src/ui/Screen.tsx`, `src/auth/signUpHandoff.ts`), the Auth flow type
-  every sign-in step runs on (`src/lib/authFlow.ts`), the mocks' e2e modes
+  every sign-in step runs on (`src/lib/authFlow.ts`) and what makes its challenge S256 on a device
+  (`src/lib/webCrypto.ts`), the mocks' e2e modes
   (`integration/mockServices.ts`, `mockAnthropic.ts`), or `package.json`, `pnpm-lock.yaml` and
   `app.json` (an SDK upgrade).
   A `Scope` job decides from the pull request's changed files, because a `paths` filter would apply

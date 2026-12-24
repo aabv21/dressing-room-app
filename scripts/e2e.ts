@@ -244,6 +244,38 @@ export function stackProblem(statusJson: string | undefined, appUrl: string | un
   return null;
 }
 
+/** The challenge methods of the PKCE flows Auth recorded from `sinceIso` (the run's own timestamp) on. */
+export function challengeMethodsSql(sinceIso: string): string {
+  return `select code_challenge_method::text as method, count(*)::int as flows from auth.flow_state where created_at >= '${sinceIso}' group by 1 order by 1`;
+}
+
+/**
+ * Why the run didn't prove an S256 challenge on this device, or null; `queryJson` is that query's output.
+ * Without WebCrypto auth-js falls back to `plain` with only a warning (docs/red-team.md#sign-in-with-apple-on-android).
+ */
+export function challengeProblem(queryJson: string): string | null {
+  const unreadable = "Couldn't read the PKCE flows from the local database, so the sign-up's challenge wasn't checked.";
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(queryJson);
+  } catch {
+    return unreadable;
+  }
+  // A bare array of rows, as on CI, or `{ boundary, rows, warning }` when the CLI detects an AI agent.
+  const rows: unknown = Array.isArray(parsed) ? parsed : typeof parsed === 'object' && parsed !== null && 'rows' in parsed ? parsed.rows : undefined;
+  if (!Array.isArray(rows)) return unreadable;
+  let total = 0;
+  let plain = 0;
+  for (const row of rows as unknown[]) {
+    if (typeof row !== 'object' || row === null || !('method' in row) || !('flows' in row) || typeof row.flows !== 'number') return unreadable;
+    total += row.flows;
+    if (row.method !== 's256') plain += row.flows;
+  }
+  if (total === 0) return "Auth recorded no PKCE flow during the run, so the sign-up's challenge wasn't checked.";
+  if (plain === 0) return null;
+  return `The PKCE challenge was plain in ${String(plain)} of ${String(total)} flows on this device: src/lib/webCrypto.ts gives auth-js what it needs for S256.`;
+}
+
 function repoRoot(): string {
   return dirname(dirname(fileURLToPath(import.meta.url)));
 }
@@ -441,14 +473,15 @@ async function runFlows(): Promise<number> {
 
     await addFixtures(device, java.env);
 
-    const email = e2eEmail(Date.now());
+    const startedAt = new Date();
+    const email = e2eEmail(startedAt.getTime());
     console.log(`Running the flows on ${device.name} as ${email}`);
     const maestro = spawn('maestro', maestroArgs(device.udid, email, e2ePassword()), {
       cwd: repoRoot(),
       env: { ...process.env, ...java.env },
       stdio: 'inherit',
     });
-    return await new Promise<number>((resolve) => {
+    const exitCode = await new Promise<number>((resolve) => {
       maestro.once('exit', (code) => {
         resolve(code ?? 1);
       });
@@ -457,6 +490,13 @@ async function runFlows(): Promise<number> {
         resolve(1);
       });
     });
+    if (exitCode !== 0) return exitCode;
+    // The first flow signed up on the device's own engine; no Jest suite reaches that.
+    const flows = run('pnpm', ['exec', 'supabase', 'db', 'query', '--output-format', 'json', challengeMethodsSql(startedAt.toISOString())], java.env);
+    const problem = challengeProblem(flows.ok ? flows.stdout : '');
+    if (problem === null) return 0;
+    console.error(problem);
+    return 1;
   } finally {
     await Promise.all(mocks.map(stopMock));
   }
