@@ -407,7 +407,8 @@ init`, the OAuth clients and the store records.
   3. No EAS Update: `react-native-webview` is native, so the check reaches phones only with APK 1.4.0
      ([section 4](#4-eas-project-and-builds)) at the end of the third pass; no EAS Update reaches 1.3.0 since 10a anyway.
   4. Still to do. Release v1.4.0 (2026-12-23) carried `web/` to `main` with Pages off, so its `pages.yml` run failed
-     and nothing was published; nothing else depends on it while the flags are off. In the GitHub repository,
+     and nothing was published; nothing else depends on it while the flags are off. From the next release on, a run
+     with Pages off passes with a "Pages is off" notice and still publishes nothing. In the GitHub repository,
      Settings → Pages → Build and deployment → Source: "GitHub Actions" (once), then Actions → Pages → Run workflow on
      `main`. Then Settings → Environments → `github-pages` → Deployment branches: `main` only (the default). Never
      add a custom domain to the `aabv21.github.io` user site: it would redirect `/dressing-room-app/` (a 301) to a

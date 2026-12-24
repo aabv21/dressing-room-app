@@ -2,8 +2,9 @@ name: Pages
 
 # Publishes `web/`, the public pages (the app's sign-in check and the poll page its links open), to
 # https://aabv21.github.io/dressing-room-app/.
-# Needs Settings > Pages > Source: "GitHub Actions" (docs/owner-runbook.md). The github-pages environment
-# allows main only, so GitHub rejects a manual run from another branch before any step runs.
+# Needs Settings > Pages > Source: "GitHub Actions" (docs/owner-runbook.md). While Pages is off, the run passes with
+# a notice and publishes nothing. The github-pages environment allows main only, so GitHub rejects a deployment from
+# another branch before any of its steps run.
 on:
   push:
     branches: [main]
@@ -19,8 +20,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A release can carry web/ to main before the owner turns Pages on; that is not a failure of the release.
+  check:
+    name: Is Pages on?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: read # asks whether the site exists
+    outputs:
+      enabled: ${{ steps.site.outputs.enabled }}
+    steps:
+      - id: site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/pages")
+          case "$status" in
+            200) echo 'enabled=true' >> "$GITHUB_OUTPUT" ;;
+            404)
+              echo 'enabled=false' >> "$GITHUB_OUTPUT"
+              echo '::notice title=Pages is off::Nothing was published. Turn Pages on (docs/owner-runbook.md), then run this workflow on main.'
+              ;;
+            *)
+              echo "::error::GitHub answered $status when asked whether Pages is on."
+              exit 1
+              ;;
+          esac
+
   deploy:
     name: Deploy web/
+    needs: check
+    if: needs.check.outputs.enabled == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
