@@ -968,10 +968,12 @@ parked by the owner); Blocked: iOS push (Apple).**
   day on an emulator against the hosted project, with the clock set back 5 hours: the APK's own code kept showing a
   garment as it was before the server changed it, and the update showed the change. Not checked on a real phone.
 - **Done (2026-12-23).** Release v1.4.0: `main` holds what the 1.4.0 APK and its updates run.
-- **Pending.** An EAS Update to the 1.4.0 APK with `src/lib/webCrypto.ts`: the phone sends Auth an S256 PKCE
-  challenge in place of a `plain` one ([`red-team.md`](red-team.md#sign-in-with-apple-on-android)). JavaScript only:
-  `expo-crypto` is already in the APK. Afterwards a sign-up on a phone leaves no "WebCrypto API is not supported"
-  warning in logcat.
+- **Done (2026-12-24).** EAS Update `8b1fd6e4` from `3c05e21` to the 1.4.0 APK (Profile → About shows
+  "update 01a2a706"): with `src/lib/webCrypto.ts` the phone sends Auth an S256 PKCE challenge in place of a `plain`
+  one ([`red-team.md`](red-team.md#sign-in-with-apple-on-android)). Checked the same day on an emulator against the
+  hosted project: a sign-up in the app left an `s256` row in `auth.flow_state`, where the two sign-ups of 2026-12-22
+  left `plain` ones, and no "WebCrypto API is not supported" warning in logcat. Not checked on a real phone, nor with
+  Apple's round trip. The change is on `develop`; `main` gets it with the next release.
 - **Pending (owner).** Push notifications on Android need FCM V1 credentials. Until they're in place,
   turning a notice on in Profile says "Notifications aren't available on this phone yet" and
   nothing else changes.
