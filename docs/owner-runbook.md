@@ -908,9 +908,8 @@ id, key, `APPLE_*`, the hosted provider):
    whatever Apple asks for Brevo's sending domain), or codes to "Hide My Email" addresses may not arrive.
 8. The logo: Apple Design Resources → "Sign in with Apple" logo (accepting its license), and its white glyph in place
    of the path in `src/ui/AppleLogo.tsx`; the shipped glyph is a CC0 trace of Apple's logo, not Apple's file.
-9. First a code change still to do: the sign-in's PKCE challenge is `plain` on the phone and must be S256
-   ([`red-team.md`](red-team.md#parked)). Then APK 1.4.0 on the phone (wave 11c's entry in
-   [section 2](#2-hosted-project)), the policies republished, then in the
+9. APK 1.4.0 on the phone (wave 11c's entry in [section 2](#2-hosted-project)) with the update that makes the
+   sign-in's PKCE challenge S256 ([section 4](#4-eas-project-and-builds)), the policies republished, then in the
    SQL editor `update public.app_config set apple_web_sign_in = true;`. On an Android phone: Welcome → Continue with
    Apple → Apple's page in a tab → back in the app, signed in. `apple_tokens` has a row with `client_kind = 'web'`;
    delete the throwaway account, and the deletion logs `"revoke":"revoked"`.
@@ -965,9 +964,14 @@ parked by the owner); Blocked: iOS push (Apple).**
   holds it, and Today moves to the new day at midnight.
 - **Done (2026-12-23).** EAS Update `66825778` from `e3dcb50` to the 1.4.0 APK (Profile → About shows
   "update 01a2a448"): no read goes through Android's HTTP cache, which could answer with an old closet after the
-  phone's clock went back ([`architecture.md`](architecture.md#what-happens-when-something-fails)). Not checked on a
-  phone.
+  phone's clock went back ([`architecture.md`](architecture.md#what-happens-when-something-fails)). Checked the same
+  day on an emulator against the hosted project, with the clock set back 5 hours: the APK's own code kept showing a
+  garment as it was before the server changed it, and the update showed the change. Not checked on a real phone.
 - **Done (2026-12-23).** Release v1.4.0: `main` holds what the 1.4.0 APK and its updates run.
+- **Pending.** An EAS Update to the 1.4.0 APK with `src/lib/webCrypto.ts`: the phone sends Auth an S256 PKCE
+  challenge in place of a `plain` one ([`red-team.md`](red-team.md#sign-in-with-apple-on-android)). JavaScript only:
+  `expo-crypto` is already in the APK. Afterwards a sign-up on a phone leaves no "WebCrypto API is not supported"
+  warning in logcat.
 - **Pending (owner).** Push notifications on Android need FCM V1 credentials. Until they're in place,
   turning a notice on in Profile says "Notifications aren't available on this phone yet" and
   nothing else changes.
@@ -1021,11 +1025,12 @@ project:
   (sentence case, a long one wrapping beside the back chevron), card and sheet titles, the score ring and the Stats
   numbers, and the anchored buttons, all in Plus Jakarta Sans with nothing clipped; body text, chips and the tab bar
   stay in the phone's font.
-- **Pending.** The cache cleanup job: `select status, return_message from cron.job_run_details
+- **Done (2026-12-23).** The cache cleanup job: `select status, return_message from cron.job_run_details
   where jobid = (select jobid from cron.job where jobname = 'prune-expired-caches') order by
   start_time desc limit 1;` shows `succeeded`.
-- **Pending.** Live Open-Meteo: Today shows the day's weather for a real city and `weather_cache`
-  gets the hour's row; also a city typed without coordinates.
+- **Pending: a city typed without coordinates; the rest Done on an emulator (2026-12-22).** Live Open-Meteo: Today
+  shows the day's weather for a real city and `weather_cache` gets the hour's row; also a city typed without
+  coordinates.
 - **Pending.** Live Claude: upload a few garments and check the attributes and doubted fields; a
   slow extraction (over 5 s) still lands, since pg_net stops waiting while the function carries on.
 - **Pending.** Live For you lines in English and Spanish (a closet change or the next day between

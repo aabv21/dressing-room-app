@@ -186,7 +186,7 @@ the account's, so no update), and "Send a new code" is a covered `resend`, at mo
 ([`app.md`](app.md#the-sign-up-code)).
 
 **Sign in with Apple on Android.** Only while `public_app_config()` says `apple_web_sign_in`. Welcome asks
-supabase-js, whose flow type is PKCE, for Auth's `/authorize` URL (a code challenge, the verifier kept on the
+supabase-js, whose flow type is PKCE, for Auth's `/authorize` URL (an S256 code challenge, the verifier kept on the
 phone) and opens it in a browser tab with `expo-web-browser`. Apple's page signs the user in under the
 Services ID, Auth's callback creates or finds the account, and the tab returns to
 `dressingroom://auth/apple?code=…`. The app exchanges the code with its verifier for the session (the

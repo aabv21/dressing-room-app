@@ -7,6 +7,10 @@ import { authStorageKeyFor, clearPersistedAuthIn, parseStoredSession } from './s
 import type { StoredSession } from './storedSession';
 import type { Database } from './database.types';
 import { fetchWithTimeout } from './fetchWithTimeout';
+import { installWebCrypto } from './webCrypto';
+
+// Before any client exists: auth-js looks for WebCrypto each time it starts a PKCE flow.
+installWebCrypto();
 
 // `expo-sqlite/localStorage/install` installs a SQLite-backed `localStorage` before `createClient` reads
 // it (typed by the DOM lib). Expo inlines only literal `process.env.EXPO_PUBLIC_*` member expressions.
