@@ -563,7 +563,11 @@ Accounts, onboarding and the profile:
   flight it finishes one with the link's code (`resumeAppleWebSignIn`) and lands on Welcome, and a code Auth
   refuses is said there; while Welcome's own sign-in is in flight it leaves the code alone and goes back to that
   same Welcome (what was typed there survives); a redirect without a code finishes nothing; signed in (it lands on
-  Today) and on iOS a link never reaches `resumeAppleWebSignIn`.
+  Today, or in onboarding when that isn't finished) and on iOS a link never reaches `resumeAppleWebSignIn`. Signed in, a
+  navigation to `/` from outside the tabs lands on Today: Review's Today button and the reminder's tap over a pushed
+  screen, and the city sheet's close when a link opened it. And a session change under the mounted navigator: signing
+  out on Today lands on Welcome, signing in on Welcome lands on Today. expo-router 58.1 fails 7 of these 19 cases
+  ([`owner-runbook.md`](owner-runbook.md#4-eas-project-and-builds)).
 - `src/__tests__/root-layout-loading.test.tsx` — a later loading state keeps the auth screens
   mounted instead of unmounting the navigator.
 - `src/__tests__/root-appearance.test.tsx` — the stored Appearance choice applied when the root layout loads, before
