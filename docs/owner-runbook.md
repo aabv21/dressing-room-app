@@ -924,8 +924,9 @@ Welcome. An account that only ever signed in with Apple then has no way in on An
 
 ## 4. EAS project and builds
 
-**Status (2026-12-22): Done through the 1.4.0 APK (`3adc2881`) and its EAS Update `37531394`; Pending: Android push (Firebase,
-parked by the owner); Blocked: iOS push (Apple).**
+**Status (2026-12-25): Done through the 1.4.0 APK (`3adc2881`) and its EAS Updates, the last one `8b1fd6e4`; Pending: Android
+push (Firebase, parked by the owner); Blocked: Expo SDK 58's newer patch releases and their 1.4.1 APK (expo-router 58.1), and
+iOS push (Apple).**
 
 - **Done.** `eas init` wrote `app.json`'s `extra.eas.projectId` and `owner`. NOTE: it also writes
   the plugins' resolved config into `app.json`; keep only those two keys, since prebuild generates
@@ -975,6 +976,34 @@ parked by the owner); Blocked: iOS push (Apple).**
   hosted project: a sign-up in the app left an `s256` row in `auth.flow_state`, where the two sign-ups of 2026-12-22
   left `plain` ones, and no "WebCrypto API is not supported" warning in logcat. Not checked on a real phone, nor with
   Apple's round trip. The change is on `develop`; `main` gets it with the next release.
+- **Blocked (expo-router 58.1).** Expo SDK 58's newer patch releases, and the 1.4.1 APK they need. `pnpm check:expo`
+  lists 28 packages (`expo` 58.0.22 to 58.1.5, `expo-router` 58.0.29 to 58.1.2, `react-native` 0.88.1 to 0.88.2, …). They
+  move together or not at all: each native change is one more APK for the family. Tried on 2026-12-25 and not shipped:
+  - expo-router 58.1 never focuses the screen a `Stack.Protected` guard falls back to
+    ([expo/expo#55445](https://github.com/expo/expo/issues/55445), open; its fix,
+    [#55455](https://github.com/expo/expo/pull/55455), isn't in 58.1.2). `(auth)/index.tsx`'s `<Redirect>` waits for that
+    focus, so signing out leaves a blank screen, and so does a link to a signed-in screen opened signed out (seen in
+    `auth-guards.test.tsx`, which runs the real navigator; not tried on a phone). The other two screens a guard falls
+    back to don't wait for it: onboarding's index navigates from an effect, and Today reads `useIsFocused()`, which
+    that issue reports as still true there.
+  - It also drops a navigation to a route whose guard fails, and `/` resolves to `(auth)`'s index first: signed in,
+    Review's Today button, the daily reminder's tap over a pushed screen, the city sheet's close and the Apple redirect
+    route go nowhere. `auth-guards.test.tsx` fails on both: 7 of its 19 cases with 58.1.2.
+
+  Retry once an expo-router release carries that fix and is 3 days old (`minimumReleaseAge`). What the retry needs, beyond
+  `EXPO_NO_DOTENV=1 pnpm expo install --fix`:
+  1. `app.json` back as it was, with only the version changed to 1.4.1: the command adds four config plugins
+     (`expo-image`, `expo-sharing`, `expo-status-bar` and the whole `expo-widgets`, which
+     [the widget](native-config.md#home-screen-widget) must not list) and reformats the file.
+  2. `@expo/metro-runtime` and `@react-native/jest-preset` re-resolved: pnpm keeps the versions it installed for the old
+     peers, and `expo-doctor` fails on the first. A temporary `overrides` entry and
+     `pnpm install --lockfile-only --no-frozen-lockfile --config.optimisticRepeatInstall=false` move them.
+  3. `redirectTo` on the root layout's three guards, set to the group the session allows (`(auth)`, `(onboarding)` or
+     `(tabs)`): with it the navigations to `/` above land where they did.
+  4. `@react-native-community/slider` at Expo's 5.2.1, down from 5.2.2: the Android sources are the same, and iOS loses
+     5.2.2's fixes until Expo moves its own pin.
+  5. `db:types` without `--local` ([Shipping a JS-only fix](#shipping-a-js-only-fix)), `update-config.test.ts`'s version,
+     the gate, `pnpm check:expo`, `expo-doctor` and the Android flows; then the APK, checked on an emulator over 1.4.0.
 - **Pending (owner).** Push notifications on Android need FCM V1 credentials. Until they're in place,
   turning a notice on in Profile says "Notifications aren't available on this phone yet" and
   nothing else changes.

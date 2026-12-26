@@ -22,6 +22,7 @@ updates:
       - dependency-name: 'react-native'
       - dependency-name: 'react-native-*'
       - dependency-name: '@react-native/*'
+      - dependency-name: '@react-native-community/*'
       - dependency-name: 'jest-expo'
       - dependency-name: '@shopify/flash-list'
       - dependency-name: 'typescript'

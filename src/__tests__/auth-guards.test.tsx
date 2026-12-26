@@ -94,6 +94,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { router } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
+import { useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 
 import { useAuth } from '../auth/AuthProvider';
@@ -194,6 +195,104 @@ test('signedIn with complete onboarding resolves into the (tabs) group at /', as
   expect(result.getPathname()).toBe('/');
 });
 
+// "/" names every group's index, so these lean on the router opening the one the session allows; expo-router 58.1
+// drops the navigation instead (docs/owner-runbook.md#4-eas-project-and-builds).
+describe('signed in, a navigation to "/" from outside the tabs lands on Today', () => {
+  beforeEach(() => {
+    mockedUseAuth.mockReturnValue(authState({ status: 'signedIn', userId: 'user-1', onboardingComplete: true }));
+  });
+
+  test.each([
+    [
+      "Review's Today button (dismissTo)",
+      () => {
+        router.dismissTo('/');
+      },
+    ],
+    [
+      "the reminder's tap (navigate)",
+      () => {
+        router.navigate('/');
+      },
+    ],
+  ])('%s over a pushed screen', async (_name, goToToday) => {
+    const result = await renderAt('/closet');
+    await act(() => {
+      router.push('/laundry');
+    });
+    expect(result.getPathname()).toBe('/laundry');
+
+    await act(goToToday);
+
+    expect(result.getPathname()).toBe('/');
+    expect(result.getSegments()).toContain('(tabs)');
+  });
+
+  test("the city sheet's close (replace) when a link opened it with nothing underneath", async () => {
+    const result = await renderAt('/city');
+    expect(result.getPathname()).toBe('/city');
+
+    await act(() => {
+      router.replace('/');
+    });
+
+    expect(result.getPathname()).toBe('/');
+    expect(result.getSegments()).toContain('(tabs)');
+  });
+});
+
+// The session changes under a mounted navigator, as in the app; every other case here starts with it settled.
+describe('a session change while the app runs', () => {
+  let current: AuthState;
+  const listeners = new Set<() => void>();
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+  const useStoredAuth = (): AuthState => useSyncExternalStore(subscribe, () => current);
+
+  async function setAuth(next: AuthState): Promise<void> {
+    current = next;
+    await act(() => {
+      listeners.forEach((listener) => {
+        listener();
+      });
+    });
+  }
+
+  beforeEach(() => {
+    listeners.clear();
+    mockedUseAuth.mockImplementation(useStoredAuth);
+  });
+
+  test('signing out on Today lands on Welcome, through the (auth) group\'s index', async () => {
+    current = authState({ status: 'signedIn', userId: 'user-1', onboardingComplete: true });
+    const result = await renderAt('/');
+    expect(result.getSegments()).toContain('(tabs)');
+
+    await setAuth(authState({ status: 'signedOut' }));
+
+    await waitFor(() => {
+      expect(result.getPathname()).toBe('/welcome');
+    });
+  });
+
+  test('signing in on Welcome lands on Today', async () => {
+    current = authState({ status: 'signedOut' });
+    const result = await renderAt('/');
+    expect(result.getPathname()).toBe('/welcome');
+
+    await setAuth(authState({ status: 'signedIn', userId: 'user-1', onboardingComplete: true }));
+
+    await waitFor(() => {
+      expect(result.getSegments()).toContain('(tabs)');
+    });
+    expect(result.getPathname()).toBe('/');
+  });
+});
+
 // Android hands Auth's redirect (`dressingroom://auth/apple?code=…`) to the router as well as to the tab's promise.
 describe('the Apple sign-in redirect (/auth/apple)', () => {
   const ORIGINAL_OS = Platform.OS;
@@ -266,6 +365,16 @@ describe('the Apple sign-in redirect (/auth/apple)', () => {
       expect(result.getSegments()).toContain('(tabs)');
     });
     expect(result.getPathname()).toBe('/');
+    expect(mockedResume).not.toHaveBeenCalled();
+  });
+
+  test('signed in with onboarding unfinished, a link lands in the (onboarding) group', async () => {
+    mockedUseAuth.mockReturnValue(authState({ status: 'signedIn', userId: 'user-1', onboardingComplete: false }));
+    const result = await renderAt('/auth/apple?code=old-code');
+
+    await waitFor(() => {
+      expect(result.getSegments()).toContain('(onboarding)');
+    });
     expect(mockedResume).not.toHaveBeenCalled();
   });
 
