@@ -127,6 +127,14 @@ function jeans(overrides: Partial<Garment> = {}): Garment {
 
 const NETWORK_ERROR = "Couldn't save. Check your internet and try again.";
 
+// The same day as `localDate` above: a saved date shows its year once the real year is another.
+beforeAll(() => {
+  jest.useFakeTimers({
+    now: new Date(2026, 11, 10, 10, 0),
+    doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'],
+  });
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockHousehold.current = HOUSEHOLD_OFF;
