@@ -99,6 +99,14 @@ const mockedDelete = jest.mocked(deleteSavedOutfit);
 const mockedRename = jest.mocked(renameSavedOutfit);
 const mockedLogWear = jest.mocked(logWear);
 
+// The same day as `localDate` above: a saved date shows its year once the real year is another.
+beforeAll(() => {
+  jest.useFakeTimers({
+    now: new Date(2026, 10, 21, 10, 0),
+    doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'],
+  });
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockCloset.garments = CLOSET;
